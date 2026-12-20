@@ -19,8 +19,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -296,7 +298,10 @@ private fun RoadModeButton(tool: RoadModeTool, session: Session, sheets: Sheets)
     Row(
         Modifier.defaultMinSize(minHeight = 44.dp).clickable(role = Role.Button) { showRoads(session, sheets) }
             .padding(horizontal = 8.dp)
-            .semantics(mergeDescendants = true) { contentDescription = if (upgrade) "$title, Upgrade" else title },
+            .clearAndSetSemantics {
+                contentDescription = title
+                if (upgrade) stateDescription = "Upgrade"
+            },
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

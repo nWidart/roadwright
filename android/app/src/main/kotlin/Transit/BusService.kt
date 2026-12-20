@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -140,24 +141,28 @@ internal fun BusStepper(title: String, value: Int, range: IntRange, shown: Strin
     }
 }
 
-// Minus and plus, with the value between them for a screen reader.
+// Minus and plus, with the value between them. Each button reads the
+// value too, so a screen reader says the new one after each press.
 @Composable
 internal fun BusSteps(label: String, value: String, down: Boolean, up: Boolean, step: (Int) -> Unit) {
     Row(
-        Modifier.background(ink.copy(alpha = 0.07f), RoundedCornerShape(10.dp)).semantics { stateDescription = value },
+        Modifier.background(ink.copy(alpha = 0.07f), RoundedCornerShape(10.dp)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StepButton("−", "Less: $label", down) { step(-1) }
+        StepButton("−", "Less: $label", value, down) { step(-1) }
         BasicText(value, Modifier.widthIn(min = 44.dp), style = reportBody.copy(textAlign = TextAlign.Center))
-        StepButton("+", "More: $label", up) { step(1) }
+        StepButton("+", "More: $label", value, up) { step(1) }
     }
 }
 
 @Composable
-private fun StepButton(sign: String, label: String, enabled: Boolean, action: () -> Unit) {
+private fun StepButton(sign: String, label: String, value: String, enabled: Boolean, action: () -> Unit) {
     Box(
         Modifier.size(44.dp).clickable(enabled, role = Role.Button, onClick = action)
-            .semantics { contentDescription = label }.alpha(if (enabled) 1f else 0.3f),
+            .clearAndSetSemantics {
+                contentDescription = label
+                stateDescription = value
+            }.alpha(if (enabled) 1f else 0.3f),
         contentAlignment = Alignment.Center,
     ) {
         BasicText(sign, style = heading.copy(fontSize = 20.sp))

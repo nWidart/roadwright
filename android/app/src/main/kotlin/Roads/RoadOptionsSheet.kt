@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -59,7 +60,7 @@ fun RoadOptionsButton(session: Session, sheets: Sheets, tool: StreetTool) {
                     if (session.tool === tool) sheets.show { RoadOptionsSheet(session, tool, sheets::close) }
                 }
             }
-            .semantics(mergeDescendants = true) {
+            .clearAndSetSemantics {
                 contentDescription = "Road options"
                 if (options.flipped) stateDescription = "Reversed"
             },

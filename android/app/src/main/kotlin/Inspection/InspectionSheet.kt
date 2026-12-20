@@ -30,6 +30,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -182,7 +183,7 @@ private fun InspectionSheet(
 private fun RowScope.CardAction(title: String, colour: Color, name: String, action: () -> Unit) {
     Box(
         Modifier.weight(1f).defaultMinSize(minHeight = 44.dp).clickable(role = Role.Button, onClick = action)
-            .semantics { contentDescription = name },
+            .clearAndSetSemantics { contentDescription = name },
         contentAlignment = Alignment.Center,
     ) {
         BasicText(title, style = heading.copy(color = colour))

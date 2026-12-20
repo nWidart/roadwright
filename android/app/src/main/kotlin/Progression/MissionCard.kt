@@ -125,7 +125,6 @@ private fun Goal(
     done: Boolean,
 ) = Action(target, resolve, row) {
     Row(
-        Modifier.semantics(mergeDescendants = true) {},
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -150,7 +149,8 @@ private fun Detail(
         style = reportFootnote.copy(color = ink.copy(alpha = 0.78f)))
 }
 
-// A row that takes its step when tapped, with a scope at its end.
+// A row that takes its step when tapped, with a scope at its end. Either
+// way a screen reader reads the row as one, and the button by its words.
 @Composable
 private fun Action(
     target: (MissionGoal) -> NextStep?,
@@ -160,7 +160,7 @@ private fun Action(
 ) {
     val step = target(row)
     if (step == null) {
-        Box(Modifier.fillMaxWidth()) { content() }
+        Box(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) { content() }
         return
     }
     Row(

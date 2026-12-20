@@ -29,6 +29,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -114,7 +115,7 @@ private fun Bars(report: Accounts, selected: Int, result: (Accounts.Statement) -
                 Modifier.defaultMinSize(minWidth = 44.dp)
                     .background(if (day.day == selected) sun else Color.Transparent, RoundedCornerShape(10.dp))
                     .selectable(day.day == selected, role = Role.Tab) { choose(day.day) }
-                    .semantics {
+                    .clearAndSetSemantics {
                         contentDescription = "Day ${day.day}"
                         stateDescription = dollars(amount)
                     }

@@ -117,7 +117,7 @@ fun RoadCatalogue(session: Session, close: () -> Unit) {
                             session.removeRoads()
                             close()
                         }
-                        .semantics(mergeDescendants = true) { contentDescription = "Bulldoze roads" }
+                        .clearAndSetSemantics { contentDescription = "Bulldoze roads" }
                         .padding(horizontal = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically,

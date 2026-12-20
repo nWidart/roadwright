@@ -21,6 +21,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -113,7 +114,7 @@ fun LetterDetails(inspection: Inspection, letter: ResidentLetter) {
 private fun LetterAction(title: String, glyph: Glyph, name: String = title, action: () -> Unit) {
     Row(
         Modifier.defaultMinSize(minHeight = 44.dp).clickable(role = Role.Button, onClick = action)
-            .semantics(mergeDescendants = true) { contentDescription = name }
+            .clearAndSetSemantics { contentDescription = name }
             .padding(vertical = 4.dp)
             .border(1.dp, ink.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
             .background(ink.copy(alpha = 0.06f), RoundedCornerShape(10.dp))

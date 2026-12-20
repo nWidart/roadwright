@@ -37,6 +37,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -77,7 +78,7 @@ fun LayerButton(progress: Progress, sheets: Sheets) {
     ToolLabel(
         "Layers", OverlayGlyphs.LAYERS,
         Modifier.clickable(session.map != null, role = Role.Button) { showLayerPicker(progress, sheets) }
-            .semantics(mergeDescendants = true) {
+            .clearAndSetSemantics {
                 contentDescription = "Map layers"
                 stateDescription = active?.title ?: "Off"
             }
