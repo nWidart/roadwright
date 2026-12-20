@@ -61,7 +61,11 @@ fun AreaDetails(planner: AreaPlanner, close: () -> Unit) {
             }
             Totals(planner, report, area)
             if (report.areas.any { it.id == area.id }) {
-                ReportButton("Remove area", danger) { removing = true }
+                // A red row of its own, as the iOS form's destructive button.
+                BasicText(
+                    "Remove area",
+                    Modifier.clickable(role = Role.Button) { removing = true }.reportCard(),
+                    style = heading.copy(color = danger))
             }
             if (removing) {
                 val dismiss = { removing = false }

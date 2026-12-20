@@ -101,7 +101,8 @@ private fun AreaEditor(model: PlayModel, planner: AreaPlanner, report: AreaRepor
     val density = LocalDensity.current
     var fitted by rememberSaveable { mutableStateOf(false) }
     val details = { showAreaDetails(model, planner) }
-    Box {
+    // The bars and the map's buttons stop growing where the play bars do.
+    BarText { Box {
         Column(
             Modifier.fillMaxSize().alpha(if (planner.applying) 0.6f else 1f),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -162,7 +163,7 @@ private fun AreaEditor(model: PlayModel, planner: AreaPlanner, report: AreaRepor
                 Modifier.align(Alignment.Center).background(paper, CircleShape).padding(horizontal = 16.dp, vertical = 10.dp),
                 style = heading)
         }
-    }
+    } }
     planner.problem?.let { problem ->
         TownDialog("Towns & districts", { planner.problem = null }, problem) {
             DialogButton("OK", primary = true) { planner.problem = null }
@@ -210,7 +211,7 @@ private fun AreaHeader(model: PlayModel, planner: AreaPlanner, report: AreaRepor
                     GlyphImage(AreaGlyphs.PENCIL, size = 16.dp)
                     BasicText(draft.area.name.ifEmpty { "Name" }, style = heading, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                BasicText("Name & market", style = caption)
+                BasicText("Name & market", style = caption, maxLines = 1)
             }
             val canSave = draft.area.cells.isNotEmpty() && draft.plan(report).areas != report.areas
             BasicText(
