@@ -81,6 +81,17 @@ class CloudPictures : Pictures() {
         assertOnScreen("Sign out")
     }
 
+    // A turned phone at the largest font: the sheet scrolls down to the
+    // account and its buttons.
+    @Test
+    @Config(qualifiers = "+land", fontScale = 2f)
+    fun cloudSettingsLandscapeLargestFont() = picture("cloud-settings-landscape-largest-font") {
+        signIn(CloudPictureServer.backups)
+        cloudSettingsSheet()
+        assertOnScreen("player@example.com")
+        assertOnScreen("Sign out")
+    }
+
     @Test fun cloudSignOut() = picture("cloud-sign-out") {
         signIn()
         cloudSettingsSheet()
@@ -140,12 +151,14 @@ class CloudPictures : Pictures() {
         click("Saved games")
     }
 
-    // The settings sheet of the menu, scrolled down to its cloud section,
-    // which comes after the sound.
+    // The settings sheet of the menu, scrolled to the end, where its cloud
+    // section comes after the sound. Each drag goes up most of the screen.
     private fun Picture.cloudSettingsSheet() {
         showSettings(model)
         settle()
-        repeat(3) { drag(200f, 700f, 200f, 200f) }
+        val screen = activity.resources.configuration
+        val x = screen.screenWidthDp / 2f
+        repeat(4) { drag(x, screen.screenHeightDp * 0.8f, x, screen.screenHeightDp * 0.2f) }
         settle()
     }
 
