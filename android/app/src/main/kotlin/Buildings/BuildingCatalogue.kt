@@ -65,6 +65,9 @@ private val tabs = listOf(
 
 private val REMOVE = Color(0xFFB82924)
 
+// A building with no cards left keeps only a hint of its colours.
+private val GREY = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.12f) })
+
 // Every building model in four tabs. In a deck, each card shows how many
 // are left, and one with none left cannot be picked. Ported from the iOS
 // BuildingCatalogue.
@@ -75,9 +78,8 @@ fun BuildingCatalogue(session: Session, close: () -> Unit) {
     var choices by remember { mutableStateOf(open?.choices.orEmpty()) }
     // A new building, a new level or new people may change the deck. A
     // new status comes with every step, so read only those two of it.
-    val people by remember(session) { derivedStateOf { session.status?.people } }
-    val level by remember(session) { derivedStateOf { session.status?.level } }
-    LaunchedEffect(session.map, people, level) { choices = session.buildingChoices() }
+    val town by remember(session) { derivedStateOf { session.status?.let { it.people to it.level } } }
+    LaunchedEffect(session.map, town) { choices = session.buildingChoices() }
     // Null when the town has no deck.
     val cards = if (choices.firstOrNull()?.remaining == null) null else choices.sumOf { (it.remaining ?: 0u).toInt() }
     val lots = LocalLots.current
@@ -167,8 +169,8 @@ private fun BuildingCard(choice: BuildingChoice, lots: LotArt, selected: Boolean
 // The building from above on its lot, with its entrance on a street.
 @Composable
 private fun Miniature(choice: BuildingChoice, lots: LotArt, selected: Boolean) {
+    // Painted once, then kept with the map's own full-size roofs.
     val roof = remember(choice.model) { lots.roof(choice.model.toInt(), FULL_ART)?.asImageBitmap() }
-    val grey = remember { ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.12f) }) }
     Box(Modifier.fillMaxWidth().height(if (choice.kind == 3u) 78.dp else 94.dp).background(Color(0xFFBAE08A))) {
         Column {
             if (roof != null) {
@@ -176,7 +178,7 @@ private fun Miniature(choice: BuildingChoice, lots: LotArt, selected: Boolean) {
                     roof, null,
                     Modifier.weight(1f).fillMaxWidth().padding(start = 8.dp, top = 12.dp, end = 8.dp),
                     alignment = Alignment.BottomCenter, contentScale = ContentScale.Fit,
-                    colorFilter = if (choice.available) null else grey)
+                    colorFilter = if (choice.available) null else GREY)
             } else {
                 Spacer(Modifier.weight(1f))
             }

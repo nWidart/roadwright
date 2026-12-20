@@ -28,9 +28,12 @@ fun BuildingSite.sourceLines(finger: Point, screen: (Point) -> Point): List<List
 // before it. Empty when no town is open.
 suspend fun Session.buildingChoices(): List<BuildingChoice> {
     var choices = emptyList<BuildingChoice>()
-    enqueue { choices = ask { it.buildingCatalogue() }.orEmpty() }.join()
+    enqueue { choices = catalogue() }.join()
     return choices
 }
+
+// The same, read in the queue.
+internal suspend fun Session.catalogue(): List<BuildingChoice> = ask { it.buildingCatalogue() }.orEmpty()
 
 // Copy the town with every building free of the deck, open the copy and
 // pick the first building, as the iOS catalogue does. The original keeps
@@ -42,7 +45,7 @@ fun Session.copyWithUnlimitedBuildings() {
     enqueue {
         // The copy failed to open. The session shows why.
         if (status === before) return@enqueue
-        val first = ask { it.buildingCatalogue() }?.firstOrNull() ?: return@enqueue
+        val first = catalogue().firstOrNull() ?: return@enqueue
         buildings(BuildingTool.Mode.Place(first.model))
     }
 }

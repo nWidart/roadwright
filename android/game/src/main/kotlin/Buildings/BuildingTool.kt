@@ -44,11 +44,11 @@ class BuildingTool(private val session: Session, mode: Mode) : Tool {
         session.cue(Cue.CHOOSE)
     }
 
-    private fun refresh() = session.enqueue { choices = session.ask { it.buildingCatalogue() }.orEmpty() }
+    private fun refresh() = session.enqueue { choices = session.catalogue() }
 
     override fun touch(stroke: Stroke, ended: Boolean) {
         // Clear the estimate with the finger, before the queued edit runs.
-        if (ended && site != null) site = null
+        if (ended) site = null
         val request = session.generation
         val current = mode
         session.enqueue {
@@ -62,12 +62,7 @@ class BuildingTool(private val session: Session, mode: Mode) : Tool {
                 current is Mode.Place -> current.model to null
                 current == Mode.Move && selected != null -> selected.plot.model to selected
                 else -> {
-                    if (!ended) return@enqueue
-                    val picked = session.ask { it.buildingTarget(x, y) }
-                    if (session.tool !== this || mode != current) return@enqueue
-                    selection = picked
-                    session.cue(if (picked == null) Cue.REFUSED else Cue.CHOOSE)
-                    session.notice = if (picked == null) "Tap a building" else null
+                    if (ended) select(x, y, current)
                     return@enqueue
                 }
             }
@@ -89,6 +84,15 @@ class BuildingTool(private val session: Session, mode: Mode) : Tool {
         }
     }
 
+    // Move and Remove first pick the building under the finger.
+    private suspend fun select(x: Float, y: Float, current: Mode) {
+        val picked = session.ask { it.buildingTarget(x, y) }
+        if (session.tool !== this || mode != current) return
+        selection = picked
+        session.cue(if (picked == null) Cue.REFUSED else Cue.CHOOSE)
+        session.notice = if (picked == null) "Tap a building" else null
+    }
+
     // Remove the selected building. It asks first: the bar shows the
     // building in red and says what removing it costs.
     fun removeSelected() {
@@ -103,7 +107,7 @@ class BuildingTool(private val session: Session, mode: Mode) : Tool {
 
     private suspend fun finish(cue: Cue) {
         session.cue(cue)
-        choices = session.ask { it.buildingCatalogue() }.orEmpty()
+        choices = session.catalogue()
         selection = null
         session.notice = null
     }
