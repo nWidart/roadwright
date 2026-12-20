@@ -50,6 +50,10 @@ class SceneView(context: Context, private val session: Session, private val part
             invalidate()
         }
 
+    // The map layer, which the lens draws over the map, in metres at
+    // this zoom.
+    var layer: ((Canvas, Float) -> Unit)? = null
+
     // The view clear of the system bars and the cutout. The lens also
     // keeps clear of the tool bar, by as much as the tool asks.
     var safeArea = Bounds(0.0, 0.0, 0.0, 0.0)
@@ -99,6 +103,7 @@ class SceneView(context: Context, private val session: Session, private val part
             translate(-anchor.x.toFloat(), -anchor.y.toFloat())
             art.draw(this, shapes, zoom, zoom * density)
             art.landBoundary(this, shapes, zoom)
+            layer?.invoke(this, zoom)
             signs.controls(shapes.paths.signs, this, zoom)
             // The clock stands still while a tool is open.
             status?.let {
