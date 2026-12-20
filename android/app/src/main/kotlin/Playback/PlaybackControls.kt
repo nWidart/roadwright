@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import com.playroadwright.game.Cue
 import com.playroadwright.game.Session
 import com.playroadwright.game.budgetLabel
 
@@ -72,6 +73,7 @@ fun PlaybackControls(session: Session, enabled: Boolean, modifier: Modifier = Mo
             val playing = session.playing
             Box(
                 Modifier.size(48.dp).clickable(enabled, role = Role.Button) {
+                    session.cue(Cue.PAUSE)
                     session.playing = !session.playing
                     if (!session.playing) session.save()
                 }.padding(start = 5.dp).semantics { contentDescription = if (playing) "Pause" else "Play" },
@@ -99,6 +101,7 @@ fun PlaybackControls(session: Session, enabled: Boolean, modifier: Modifier = Mo
             Box(
                 Modifier.size(48.dp)
                     .clickable(enabled, "Play at ${speed.next.rate}×", Role.Button) {
+                        session.cue(Cue.CHOOSE)
                         session.play(session.speed.next)
                     }
                     .padding(end = 5.dp)
