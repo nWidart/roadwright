@@ -237,14 +237,29 @@ class Progress(val session: Session, private val inspection: Inspection) : Sessi
         session.enqueue { session.change { it.setFreeBuild(on); true } }
     }
 
+    // A tile is being unlocked and saved. The map tiles stay open till then.
+    var unlocking by mutableStateOf(false)
+        private set
+
     // Spend a tile token on a tile next to the town. Land is permanent, so
     // road Undo and Redo stay where they are.
     fun unlockTile(x: Int, y: Int, survey: MapPaths) {
+        if (unlocking) return
+        unlocking = true
         session.enqueue {
-            // Ignore a second tap or a request from a town that has since closed.
-            if (session.map !== survey || session.drawing || session.loading) return@enqueue
-            session.change { it.unlockTile(x, y, survey.snapshot.revision) }
-            session.cue(Cue.UNLOCK)
+            var unlocked = false
+            try {
+                // Ignore a request from a town that has since closed.
+                if (session.map !== survey || session.drawing || session.loading) return@enqueue
+                session.change { it.unlockTile(x, y, survey.snapshot.revision) }
+                unlocked = true
+            } finally {
+                // After the save that `change` queued. iOS cues once saved.
+                session.enqueue {
+                    unlocking = false
+                    if (unlocked && session.saved) session.cue(Cue.UNLOCK)
+                }
+            }
         }
     }
 

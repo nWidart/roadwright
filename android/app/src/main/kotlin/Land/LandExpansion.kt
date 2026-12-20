@@ -42,9 +42,10 @@ fun showLand(progress: Progress, sheets: Sheets) = sheets.show { LandExpansion(p
 internal fun LandExpansion(progress: Progress, missions: Boolean, done: () -> Unit) {
     val session = progress.session
     val map = session.map ?: return
-    BackHandler(onBack = done)
+    // The progress keeps `unlocking`, so a turn of the phone keeps it too.
+    val unlocking = progress.unlocking
+    BackHandler { if (!unlocking) done() }
     var selection by remember { mutableStateOf<LandTile?>(null) }
-    var unlocking by remember { mutableStateOf(false) }
     var opened by remember { mutableStateOf<LandTile?>(null) }
     val scope = rememberCoroutineScope()
     val compact = windowHeight() < 480.dp
@@ -53,11 +54,9 @@ internal fun LandExpansion(progress: Progress, missions: Boolean, done: () -> Un
         if (tile != null) session.cue(Cue.CHOOSE)
     }
     val unlock = { tile: LandTile ->
-        unlocking = true
         progress.unlockTile(tile.x, tile.y, map)
         scope.launch {
             session.waitForInput()
-            unlocking = false
             selection = null
             val current = session.map
             if (session.error != null) {
