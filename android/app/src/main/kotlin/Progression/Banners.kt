@@ -144,15 +144,16 @@ private fun DailyBanner(progress: Progress, notice: DailyNotice, modifier: Modif
         }
     }
     val worst = notice.worst?.takeIf { notice.revision == session.map?.snapshot?.revision }
+    val heading = "Day ${day.day} · ${day.attendance}"
     ReportBanner(modifier, close = { progress.daily = null }, closeLabel = "Dismiss day results") {
         Column(
             Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
                 .clickable(onClickLabel = "Dismiss day results", role = Role.Button) { progress.daily = null }
                 // Read once when the report appears, as on iOS.
-                .semantics { paneTitle = "Day ${day.day} · ${day.attendance}. ${day.payment}" },
+                .semantics { paneTitle = "$heading. ${day.payment}" },
             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         ) {
-            BasicText("Day ${day.day} · ${day.attendance}", style = caption.copy(fontWeight = FontWeight.Bold))
+            BasicText(heading, style = caption.copy(fontWeight = FontWeight.Bold))
             BasicText(day.payment, style = caption)
             if (notice.extra.isNotEmpty()) BasicText(notice.extra, style = caption)
         }

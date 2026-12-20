@@ -31,8 +31,8 @@ val MapPaths.landSummary: String
 
 // A town that has grown is offered a second one, as on iOS, until the map
 // has two town pins.
-fun MapPaths.roomForSecondTown(status: Status): Boolean =
-    status.level >= 2u && status.people > 0u && townPins < 2
+fun Status.roomForSecondTown(pins: Int): Boolean = level >= 2u && people > 0u && pins < 2
 
-private val MapPaths.townPins: Int
+// How many towns the map pins. It reads the pins' JSON, so keep it per map.
+val MapPaths.townPinCount: Int
     get() = runCatching { Json.parseToJsonElement(snapshot.townPins).jsonArray.size }.getOrDefault(0)

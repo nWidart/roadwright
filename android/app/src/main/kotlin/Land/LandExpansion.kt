@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,10 +30,10 @@ import com.playroadwright.game.MapPaths
 import com.playroadwright.game.Progress
 import com.playroadwright.game.landSummary
 import com.playroadwright.game.roomForSecondTown
+import com.playroadwright.game.townPinCount
 import com.playroadwright.game.tileRadius
 import com.playroadwright.game.tileTokens
 import kotlinx.coroutines.launch
-import uniffi.roadwright_native.Status
 
 // Open the map tiles, from a reward that gave a tile token.
 fun showLand(progress: Progress, sheets: Sheets) = sheets.show { LandExpansion(progress, progress.missions, sheets::close) }
@@ -49,6 +50,9 @@ internal fun LandExpansion(progress: Progress, missions: Boolean, done: () -> Un
     BackHandler { if (!unlocking) done() }
     var selection by remember { mutableStateOf<LandTile?>(null) }
     var opened by remember { mutableStateOf<LandTile?>(null) }
+    // The status changes with every step. Ask only whether the answer did.
+    val pins = remember(map) { map.townPinCount }
+    val secondTown by remember(pins) { derivedStateOf { session.status?.roomForSecondTown(pins) == true } }
     val scope = rememberCoroutineScope()
     val compact = windowHeight() < 480.dp
     val choose = { tile: LandTile? ->
@@ -73,13 +77,13 @@ internal fun LandExpansion(progress: Progress, missions: Boolean, done: () -> Un
         if (compact) {
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 LandGrid(map, selection, !unlocking, choose, Modifier.width(260.dp))
-                Details(session.status, map, missions, selection, opened, unlocking, unlock, Modifier.weight(1f))
+                Details(map, missions, secondTown, selection, opened, unlocking, unlock, Modifier.weight(1f))
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 LandGrid(map, selection, !unlocking, choose, Modifier.widthIn(max = 480.dp).fillMaxWidth())
                 Details(
-                    session.status, map, missions, selection, opened, unlocking, unlock,
+                    map, missions, secondTown, selection, opened, unlocking, unlock,
                     Modifier.widthIn(max = 480.dp).fillMaxWidth())
             }
         }
@@ -88,9 +92,9 @@ internal fun LandExpansion(progress: Progress, missions: Boolean, done: () -> Un
 
 @Composable
 private fun Details(
-    status: Status?,
     map: MapPaths,
     missions: Boolean,
+    secondTown: Boolean,
     selection: LandTile?,
     opened: LandTile?,
     unlocking: Boolean,
@@ -109,7 +113,7 @@ private fun Details(
                 GlyphImage(ProgressGlyphs.DONE, size = 18.dp)
                 ReportHeader("Tile ${opened.name(radius)} unlocked")
             }
-            if (status != null && map.roomForSecondTown(status)) {
+            if (secondTown) {
                 BasicText(
                     "Room for a second town. Open Towns & districts to plan a road link and compare jobs and visits.",
                     style = reportBody)

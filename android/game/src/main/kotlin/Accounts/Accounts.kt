@@ -50,6 +50,9 @@ private fun grouping(): NumberFormat = format("whole") { NumberFormat.getInteger
 // What the bar at the top shows for the town's money.
 val Status.budgetLabel: String get() = if (freeBuild) "Free build" else dollars(budget, signed = false)
 
+// The budget as the iOS overview writes it, with a debt as $-1,234.
+fun overviewBudget(value: Int): String = "$" + wholeNumber(value.toLong())
+
 // The same report as the web game's finance window. Ported from the iOS
 // Accounts.
 @Serializable

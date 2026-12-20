@@ -26,6 +26,7 @@ import com.playroadwright.game.MapPaths
 import com.playroadwright.game.Progress
 import com.playroadwright.game.attendance
 import com.playroadwright.game.landSummary
+import com.playroadwright.game.overviewBudget
 import com.playroadwright.game.payment
 import com.playroadwright.game.percent
 import com.playroadwright.game.step
@@ -134,8 +135,7 @@ private fun Summary(progress: Progress, town: TownProgress, sheets: Sheets, back
         Divider()
         ReportRow("Population", wholeNumber(town.people.toLong()))
         ReportRow("Happiness", town.happiness?.let { percent(it, digits = 0) } ?: "No residents")
-        // A debt reads $-1,234, as on iOS.
-        ReportRow("Budget", if (town.freeBuild) "Free build" else "$" + wholeNumber(town.budget.toLong()))
+        ReportRow("Budget", if (town.freeBuild) "Free build" else overviewBudget(town.budget))
         // The switch follows the town as it plays, not only this reading.
         val free by remember(session) { derivedStateOf { session.status?.freeBuild } }
         ReportToggle("Free build for this town", free ?: town.freeBuild, progress::setFreeBuild)

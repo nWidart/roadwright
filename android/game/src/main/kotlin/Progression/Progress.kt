@@ -86,14 +86,10 @@ class Progress(val session: Session, private val inspection: Inspection) : Sessi
             reward = null
             daily = null
             commutes = CommuteFeedback.Waiting
-            readChoices()
+            later { choices = session.ask { it.buildingCatalogue() }.orEmpty() }
             return
         }
-        if (step == null) {
-            // An edit, Undo or Redo, or steps a watcher failed on. iOS reads
-            // the buildings again after each edit.
-            readChoices()
-        } else {
+        if (step != null) {
             if (step.levelUp) {
                 reward = step.reward
                 session.cue(Cue.UNLOCK)
@@ -101,12 +97,17 @@ class Progress(val session: Session, private val inspection: Inspection) : Sessi
             step.daily?.let { daily = it }
             step.choices?.let { choices = it }
         }
-        if (commutes.needsSample(previous.tick, status.tick)) {
-            later { commutes = commutes.receive(session.ask { it.commuteSample() }) }
+        // After an edit, Undo or Redo, or steps a watcher failed on, read the
+        // buildings again, as iOS does after each edit. Both reads share one
+        // turn of the queue.
+        val sample = commutes.needsSample(previous.tick, status.tick)
+        if (step == null || sample) {
+            later {
+                if (step == null) choices = session.ask { it.buildingCatalogue() }.orEmpty()
+                if (sample) commutes = commutes.receive(session.ask { it.commuteSample() })
+            }
         }
     }
-
-    private fun readChoices() = later { choices = session.ask { it.buildingCatalogue() }.orEmpty() }
 
     // Read Rust after the new status shows, in the queue, so that showing
     // it never waits for the read or fails on it. A town opened since
@@ -119,14 +120,15 @@ class Progress(val session: Session, private val inspection: Inspection) : Sessi
     // The town plays, with no tool open.
     private val playBar: Boolean get() = session.tool == null && !session.loading
 
-    // No card of the inspector or the letters shows over the map.
+    // The inspector's card is open, or opening.
     private val inspecting: Boolean get() = inspection.inspector.request != null
 
-    private val reading: Boolean get() = inspection.letters.reading != null
+    // The inspector's card or a letter covers the map.
+    private val covered: Boolean get() = inspecting || inspection.letters.reading != null
 
     // The level of the button at the top, or null while it hides.
     val visibleLevel: UInt?
-        get() = if (playBar && missions && !inspecting && !reading && reward == null) session.status?.level else null
+        get() = if (playBar && missions && !covered && reward == null) session.status?.level else null
 
     val visibleReward: LevelReward? get() = if (playBar) reward else null
 
@@ -135,7 +137,7 @@ class Progress(val session: Session, private val inspection: Inspection) : Sessi
     val visibleCommutes: CommuteSample?
         get() {
             val sample = (commutes as? CommuteFeedback.Showing)?.sample ?: return null
-            return if (playBar && reward == null && daily == null && !inspecting && !reading) sample else null
+            return if (playBar && reward == null && daily == null && !covered) sample else null
         }
 
     // Time the day report was on screen while the town played. A cancelled
@@ -150,7 +152,7 @@ class Progress(val session: Session, private val inspection: Inspection) : Sessi
     fun locateWorst(notice: DailyNotice) {
         val worst = notice.worst ?: return
         if (visibleDay?.id != notice.id || notice.revision != session.map?.snapshot?.revision) return
-        inspection.focus(Point(worst.x.toDouble(), worst.y.toDouble()))
+        focus(worst.x, worst.y)
         daily = null
     }
 
@@ -161,16 +163,18 @@ class Progress(val session: Session, private val inspection: Inspection) : Sessi
         when (step) {
             NextStep.Road -> session.street()
             is NextStep.Inspect -> {
-                inspection.focus(Point(step.x.toDouble(), step.y.toDouble()))
+                focus(step.x, step.y)
                 inspection.inspect(InspectionRequest.Map(step.x, step.y, 1f))
             }
             is NextStep.Resident -> inspection.inspect(InspectionRequest.Entity(step.id))
-            is NextStep.Locate -> inspection.focus(Point(step.x.toDouble(), step.y.toDouble()))
+            is NextStep.Locate -> focus(step.x, step.y)
             NextStep.Run, NextStep.Wait -> session.play(session.speed)
             else -> {}
         }
         return true
     }
+
+    private fun focus(x: Float, y: Float) = inspection.focus(Point(x.toDouble(), y.toDouble()))
 
     // Read the goals again, since playback can finish a trip or change
     // the worst junction while the sheet is open, and take the step of
@@ -186,7 +190,8 @@ class Progress(val session: Session, private val inspection: Inspection) : Sessi
                 inspection.inspector = inspection.inspector.copy(expanded = true, people = goal.showPeople)
             is NextStep.Resident -> {
                 val request = inspection.inspector.request
-                session.waitForInput()
+                // Wait for the card the step asked for, not for later steps.
+                session.enqueue {}.join()
                 val status = session.status
                 if (inspection.inspector.request != request || status == null) return false
                 inspection.focus(inspection.inspector.detail?.position(status, 1f) ?: return false)
@@ -267,8 +272,8 @@ class Progress(val session: Session, private val inspection: Inspection) : Sessi
         // The steps Android can take so far. The others wait for the tools
         // they open: placing a building and the map layers.
         fun guides(step: NextStep): Boolean = when (step) {
-            NextStep.Road, NextStep.Run, NextStep.Wait -> true
-            is NextStep.Inspect, is NextStep.Resident, is NextStep.Locate -> true
+            NextStep.Road, NextStep.Run, NextStep.Wait, is NextStep.Inspect, is NextStep.Resident, is NextStep.Locate ->
+                true
             else -> false
         }
     }

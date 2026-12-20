@@ -118,8 +118,8 @@ private fun Terrain(map: MapPaths, modifier: Modifier) {
             val scale = size.width / (info[3] * (2 * info[4] + 1))
             // Strokes change only with the size of the box.
             val terrain = current.terrain.map { (piece, path) ->
-                val style = if (piece.kind == 2) Stroke(maxOf(piece.width, 2 / scale), join = StrokeJoin.Round) else null
-                Triple(path, TERRAIN[piece.kind] ?: WATER, style ?: Fill)
+                val style = if (piece.kind == 2) Stroke(maxOf(piece.width, 2 / scale), join = StrokeJoin.Round) else Fill
+                Triple(path, TERRAIN[piece.kind] ?: WATER, style)
             }
             val roads = current.roads.map { (road, path) ->
                 path to Stroke(maxOf(road.width, 1.5f / scale), cap = StrokeCap.Round, join = StrokeJoin.Round)
