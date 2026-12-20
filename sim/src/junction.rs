@@ -121,7 +121,8 @@ const CROSSOVER_PAIR: f32 = 400.0;
 /// The crossover that the traffic on `road`, a one-way road into the
 /// crossover at `node`, has just come over, if any: one no more than
 /// `CROSSOVER_PAIR` back along the road, through the forks where slip roads
-/// leave or join it. Worked out when asked, by following the road back.
+/// leave or join it. Never `node` itself, where the road loops back to it.
+/// Worked out when asked, by following the road back.
 pub fn over_another_crossover(graph: &Graph, node: NodeId, road: SegmentId) -> Option<NodeId> {
     let (mut here, mut road, mut back) = (node, road, 0.0);
     loop {
@@ -132,7 +133,8 @@ pub fn over_another_crossover(graph: &Graph, node: NodeId, road: SegmentId) -> O
         } else {
             segment.to
         };
-        if back > CROSSOVER_PAIR {
+        // Round a loop back to `node` itself: no pair.
+        if back > CROSSOVER_PAIR || here == node {
             return None;
         }
         if is_crossover(graph, here) {
@@ -494,6 +496,27 @@ mod tests {
                 assert!(ahead_crosses(&graph, a.0[0], b.0[0]), "{degrees} degrees");
             }
         }
+    }
+
+    #[test]
+    fn a_crossover_is_not_paired_with_itself() {
+        // A figure of eight: the road out of one side of a crossover loops
+        // round and comes back in as the other, well within reach.
+        let (mut graph, node, [a, b]) = crossover(40.0, Lanes::one_way(1));
+        let ends = [graph.edge(a.1[0]).to, graph.edge(b.0[0]).from];
+        let [from, to] = ends.map(|end| graph.node(end).pos);
+        let headings = [a.1[0], b.0[0]].map(|lane| graph.edge(lane).path.end_direction());
+        let far = graph.add_node(150.0, 0.0);
+        let south = Vec2::new(0.0, 1.0);
+        let (far_pos, speed) = (graph.node(far).pos, 10.0);
+        let out = Bezier::between(from, headings[0], far_pos, south);
+        let back = Bezier::between(far_pos, south, to, headings[1]);
+        graph.add_segment(ends[0], far, out, speed, false);
+        graph.add_segment(far, ends[1], back, speed, false);
+        assert!(is_crossover(&graph, node));
+        let road_in = graph.edge(b.0[0]).segment;
+        assert!(graph.carries_on(ends[1], road_in).is_some());
+        assert_eq!(over_another_crossover(&graph, node, road_in), None);
     }
 
     #[test]
