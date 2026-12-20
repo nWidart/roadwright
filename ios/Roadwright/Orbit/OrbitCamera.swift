@@ -36,6 +36,13 @@ struct OrbitCamera: Equatable {
                        y: camera.y - u * sin(angle) + v * cos(angle))
     }
 
+    func magnified(at finger: CGPoint, center: CGPoint) -> Self {
+        let anchor = world(finger, center: center)
+        var lens = self
+        lens.camera = Camera(x: anchor.x, y: anchor.y, zoom: camera.zoom * 1.8)
+        return lens
+    }
+
     private mutating func place(_ anchor: CGPoint, at point: CGPoint, center: CGPoint) {
         let ground = world(point, center: center)
         camera.x += anchor.x - ground.x
@@ -77,13 +84,15 @@ struct OrbitGesture {
     private let start: CGPoint
     private let firstY: CGFloat
     private let secondY: CGFloat?
+    private let allowsTilt: Bool
     private var mode = Mode.waiting
     private var previous: CGVector?
     private var rotation = 0.0
     private var scale = 1.0
 
-    init(first: CGPoint, second: CGPoint?, camera: OrbitCamera) {
+    init(first: CGPoint, second: CGPoint?, camera: OrbitCamera, allowsTilt: Bool = true) {
         self.camera = camera
+        self.allowsTilt = allowsTilt
         firstY = first.y
         secondY = second?.y
         if let second {
@@ -129,7 +138,7 @@ struct OrbitGesture {
             guard pinchOrTurn || hypot(dx, dy) >= 10 else { return camera }
             let together = (first.y - firstY) * (second.y - secondY) > 0
             let vertical = abs(dy) >= 10 && abs(dy) >= 2 * abs(dx)
-            mode = together && vertical && !pinchOrTurn ? .tilt : .move
+            mode = allowsTilt && together && vertical && !pinchOrTurn ? .tilt : .move
         }
         if mode == .tilt {
             view.transform(from: start, to: start, center: center, scale: 1, rotation: 0, tilt: dy * 0.005)

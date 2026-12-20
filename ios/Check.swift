@@ -16,6 +16,7 @@ struct Check {
         try await checkCloud(root: root.appendingPathComponent("Cloud"), input: input)
         try await checkSync(root: root.appendingPathComponent("Sync"), input: input)
         try await checkCameraSaves(root: root.appendingPathComponent("Camera"), input: input)
+        try await checkOrbitEditing(input: input, directory: root.appendingPathComponent("Orbit"))
         let store = TownStore(directory: root)
         let town = try store.add(input)
         checkOrbit(try Town(id: UUID(), data: input).game)

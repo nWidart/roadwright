@@ -1,8 +1,7 @@
 #if ORBIT_EXPLORATION && canImport(UIKit)
 import SwiftUI
 
-// Only the internal exploration build offers this view. The editor, layers
-// and inspector continue to use their normal top-down surface.
+// The same Metal view stays mounted while a player opens and closes Roads.
 struct OrbitScreen: View {
     @ObservedObject var session: Session
     @ObservedObject var cloud: CloudSaves
@@ -36,6 +35,7 @@ private struct OrbitMapScreen: View {
     @ObservedObject var session: Session
     @StateObject private var controls: OrbitControls
     @State private var panel = false
+    @Environment(\.verticalSizeClass) private var height
     @Environment(\.scenePhase) private var phase
 
     init(session: Session, owner: UUID?) {
@@ -45,7 +45,8 @@ private struct OrbitMapScreen: View {
 
     private var available: Bool {
         !controls.failed && !session.loading && session.map?.snapshot.orbit != nil &&
-            (session.bar == .play || session.bar == .menu) && !session.planningAreas && session.overlay == nil &&
+            (session.bar == .play || session.bar == .menu || session.orbitTool != nil) &&
+            !session.planningAreas && session.overlay == nil &&
             session.inspector.detail == nil && session.letters.reading == nil
     }
 
@@ -56,7 +57,8 @@ private struct OrbitMapScreen: View {
             } else {
                 TownSurface(session: session).ignoresSafeArea()
             }
-            if available && session.bar == .play {
+            if available && session.bar != .menu {
+                let besideHeights = session.showsRoadHeights && height == .compact
                 VStack(spacing: 4) {
                     Button(controls.choice.enabled ? "2D" : "3D") {
                         controls.view?.finishNavigation(keepFit: false)
@@ -67,6 +69,7 @@ private struct OrbitMapScreen: View {
                     .accessibilityLabel(controls.choice.enabled ? "Switch to 2D" : "Switch to 3D")
                     if controls.choice.enabled {
                         Button {
+                            controls.view?.finishNavigation()
                             panel = true
                         } label: {
                             Image(systemName: "location.north.fill")
@@ -83,7 +86,8 @@ private struct OrbitMapScreen: View {
                     }
                 }
                 .buttonStyle(OrbitButton())
-                .padding(.trailing, 10).padding(.top, 66)
+                .padding(.horizontal, 10).padding(.top, 66)
+                .frame(maxWidth: .infinity, alignment: besideHeights ? .leading : .trailing)
             }
         }
         .onChange(of: phase) { _, next in
@@ -121,7 +125,9 @@ private struct OrbitMapScreen: View {
                 controls.view?.fit()
                 panel = false
             }
-            Text("Pinch to zoom. Twist to turn. Slide two fingers up or down to tilt. Use 2D to inspect.")
+            Text(session.drawing
+                 ? "Draw with one finger. Pan, pinch or twist with two. Use the slider to tilt."
+                 : "Pinch to zoom. Twist to turn. Slide two fingers up or down to tilt. Use 2D to inspect.")
                 .font(.caption).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         }
         .buttonStyle(OrbitButton()).padding(12).frame(width: 272)

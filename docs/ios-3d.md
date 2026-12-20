@@ -199,6 +199,12 @@ recovery if Metal cannot start. Only the active renderer draws.
 Write the failing test for each rule first. Keep unfinished 3D behind a
 development flag. Each step should leave the existing 2D game playable.
 
+**Playtest update.** Switching to the overhead map for each new street
+interrupted building. The [internal build](../ios/README.md#try-the-3d-camera-and-road-tools)
+now keeps the camera in place for new road construction, ahead of Inspect
+and Follow. Editing existing roads and the other tools in step 3 still
+need work. Device measurements and the release checks below remain open.
+
 1. **Explore a real town.** Port the projection with web reference cases.
    Test round trips at all three levels, zoom limits, 359° through north
    and repeated turns in both directions. Require under 1 pt anchor drift

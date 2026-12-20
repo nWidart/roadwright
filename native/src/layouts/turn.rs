@@ -19,6 +19,8 @@ pub(super) fn preview(
             width,
             one_way,
             raised: false,
+            from_level: 0.,
+            to_level: 0.,
         })
         .collect();
     Some(LayoutPreview {

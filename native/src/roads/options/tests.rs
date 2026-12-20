@@ -165,7 +165,14 @@ fn reverse_traffic_and_optional_slip_lanes_match_the_plan() {
         )
         .unwrap()
     };
-    assert!(!slip(true).slips.is_empty());
+    let flat = slip(true);
+    assert!(!flat.slips.is_empty());
+    assert!(flat.slip_lane_ends.is_empty() && flat.heights.is_empty());
+    game.enable_orbit();
+    let raised = slip(true);
+    assert_eq!(raised.slip_lane_ends, [0]);
+    assert_eq!(raised.slips, flat.slips);
+    assert_eq!(raised.heights.len() * 2, raised.line.len());
     let simple = slip(false);
     assert!(
         simple.slips.is_empty() && simple.note.contains("no lane"),
@@ -206,6 +213,8 @@ fn reverse_traffic_and_optional_slip_lanes_match_the_plan() {
         )
         .unwrap();
     assert!(reverse.line.starts_with(&[500., 650.]));
+    assert_eq!(reverse.heights.first(), Some(&1.));
+    assert_eq!(reverse.heights.last(), Some(&0.));
     assert_eq!((reverse.from_level, reverse.to_level), (0, 1));
     assert!(game.build_street(reverse.id), "{}", reverse.note);
     assert!(game.map().levels.ends_with(&[1, 0]));

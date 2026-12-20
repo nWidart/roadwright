@@ -39,6 +39,23 @@ fn confirm(game: &Game, draft: LayoutPreview, web: Sim) {
 }
 
 #[test]
+fn interchange_roads_keep_both_end_levels_in_traffic_order() {
+    let game = street(false);
+    for index in 3..=6 {
+        let draft = game.preview_layout(index, -500., 0., 6., 0.7).unwrap();
+        let mut web = Sim::new();
+        web.interchange_preview(-500., 0., 6., (index - 3) as usize, 0.7);
+        let levels: Vec<_> = draft
+            .roads
+            .iter()
+            .map(|road| [road.from_level, road.to_level])
+            .collect();
+        assert!(levels.contains(&[0., 1.]) && levels.contains(&[1., 0.]));
+        assert_eq!(levels.as_flattened(), web.preview_heights());
+    }
+}
+
+#[test]
 fn parallel_uses_the_selected_road_and_the_side_of_the_touch() {
     for (side, spacing) in [(-1., 40.), (1., 60.), (1., 80.), (-1., 120.)] {
         let game = street(false);
@@ -47,6 +64,7 @@ fn parallel_uses_the_selected_road_and_the_side_of_the_touch() {
         let draft = game.preview_parallel(130., side, spacing).unwrap();
         assert_eq!(game.save(), before);
         let road = &draft.roads[0];
+        assert_eq!([road.from_level, road.to_level], [0., 0.]);
         assert!(road.one_way && road.width == crate::road_catalogue()[5].width);
         let (start, end) = if side < 0. { (300., 0.) } else { (0., 300.) };
         assert_eq!(&road.points[..2], &[start, side * spacing]);
@@ -75,6 +93,12 @@ fn turn_lanes_snap_to_a_road_or_existing_junction_and_keep_the_t_side() {
         let draft = game.preview_layout(index, x, side, 6., 1.).unwrap();
         assert_eq!(game.save(), before);
         assert!(draft.allowed, "{}", draft.note);
+        assert!(
+            draft
+                .roads
+                .iter()
+                .all(|r| [r.from_level, r.to_level] == [0., 0.])
+        );
         assert_eq!(
             draft.lanes.len(),
             if junction || index == 7 { 4 } else { 2 }

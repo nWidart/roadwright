@@ -418,7 +418,7 @@ final class Session: ObservableObject {
     private var cameraAtSave: Camera?
     private(set) var cameraSave: Task<Void, Never>?
     private var generation = 0
-    private var gesture = 0
+    private(set) var gesture = 0
 
     init(
         store: TownStore = TownStore(
@@ -1527,6 +1527,13 @@ extension Session {
             ramp = RampTool(site: ended || !picking ? site : nil, problem: problem, canBuild: ended && problem == nil)
             if ended { cue(problem == nil ? .choose : .refused) }
         }
+    }
+
+    func restoreRamp(_ site: RampSite, end: CGPoint?, zoom: CGFloat) {
+        guard bar == .street, roadMode.ramp else { return }
+        ramp = RampTool(site: site)
+        let point = end ?? site.suggestion(entering: roadMode == .entrance)
+        aimRamp(Stroke(point, zoom: zoom), ended: true)
     }
 
     func buildRamp() {
