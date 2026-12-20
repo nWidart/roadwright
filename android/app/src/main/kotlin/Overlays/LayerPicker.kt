@@ -23,9 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -158,8 +156,14 @@ fun MapLayerKey(layers: MapLayers, inspection: Inspection, covers: Covers) {
 // a filter for one band with Find next, All and ×, and a fold.
 @Composable
 private fun LayerKey(layers: MapLayers, inspection: Inspection, overlay: TrafficOverlay, modifier: Modifier) {
-    var collapsed by rememberSaveable(overlay.layer) { mutableStateOf(false) }
     val layer = overlay.layer
+    // The fold lives with the layers, so it stays as it was while the key
+    // is off the screen: while a tool draws, or the menu fills a short
+    // window.
+    val collapsed = layers.foldedKey == layer
+    fun fold(folded: Boolean) {
+        layers.foldedKey = if (folded) layer else null
+    }
     val bands = layer.scale.bands
     val density = LocalDensity.current
     // Where the key starts on the screen. Find next fits a match into
@@ -179,7 +183,7 @@ private fun LayerKey(layers: MapLayers, inspection: Inspection, overlay: Traffic
             Row(
                 Modifier.weight(1f).defaultMinSize(minHeight = 44.dp)
                     .clickable(onClickLabel = if (collapsed) "Show legend" else "Hide legend", role = Role.Button) {
-                        collapsed = !collapsed
+                        fold(!collapsed)
                     }
                     .padding(start = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -199,7 +203,7 @@ private fun LayerKey(layers: MapLayers, inspection: Inspection, overlay: Traffic
                     Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
                         .semantics { contentDescription = "Show all groups" }
                         .clickable(role = Role.Button) {
-                            collapsed = false
+                            fold(false)
                             layers.filterLayer(null)
                         }
                         .padding(vertical = 14.dp),
@@ -209,7 +213,7 @@ private fun LayerKey(layers: MapLayers, inspection: Inspection, overlay: Traffic
                     Modifier.defaultMinSize(minHeight = 44.dp).padding(vertical = 6.dp)
                         .background(if (found) sun else Color.Transparent, CircleShape)
                         .clickable(found, role = Role.Button) {
-                            collapsed = true
+                            fold(true)
                             inspection.dismiss()
                             layers.findNext(wide.toDouble(), maxOf(60.0, tall - top - 132.0))
                         }
