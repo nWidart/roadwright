@@ -711,14 +711,6 @@ screens live in [Progression](app/src/main/kotlin/Progression),
 The checks are ports of the iOS ones: `ProgressionCheck`, `DailyCheck` and
 `AccountsCheck`.
 
-Left for other tracks, as the iOS rules have them:
-
-- The commute banner also hides under a map layer. The Access and
-  Logistics steps, Show congestion and the queue's Lane delay open map
-  layers.
-- The queue's Lane delay should open a map layer.
-- The overview links to the statistics.
-
 ## Towns and districts
 
 Open **Menu → Towns & districts** to plan the borders of towns and
@@ -817,11 +809,13 @@ next match and folds the key. On the bus map it follows one commute at a
 time, from the busiest group of homes and jobs. Tap the title to fold or
 unfold the key, **All** to clear the filter and **×** to turn the layer off.
 The key hides while you draw a road. The layer stays on when you open
-another town. The Access and Logistics goal steps and **Show congestion** in
-the town overview open their layers, and the commute banner hides while a
-layer shows.
+another town. The Access and Logistics goal steps, **Show congestion** and the
+queue's **Lane delay** in the town overview open their layers and close the
+menu, and the commute banner hides while a layer shows. Lane delay centres
+the queue and shows the traffic flow.
 
 **Town statistics** opens from the layers sheet and from the town overview.
+Its **View on map** buttons show a layer and close the sheets and the menu.
 Six charts show trip time, queues, budget, happiness, people and vehicles
 over 6, 12 or 24 game hours, with a point every 30 game minutes. Tap or drag
 on a chart, or slide the time control, to read all six at one time. Back or
