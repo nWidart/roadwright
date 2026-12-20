@@ -234,8 +234,8 @@ class ParallelPartner(private val tool: ParallelTool) : ToolPartner {
     }
 }
 
-// The app's half of the traffic brush: the swept strip, the rings of the
-// vehicles it picked, then Clear.
+// The app's half of the traffic brush: the one-way arrows when zoomed
+// out, the swept strip, the rings of the vehicles it picked, then Clear.
 class TrafficPartner(private val tool: TrafficTool) : ToolPartner {
     private val drawing = RoadEditDrawing()
     private var brush = TrafficBrush()
@@ -248,6 +248,7 @@ class TrafficPartner(private val tool: TrafficTool) : ToolPartner {
     }
 
     override fun draw(canvas: Canvas, shapes: MapShapes, zoom: Float) {
+        drawing.targets(canvas, shapes, tool.mode, zoom)
         val brush = brush
         if (brush.path.isEmpty()) return
         val tipX = brush.path[brush.path.size - 2]

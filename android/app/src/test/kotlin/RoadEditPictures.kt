@@ -1,5 +1,9 @@
 package com.playroadwright
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
 import com.playroadwright.game.Camera
 import com.playroadwright.game.ClassicMap
 import com.playroadwright.game.Inspection
@@ -8,9 +12,11 @@ import com.playroadwright.game.RoadEditMode
 import com.playroadwright.game.StartMap
 import com.playroadwright.game.Stroke
 import com.playroadwright.game.StreetTool
+import com.playroadwright.game.TrafficTool
 import com.playroadwright.game.Town
 import com.playroadwright.game.TownStore
 import com.playroadwright.game.editRoads
+import com.playroadwright.game.oneWay
 import com.playroadwright.game.street
 import java.io.File
 import java.nio.file.Files
@@ -20,6 +26,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
 import uniffi.roadwright_native.InspectionRequest
+import uniffi.roadwright_native.RoadChoice
 import uniffi.roadwright_native.StreetShape
 
 // The road edits: the catalogue's modes and Tools tab, each tool on the
@@ -172,6 +179,28 @@ class RoadEditPictures : Pictures() {
         tap(car)
     }
 
+    // Zoomed out, the traffic brush still shows which way a one-way
+    // road runs, as every road edit does, before the first stroke.
+    @Test fun trafficZoomedOut() = picture("traffic-zoomed-out") {
+        street(StreetTool.roads.first { it.oneWay })
+        val camera = Camera(600.0, 680.0, 0.5)
+        session.camera = camera
+        session.editRoads(RoadEditMode.CLEAR_TRAFFIC)
+        settle()
+        val partner = TrafficPartner(session.tool as TrafficTool)
+        partner.read()
+        val canvas = object : Canvas(Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888)) {
+            var lines = 0
+            override fun drawPath(path: Path, paint: Paint) {
+                lines++
+                super.drawPath(path, paint)
+            }
+        }
+        canvas.look(camera, 400f, 400f)
+        partner.draw(canvas, MapShapes(session.map!!), camera.zoom.toFloat())
+        assertTrue("No one-way arrows", canvas.lines > 0)
+    }
+
     // The card of a street offers its edits above its properties.
     @Test fun inspectRoadActions() = picture("inspect-road-actions") {
         inspectStreet()
@@ -212,10 +241,10 @@ private fun Picture.openRoads() {
 
 // A street on the empty tiles east of the river, as the Swift checks
 // build it, seen from close by.
-private fun Picture.street() {
+private fun Picture.street(choice: RoadChoice = StreetTool.roads[0]) {
     allTools()
     session.camera = Camera(600.0, 680.0, 2.0)
-    session.street()
+    session.street(choice)
     tap(Point(470.0, 680.0))
     tap(Point(750.0, 680.0))
     session.stopDrawing()
