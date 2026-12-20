@@ -119,8 +119,8 @@ class MapView(
         // A screen reader reads the map as one place, named in `refresh`.
         // These actions zoom and fit it without a pinch, as the iOS 3D
         // camera's buttons do. They do nothing while no town shows.
-        ViewCompat.addAccessibilityAction(this, "Zoom in") { _, _ -> zoom(1 / 0.7) }
-        ViewCompat.addAccessibilityAction(this, "Zoom out") { _, _ -> zoom(0.7) }
+        ViewCompat.addAccessibilityAction(this, "Zoom in") { _, _ -> zoom(1 / ZOOM_STEP) }
+        ViewCompat.addAccessibilityAction(this, "Zoom out") { _, _ -> zoom(ZOOM_STEP) }
         ViewCompat.addAccessibilityAction(this, "Fit town") { _, _ -> showsTown.also { if (it) session.fitTown() } }
     }
 
@@ -417,8 +417,11 @@ class MapView(
         stroke = null
     }
 
-    private companion object {
+    internal companion object {
         // How long a finger holds still before it aims instead of drawing.
-        const val HOLD_MS = 185L
+        private const val HOLD_MS = 185L
+
+        // How far one Zoom out goes, as on iOS. Zoom in undoes it.
+        const val ZOOM_STEP = 0.7
     }
 }
