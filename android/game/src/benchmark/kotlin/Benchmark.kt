@@ -257,8 +257,9 @@ class Benchmark(
         }
         // Sample at a different frequency from ticks and refreshes. Include
         // delays on the session's thread and the wait for the queue. Kotlin
-        // has no queued cancel yet, so this waits for whatever is queued,
-        // but not for an autosave writing its file, as a tap does not.
+        // has no queued cancel yet, so this waits for whatever is queued.
+        // It cancels a touch, which does not wait for an autosave writing
+        // its file, so neither does this.
         val inputs = scope.launch {
             while (session.playing) {
                 val due = Playback.now() + 137.milliseconds

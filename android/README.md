@@ -125,9 +125,14 @@ at 2×.
 
 A playing town also saves itself every 100 steps. That step only reads
 the save from Rust. Another thread turns it into the town file and
-writes it, so the town never waits for the disk. Saves still reach the
-disk in the order they were made, the save button shows its tick only
-once the file is written, and leaving the app waits for that write.
+writes it while the next steps run. Saves still reach the disk in the
+order they were made, so anything else that reads or writes town files
+waits for a write still under way: a save after an edit, Undo or Redo,
+a saved view, a rename, a copy, a town switch, a cloud upload, and the
+next autosave when the last write is slow. So does a panel that waits
+for the town to catch up, such as Road options. The save button shows
+its tick only once the file is written, and leaving the app waits for
+that write.
 
 The local release build is shrunk and signed with the debug key, so it
 runs on an emulator. See [Android releases](../docs/android-release.md)
@@ -186,7 +191,9 @@ Where the Android port differs from iOS:
   Only a phone paints.
 - **Input.** Kotlin has no queued cancel yet. The second timing waits for
   whatever the queue holds instead, which is the step being worked on.
-  It does not wait for an autosave writing its file, as a tap does not.
+  It cancels a touch, which does not wait for an autosave writing its
+  file. A panel that waits for the whole queue, such as Road options,
+  does wait for that write.
 - **Autosaves.** "Batch with autosave" times the steps that end in an
   autosave and reading the save from Rust. The file is written on another
   thread while the next steps run, so its time is not in the batch. Each
