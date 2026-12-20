@@ -144,6 +144,29 @@ class LargeFontPictures : Pictures() {
 
     @Test fun roadsStreets() = picture("roads-streets-largest-font") { click("Roads") }
 
+    // The largest display size too leaves a phone about 316 points wide,
+    // and its system font is wider than Roboto, so 300 stands in. Every
+    // tab name still fits, shrunk.
+    @Test
+    @Config(qualifiers = "w300dp-h703dp-port-xxhdpi")
+    fun roadsLargestDisplay() = picture("roads-largest-display-largest-font") {
+        click("Roads")
+        for (tab in listOf("Streets", "One-way", "Highways", "Tools", "Layouts")) assertWhole(tab)
+        for (mode in listOf("Draw", "Upgrade", "Reshape", "Grid", "Parallel")) assertWhole(mode)
+    }
+
+    // The highway links wrap their words on the same narrow phone.
+    @Test
+    @Config(qualifiers = "w300dp-h703dp-port-xxhdpi")
+    fun roadsHighwaysLargestDisplay() = picture("roads-highways-largest-display-largest-font") {
+        allTools()
+        click("Roads")
+        click("Highways")
+        for (link in listOf("Add exit", "Leave highway", "Add entrance", "Join highway", "Interchanges", "Place a layout")) {
+            assertWhole(link)
+        }
+    }
+
     @Test fun roadsOneWay() = picture("roads-one-way-largest-font") {
         allTools()
         click("Roads")
@@ -569,8 +592,9 @@ class LargeFontPictures : Pictures() {
     }
 
     // What shows `text` lays it all out: no line past its limit, none
-    // ending in dots and none cut at the bottom. Compose's own
-    // hasVisualOverflow also counts a short line in a wide box.
+    // ending in dots, none cut at the bottom and no word split across two
+    // lines. Compose's own hasVisualOverflow also counts a short line in
+    // a wide box.
     private fun Picture.assertWhole(text: String) {
         val layouts = mutableListOf<TextLayoutResult>()
         find(text).second.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
@@ -578,6 +602,11 @@ class LargeFontPictures : Pictures() {
         val cut = layout.multiParagraph.didExceedMaxLines || layout.didOverflowHeight ||
             (0 until layout.lineCount).any(layout::isLineEllipsized)
         assertFalse("\"$text\" is cut off", cut)
+        for (line in 0 until layout.lineCount - 1) {
+            val end = layout.getLineEnd(line)
+            val split = text[end - 1].isLetterOrDigit() && text[end].isLetterOrDigit()
+            assertFalse("\"$text\" splits a word across lines", split)
+        }
     }
     private val Picture.bus: BusTool get() = session.tool as BusTool
     private val Picture.planner: AreaPlanner get() = session.tool as AreaPlanner
