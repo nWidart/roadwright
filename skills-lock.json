@@ -1,0 +1,96 @@
+{
+  "skills": {
+    "compose-ui-testing-patterns": {
+      "commit": "63bde7b55e7b7ea72bdb34b3c5be22264b026506",
+      "computedHash": "f7841e1c98e3499ed6a33ef99dbc416c9b5a7f71222ecfd800a0cae9b9a494bf",
+      "skillPath": "skills/compose-ui-testing-patterns/SKILL.md",
+      "source": "chrisbanes/skills",
+      "sourceType": "github"
+    },
+    "gplay-cli-usage": {
+      "commit": "10301b24639e4f768d009b2edda9315cb2149712",
+      "computedHash": "8de128258209ebd364fecd6fe765c75f3ca1144936cdbce8cdbf8e73e1ab7fa3",
+      "skillPath": "skills/gplay-cli-usage/SKILL.md",
+      "source": "tamtom/gplay-cli-skills",
+      "sourceType": "github"
+    },
+    "gplay-gradle-build": {
+      "commit": "10301b24639e4f768d009b2edda9315cb2149712",
+      "computedHash": "d2ac05dbcd9ba054ac2331576f77b1f1148522c6a2c3ec0f943e5c061354ffee",
+      "skillPath": "skills/gplay-gradle-build/SKILL.md",
+      "source": "tamtom/gplay-cli-skills",
+      "sourceType": "github"
+    },
+    "gplay-metadata-sync": {
+      "commit": "10301b24639e4f768d009b2edda9315cb2149712",
+      "computedHash": "0857e7483eca8482b05be910e56e713db51b5d1c567b883d3bcde6ea768e3c55",
+      "skillPath": "skills/gplay-metadata-sync/SKILL.md",
+      "source": "tamtom/gplay-cli-skills",
+      "sourceType": "github"
+    },
+    "gplay-migrate-fastlane": {
+      "commit": "10301b24639e4f768d009b2edda9315cb2149712",
+      "computedHash": "39ff0e0cf646f84828cb76964401c9ae0ee05f66b629138b6f6ecb25a5fbe5a5",
+      "skillPath": "skills/gplay-migrate-fastlane/SKILL.md",
+      "source": "tamtom/gplay-cli-skills",
+      "sourceType": "github"
+    },
+    "gplay-ppp-pricing": {
+      "commit": "10301b24639e4f768d009b2edda9315cb2149712",
+      "computedHash": "5f5a5195f394fbd01fed0b8dbeabae14bb5af0cbc2386508b4cab293b64e00fd",
+      "skillPath": "skills/gplay-ppp-pricing/SKILL.md",
+      "source": "tamtom/gplay-cli-skills",
+      "sourceType": "github"
+    },
+    "gplay-preflight": {
+      "commit": "10301b24639e4f768d009b2edda9315cb2149712",
+      "computedHash": "4717cc2468a6897e45489c487272f97841fd20a5f4ffce4465361bffb11488f7",
+      "skillPath": "skills/gplay-preflight/SKILL.md",
+      "source": "tamtom/gplay-cli-skills",
+      "sourceType": "github"
+    },
+    "gplay-release-flow": {
+      "commit": "10301b24639e4f768d009b2edda9315cb2149712",
+      "computedHash": "4cb4dd60e0570d895a02b80180db7a2cda2dd2f16f59bd7408e8d6edad08b4d0",
+      "skillPath": "skills/gplay-release-flow/SKILL.md",
+      "source": "tamtom/gplay-cli-skills",
+      "sourceType": "github"
+    },
+    "gplay-reports-download": {
+      "commit": "10301b24639e4f768d009b2edda9315cb2149712",
+      "computedHash": "116e65b778b94dc487d98fa27ccac69edf95ed3fe8d202e0fd9205c098e8e368",
+      "skillPath": "skills/gplay-reports-download/SKILL.md",
+      "source": "tamtom/gplay-cli-skills",
+      "sourceType": "github"
+    },
+    "gplay-rollout-management": {
+      "commit": "10301b24639e4f768d009b2edda9315cb2149712",
+      "computedHash": "2cb77882da92a879f69cf4966612173095b9f3571c997052ab7c6a85adbc5ac1",
+      "skillPath": "skills/gplay-rollout-management/SKILL.md",
+      "source": "tamtom/gplay-cli-skills",
+      "sourceType": "github"
+    },
+    "gplay-screenshot-automation": {
+      "commit": "10301b24639e4f768d009b2edda9315cb2149712",
+      "computedHash": "6ae1b44b845eb340d4ddd74e22a6aa312d07882261006b22c6ab39940b98042a",
+      "skillPath": "skills/gplay-screenshot-automation/SKILL.md",
+      "source": "tamtom/gplay-cli-skills",
+      "sourceType": "github"
+    },
+    "gplay-user-management": {
+      "commit": "10301b24639e4f768d009b2edda9315cb2149712",
+      "computedHash": "6ec7ab6dba79456d52e66886b09371b92caead7480a06e79590e36031bacc96f",
+      "skillPath": "skills/gplay-user-management/SKILL.md",
+      "source": "tamtom/gplay-cli-skills",
+      "sourceType": "github"
+    },
+    "gplay-vitals-monitoring": {
+      "commit": "10301b24639e4f768d009b2edda9315cb2149712",
+      "computedHash": "2ee1ced47702d775d54d02c928ed10321813195c1b2ec10563af72463ded0e90",
+      "skillPath": "skills/gplay-vitals-monitoring/SKILL.md",
+      "source": "tamtom/gplay-cli-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
