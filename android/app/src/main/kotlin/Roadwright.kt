@@ -204,12 +204,14 @@ private fun PlayScreen(model: PlayModel) {
     session.error?.let { message -> Alert(message) { session.error = null } }
 }
 
-// Whether the play bar has room for one row, as iOS decides: a phone on
-// its side or a wide screen, with text no larger than normal. Beside the
-// fold of a foldable held like a book, only half the screen is wide.
+// Whether the play bar has room for one row, as iOS decides for a phone
+// on its side or a wide screen, with text no larger than normal. Every
+// phone on its side is 600 points wide or more, and a short window that
+// is narrower, as a phone upright in split screen, has no room for the
+// row. Beside the fold of a foldable held like a book, only half the
+// screen counts.
 @Composable
-private fun wideBar(): Boolean =
-    (windowHeight() < 480.dp || barRoomWidth() >= 600.dp) && LocalDensity.current.fontScale <= 1f
+private fun wideBar(): Boolean = barRoomWidth() >= 600.dp && LocalDensity.current.fontScale <= 1f
 
 // The bar while the town plays, as on iOS: the tools of Tools.kt, then
 // Menu, Undo, Redo and the clock. They share one row when the bar is
