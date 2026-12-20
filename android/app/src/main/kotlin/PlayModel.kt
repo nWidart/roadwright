@@ -3,6 +3,9 @@ package com.playroadwright
 import android.app.Application
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import com.playroadwright.game.Cue
@@ -38,6 +41,8 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
     val sheets = Sheets { session.cue(Cue.TOOL) }
     // The card of what the player tapped on the map, and the letters.
     val inspection = Inspection(session)
+    // The menu above the play bar is open.
+    var menu by mutableStateOf(false)
     // Town files sent to the app open one at a time.
     private val opening = Mutex()
     val lots = LotArt { app.assets.open("lots.json").use { it.readBytes().decodeToString() } }
