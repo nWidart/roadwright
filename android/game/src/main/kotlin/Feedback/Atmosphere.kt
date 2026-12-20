@@ -74,9 +74,10 @@ class Atmosphere(
     private var resumeTrack = false
     private var detail: Track? = null
     private val loops = mutableMapOf<String, Track>()
-    // When a file that broke may open again. Never, for one that never
-    // opened in this run.
+    // When a file that broke may open again, and how many times in a row
+    // each file failed to open.
     private val resting = mutableMapOf<String, Double>()
+    private val failures = mutableMapOf<String, Int>()
     private val history = defaults.string(KEY)
         ?.let { runCatching { feedbackJson.decodeFromString<MusicHistory>(it) }.getOrNull() } ?: MusicHistory()
     private var nextMusic = clock() + random.nextDouble(30.0, 75.0)
@@ -120,21 +121,31 @@ class Atmosphere(
     // Opens a file unless it rests.
     private fun open(file: String, looping: Boolean): Track? {
         if (clock() < (resting[file] ?: 0.0)) return null
-        return speaker.track(file, looping) ?: null.also { resting[file] = Double.POSITIVE_INFINITY }
+        return speaker.track(file, looping) ?: null.also { failedToOpen(file) }
     }
 
-    // Frees a track that broke. A file that never opened is not tried
-    // again: it would fail each time. One that broke after it opened, as
-    // when the phone's media server restarts, rests 5 seconds first.
+    // A file that fails to open rests 5 seconds: while the phone's media
+    // server restarts, every file fails for a moment. After three failures
+    // in a row the file is bad, and it is not tried again in this run.
+    // MediaPlayer would fail on it each time.
+    private fun failedToOpen(file: String) {
+        val count = (failures[file] ?: 0) + 1
+        failures[file] = count
+        resting[file] = if (count >= TRIES) Double.POSITIVE_INFINITY else clock() + REST
+    }
+
+    // Frees a track that broke. One that broke after it opened rests
+    // before it opens again.
     private fun broken(track: Track?): Boolean {
         if (track?.failed != true) return false
-        resting[track.file] = if (track.ready) clock() + 5 else Double.POSITIVE_INFINITY
+        if (track.ready) resting[track.file] = clock() + REST else failedToOpen(track.file)
         track.stop()
         return true
     }
 
     // Frees every track that broke since the last update. A song that broke
-    // counts as ended.
+    // counts as ended. A file that opened starts its count of failures
+    // again.
     private fun dropBroken(mix: SoundMix) {
         if (broken(music)) {
             music = null
@@ -143,6 +154,7 @@ class Atmosphere(
         }
         if (broken(detail)) detail = null
         loops.values.removeAll { broken(it) }
+        for (track in listOfNotNull(music, detail) + loops.values) if (track.ready) failures.remove(track.file)
     }
 
     private fun soundtrack(mix: SoundMix) {
@@ -229,6 +241,10 @@ class Atmosphere(
 
     private companion object {
         const val KEY = "musicHistory"
+        // Seconds a file that broke waits, and the failures to open in a
+        // row before the game gives up on it.
+        const val REST = 5.0
+        const val TRIES = 3
     }
 }
 

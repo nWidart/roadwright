@@ -332,31 +332,48 @@ class FeedbackCheck {
     }
 
     // MediaPlayer fails on a bad file each time it tries. A file that
-    // cannot open, or breaks before it opens, is not tried again in this
-    // run.
+    // cannot open, or breaks before it opens, three times in a row is not
+    // tried again in this run. Each try follows a rest of 5 seconds.
     @Test
-    fun `a file that fails to open is never tried again`() = checking {
+    fun `a file that keeps failing is tried three times`() = checking {
         val session = soundscape("Unusable")
         val speaker = FakeSpeaker(bank)
         speaker.refuse = setOf("river.wav")
+        speaker.breaking = setOf("wind.wav")
+        var now = 1_000_000.0
+        val atmosphere = Atmosphere(bank, speaker, FakeDefaults(), clock = { now }, random = Random(3))
+        repeat(120) {
+            atmosphere.update(session, 400.0, 800.0, SoundMix())
+            now += 1
+        }
+        assertEquals(3, speaker.asked.count { it == "wind.wav" })
+        assertTrue(speaker.tracks.filter { it.file == "wind.wav" }.all { it.stopped })
+        assertEquals(3, speaker.asked.count { it == "river.wav" })
+        assertTrue(speaker.track("traffic.wav").playing)
+    }
+
+    // A media server that restarts for a few seconds fails a file once.
+    // After the rest it opens and plays.
+    @Test
+    fun `a file that fails once plays after the rest`() = checking {
+        val session = soundscape("Once")
+        val speaker = FakeSpeaker(bank)
+        speaker.refuse = setOf("wind.wav")
         var now = 1_000_000.0
         val atmosphere = Atmosphere(bank, speaker, FakeDefaults(), clock = { now }, random = Random(3))
         atmosphere.update(session, 400.0, 800.0, SoundMix())
-        val wind = speaker.track("wind.wav")
-        wind.ready = false
-        wind.failed = true
-        repeat(30) {
-            now += 1
-            atmosphere.update(session, 400.0, 800.0, SoundMix())
-        }
-        assertTrue(wind.stopped)
+        speaker.refuse = emptySet()
+        now += 4
+        atmosphere.update(session, 400.0, 800.0, SoundMix())
         assertEquals(1, speaker.asked.count { it == "wind.wav" })
-        assertEquals(1, speaker.asked.count { it == "river.wav" })
-        assertTrue(speaker.track("traffic.wav").playing)
+        now += 1.5
+        atmosphere.update(session, 400.0, 800.0, SoundMix())
+        assertTrue(speaker.track("wind.wav").playing)
     }
 
     // A loop that breaks once it has opened, as when the phone's media
     // server restarts, is freed and made again after a rest of 5 seconds.
+    // If the server is not back yet, it rests and tries again.
     @Test
     fun `a broken loop is made again after a rest`() = checking {
         val session = soundscape("Broken")
@@ -377,14 +394,15 @@ class FeedbackCheck {
         val again = speaker.track("wind.wav")
         assertTrue(again !== wind && again.playing)
         assertEquals(mix.volume * mix.environment * 0.8f, again.volume, 1e-6f)
-        // If it then cannot open, it stays off.
+        // It cannot open yet, so it rests again, then opens.
         again.ready = false
         again.failed = true
-        repeat(30) {
-            now += 1
-            atmosphere.update(session, 400.0, 800.0, mix)
-        }
-        assertEquals(2, speaker.asked.count { it == "wind.wav" })
+        atmosphere.update(session, 400.0, 800.0, mix)
+        assertTrue(again.stopped)
+        now += 5.5
+        atmosphere.update(session, 400.0, 800.0, mix)
+        assertEquals(3, speaker.asked.count { it == "wind.wav" })
+        assertTrue(speaker.track("wind.wav").playing)
     }
 
     // River crossing, with the camera on the river.
@@ -445,6 +463,8 @@ class FeedbackCheck {
         var stops = 0
         // Files that cannot open, and every file asked for.
         var refuse = emptySet<String>()
+        // Files whose players break before they open.
+        var breaking = emptySet<String>()
         val asked = mutableListOf<String>()
 
         // The last player of this file.
@@ -467,7 +487,13 @@ class FeedbackCheck {
         override fun track(file: String, looping: Boolean): FakeTrack? {
             asked += file
             if (file in refuse) return null
-            return FakeTrack(file, looping).also { tracks += it }
+            return FakeTrack(file, looping).also {
+                if (file in breaking) {
+                    it.ready = false
+                    it.failed = true
+                }
+                tracks += it
+            }
         }
         override fun buzz(haptic: Haptic) {
             buzzes += haptic
