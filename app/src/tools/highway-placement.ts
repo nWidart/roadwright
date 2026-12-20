@@ -75,11 +75,15 @@ export function setupHighways(context: ToolContext, drawing: Drawing, layouts: L
   }
   find('#cancel-placement').onclick = cancel;
 
+  function setHeading(heading: number) {
+    degrees = heading;
+    angle.valueAsNumber = heading;
+    showPreview();
+  }
+
   function rotateBy(step: number) {
     if (input.press || sim.interchange_aligned()) return;
-    degrees = (degrees + step + 360) % 360;
-    angle.valueAsNumber = degrees;
-    showPreview();
+    setHeading((degrees + step + 360) % 360);
   }
 
   find('#layout-left').onclick = () => rotateBy(-1);
@@ -96,8 +100,7 @@ export function setupHighways(context: ToolContext, drawing: Drawing, layouts: L
   };
   angle.onkeydown = event => {
     if (event.key === 'Escape') {
-      angle.valueAsNumber = degrees;
-      showPreview();
+      setHeading(degrees);
       angle.blur();
     } else if (event.key === 'Enter' && angle.reportValidity()) angle.blur();
   };
@@ -195,17 +198,15 @@ export function setupHighways(context: ToolContext, drawing: Drawing, layouts: L
 
   function stage([x, y, heading]: Crossing) {
     crossing = [x, y];
-    degrees = heading;
-    angle.valueAsNumber = degrees;
     radius = reach();
-    showPreview();
+    setHeading(heading);
   }
 
   function showCrossing(site?: Crossing) {
-    const pinned = !input.press || input.press.pans;
-    const location: Crossing | undefined = crossing && pinned ? [...crossing, degrees] : site;
+    const pinned = !input.press || input.press.pans ? crossing : undefined;
+    const location: Crossing | undefined = pinned ? [...pinned, degrees] : site;
     if (!location) return;
-    const [chips, refused] = layouts.preview(preview, chosen('layout'), ...location, crossing && pinned ? radius : reach(), 1 / map.scale.x);
+    const [chips, refused] = layouts.preview(preview, chosen('layout'), ...location, pinned ? radius : reach(), 1 / map.scale.x);
     if (crossing) {
       if (!inset.isConnected) bar.prepend(inset);
       overview(inset, sim);
@@ -231,9 +232,8 @@ export function setupHighways(context: ToolContext, drawing: Drawing, layouts: L
   };
 
   return {
-    reset, cancel, begin, pick, showRamp, showCrossing, stage,
+    reset, cancel, begin, pick, showRamp, showCrossing, stage, rotateBy,
     get ramp() { return !!ramp; },
-    rotateBy,
     get degrees() { return degrees; },
     get staged() { return !!crossing; },
     refresh() {
