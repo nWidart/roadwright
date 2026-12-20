@@ -123,6 +123,9 @@ test('Look shows reach and live travel for the same building', { tag: '@town' },
     expect(building.width).toBe(overlay.width);
     expect(building.x).toBe(overlay.x);
     const icon = await move.boundingBox(), close = await panel.locator('.bp-close').boundingBox();
+    const demolish = await panel.getByRole('button', { name: 'Demolish this building' }).boundingBox();
+    expect(demolish.y).toBe(icon.y);
+    expect(demolish.x + demolish.width).toBeCloseTo(icon.x);
     expect(icon.y).toBe(close.y);
     expect(icon.x + icon.width).toBeCloseTo(close.x);
   }

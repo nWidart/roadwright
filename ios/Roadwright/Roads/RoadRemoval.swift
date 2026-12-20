@@ -8,7 +8,7 @@ extension RoadRemoval {
             let b = line.point(index)
             length += hypot(b.x - a.x, b.y - a.y)
         }
-        return "\(Int(length.rounded())) m · $\(refund) refund"
+        return "Remove \(Int(length.rounded())) m of road? · $\(refund) refund"
     }
 
     func draw(in ctx: CGContext, zoom: CGFloat) {

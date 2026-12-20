@@ -314,6 +314,7 @@ final class Session: ObservableObject {
     @Published private(set) var choices: [BuildingChoice] = []
     @Published private(set) var selection: BuildingTarget?
     @Published private(set) var site: BuildingSite?
+    @Published private(set) var plotPreview: BuildingTarget?
     @Published private(set) var removalPreview: RoadRemoval?
     @Published private(set) var removal: RoadRemoval?
     private var pins = RoadPins()
@@ -847,7 +848,10 @@ final class Session: ObservableObject {
         if pendingRoad != nil { pendingRoad = nil }
         if brush.released { brush = TrafficBrush() }
         let removing = bar == .removeRoad
-        if removing && removal != nil { removal = nil }
+        if removing {
+            if removal != nil { removal = nil }
+            if selection != nil { selection = nil }
+        }
         let median = paired
         if notice != nil { notice = nil }
         enqueue { [self] in
@@ -855,16 +859,22 @@ final class Session: ObservableObject {
             if ended { snapped = false }
             if removing {
                 guard request == generation else { return }
-                let segment = await worker.roadRemoval(stroke)
+                // A road can be within finger reach even in the middle of a home.
+                let plot = await worker.pick(stroke.point)
+                let segment = plot == nil ? await worker.roadRemoval(stroke) : nil
                 guard contact == gesture, bar == .removeRoad else { return }
                 if ended {
                     guard request == generation else { return }
+                    plotPreview = nil
                     removalPreview = nil
+                    selection = plot
                     removal = segment
-                    cue(segment == nil ? .refused : .choose)
-                    notice = segment == nil ? "Tap closer to a road" : nil
-                } else if removalPreview?.road != segment?.road {
-                    removalPreview = segment
+                    let missed = plot == nil && segment == nil
+                    cue(missed ? .refused : .choose)
+                    notice = missed ? "Tap a building or road" : nil
+                } else {
+                    if plotPreview?.key != plot?.key { plotPreview = plot }
+                    if removalPreview?.road != segment?.road { removalPreview = segment }
                 }
                 return
             }
@@ -1231,8 +1241,23 @@ final class Session: ObservableObject {
         try await finishEdit(.place)
     }
 
+    func demolishInspectedBuilding() {
+        guard bar == .play, let building = inspector.detail?.building else { return }
+        removeRoads()
+        let request = generation
+        enqueue { [self] in
+            let target = await worker.pick(building.at)
+            guard request == generation else { return }
+            guard target?.key == building.id else {
+                notice = "Building changed. Select it again."
+                return
+            }
+            selection = target
+        }
+    }
+
     func removeSelected() {
-        guard bar == .building(.remove), let selected = selection else { return }
+        guard bar == .building(.remove) || bar == .removeRoad, let selected = selection else { return }
         selection = nil
         enqueue { [self] in
             try await worker.remove(selected)
@@ -1254,6 +1279,8 @@ final class Session: ObservableObject {
     func cancelTouch() {
         if roadMode.ramp { ramp = RampTool() }
         snapped = false
+        if bar == .removeRoad && selection != nil { selection = nil }
+        if plotPreview != nil { plotPreview = nil }
         if removalPreview != nil { removalPreview = nil }
         if removal != nil { removal = nil }
         if layout.preview != nil { layout = LayoutTool() }

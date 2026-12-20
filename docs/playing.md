@@ -38,6 +38,8 @@ Choose **Road → One-way → Slip road** with **Snap** on and point at the cent
 
 Press **Ctrl/Cmd+C** to copy or **Ctrl/Cmd+X** to cut. Drag a box or click two corners to select whole roads and plots. The selection is ready to paste as soon as the box is complete. Click to place it again, or press **Ctrl/Cmd+V** to reuse it later. Press Esc to finish. To review the selection before copying or use a touch screen, choose **Layouts → Select area**.
 
+With **Look**, select a building and choose **Demolish** beside **Move**. Check the red plot and choose **Cancel** or **Apply**. Undo restores the building empty. **Bulldoze → Piece** stays active after removal. It takes one building or road at a time. The small and large brushes cut only roads.
+
 Choose **Bulldoze → Clear traffic** to brush vehicles off the road. Roads and buildings stay in place. The default keys are **X**, then **4**.
 
 The clipboard lasts for the current town session. Paste uses the road budget and building cards. Leave space around copied roads and connect them afterwards. A building without its copied road needs a street nearby. Cut removes the originals immediately. Residents leave when buildings come down, and undo restores the buildings empty.

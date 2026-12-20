@@ -73,6 +73,7 @@ export interface PanelCallbacks {
   /** Opens a person of the list in the inspector. */
   pick: (id: string) => void;
   move: (report: Report) => void;
+  demolish: (report: Report) => void;
   close: () => void;
 }
 
@@ -154,6 +155,12 @@ export class BuildingPanel {
           </div>
         </div>
         <div class="bp-actions">
+          <button type="button" class="ui-icon" aria-label="Demolish this building" title="Demolish this building"
+            @click=${() => this.callbacks.demolish(report)}>
+            <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>
+            </svg>
+          </button>
           <button type="button" class="bp-move ui-icon" aria-label="Move this building" title="Move this building"
             @click=${() => this.callbacks.move(report)}>
             <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">

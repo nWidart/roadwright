@@ -21,6 +21,8 @@ export function setupInspector(
   actions: {
     activeTool(): Tool;
     look(): void;
+    demolish(building: Report): void;
+    previewOpen(): boolean;
     road(point?: [number, number, number]): void;
     openStop(id: number): void;
     closePanels(): void;
@@ -61,6 +63,7 @@ export function setupInspector(
     demand: ([x, y]) => scene.demand.at(x, y),
     goTo: (x, y) => centreOn(x, y),
     pick: pickPerson,
+    demolish: actions.demolish,
     move: ({ id, model }) => {
       stopInspecting();
       moving = { id, model };
@@ -249,7 +252,7 @@ export function setupInspector(
    *  for the writer of a letter, their usual way to work. */
   function drawSelection(blend: number) {
     selection.clear();
-    if (!inspecting) return;
+    if (!inspecting || actions.previewOpen()) return;
     const pixel = 1 / map.scale.x;
     if (buildingPanel.report) return drawPeopleOf(buildingPanel.report, pixel);
     const [dx, dy] = view.projection.ground(0, -scene.elevation * view.projection.rise);

@@ -77,14 +77,14 @@ export const BULLDOZE_MODES = [
     radius: 6,
     name: 'Small brush',
     stat: '12 m across: the width of a road',
-    help: 'Paint over roads to cut them away, a little at a time. Click a building to remove it. Undo brings it back.',
+    help: 'Paint over roads to cut them away, a little at a time. Buildings stay in place. Undo restores the road.',
     icon: 'M13 16a3 3 0 1 0 6 0a3 3 0 1 0-6 0',
   },
   {
     radius: 18,
     name: 'Large brush',
     stat: '36 m across: a crossroads at a time',
-    help: 'Paint over roads to clear them away in wide strokes. Click a building to remove it. Undo brings it back.',
+    help: 'Paint over roads to clear them away in wide strokes. Buildings stay in place. Undo restores the road.',
     icon: 'M5 16a11 11 0 1 0 22 0a11 11 0 1 0-22 0',
   },
   {
