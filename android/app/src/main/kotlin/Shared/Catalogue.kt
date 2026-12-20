@@ -32,7 +32,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -129,7 +128,7 @@ private fun Categories(tabs: List<Pair<String, Glyph>>, category: Int, choose: (
                 BasicText(
                     tab.first, style = caption.copy(fontWeight = FontWeight.Bold), maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    autoSize = if (LocalDensity.current.fontScale > 1f) LARGE_TAB_SIZE else TAB_SIZE)
+                    autoSize = if (fontAboveNormal()) LARGE_TAB_SIZE else TAB_SIZE)
             }
         }
     }
