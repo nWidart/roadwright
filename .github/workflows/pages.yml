@@ -2,6 +2,11 @@ name: Release
 
 on:
   workflow_dispatch:
+    inputs:
+      website_only:
+        description: Publish only the website and posts using the current game release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -42,7 +47,30 @@ jobs:
           cache: npm
           cache-dependency-path: app/package-lock.json
 
+      - name: Prepare the website with the released game for save recovery
+        if: inputs.website_only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --pattern roadwright.zip
+          unzip -q roadwright.zip -d app/dist
+          curl -fsS https://play.playroadwright.com/sw.js | cmp - app/dist/sw.js
+          npm --prefix app ci
+          npm --prefix app run wasm
+          npm --prefix app run site
+          cd app
+          npx playwright install --with-deps --no-shell chromium
+          npx playwright test site.spec.mjs
+
+      - name: Publish only the website
+        if: inputs.website_only
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npx --yes wrangler@4.173.1 pages deploy app/dist-site --project-name=roadwright --branch=main --commit-hash="$GITHUB_SHA"
+
       - name: Generate the release notes
+        if: ${{ !inputs.website_only }}
         id: notes
         run: |
           npm install --prefix "$RUNNER_TEMP/cliff" git-cliff@2.14.2
@@ -51,6 +79,7 @@ jobs:
           cat target/notes.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build and verify the release
+        if: ${{ !inputs.website_only }}
         env:
           VITE_SUPABASE_URL: ${{ vars.CLOUD_SAVES_ENABLED == 'true' && vars.SUPABASE_URL || '' }}
           VITE_APPLE_SIGN_IN: ${{ vars.APPLE_SIGN_IN }}
@@ -61,16 +90,19 @@ jobs:
           npx playwright install --with-deps --no-shell chromium
           npm run smoke
           (cd dist && zip -qr ../../target/roadwright.zip .)
+          (cd dist-site && zip -qr ../../target/roadwright-site.zip .)
 
-      - name: Publish the tested commit and its archive
+      - name: Publish the tested commit and both archives
+        if: ${{ !inputs.website_only }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(cat target/version)
           gh release create "$version" --target "$GITHUB_SHA" --title "Roadwright $version" \
-            --notes-file target/notes.md target/CHANGELOG.md target/roadwright.zip
+            --notes-file target/notes.md target/CHANGELOG.md target/roadwright.zip target/roadwright-site.zip
 
   cloudflare:
+    if: ${{ !inputs.website_only }}
     needs: build
     runs-on: ubuntu-latest
     steps:
@@ -82,10 +114,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --pattern roadwright.zip
+          gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --pattern roadwright.zip --pattern roadwright-site.zip
           unzip -q roadwright.zip -d dist
-      - name: Publish playroadwright.com
+          unzip -q roadwright-site.zip -d dist-site
+      - name: Publish the game before switching the homepage
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: npx --yes wrangler@4.173.1 pages deploy dist --project-name=roadwright --branch=main --commit-hash="$GITHUB_SHA"
+        run: |
+          npx --yes wrangler@4.173.1 pages deploy dist --project-name=roadwright-play --branch=main --commit-hash="$GITHUB_SHA"
+          curl --fail --silent --show-error --retry 5 --retry-all-errors https://play.playroadwright.com/ | grep 'id="main-menu"' >/dev/null
+          npx --yes wrangler@4.173.1 pages deploy dist-site --project-name=roadwright --branch=main --commit-hash="$GITHUB_SHA"

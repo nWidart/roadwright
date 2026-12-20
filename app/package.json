@@ -5,10 +5,13 @@
   "scripts": {
     "wasm": "cargo build -p sim-wasm --target wasm32-unknown-unknown --release && wasm-bindgen --target web --out-dir src/pkg ../target/wasm32-unknown-unknown/release/sim_wasm.wasm",
     "dev": "npm run wasm && vite",
-    "build": "npm run wasm && tsc && vite build",
+    "build": "npm run wasm && tsc && vite build && npm run site",
+    "site": "vite build --config site/vite.config.mjs",
+    "site:preview": "vite preview --config site/vite.config.mjs",
+    "site:dev": "vite --config site/vite.config.mjs",
     "test": "node --test test/*.test.mjs",
     "preview": "vite preview",
-    "smoke": "playwright test smoke.spec.mjs mobile.spec.mjs"
+    "smoke": "playwright test smoke.spec.mjs mobile.spec.mjs site.spec.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
@@ -19,7 +22,9 @@
   "devDependencies": {
     "@playwright/test": "^1.66.0",
     "fake-indexeddb": "^6.2.9",
+    "markdown-it": "^15.1.1",
     "typescript": "^7.0.2",
-    "vite": "^8.4.1"
+    "vite": "^8.4.1",
+    "yaml": "^2.9.1"
   }
 }

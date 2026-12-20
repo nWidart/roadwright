@@ -1,6 +1,7 @@
 /target
 /app/node_modules
 /app/dist
+/app/dist-site
 /app/src/pkg
 /.claude/plans
 /.claude/worktrees

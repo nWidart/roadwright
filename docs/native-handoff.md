@@ -182,7 +182,8 @@ use JSON export and import for the same transfer.
   deletion and store privacy disclosures. Apple login is not enabled by this
   plan. Decide how to link identities before offering a second provider.
 - The web project uses Cloudflare Pages Direct Upload at
-  [playroadwright.com](https://playroadwright.com/).
+  [play.playroadwright.com](https://play.playroadwright.com/) for the game and
+  [playroadwright.com](https://playroadwright.com/) for the website.
   Browser storage is isolated per origin. Keep the last
   [GitHub Pages build](https://nwidart.github.io/roadwright/) available for
   exporting or backing up towns. See [hosting and release steps](hosting.md).
