@@ -412,26 +412,36 @@ fn the_preview_says_how_to_cross_over_where_a_road_crosses_nearly_head_on_but_to
         };
         plan(&graph, start, None, end, options)
     };
-    for to_origin in [false, true] {
-        let steep = across(70.0, one_way(1), to_origin);
-        let (at, degrees) = steep.near_crossover.expect("a note");
-        assert!(
-            at.length() < 0.5 && (degrees - 70.0).abs() < 0.5,
-            "{at} {degrees}"
+    let steep = across(70.0, one_way(1), false);
+    let (at, degrees) = steep.near_crossover.expect("a note");
+    assert!(
+        at.length() < 0.5 && (degrees - 70.0).abs() < 0.5,
+        "{at} {degrees}"
+    );
+    assert!(
+        steep
+            .summary()
+            .ends_with(" · crosses at 70°: cross at less than 60° to make a crossover"),
+        "{}",
+        steep.summary()
+    );
+    // Shallow enough is a crossover; square across, a plain junction;
+    // and a two-way road no crossover at all.
+    for (degrees, options) in [(44.0, one_way(1)), (85.0, one_way(1)), (70.0, HELP)] {
+        let plan = across(degrees, options, false);
+        assert_eq!(plan.near_crossover, None, "{degrees}°");
+    }
+    // Nor where a one-way street only meets another coming the other way,
+    // at a skew, as in a grid of one-way streets: the two make a plain
+    // junction, with no road for its traffic to carry on into.
+    for degrees in [65.0, 70.0, 75.0] {
+        let meets = across(degrees, one_way(1), true);
+        assert_eq!(
+            meets.near_crossover,
+            None,
+            "{degrees}°: {}",
+            meets.summary()
         );
-        assert!(
-            steep
-                .summary()
-                .ends_with(" · crosses at 70°: cross at less than 60° to make a crossover"),
-            "{}",
-            steep.summary()
-        );
-        // Shallow enough is a crossover; square across, a plain junction;
-        // and a two-way road no crossover at all.
-        for (degrees, options) in [(44.0, one_way(1)), (85.0, one_way(1)), (70.0, HELP)] {
-            let plan = across(degrees, options, to_origin);
-            assert_eq!(plan.near_crossover, None, "{degrees}° {to_origin}");
-        }
     }
     // Nor across a road whose traffic goes the same way.
     let same_way = plan(

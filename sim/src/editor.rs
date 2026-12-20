@@ -598,8 +598,8 @@ pub struct Plan {
     pub links: Vec<(Vec<Vec2>, bool)>,
     /// Where the road leaves or joins another as a slip road.
     pub slips: Vec<Slip>,
-    /// Where a one-way road crosses or meets a one-way road coming the
-    /// other way nearly head-on, but too steeply to cross over (see
+    /// Where a one-way road crosses a one-way road coming the other way
+    /// nearly head-on, but too steeply to cross over (see
     /// `NEAR_CROSSOVER`), and the angle there in degrees.
     pub near_crossover: Option<(Vec2, f32)>,
     pub problem: Option<Problem>,
@@ -1004,27 +1004,22 @@ fn finish_with(
     plan
 }
 
-/// Where the one-way road of `plan` crosses or meets a one-way road coming
-/// the other way too steeply to cross over, but not by much: the place and
-/// the angle, in degrees. See `Plan::near_crossover`. Not where it starts:
-/// its traffic leaves the road there, as at an exit, and meets none.
+/// Where the one-way road of `plan` crosses a one-way road coming the other
+/// way too steeply to cross over, but not by much: the place and the angle,
+/// in degrees. See `Plan::near_crossover`. Only where it runs on through,
+/// making a node of four one-way roads that each carry on through it, as
+/// a crossover has. Not where it starts or ends: there it leaves or meets
+/// the road, as one street meets another in a grid of one-way streets.
 fn near_crossover(graph: &Graph, plan: &Plan) -> Option<(Vec2, f32)> {
-    let end = (plan.end, plan.line.length());
-    let crossings = plan
-        .crossings
-        .iter()
-        .map(|crossing| (crossing.on, crossing.along));
-    std::iter::once(end)
-        .chain(crossings)
-        .find_map(|(on, along)| {
-            let traffic = one_way_traffic_at(graph, on)?;
-            let degrees = traffic
-                .angle_to(-plan.line.direction_at(along))
-                .abs()
-                .to_degrees();
-            (junction::CROSSOVER < degrees && degrees <= NEAR_CROSSOVER)
-                .then(|| (plan.line.point_at(along), degrees))
-        })
+    plan.crossings.iter().find_map(|crossing| {
+        let traffic = one_way_traffic_at(graph, crossing.on)?;
+        let degrees = traffic
+            .angle_to(-plan.line.direction_at(crossing.along))
+            .abs()
+            .to_degrees();
+        (junction::CROSSOVER < degrees && degrees <= NEAR_CROSSOVER)
+            .then(|| (plan.line.point_at(crossing.along), degrees))
+    })
 }
 
 /// Try the joins on a copy to check motorway turns and show which lanes
