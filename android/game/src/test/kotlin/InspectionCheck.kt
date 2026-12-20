@@ -6,7 +6,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.yield
 import uniffi.roadwright_native.InspectionRequest
+import uniffi.roadwright_native.Status
 import uniffi.roadwright_native.StreetShape
 
 // Ports ios/InspectionCheck.swift. Its first cases, the idle tap, are in
@@ -130,5 +132,96 @@ class InspectionCheck {
         assertEquals(building.id, inspection.inspector.detail?.building?.id)
         assertTrue(inspection.back())
         assertFalse(inspection.showing)
+    }
+
+    // A card shows the same step as the status beside it. A watcher that
+    // waits in `stepping` must still see the card of the status on screen.
+    @Test
+    fun `the card changes with the status it belongs to`() = checking {
+        val (session, inspection) = bridged("Together")
+        val first = followCar(session, inspection)
+        var shown: InspectionDetail? = null
+        val together = mutableListOf<Boolean>()
+        session.watch(object : Session.Watcher {
+            override suspend fun stepping(from: Status, to: Status) {
+                yield()
+                together += inspection.inspector.detail === shown && session.status === from
+            }
+
+            override fun shown(previous: Status?, status: Status) {
+                shown = inspection.inspector.detail
+            }
+        })
+        shown = inspection.inspector.detail
+        repeat(3) { session.step(1) }
+        session.settle()
+        assertEquals(listOf(true, true, true), together)
+        assertTrue(inspection.inspector.detail !== first && inspection.inspector.detail?.frame?.vehicle != null)
+    }
+
+    // Undo and Redo change the town under the card, so they close it.
+    @Test
+    fun `Undo and Redo close the card`() = checking {
+        val store = store("Undo")
+        store.add(river)
+        val session = session(store)
+        val inspection = Inspection(session)
+        session.load(Source.Resume)
+        session.settle()
+        session.enqueue { session.commit { it.buildBridge() } }
+        session.settle()
+        assertTrue(session.canUndo && session.tool == null)
+        val home = InspectionRequest.Map(115f, 305f, 16f)
+        inspection.inspect(home)
+        session.settle()
+        assertTrue(inspection.showing)
+        session.undo()
+        session.settle()
+        assertFalse(inspection.showing)
+        inspection.inspect(home)
+        session.settle()
+        assertTrue(inspection.showing && session.canRedo)
+        session.redo()
+        session.settle()
+        assertFalse(inspection.showing)
+    }
+
+    // A watcher that fails cannot keep a step from showing: Rust has
+    // already taken it.
+    @Test
+    fun `a failing watcher still lets the step show`() = checking {
+        val (session, _) = bridged("Failing")
+        session.watch(object : Session.Watcher {
+            override suspend fun stepping(from: Status, to: Status) = error("watcher failed")
+        })
+        val before = session.status!!.tick
+        session.step(1)
+        session.waitForInput()
+        assertEquals(before + 1u, session.status!!.tick)
+        assertEquals("watcher failed", session.error)
+    }
+
+    // River crossing with its bridge, 449 steps in, when the first car has
+    // reached the bridge.
+    private suspend fun Checking.bridged(name: String): Pair<Session, Inspection> {
+        val store = store(name)
+        val town = store.add(river)
+        assertTrue(town.game.buildBridge())
+        town.game.advance(449u)
+        store.save(town)
+        val session = session(store)
+        val inspection = Inspection(session)
+        session.load(Source.Resume)
+        session.settle()
+        return session to inspection
+    }
+
+    // Inspect the first car on the road and return its detail.
+    private suspend fun followCar(session: Session, inspection: Inspection): InspectionDetail {
+        val positions = session.status!!.positions
+        val i = (0 until positions.size step 5).first { positions[it + 4] == 0f }
+        inspection.inspect(InspectionRequest.Map(positions[i], positions[i + 1], 16f))
+        session.settle()
+        return inspection.inspector.detail!!.also { assertNotNull(it.frame.vehicle) }
     }
 }

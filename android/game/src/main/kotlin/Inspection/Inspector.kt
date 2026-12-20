@@ -172,7 +172,12 @@ class Inspection(internal val session: Session) : Session.Watcher {
         return camera.revealing(point, sheet, center)
     }
 
+    // The card for the steps under way, with the pick it answers. It shows
+    // with their status, so the card never runs ahead of the map.
+    private var answer: Pair<UUID, InspectionDetail?>? = null
+
     override suspend fun stepping(from: Status, to: Status) {
+        answer = null
         val id = inspector.request ?: return
         if (!inspector.needsRefresh(from.tick, to.tick)) return
         // An unchanged frame keeps its detail, so nothing reads the report or
@@ -181,10 +186,12 @@ class Inspection(internal val session: Session) : Session.Watcher {
         val detail = session.ask { game ->
             game.inspect(InspectionRequest.Refresh)?.let { if (it == current?.frame) current else InspectionDetail(it) }
         }
-        inspector = inspector.received(detail, id)
+        answer = id to detail
     }
 
     override fun shown(previous: Status?, status: Status) {
+        answer?.let { (id, detail) -> inspector = inspector.received(detail, id) }
+        answer = null
         status.mail?.let { receiveLetters(it, previous?.tick) }
         followSelection()
     }
