@@ -61,7 +61,7 @@ val roads = ToolEntry(
 
 fun showRoads(session: Session, sheets: Sheets) = sheets.show { RoadCatalogue(session, sheets::close) }
 
-private val roadTabs = listOf("Streets" to Glyph.TWO_WAY, "One-way" to Glyph.ONE_WAY, "Highways" to Glyph.HIGHWAY)
+internal val roadTabs = listOf("Streets" to Glyph.TWO_WAY, "One-way" to Glyph.ONE_WAY, "Highways" to Glyph.HIGHWAY)
 
 // The roads the town can build, by group: streets, one-way roads and
 // highways. A divided highway builds one side or both ways at once.
@@ -137,7 +137,7 @@ fun RoadCatalogue(session: Session, close: () -> Unit) {
 val removalRed = Color(0xFFB82924)
 
 @Composable
-private fun RoadCard(road: RoadChoice, paired: Boolean, locked: Boolean, selected: Boolean, modifier: Modifier) {
+internal fun RoadCard(road: RoadChoice, paired: Boolean, locked: Boolean, selected: Boolean, modifier: Modifier) {
     val lanes = when {
         paired -> "${road.forward}+${road.forward} lanes"
         road.backward.toInt() > 0 -> "${road.forward}+${road.backward} lanes"
