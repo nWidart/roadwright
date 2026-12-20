@@ -23,6 +23,9 @@ class MapLayers(val session: Session) : Session.Watcher {
     // The layer shown, which changes far less often than its readings.
     val shownLayer by derivedStateOf { overlay?.layer }
 
+    // The layer whose key the player folded, or null.
+    var foldedKey by mutableStateOf<MapLayer?>(null)
+
     // The zoom the map shows, which sets how close marks of bus demand join.
     private var overlayZoom = 1.0
 

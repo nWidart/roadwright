@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -27,6 +28,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.playroadwright.game.Cue
+import com.playroadwright.game.Slot
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.merge
 
 // The Menu button at the start of the play bar. It turns into Close while
 // the menu is open, and waits while a town loads, as on iOS. Its words
@@ -61,8 +66,11 @@ fun SavedGamesButton(model: PlayModel) {
 
 // The menu above the play bar, as on iOS: the town, saved games and
 // settings, then practice. Add a row with one `MenuRow` line where it
-// belongs. It closes when a tool opens or a town starts to load, and
-// with system Back.
+// belongs. It closes when a tool opens, a town starts to load or a card
+// opens, and with system Back. In a short window it takes the room of
+// the level, the balance and the card, and scrolls what does not fit. A
+// phone on its side puts practice in a second column, so the whole menu
+// shows at once.
 @Composable
 fun PlayMenu(model: PlayModel, modifier: Modifier = Modifier) {
     val session = model.session
@@ -71,13 +79,23 @@ fun PlayMenu(model: PlayModel, modifier: Modifier = Modifier) {
     }
     if (!model.menu || session.tool != null) return
     BackHandler(model.sheets.shown == null) { model.menu = false }
+    // A new card, from a tap on the map or a letter, closes the menu so
+    // the card shows, as a letter does on iOS. A card left open from
+    // before the menu does not.
+    val inspection = model.inspection
+    LaunchedEffect(inspection) {
+        merge(
+            snapshotFlow { inspection.inspector.request }.drop(1).filterNotNull(),
+            snapshotFlow { inspection.letters.reading }.drop(1).filterNotNull(),
+        ).collect { model.menu = false }
+    }
     val town = session.map != null
-    val slot = session.slots.firstOrNull()
-    Column(
-        modifier.widthIn(max = 440.dp).fillMaxWidth().heightIn(max = if (windowHeight() < 480.dp) 160.dp else 496.dp)
-            .background(paper, RoundedCornerShape(24.dp)).verticalScroll(rememberScrollState()).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
+    // The saved game that practice starts from.
+    val practice = session.slots.firstOrNull()?.takeIf { town }
+    val columns = practice != null && menuFills(model) && windowWidth() >= 600.dp
+
+    @Composable
+    fun Places() {
         if (town) {
             // A step the overview takes leads to the map, so the menu closes
             // then, as on iOS.
@@ -94,15 +112,36 @@ fun PlayMenu(model: PlayModel, modifier: Modifier = Modifier) {
         }
         if (!session.sandbox) MenuRow(model, "Saved games", Glyph.FOLDER) { showTowns(model) }
         MenuRow(model, "Settings", Glyph.GEAR) { showSettings(model) }
-        if (town && slot != null) {
-            Divider()
-            Headline("Practice", Modifier.padding(top = 6.dp))
-            if (!session.sandbox) {
-                PracticeButton(model, back = model.sheets::close)
-                Body("Keep this layout and practice in a separate autosave.", faint = true)
+    }
+
+    @Composable
+    fun Practice(slot: Slot) {
+        Headline("Practice", Modifier.padding(top = 6.dp))
+        if (!session.sandbox) {
+            PracticeButton(model, back = model.sheets::close)
+            Body("Keep this layout and practice in a separate autosave.", faint = true)
+        }
+        Body("Sandbox changes are discarded when you leave.", Modifier.padding(top = 6.dp), faint = true)
+        SandboxButton(model, slot, exiting = session.sandbox, Modifier.padding(top = 4.dp))
+    }
+
+    val spaced = Arrangement.spacedBy(4.dp)
+    Column(
+        modifier.widthIn(max = if (columns) 680.dp else 440.dp).fillMaxWidth().heightIn(max = 496.dp)
+            .background(paper, RoundedCornerShape(24.dp)).verticalScroll(rememberScrollState()).padding(12.dp),
+        verticalArrangement = spaced,
+    ) {
+        if (columns && practice != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = spaced) { Places() }
+                Column(Modifier.weight(1f), verticalArrangement = spaced) { Practice(practice) }
             }
-            Body("Sandbox changes are discarded when you leave.", Modifier.padding(top = 6.dp), faint = true)
-            SandboxButton(model, slot, exiting = session.sandbox, Modifier.padding(top = 4.dp))
+        } else {
+            Places()
+            if (practice != null) {
+                Divider()
+                Practice(practice)
+            }
         }
     }
 }
@@ -126,3 +165,8 @@ fun MenuRow(model: PlayModel, title: String, glyph: Glyph, hint: String? = null,
         GlyphImage(Glyph.CHEVRON, size = 14.dp, colour = ink.copy(alpha = 0.5f))
     }
 }
+
+// Whether the open menu fills a short window, where it takes the room of
+// the level, the balance and the card.
+@Composable
+fun menuFills(model: PlayModel) = model.menu && windowHeight() < 480.dp
