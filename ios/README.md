@@ -404,7 +404,9 @@ The message explains why. Tap another spot to move the preview.
 - **Interchanges**. Preview a locked card on the map. At level 5, choose Diamond, Cloverleaf, Partial
   cloverleaf or Trumpet. On open ground, press at the centre and drag
   to turn in steps of 5°, or use the rotation menu after tapping. A straight
-  highway sets the angle itself.
+  highway sets the angle itself. Tap away from it to use your last manual
+  angle again, even if the previous spot was blocked. Pan or zoom with two
+  fingers. Back or a new layout resets the angle.
   Leave at least 240 m of straight highway on each side.
 - **Turn lanes**. Choose Crossroads to build across a road, or T-junction
   to add an arm on the side you touch. Tap an existing junction with either

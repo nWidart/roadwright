@@ -8,26 +8,28 @@ extension LayoutChoice {
             return turn == 0 ? "Tap a junction or the middle of a road"
                 : "Tap a junction or tap on the road, just off centre on the side you want"
         }
-        return interchange ? "Tap dry land or a straight highway · Leave 240 m each way"
+        return interchange ? "Dry land or straight highway · Drag to rotate · Two fingers to pan"
             : "Tap a road, junction or open ground"
     }
 }
 
 struct LayoutSite {
     let point: CGPoint
-    let angle: Float
+    let degrees: Int
+    let zoom: CGFloat
+    let reach: Float
 
-    // Turn the interchange around the press in five-degree steps.
-    // The other layouts follow the finger all the way to release.
-    init(_ choice: LayoutChoice, _ stroke: Stroke) {
-        if choice.interchange && stroke.dragged {
+    // A drag picks a new heading. A tap only moves the centre.
+    init(_ choice: LayoutChoice?, _ stroke: Stroke, degrees: Int = 0) {
+        zoom = stroke.zoom
+        reach = stroke.reach
+        if choice?.interchange == true && stroke.dragged {
             point = stroke.origin
             let direction = atan2(stroke.point.y - point.y, stroke.point.x - point.x)
-            let step = CGFloat.pi / 36
-            angle = Float((direction / step).rounded() * step)
+            self.degrees = (Int((direction * 36 / .pi).rounded()) * 5 + 360) % 360
         } else {
             point = stroke.point
-            angle = 0
+            self.degrees = choice?.interchange == true ? degrees : 0
         }
     }
 }
@@ -35,7 +37,7 @@ struct LayoutSite {
 struct LayoutTool {
     var preview: LayoutPreview?
     var released = false
-    var stroke: Stroke?
+    var site: LayoutSite?
     var canBuild: Bool { released && preview?.allowed == true }
 }
 
@@ -51,14 +53,13 @@ enum LayoutRequest {
         }
     }
 
-    func preview(in game: Game, stroke: Stroke) -> LayoutPreview? {
+    func preview(in game: Game, site: LayoutSite) -> LayoutPreview? {
         switch self {
         case .catalogue(let choice):
-            let site = LayoutSite(choice, stroke)
             return game.previewLayout(index: choice.index, x: Float(site.point.x),
-                y: Float(site.point.y), reach: stroke.reach, angle: site.angle)
+                y: Float(site.point.y), reach: site.reach, angle: Float(site.degrees) * .pi / 180)
         case .parallel(let spacing):
-            return game.previewParallel(x: Float(stroke.point.x), y: Float(stroke.point.y), spacing: Float(spacing))
+            return game.previewParallel(x: Float(site.point.x), y: Float(site.point.y), spacing: Float(spacing))
         }
     }
 }

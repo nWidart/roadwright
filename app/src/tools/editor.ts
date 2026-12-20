@@ -261,7 +261,7 @@ export function setupEditor(
 
   /** A drag turns an interchange around the press in five-degree steps. */
   function layoutAt(pointer: Point, press: Press | null): [number, number, number] {
-    if (!press?.dragged) return [...toMap(pointer), 0];
+    if (!press?.dragged) return [...toMap(pointer), highways.angle];
     const [x, y] = toMap(press), [u, v] = toMap(pointer);
     const angle = Math.atan2(v - y, u - x);
     const step = Math.PI / 36;
