@@ -6,8 +6,9 @@ import uniffi.roadwright_native.TrafficLayer
 
 // Read shapes only when a layer opens or the map changes. Keep the
 // simulation's index for each line, even when a bridge has to be drawn out
-// of order. The app turns the lines into paths.
-class OverlayGeometry(game: Game, layer: MapLayer, map: MapPaths) {
+// of order. The app turns the lines into paths. `map` is the map they were
+// read from: they fit no other.
+class OverlayGeometry(game: Game, layer: MapLayer, val map: MapPaths) {
     // A road or a lane as x and y pairs, `width` metres wide.
     class Line(val width: Double, val points: FloatArray, val bounds: Bounds) {
         // Never thinner than 2.5 points on the screen.
@@ -114,11 +115,13 @@ class TrafficOverlay private constructor(
     companion object {
         // Read `layer` from the town. `previous` keeps its shapes, and a
         // survey that the workers have not changed, and its selection when
-        // the filter stays. Leave it out after the map changed.
+        // the filter stays. It is ignored when it was read from another map.
         fun read(
             game: Game, layer: MapLayer, map: MapPaths, previous: TrafficOverlay?, filter: Int?, size: Double,
         ): TrafficOverlay {
-            val geometry = previous?.geometry ?: OverlayGeometry(game, layer, map)
+            // Shapes, a survey and a selection fit only the map they came from.
+            val same = previous?.takeIf { it.geometry.map === map }
+            val geometry = same?.geometry ?: OverlayGeometry(game, layer, map)
             val scale = layer.scale
             var demand: DemandSurvey? = null
             var supply: FreightMap? = null
@@ -140,10 +143,10 @@ class TrafficOverlay private constructor(
                 MapLayer.DEMAND, MapLayer.LIVE -> {
                     val workers = game.workerTrips()
                     val live = layer == MapLayer.LIVE
-                    val kept = previous?.survey
-                    if (kept != null && kept.size == size && filter == previous.filter && kept.matches(workers, live)) {
+                    val kept = same?.survey
+                    if (kept != null && kept.size == size && filter == same.filter && kept.matches(workers, live)) {
                         demand = kept
-                        previous.groups
+                        same.groups
                     } else {
                         val data = DemandSurvey(geometry.buildings, workers, live, size, filter)
                         demand = data
@@ -155,9 +158,9 @@ class TrafficOverlay private constructor(
                 for (group in groups) if (group >= 0) totals[group] += 1
             }.toList()
             var selected: Int? = null
-            val index = previous?.selected
-            if (previous != null && filter == previous.filter && index != null) {
-                val old = previous.survey
+            val index = same?.selected
+            if (same != null && filter == same.filter && index != null) {
+                val old = same.survey
                 if (demand != null && old != null) {
                     val key = old.corridors[index].key
                     selected = demand.corridors.indexOfFirst { it.key == key }.takeIf { it >= 0 }

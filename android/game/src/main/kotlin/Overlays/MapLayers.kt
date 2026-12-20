@@ -96,37 +96,34 @@ class MapLayers(val session: Session) : Session.Watcher {
         }
     }
 
-    // The reading for steps under way, and whether the steps kept the map.
-    // It shows with their status, so the layer never runs ahead of the map.
+    // The reading that shows with the next status, and whether there is
+    // one. It is read before the status and its map show, so the layer
+    // never runs ahead of the map or behind it.
     private var answer: TrafficOverlay? = null
-    private var kept = false
-
-    override suspend fun stepping(from: Status, to: Status) {
-        answer = null
-        kept = false
-        val current = overlay ?: return
-        // A new building or level brings a new map, read once it shows.
-        if (from.buildings != to.buildings || from.level != to.level) return
-        kept = true
-        if (session.playing && from.tick != to.tick && !current.layer.needsRefresh(from.tick, to.tick)) return
-        val map = session.map ?: return
-        answer = reread(current, map)
-    }
+    private var answered = false
 
     // Never reuse a survey across an edit or a change of town. A new town
     // drops the filter.
-    override fun shown(previous: Status?, status: Status) {
-        val next = answer
-        val stepped = kept
+    override suspend fun showing(previous: Status?, status: Status, map: MapPaths?) {
         answer = null
-        kept = false
-        if (next != null) overlay = next
-        if (stepped || overlay == null) return
-        session.enqueue {
-            val current = overlay ?: return@enqueue
-            val map = session.map ?: return@enqueue
-            overlay = read(
-                current.layer, map, DemandSurvey.districtSize(overlayZoom), if (previous == null) null else current.filter)
+        answered = false
+        val current = overlay ?: return
+        if (map == null) return
+        val size = DemandSurvey.districtSize(overlayZoom)
+        val step = previous != null && previous.tick != status.tick && map === session.map
+        // While the town plays, most layers read again only now and then.
+        if (step && session.playing && !current.layer.needsRefresh(previous.tick, status.tick)) return
+        answer = when {
+            previous == null -> read(current.layer, map, size)
+            step -> reread(current, map)
+            else -> read(current.layer, map, size, current.filter)
         }
+        answered = true
+    }
+
+    override fun shown(previous: Status?, status: Status) {
+        if (answered) overlay = answer
+        answer = null
+        answered = false
     }
 }
