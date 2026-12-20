@@ -1,8 +1,17 @@
-name: Release
+name: Release Web
 
 on:
   workflow_dispatch:
     inputs:
+      dry_run:
+        description: Preview and test without publishing
+        type: boolean
+        default: true
+      bump:
+        description: Web version bump (ignored for website-only runs)
+        type: choice
+        options: [auto, patch, minor, major]
+        default: auto
       website_only:
         description: Publish only the website and posts using the current game release
         type: boolean
@@ -12,21 +21,20 @@ permissions:
   contents: read
 
 concurrency:
-  group: roadwright-release
+  group: roadwright-release-web
   cancel-in-progress: false
 
 jobs:
   build:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     outputs:
-      version: ${{ steps.notes.outputs.version }}
+      tag: ${{ steps.notes.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -47,12 +55,32 @@ jobs:
           cache: npm
           cache-dependency-path: app/package-lock.json
 
+      - name: Find the latest published web game, including legacy releases
+        id: game
+        if: inputs.website_only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          tag=$(gh api --paginate --slurp 'repos/{owner}/{repo}/releases?per_page=100' |
+            node -e '
+              const releases = JSON.parse(require("node:fs").readFileSync(0, "utf8")).flat();
+              const games = releases.filter(r => !r.draft && !r.prerelease && /^(web-)?v\d+\.\d+\.\d+$/.test(r.tag_name));
+              if (!games.length) throw Error("No published web game found");
+              games.sort((a, b) => b.published_at.localeCompare(a.published_at));
+              console.log(games[0].tag_name);
+            ')
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Website recovery game: $tag" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Prepare the website with the released game for save recovery
         if: inputs.website_only
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.game.outputs.tag }}
+        shell: bash
         run: |
-          gh release download --pattern roadwright.zip
+          gh release download "$TAG" --pattern roadwright.zip
           unzip -q roadwright.zip -d app/dist
           curl -fsS https://play.playroadwright.com/sw.js | cmp - app/dist/sw.js
           npm --prefix app ci
@@ -62,21 +90,25 @@ jobs:
           npx playwright install --with-deps --no-shell chromium
           npx playwright test site.spec.mjs
 
-      - name: Publish only the website
-        if: inputs.website_only
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: npx --yes wrangler@4.173.1 pages deploy app/dist-site --project-name=roadwright --branch=main --commit-hash="$GITHUB_SHA"
+          (cd dist-site && zip -qr ../../target/roadwright-site.zip .)
 
       - name: Generate the release notes
         if: ${{ !inputs.website_only }}
         id: notes
+        env:
+          BUMP: ${{ inputs.bump }}
         run: |
           npm install --prefix "$RUNNER_TEMP/cliff" git-cliff@2.14.2
-          PATH="$RUNNER_TEMP/cliff/node_modules/.bin:$PATH" scripts/release-notes.sh
-          echo "version=$(cat target/version)" >> "$GITHUB_OUTPUT"
-          cat target/notes.md >> "$GITHUB_STEP_SUMMARY"
+          PATH="$RUNNER_TEMP/cliff/node_modules/.bin:$PATH" scripts/release-notes.sh web "$BUMP"
+          tag=$(cat target/tag)
+          [[ "$tag" == "web-v$(cat target/version)" ]]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          {
+            echo '## Web player notes'
+            cat target/player-notes.txt
+            echo
+            cat target/notes.md
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build and verify the release
         if: ${{ !inputs.website_only }}
@@ -92,36 +124,71 @@ jobs:
           (cd dist && zip -qr ../../target/roadwright.zip .)
           (cd dist-site && zip -qr ../../target/roadwright-site.zip .)
 
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.dry_run }}
+        with:
+          name: web-release
+          path: |
+            target/roadwright*.zip
+            target/notes.md
+            target/CHANGELOG.md
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    needs: build
+    if: ${{ !inputs.dry_run && !inputs.website_only }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-release
       - name: Publish the tested commit and both archives
-        if: ${{ !inputs.website_only }}
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
         run: |
-          version=$(cat target/version)
-          gh release create "$version" --target "$GITHUB_SHA" --title "Roadwright $version" \
-            --notes-file target/notes.md target/CHANGELOG.md target/roadwright.zip target/roadwright-site.zip
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Roadwright $TAG" \
+            --notes-file notes.md CHANGELOG.md roadwright.zip roadwright-site.zip
 
   cloudflare:
-    if: ${{ !inputs.website_only }}
-    needs: build
+    needs: [build, publish]
+    # Website-only runs skip the GitHub release.
+    if: >-
+      ${{ !cancelled() && !inputs.dry_run && needs.build.result == 'success' &&
+          (inputs.website_only || needs.publish.result == 'success') }}
+    environment: web
     runs-on: ubuntu-latest
     steps:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: actions/download-artifact@v4
+        if: inputs.website_only
+        with:
+          name: web-release
       - name: Download this release
+        if: ${{ !inputs.website_only }}
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.build.outputs.version }}
+          TAG: ${{ needs.build.outputs.tag }}
         run: |
-          gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --pattern roadwright.zip --pattern roadwright-site.zip
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern roadwright.zip --pattern roadwright-site.zip
           unzip -q roadwright.zip -d dist
-          unzip -q roadwright-site.zip -d dist-site
       - name: Publish the game before switching the homepage
+        if: ${{ !inputs.website_only }}
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           npx --yes wrangler@4.173.1 pages deploy dist --project-name=roadwright-play --branch=main --commit-hash="$GITHUB_SHA"
           curl --fail --silent --show-error --retry 5 --retry-all-errors https://play.playroadwright.com/ | grep 'id="main-menu"' >/dev/null
+      - name: Publish the website
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          unzip -q roadwright-site.zip -d dist-site
           npx --yes wrangler@4.173.1 pages deploy dist-site --project-name=roadwright --branch=main --commit-hash="$GITHUB_SHA"
