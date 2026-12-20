@@ -25,8 +25,9 @@ class CloudReopenCheck : Pictures() {
     private val app = RuntimeEnvironment.getApplication() as CloudTestApp
     private val file = app.noBackupFilesDir.resolve("google-login")
     private val towns = Files.createTempDirectory("towns").toFile()
-    // What the server's refresh waits for.
+    // What the server's refresh waits for, and how many it was asked for.
     private val release = CompletableDeferred<Unit>()
+    private var refreshes = 0
 
     private class Model(val scope: CoroutineScope, val session: Session, val cloud: CloudSaves)
 
@@ -53,21 +54,9 @@ class CloudReopenCheck : Pictures() {
     // again at once and opens it a third time. The third model reads the
     // login once the refresh has ended, so its sign-out sticks.
     @Test fun twoQuickReopens() {
-        val server = CloudPictureServer(emptyList(), ByteArray(0))
-        keystoreLogins(file).write(Login.decode(
-            """{"user":{"id":"${server.owner}"},"access_token":"old","refresh_token":"first","expires_at":0}""",
-        ))
-        var refreshes = 0
-        app.server = { request ->
-            if (request.url.endsWith("grant_type=refresh_token")) {
-                refreshes += 1
-                release.await()
-            }
-            server.respond(request)
-        }
+        val server = holdRefresh()
         val first = open()
-        first.cloud.sync(first.session)
-        Picture.run("the refresh") { refreshes == 1 }
+        refresh(first)
         first.scope.cancel()
         val second = open()
         assertTrue(second.cloud.busy && second.cloud.user == null)
@@ -93,11 +82,45 @@ class CloudReopenCheck : Pictures() {
         }
     }
 
+    // A model that closed during a refresh is kept only until it ends.
+    @Test fun closedDuringRefreshKeepsNoCloud() {
+        holdRefresh()
+        val closed = openAndClose(refresh = true)
+        release.complete(Unit)
+        Picture.run("the cloud to go") {
+            System.gc()
+            closed.get() == null
+        }
+    }
+
     // In a function of its own, so no local of the test holds the model.
-    private fun openAndClose(): WeakReference<CloudSaves> {
+    private fun openAndClose(refresh: Boolean = false): WeakReference<CloudSaves> {
         val model = open()
-        model.session.cloud = null
+        if (refresh) refresh(model)
         model.scope.cancel()
         return WeakReference(model.cloud)
+    }
+
+    // A login that needs a refresh, and a server whose refresh waits for
+    // `release`.
+    private fun holdRefresh(): CloudPictureServer {
+        val server = CloudPictureServer(emptyList(), ByteArray(0))
+        keystoreLogins(file).write(Login.decode(
+            """{"user":{"id":"${server.owner}"},"access_token":"old","refresh_token":"first","expires_at":0}""",
+        ))
+        app.server = { request ->
+            if (request.url.endsWith("grant_type=refresh_token")) {
+                refreshes += 1
+                release.await()
+            }
+            server.respond(request)
+        }
+        return server
+    }
+
+    // Sync, which starts the refresh, and wait until the server has it.
+    private fun refresh(model: Model) {
+        model.cloud.sync(model.session)
+        Picture.run("the refresh") { refreshes == 1 }
     }
 }
