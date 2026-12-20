@@ -81,10 +81,18 @@ class LargeFontPictures : Pictures() {
 
     @Test fun towns() = picture("towns-largest-font") { showTowns(model) }
 
+    @Test fun townsCopy() = picture("towns-copy-largest-font") {
+        showTowns(model)
+        scrollTo("Save a copy")
+        click("Save a copy")
+        click("Save copy")
+    }
+
     @Test fun townsRename() = picture("towns-rename-largest-font") {
         showTowns(model)
         click("Rename town")
     }
+
 
     @Test fun townsExport() = picture("towns-export-largest-font") {
         showTowns(model)
@@ -146,6 +154,12 @@ class LargeFontPictures : Pictures() {
         scrollTo("Sign out")
         assertWhole("player@example.com")
         click("Sign out")
+    }
+
+    // Signed out, the towns offer the way in. Nothing personal shows.
+    @Test fun cloudSignIn() = picture("cloud-sign-in-largest-font") {
+        showTowns(model)
+        scrollTo("Sign in with Google")
     }
 
     // The catalogues.
@@ -338,6 +352,13 @@ class LargeFontPictures : Pictures() {
         touch(Stroke(Point(122.0, 400.0), 0.62))
     }
 
+    @Test fun clipboardCutQuestion() = picture("clipboard-cut-question-largest-font") {
+        session.camera = Camera(220.0, 420.0, 1.1)
+        session.openClipboard()
+        touch(Stroke(Point(195.0, 590.0), 1.1).moved(Point(10.0, 200.0)))
+        click("Cut")
+    }
+
     // The buses.
 
     @Test fun busManager() = picture("transport-manager-largest-font") { click("Transport") }
@@ -361,6 +382,16 @@ class LargeFontPictures : Pictures() {
         bus.schedule(bus.transit.draft!!.copy(periods = listOf(listOf(6, 2), listOf(16, 1), listOf(20, 0))))
         settle()
         scrollTo("Return")
+    }
+
+    // The periods of the day, each with its buses an hour.
+    @Test fun busPeriods() = picture("transport-periods-largest-font") {
+        drawLine()
+        click("Review")
+        bus.schedule(bus.transit.draft!!.copy(periods = listOf(listOf(6, 2), listOf(16, 1), listOf(20, 0))))
+        settle()
+        scrollTo("Each period runs until the next starts. Set zero buses for time off.")
+        for (buses in listOf("2 buses", "1 bus", "0 buses")) assertWhole(buses)
     }
 
     @Test fun busLine() = picture("transport-line-largest-font") {
@@ -409,6 +440,13 @@ class LargeFontPictures : Pictures() {
         settle()
     }
 
+    @Test fun junctionPhase() = picture("junction-phase-largest-font") {
+        junction()
+        click("Lights")
+        click("Traffic lights")
+        click("Phase 2")
+    }
+
     // Map layers and statistics.
 
     @Test fun layerPicker() = picture("layers-picker-largest-font") {
@@ -431,6 +469,16 @@ class LargeFontPictures : Pictures() {
         waitFor("Average trip time")
     }
 
+    @Test fun statisticsReading() = picture("statistics-reading-largest-font") {
+        millbrook()
+        click("Map layers")
+        click("Town statistics")
+        waitFor("Average trip time")
+        click("6 h")
+        // A point on the trip time chart.
+        tap(173f, 415f)
+    }
+
     // Town progress.
 
     @Test fun goals() = picture("progress-goals-largest-font") {
@@ -451,7 +499,14 @@ class LargeFontPictures : Pictures() {
         waitFor("Sandbox · Free roads and buses. No earnings or saves. Choose Exit sandbox to return.")
     }
 
-    @Test fun accounts() = picture("progress-accounts-largest-font") {
+    @Test fun accounts() = picture("progress-accounts-largest-font") { openAccounts() }
+
+    @Test fun accountsHistory() = picture("progress-accounts-history-largest-font") {
+        openAccounts()
+        scrollTo("History")
+    }
+
+    private fun Picture.openAccounts() {
         bridge()
         step(7 * 2400 + 1801)
         model.progress.daily = null
@@ -511,6 +566,13 @@ class LargeFontPictures : Pictures() {
         openPlanner()
         paintTown()
         click("Save")
+    }
+
+    @Test fun areasReport() = picture("areas-report-largest-font") {
+        openPlanner()
+        paintTown()
+        click("Save")
+        click("Regional report, markets and area statistics")
     }
 
     // The cards over the map: the inspector and the letters.
