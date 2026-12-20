@@ -192,8 +192,13 @@ fun Session.chooseLayout(choice: LayoutChoice, previewOnly: Boolean = false) {
 // The town has reached the level of this layout.
 fun Session.reachedLayout(choice: LayoutChoice): Boolean = choice.level <= (status?.level ?: 1u)
 
+// Build the open layout, or the parallel road, which iOS also builds as
+// a layout.
 fun Session.buildLayout() {
-    (tool as? LayoutTool)?.build()
+    when (val open = tool) {
+        is LayoutTool -> open.build()
+        is ParallelTool -> open.build()
+    }
 }
 
 fun Session.rotateInterchange(by: Int) {
