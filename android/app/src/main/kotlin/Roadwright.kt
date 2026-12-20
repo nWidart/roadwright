@@ -176,6 +176,8 @@ private fun PlayScreen(model: PlayModel) {
                 }
                 // The menu takes the room above the bar, over the level and
                 // the balance if it needs to, and scrolls what does not fit.
+                // So the bar still shows below the fold of a foldable on a
+                // table.
                 PlayMenu(model, Modifier.weight(1f, fill = false).padding(top = 6.dp).covering(covers))
                 // With no town open, the bar still offers the menu and saved games.
                 if (ready || (tool == null && !session.loading)) {
