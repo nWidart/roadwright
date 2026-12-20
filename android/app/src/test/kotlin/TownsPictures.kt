@@ -33,6 +33,13 @@ class TownsPictures : Pictures() {
         assertFalse(SemanticsProperties.Disabled in find("Menu").second.config)
     }
 
+    // Settings shows always, as on iOS, and holds the sound settings.
+    @Test fun settings() = picture("settings") {
+        click("Menu")
+        click("Settings")
+        find("Sound & haptics")
+    }
+
     // Fit town forgets the view, and the town fits the screen again.
     @Test fun fitTown() = app {
         click("Menu")

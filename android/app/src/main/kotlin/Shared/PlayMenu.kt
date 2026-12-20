@@ -94,7 +94,7 @@ fun PlayMenu(model: PlayModel, modifier: Modifier = Modifier) {
         }
         if (!session.sandbox) MenuRow(model, "Saved games", Glyph.FOLDER) { showTowns(model) }
         // The sound track adds the first section.
-        if (settingsSections.isNotEmpty()) MenuRow(model, "Settings", Glyph.GEAR) { showSettings(model) }
+        MenuRow(model, "Settings", Glyph.GEAR) { showSettings(model) }
         if (town && slot != null) {
             Divider()
             Headline("Practice", Modifier.padding(top = 6.dp))

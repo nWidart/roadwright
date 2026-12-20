@@ -481,10 +481,10 @@ sound. A song that was playing goes on when you come back.
 The sound settings hold **Mute audio**, **Volume & music** with the four
 levels and how often music plays, **Haptic feedback** and **Try road
 feedback**. The levels can change while the game is muted. The choices
-stay on this device when you switch towns. They are a section with no
-scroll of its own, for the scrolling settings sheet of the menu.
+stay on this device when you switch towns. They are the **Sound & haptics** section of **Settings** in the menu,
+with no scroll of their own, as the settings sheet scrolls.
 **Volume & music** opens as a page of its own in the same sheet, and Back
-returns to the settings, as on iOS.
+returns to the settings where they were, as on iOS.
 
 The app plays the sounds that `scripts/android.sh` bakes into the `Audio`
 folder of its assets: the effects with a `SoundPool` of ten voices, the
@@ -561,8 +561,7 @@ Tap **Menu** at the start of the play bar. **Town overview** opens the
 town, its goals and its traffic results; a goal step taken there closes
 the menu too. **Fit town** brings the whole
 town back on screen. **Saved games** opens **Towns**, the towns on this
-phone. **Settings** shows once the sound or cloud settings land; until
-then the sheet would be empty. **All-tools copy** and **Start sandbox**
+phone. **Settings** holds **Sound & haptics**. **All-tools copy** and **Start sandbox**
 sit below, under **Practice**. System Back closes the menu.
 
 In **Towns**, the current town shows first: Resume, the save button,
