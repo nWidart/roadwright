@@ -11,4 +11,5 @@ val tools: List<ToolEntry> = listOf(
     buildings,
     junctions,
     areas,
+    transport,
 )
