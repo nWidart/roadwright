@@ -2,11 +2,27 @@
 //! Each half turns through 180 degrees to make the opposite half.
 
 use super::{Bezier, END, Lanes, Piece, Shape};
+use crate::curve::unit_vector;
 use glam::{Vec2, vec2};
 
 /// Radius of a loop and distance to the outer slip roads, m.
 const R: f32 = 40.;
 const OUT: f32 = 205.;
+
+/// A diverging diamond, in m from the motorway: each crossover, how far
+/// either side of it the ramps meet the street, and where the street
+/// splits in two. Real ones put the crossovers 180 to 230 m apart.
+const CROSS: f32 = 112.;
+const MEET: f32 = 43.;
+const SPLIT: f32 = 200.;
+/// From the line of the street to the middle of each carriageway, m.
+const SIDE: f32 = 9.;
+/// Where its ramps leave and join the motorway, m along it.
+const RAMPS: f32 = 205.;
+/// The two ways cross at 45 degrees, each turned half that from the street.
+const SKEW: f32 = 22.5;
+/// Where the bridge over the motorway starts, m from it.
+const BRIDGE: f32 = 26.;
 
 const MOTORWAY: (Lanes, f32) = (Lanes::one_way(2), 120.);
 const STREET: (Lanes, f32) = (Lanes::two_way(1), 50.);
@@ -65,6 +81,24 @@ impl Drawing {
         }
     }
 
+    /// The smooth curve between two headings: see `Bezier::between`.
+    fn bend(&mut self, a: Vec2, from: Vec2, b: Vec2, to: Vec2) {
+        self.road(Bezier::between(a, from, b, to), [0, 0], SLIP);
+    }
+
+    /// Mirror the roads so far from east to west, and run them the other
+    /// way, to serve the traffic going the other way along the street.
+    fn mirrored(&mut self) {
+        for i in 0..self.0.len() {
+            let piece = self.0[i];
+            self.0.push(Piece {
+                curve: Bezier(piece.curve.0.map(|p| vec2(-p.x, p.y))).reversed(),
+                levels: [piece.levels[1], piece.levels[0]],
+                ..piece
+            });
+        }
+    }
+
     /// Leave room inside the curve for a loop.
     fn right(&mut self, a: Vec2, heading: Vec2, b: Vec2) {
         self.road(
@@ -88,6 +122,7 @@ pub(super) fn roads(shape: Shape, gap: f32) -> Vec<Piece> {
         Shape::Cloverleaf => cloverleaf(&mut drawing, gap),
         Shape::PartialCloverleaf => partial_cloverleaf(&mut drawing, gap),
         Shape::Trumpet => trumpet(&mut drawing, gap),
+        Shape::DivergingDiamond => diverging_diamond(&mut drawing, gap),
     }
     drawing.0
 }
@@ -197,4 +232,46 @@ fn trumpet(d: &mut Drawing, gap: f32) {
         SLIP,
     );
     d.diagonal(top, west(-OUT), -Vec2::X);
+}
+
+/// The street splits into two one-way carriageways that cross over, so
+/// that between the crossovers traffic keeps left. Each ramp meets the
+/// street on both sides of a crossover: turns to the left between them,
+/// turns to the right outside them. So no turn crosses oncoming traffic.
+fn diverging_diamond(d: &mut Drawing, gap: f32) {
+    let (north, south) = (-Vec2::Y, Vec2::Y);
+    // Northbound, south of the motorway, from the street to the bridge.
+    let cross = vec2(0., CROSS);
+    let skew = unit_vector(-(90. + SKEW).to_radians());
+    // Where the ramps meet the street outside the crossover, and inside it.
+    let outer = vec2(SIDE, CROSS + MEET);
+    let inner = vec2(-SIDE, CROSS - MEET);
+    d.bend(vec2(0., SPLIT), north, outer, north);
+    // Straight through the X, then a bend into each carriageway where
+    // the line of the X reaches it.
+    let reach = SIDE / libm::sinf(SKEW.to_radians());
+    let (before, after) = (cross - skew * reach, cross + skew * reach);
+    for curve in [
+        [outer, before, before.lerp(cross, 0.5), cross],
+        [cross, cross.lerp(after, 0.5), after, inner],
+    ] {
+        d.road(Bezier(curve), [0, 0], SLIP);
+    }
+    d.run(SLIP, |y| vec2(-SIDE, y), &[(inner.y, 0), (BRIDGE, 1)]);
+    // The eastbound exit splits to meet both carriageways west of the
+    // street, one each side of the crossover.
+    let split = vec2(-SIDE - MEET, CROSS);
+    d.bend(vec2(-RAMPS, gap), Vec2::X, split, Vec2::X);
+    d.bend(split, Vec2::X, inner, north);
+    d.bend(split, Vec2::X, vec2(-outer.x, outer.y), south);
+    // Southbound, and the entrance east of the street.
+    d.mirrored();
+    d.through(
+        |x| vec2(x, gap),
+        &[(-END, 0), (-RAMPS, 0), (RAMPS, 0), (END, 0)],
+    );
+    d.run(STREET, |y| vec2(0., y), &[(END, 0), (SPLIT, 0)]);
+    d.opposite_half();
+    d.run(SLIP, |y| vec2(-SIDE, y), &[(BRIDGE, 1), (-BRIDGE, 1)]);
+    d.run(SLIP, |y| vec2(SIDE, y), &[(-BRIDGE, 1), (BRIDGE, 1)]);
 }

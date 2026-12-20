@@ -23,14 +23,17 @@ pub enum Shape {
     Cloverleaf,
     PartialCloverleaf,
     Trumpet,
+    DivergingDiamond,
 }
 
 impl Shape {
-    pub const ALL: [Self; 4] = [
+    /// New shapes go at the end: the phone apps keep the index of each.
+    pub const ALL: [Self; 5] = [
         Self::Diamond,
         Self::Cloverleaf,
         Self::PartialCloverleaf,
         Self::Trumpet,
+        Self::DivergingDiamond,
     ];
 }
 

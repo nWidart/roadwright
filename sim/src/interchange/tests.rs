@@ -1,7 +1,20 @@
 use super::*;
 use crate::catalogue::Area;
+use crate::graph::EdgeId;
 use crate::world::World;
 use crate::{elevation, route::shortest_route, terrain::Tiles};
+
+/// The loose ends of a layout's arms: where traffic comes in, and where it
+/// leaves.
+fn arm_ends(graph: &Graph) -> (Vec<NodeId>, Vec<NodeId>) {
+    let ends: Vec<_> = graph
+        .live_nodes()
+        .filter(|&n| graph.segments_at(n).len() == 1)
+        .collect();
+    let entering = ends.iter().filter(|&&n| !graph.out_edges(n).is_empty());
+    let leaving = ends.iter().filter(|&&n| !graph.in_edges(n).is_empty());
+    (entering.copied().collect(), leaving.copied().collect())
+}
 
 #[test]
 fn every_arm_can_reach_every_other_without_turning_round() {
@@ -10,21 +23,8 @@ fn every_arm_can_reach_every_other_without_turning_round() {
         let p = plan(&graph, Vec2::ZERO, 10., shape, 0.);
         assert_eq!(p.problem, None);
         let edit = p.build(&mut graph);
-        let ends: Vec<_> = graph
-            .live_nodes()
-            .filter(|&n| graph.segments_at(n).len() == 1)
-            .collect();
+        let (entering, leaving) = arm_ends(&graph);
         let arms = if shape == Shape::Trumpet { 3 } else { 4 };
-        let entering: Vec<_> = ends
-            .iter()
-            .copied()
-            .filter(|&n| !graph.out_edges(n).is_empty())
-            .collect();
-        let leaving: Vec<_> = ends
-            .iter()
-            .copied()
-            .filter(|&n| !graph.in_edges(n).is_empty())
-            .collect();
         assert_eq!((entering.len(), leaving.len()), (arms, arms), "{shape:?}");
         for &start in &entering {
             let from = graph.node(start);
@@ -37,19 +37,12 @@ fn every_arm_can_reach_every_other_without_turning_round() {
                 let route = shortest_route(&graph, start, end, |e| graph.free_flow_time(e))
                     .unwrap_or_else(|| panic!("{shape:?} {:?} to {:?}", from.pos, to.pos));
                 let straight = from.pos.normalize().dot(to.pos.normalize()) < -0.9;
-                let ramps = route
-                    .iter()
-                    .filter(|&&id| {
-                        graph.segment(graph.edge(id).segment).lanes() == Lanes::one_way(1)
-                    })
-                    .count();
-                assert_eq!(
-                    ramps > 0,
-                    !straight,
-                    "{shape:?} {:?} to {:?}",
-                    from.pos,
-                    to.pos
-                );
+                // A turn leaves the motorway or the street for the other,
+                // by a ramp. One-way roads are no sign of a ramp: a
+                // diverging diamond splits its street in two.
+                let on_motorway = |&id: &EdgeId| graph.area_of(id) == Area::Motorway;
+                let ramps = route.iter().any(on_motorway) && !route.iter().all(on_motorway);
+                assert_eq!(ramps, !straight, "{shape:?} {:?} to {:?}", from.pos, to.pos);
                 assert!(
                     route
                         .windows(2)
@@ -118,7 +111,12 @@ fn only_bridges_cross_and_each_ramp_has_room_to_climb() {
         }
         assert_eq!(
             crossings,
-            if matches!(shape, Shape::Cloverleaf | Shape::Trumpet) {
+            // Each carriageway of a diverging diamond's street has a
+            // bridge of its own.
+            if matches!(
+                shape,
+                Shape::Cloverleaf | Shape::Trumpet | Shape::DivergingDiamond
+            ) {
                 4
             } else {
                 2
@@ -357,4 +355,88 @@ fn short_highway_marks_only_the_missing_end() {
     let (index, point, _) = p.conflicts[0];
     assert!(p.roads[index].through);
     assert!(point.distance(Vec2::new(END, 0.)) < SAME_END);
+}
+
+/// Between its two crossovers a diverging diamond keeps its traffic on the
+/// left, so a left turn onto or off the motorway crosses no oncoming
+/// traffic: it only merges and splits, and goes straight over one X.
+/// Traffic through it is in `world::tests::benchmarks`.
+#[test]
+fn a_diverging_diamond_swaps_sides_at_two_crossovers() {
+    let mut graph = Graph::new();
+    plan(&graph, Vec2::ZERO, 10., Shape::DivergingDiamond, 0.).build(&mut graph);
+    let crossovers: Vec<_> = graph
+        .live_nodes()
+        .filter(|&n| crate::junction::ways_cross(&graph, n))
+        .collect();
+    assert_eq!(crossovers.len(), 2);
+    for &node in &crossovers {
+        assert_eq!(graph.node(node).level, 0);
+        let roads = graph.segments_at(node);
+        assert_eq!(roads.len(), 4);
+        let entering: Vec<_> = (roads.iter())
+            .filter(|&&id| graph.segment(id).to == node)
+            .map(|&id| graph.segment(id).direction_from(node))
+            .collect();
+        assert_eq!(entering.len(), 2);
+        let across = entering[0].dot(entering[1]).abs().acos().to_degrees();
+        assert!((40. ..=50.).contains(&across), "crossing at {across}°");
+        for &id in &roads {
+            let kmh = graph.segment(id).speed_limit * 3.6;
+            assert!((40. ..=55.).contains(&kmh), "{kmh} km/h through the X");
+        }
+    }
+    let [a, b] = [0, 1].map(|i| graph.node(crossovers[i]).pos);
+    assert!((180. ..=230.).contains(&a.distance(b)), "{a:?} to {b:?}");
+
+    // Each way crosses the motorway on the left: northbound on the west.
+    for road in graph.live_segments().map(|id| graph.segment(id)) {
+        if graph.node(road.from).level == 1 && graph.node(road.to).level == 1 {
+            let (from, to) = (graph.node(road.from).pos, graph.node(road.to).pos);
+            assert_eq!(
+                from.x < 0.,
+                to.y < from.y,
+                "{from:?} to {to:?} should keep left"
+            );
+        }
+    }
+
+    let (entering, leaving) = arm_ends(&graph);
+    let mut turns = 0;
+    for &start in &entering {
+        for &end in &leaving {
+            let (from, to) = (graph.node(start).pos, graph.node(end).pos);
+            if from.distance(to) < 40. {
+                continue;
+            }
+            let route = shortest_route(&graph, start, end, |e| graph.free_flow_time(e)).unwrap();
+            let mut passed = 0;
+            for pair in route.windows(2) {
+                let (a, b) = (graph.edge(pair[0]), graph.edge(pair[1]));
+                if crossovers.contains(&a.to) {
+                    passed += 1;
+                    let ahead = a.path.end_direction().dot(b.path.start_direction());
+                    assert!(ahead > 0.99, "{from:?} to {to:?} turns at a crossover");
+                } else if graph.is_junction(a.to) {
+                    assert!(
+                        crate::junction::is_fork(&graph, a.to),
+                        "{from:?} to {to:?} turns at {:?}",
+                        graph.node(a.to).pos
+                    );
+                }
+            }
+            let motorway = route
+                .iter()
+                .filter(|&&id| graph.area_of(id) == Area::Motorway);
+            match motorway.count() {
+                0 => assert_eq!(passed, 2),
+                n if n < route.len() => {
+                    turns += 1;
+                    assert!(passed <= 1, "{from:?} to {to:?} crosses {passed} times");
+                }
+                _ => assert_eq!(passed, 0),
+            }
+        }
+    }
+    assert_eq!(turns, 8);
 }

@@ -46,7 +46,7 @@ fn a_pair_costs_and_undoes_both_ways_together() {
 
 #[test]
 fn draw_between_rotated_interchanges_from_either_carriageway() {
-    for shape in 0..4 {
+    for shape in 0..sim::interchange::Shape::ALL.len() {
         for side in [-9., 0., 9.] {
             let mut sim = highway(3);
             let heading = Vec2::from_angle(0.39);

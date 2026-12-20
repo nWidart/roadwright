@@ -61,6 +61,7 @@ export const shortcuts = {
   pick7: { key: '7', name: 'Option 7', group: 'pick' },
   pick8: { key: '8', name: 'Option 8', group: 'pick' },
   pick9: { key: '9', name: 'Option 9', group: 'pick' },
+  pick10: { key: '0', name: 'Option 10', group: 'pick' },
 };
 export type Action = keyof typeof shortcuts;
 export const actions = Object.keys(shortcuts) as Action[];
@@ -127,10 +128,12 @@ export function readKeys(saved: string | null) {
     if (!('buslane' in values) && values.addlane === 'Z' && !Object.values(values).includes(defaults.addlane)) {
       values.addlane = defaults.addlane;
     }
-    if (!('buslane' in values) && Object.values(values).includes(defaults.buslane)) {
-      // A player may already use the new key. Reserve their bindings first.
-      const taken = new Set(actions.filter(a => a !== 'buslane').map(a => values[a] ?? defaults[a]));
-      values.buslane = ['F3', 'F4', 'F6', 'F7', 'F8', ...Object.values(defaults)].find(key => !taken.has(key));
+    // A player may already use the key of an action added since they
+    // saved. Reserve their bindings first, and give the new action a free key.
+    for (const added of ['buslane', 'pick10'] as const) {
+      if (added in values || !Object.values(values).includes(defaults[added])) continue;
+      const taken = new Set(actions.filter(a => a !== added).map(a => values[a] ?? defaults[a]));
+      values[added] = ['F3', 'F4', 'F6', 'F7', 'F8', ...Object.values(defaults)].find(key => !taken.has(key));
     }
     for (const action of actions) {
       const key = values[action] ?? defaults[action];

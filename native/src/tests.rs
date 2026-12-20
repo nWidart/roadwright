@@ -661,17 +661,20 @@ fn layout_choices_follow_web_unlocks_and_guard_refusals() {
     let choices = layout_catalogue();
     assert_eq!(
         choices.iter().map(|c| c.level).collect::<Vec<_>>(),
-        [1, 1, 2, 5, 5, 5, 5, 1, 1]
+        [1, 1, 2, 5, 5, 5, 5, 5, 1, 1]
     );
     let before = game.save();
-    for choice in &choices[2..7] {
+    for choice in choices.iter().filter(|c| c.level > 1) {
         let draft = game
             .preview_layout(choice.index, 370., 390., 8., 0.)
             .unwrap();
         assert!(!draft.allowed && draft.note.contains("lock"));
         assert!(!game.build_layout(draft.id));
     }
-    assert!(game.preview_layout(9, 0., 0., 8., 0.).is_none());
+    assert!(
+        game.preview_layout(choices.len() as u32, 0., 0., 8., 0.)
+            .is_none()
+    );
     assert!(game.preview_layout(0, 0., 0., 8., f32::NAN).is_none());
     assert_eq!(before, game.save());
 

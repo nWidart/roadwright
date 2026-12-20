@@ -119,7 +119,7 @@ fn the_country_round_the_town_is_laid_out_for_drawing() {
 
 #[test]
 fn interchanges_unlock_with_motorways_and_build_as_one_purchase() {
-    for shape in 0..4 {
+    for shape in 0..sim::interchange::Shape::ALL.len() {
         let mut sim = Sim::game(World::new(Graph::new()), Town::new());
         assert_eq!(sim.interchange_unlocks_at(), 5);
         let build = |sim: &mut Sim| sim.interchange_build(0., 0., 12., shape, 0.3);

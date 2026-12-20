@@ -90,7 +90,7 @@
   height: 28px;
 }
 
-/* Keep the four motorway layouts together below the five smaller pieces. */
+/* Keep the five motorway layouts together below the five smaller pieces. */
 @media (max-width: 600px) {
   #layout-items {
     flex-wrap: wrap;

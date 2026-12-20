@@ -20,8 +20,9 @@ test('build, extend and undo motorway interchanges', { tag: '@interchanges' }, a
   await commandOnce('unlock');
   await commandOnce('free on');
   await focus(370, 390, -380);
-  for (const [i, name] of ['Diamond', 'Cloverleaf', 'Partial cloverleaf', 'Trumpet'].entries()) {
-    const digit = String(i + 6);
+  for (const [i, name] of ['Diamond', 'Cloverleaf', 'Partial cloverleaf', 'Trumpet', 'Diverging diamond'].entries()) {
+    // The tenth layout takes 0, after 9.
+    const digit = String((i + 6) % 10);
     await page.keyboard.press('Digit' + digit);
     await expect(caption).toHaveText(new RegExp('^' + name));
     await move(370, 390);
@@ -111,6 +112,19 @@ test('build, extend and undo motorway interchanges', { tag: '@interchanges' }, a
   await page.keyboard.press('Control+KeyZ');
   await move(370, 390);
   await expect.poll(chips, 'undo leaves the motorway ready to use').toContain('On highway');
+  await page.keyboard.press('Digit0');
+  await move(370, 390);
+  await expect.poll(chips, 'a diverging diamond snaps to the carriageway').toContain('On highway');
+  await shot('layout-0-snapped');
+  await click(370, 390);
+  await build.click();
+  await expect(announce).toContainText('Diverging diamond built');
+  await page.keyboard.press('KeyV');
+  await shot('layout-0-snapped-built');
+  await page.keyboard.press('Control+KeyZ');
+  await page.keyboard.press('KeyI');
+  await move(370, 390);
+  await expect.poll(chips, 'undo leaves the motorway ready to use again').toContain('On highway');
   await page.keyboard.press('Control+KeyZ');
   for (const screen of [PHONE, NARROW]) {
     await size(screen);
@@ -131,7 +145,7 @@ test('build, extend and undo motorway interchanges', { tag: '@interchanges' }, a
     await expect.poll(() => layouts.evaluateAll(labels => {
       const tiles = labels.map(label => label.getBoundingClientRect());
       return tiles.every(r => r.left >= 0 && r.right <= innerWidth) &&
-        tiles[4].top === tiles[0].top && tiles[5].top > tiles[4].top && tiles[8].top === tiles[5].top;
+        tiles[4].top === tiles[0].top && tiles[5].top > tiles[4].top && tiles[9].top === tiles[5].top;
     }), 'all layouts fit in two rows on ' + screen.name).toBe(true);
   }
 });
