@@ -14,6 +14,9 @@ private val highway = Glyph(
 private val sliders = Glyph(
     floatArrayOf(3f, 6f, 21f, 6f), floatArrayOf(3f, 12f, 21f, 12f), floatArrayOf(3f, 18f, 21f, 18f),
     floatArrayOf(8f, 4f, 8f, 8f), floatArrayOf(16f, 10f, 16f, 14f), floatArrayOf(10f, 16f, 10f, 20f))
+private val lock = Glyph(
+    floatArrayOf(6f, 11f, 18f, 11f, 18f, 21f, 6f, 21f, 6f, 11f),
+    floatArrayOf(8f, 11f, 8f, 7f, 9f, 4.5f, 12f, 3.5f, 15f, 4.5f, 16f, 7f, 16f, 11f))
 private val trash = Glyph(
     floatArrayOf(4f, 6f, 20f, 6f), floatArrayOf(9f, 6f, 9f, 3f, 15f, 3f, 15f, 6f),
     floatArrayOf(6f, 6f, 7f, 21f, 17f, 21f, 18f, 6f), floatArrayOf(10f, 10f, 10f, 17f), floatArrayOf(14f, 10f, 14f, 17f))
@@ -35,3 +38,6 @@ val Glyph.Companion.SLIDERS: Glyph get() = sliders
 
 // The bulldozer.
 val Glyph.Companion.TRASH: Glyph get() = trash
+
+// A road the town has not reached yet.
+val Glyph.Companion.LOCK: Glyph get() = lock

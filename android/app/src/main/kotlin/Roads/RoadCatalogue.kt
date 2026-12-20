@@ -19,11 +19,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -141,12 +146,16 @@ private fun RoadCard(road: RoadChoice, paired: Boolean, locked: Boolean, selecte
     }
     Column(modifier.catalogueCard(selected)) {
         Box(Modifier.fillMaxWidth().height(84.dp)) {
-            RoadIllustration(road, paired, Modifier.matchParentSize().alpha(if (locked) 0.45f else 1f))
+            RoadIllustration(road, paired, Modifier.matchParentSize().then(if (locked) Modifier.greyed() else Modifier))
             if (locked) {
-                BasicText(
-                    "Level ${road.level}",
+                Row(
                     Modifier.align(Alignment.TopEnd).padding(4.dp).background(paper, CircleShape).padding(5.dp),
-                    style = caption.copy(fontWeight = FontWeight.Bold))
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    GlyphImage(Glyph.LOCK, size = 11.dp)
+                    BasicText("Level ${road.level}", style = caption.copy(fontWeight = FontWeight.Bold))
+                }
             } else if (selected) {
                 Box(
                     Modifier.align(Alignment.TopEnd).padding(5.dp).background(ink, CircleShape).padding(3.dp),
@@ -223,4 +232,15 @@ fun RoadPill(title: String, colour: Color, text: Color, description: String? = n
             .then(if (description == null) Modifier else Modifier.clearAndSetSemantics { contentDescription = description })
             .padding(horizontal = 14.dp, vertical = 12.dp),
         style = heading.copy(fontSize = 14.sp, color = text))
+}
+
+// Almost no colour, as iOS draws a road the town has not reached.
+private val grey = Paint().apply { colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.1f) }) }
+
+private fun Modifier.greyed() = drawWithContent {
+    drawIntoCanvas { canvas ->
+        canvas.saveLayer(size.toRect(), grey)
+        drawContent()
+        canvas.restore()
+    }
 }
