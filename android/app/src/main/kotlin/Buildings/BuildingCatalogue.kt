@@ -77,8 +77,9 @@ private val tabs = listOf(
 internal val REMOVE = Color(0xFFB82924)
 
 // The tab the player saw last. It outlives the tool and a turn of the
-// phone, as the iOS catalogue keeps it in the root view.
-private var category by mutableIntStateOf(0)
+// phone, as the iOS catalogue keeps it in the root view. The pictures
+// set it back to Homes before each test.
+internal var catalogueTab by mutableIntStateOf(0)
 
 // A building with no cards left keeps only a hint of its colours: roof,
 // grass and street.
@@ -107,8 +108,8 @@ fun BuildingCatalogue(session: Session, deck: List<BuildingChoice>, close: () ->
     Catalogue(
         title = "Buildings",
         tabs = tabs,
-        category = category,
-        choose = { category = it },
+        category = catalogueTab,
+        choose = { catalogueTab = it },
         close = close,
         info = {
             if (choices.isNotEmpty()) {
@@ -130,7 +131,7 @@ fun BuildingCatalogue(session: Session, deck: List<BuildingChoice>, close: () ->
                     Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
                         .background(if (cards == 0) sun else ink.copy(alpha = 0.06f), CircleShape)
                         .clickable(!session.loading, role = Role.Button) {
-                            category = 0
+                            catalogueTab = 0
                             close()
                             session.copyWithUnlimitedBuildings()
                         },
@@ -153,7 +154,7 @@ fun BuildingCatalogue(session: Session, deck: List<BuildingChoice>, close: () ->
             }
         },
     ) {
-        items(choices.filter { it.kind.toInt() == category }, key = { it.model.toInt() }) { choice ->
+        items(choices.filter { it.kind.toInt() == catalogueTab }, key = { it.model.toInt() }) { choice ->
             BuildingCard(
                 choice, lots, selected = open?.mode == Mode.Place(choice.model),
                 Modifier.clickable(choice.available && !session.loading, role = Role.Button) { pick(Mode.Place(choice.model)) }

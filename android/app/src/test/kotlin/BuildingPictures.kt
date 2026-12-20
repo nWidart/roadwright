@@ -11,6 +11,7 @@ import com.playroadwright.game.shortName
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -19,15 +20,23 @@ import org.robolectric.annotation.Config
 // removal. The finger touches the map through the session, in metres,
 // as the checks do, so a site shows without the finger lifting.
 class BuildingPictures : Pictures() {
+    // Robolectric keeps the catalogue's last tab from one test to the
+    // next, so every picture starts again on Homes.
+    @Before fun homes() {
+        catalogueTab = 0
+    }
+
     // River crossing starts with no cards.
     @Test fun deck() = picture("buildings-deck") {
         click("Buildings")
+        assertEquals(0, catalogueTab)
     }
 
     @Test
     @Config(qualifiers = "+land")
     fun deckLandscape() = picture("buildings-deck-landscape") {
         click("Buildings")
+        assertEquals(0, catalogueTab)
     }
 
     // The copy opens with a small home picked. Its catalogue has no deck.
