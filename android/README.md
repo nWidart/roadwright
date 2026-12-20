@@ -697,8 +697,9 @@ Left for other tracks, as the iOS rules have them:
 - The reward banner's Buildings button and the goal steps that place a
   building wait for the building tool. Its deck should then replace
   `Progress.choices`.
-- The commute banner also hides under a map layer or a junction panel. The Access and Logistics steps and Show congestion open
-  map layers, and the overview's queue buttons open a junction.
+- The commute banner also hides under a map layer or a junction panel.
+  The Access and Logistics steps and Show congestion open map layers,
+  and the overview's queue buttons open a junction.
 - The overview links to the letters, the statistics, the sandbox note and
   Try all in a copy.
 - A step that was mid-tick when a load began, and the load then failed,
