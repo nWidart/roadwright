@@ -1062,5 +1062,6 @@ comes back, while the app shows. `CloudPictures` takes the pictures with
 a made-up server, and the tests keep their keystore in memory, since
 Robolectric has none.
 
-No signed-in pass on a phone has tried the real server yet: a Google
-account, a backup that goes up and one that comes down.
+A signed-in pass on the emulator has tried the real server: Google's
+page in the Custom Tab, **Upload**, **Earlier versions**, **Download &
+Play** and **Sign out**, which holds after the app restarts.
