@@ -27,9 +27,6 @@ private val heart = Glyph(
     floatArrayOf(
         12f, 20f, 4.5f, 12.5f, 3.5f, 9f, 4.5f, 6.5f, 7f, 5f, 9.5f, 5f, 12f, 7.5f,
         14.5f, 5f, 17f, 5f, 19.5f, 6.5f, 20.5f, 9f, 19.5f, 12.5f, 12f, 20f))
-private val house = Glyph(
-    floatArrayOf(3f, 11.5f, 12f, 4f, 21f, 11.5f), floatArrayOf(5.5f, 9.5f, 5.5f, 20f, 18.5f, 20f, 18.5f, 9.5f),
-    floatArrayOf(10f, 20f, 10f, 14.5f, 14f, 14.5f, 14f, 20f))
 private val clock = Glyph(ring(12f, 12f, 8f), floatArrayOf(12f, 7.5f, 12f, 12f, 15f, 14f))
 private val ticked = Glyph(ring(12f, 12f, 8f), floatArrayOf(8.5f, 12.5f, 11f, 15f, 15.5f, 9.5f))
 
@@ -44,7 +41,6 @@ val Glyph.Companion.SCOPE: Glyph get() = scope
 
 val Glyph.Companion.ENVELOPE: Glyph get() = envelope
 val Glyph.Companion.HEART: Glyph get() = heart
-val Glyph.Companion.HOUSE: Glyph get() = house
 
 // A product a shop still waits for, and one it has.
 val Glyph.Companion.WAITING: Glyph get() = clock

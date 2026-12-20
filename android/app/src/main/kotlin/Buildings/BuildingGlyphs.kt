@@ -4,9 +4,6 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 // The glyphs of the building tool.
-private val house = Glyph(
-    floatArrayOf(3.5f, 11.5f, 12f, 4f, 20.5f, 11.5f), floatArrayOf(6f, 10f, 6f, 20f, 18f, 20f, 18f, 10f),
-    floatArrayOf(10f, 20f, 10f, 15f, 14f, 15f, 14f, 20f))
 private val shop = Glyph(
     floatArrayOf(4f, 4f, 20f, 4f, 21.5f, 9.5f, 2.5f, 9.5f, 4f, 4f), floatArrayOf(5f, 10f, 5f, 20f, 19f, 20f, 19f, 10f),
     floatArrayOf(9f, 20f, 9f, 14f, 15f, 14f, 15f, 20f))
@@ -21,10 +18,6 @@ private val move = Glyph(
     floatArrayOf(12f, 3f, 12f, 21f), floatArrayOf(3f, 12f, 21f, 12f),
     floatArrayOf(9f, 6f, 12f, 3f, 15f, 6f), floatArrayOf(9f, 18f, 12f, 21f, 15f, 18f),
     floatArrayOf(6f, 9f, 3f, 12f, 6f, 15f), floatArrayOf(18f, 9f, 21f, 12f, 18f, 15f))
-private val trash = Glyph(
-    floatArrayOf(4f, 6.5f, 20f, 6.5f), floatArrayOf(9f, 6.5f, 9f, 3.5f, 15f, 3.5f, 15f, 6.5f),
-    floatArrayOf(6f, 6.5f, 7f, 21f, 17f, 21f, 18f, 6.5f), floatArrayOf(10f, 10f, 10f, 17.5f),
-    floatArrayOf(14f, 10f, 14f, 17.5f))
 private val copy = Glyph(
     floatArrayOf(8f, 8f, 8f, 4f, 20f, 4f, 20f, 16f, 16f, 16f), floatArrayOf(4f, 8f, 16f, 8f, 16f, 20f, 4f, 20f, 4f, 8f),
     floatArrayOf(10f, 11f, 10f, 17f), floatArrayOf(7f, 14f, 13f, 14f))
@@ -40,17 +33,13 @@ private val infinity = Glyph(
         }
     })
 
-// The Buildings button of the play bar, and the Homes tab.
-val Glyph.Companion.HOUSE: Glyph get() = house
-
-// The tabs of the building catalogue.
+// The tabs of the building catalogue. Homes uses the shared Glyph.HOUSE.
 val Glyph.Companion.SHOP: Glyph get() = shop
 val Glyph.Companion.OFFICE: Glyph get() = office
 val Glyph.Companion.FACTORY: Glyph get() = factory
 
-// Move and Remove in the building catalogue.
+// Move in the building catalogue. Remove uses the shared Glyph.TRASH.
 val Glyph.Companion.MOVE: Glyph get() = move
-val Glyph.Companion.TRASH: Glyph get() = trash
 
 // A town with unlimited buildings, and the copy that makes one.
 val Glyph.Companion.INFINITY: Glyph get() = infinity
