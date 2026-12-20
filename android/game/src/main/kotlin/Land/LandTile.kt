@@ -1,5 +1,9 @@
 package com.playroadwright.game
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import uniffi.roadwright_native.Status
+
 // One tile of the land around the town, counted from the middle one.
 // Ported from the iOS LandGrid.
 data class LandTile(val x: Int, val y: Int) {
@@ -24,3 +28,11 @@ val MapPaths.landSummary: String
         tileTokens == 1 -> "1 token"
         else -> "$tileTokens tokens"
     }
+
+// A town that has grown is offered a second one, as on iOS, until the map
+// has two town pins.
+fun MapPaths.roomForSecondTown(status: Status): Boolean =
+    status.level >= 2u && status.people > 0u && townPins < 2
+
+private val MapPaths.townPins: Int
+    get() = runCatching { Json.parseToJsonElement(snapshot.townPins).jsonArray.size }.getOrDefault(0)

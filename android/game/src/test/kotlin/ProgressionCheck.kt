@@ -118,6 +118,9 @@ class ProgressionCheck {
         assertTrue(session.status?.level == 2u && progress.reward == null && progress.daily == null)
         assertEquals(CommuteFeedback.Waiting, progress.commutes)
         assertEquals(2u, progress.visibleLevel)
+        // A second town is suggested on the map tiles once this one has grown.
+        assertTrue(session.map!!.roomForSecondTown(session.status!!))
+        assertFalse(session.map!!.roomForSecondTown(session.status!!.copy(level = 1u)))
         assertEquals(listOf(0, 0, -1, 1), session.map!!.snapshot.unlocked)
         checkCommuterGoal(store)
     }

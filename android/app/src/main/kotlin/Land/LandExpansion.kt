@@ -28,9 +28,11 @@ import com.playroadwright.game.LandTile
 import com.playroadwright.game.MapPaths
 import com.playroadwright.game.Progress
 import com.playroadwright.game.landSummary
+import com.playroadwright.game.roomForSecondTown
 import com.playroadwright.game.tileRadius
 import com.playroadwright.game.tileTokens
 import kotlinx.coroutines.launch
+import uniffi.roadwright_native.Status
 
 // Open the map tiles, from a reward that gave a tile token.
 fun showLand(progress: Progress, sheets: Sheets) = sheets.show { LandExpansion(progress, progress.missions, sheets::close) }
@@ -71,12 +73,14 @@ internal fun LandExpansion(progress: Progress, missions: Boolean, done: () -> Un
         if (compact) {
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 LandGrid(map, selection, !unlocking, choose, Modifier.width(260.dp))
-                Details(map, missions, selection, opened, unlocking, unlock, Modifier.weight(1f))
+                Details(session.status, map, missions, selection, opened, unlocking, unlock, Modifier.weight(1f))
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 LandGrid(map, selection, !unlocking, choose, Modifier.widthIn(max = 480.dp).fillMaxWidth())
-                Details(map, missions, selection, opened, unlocking, unlock, Modifier.widthIn(max = 480.dp).fillMaxWidth())
+                Details(
+                    session.status, map, missions, selection, opened, unlocking, unlock,
+                    Modifier.widthIn(max = 480.dp).fillMaxWidth())
             }
         }
     }
@@ -84,6 +88,7 @@ internal fun LandExpansion(progress: Progress, missions: Boolean, done: () -> Un
 
 @Composable
 private fun Details(
+    status: Status?,
     map: MapPaths,
     missions: Boolean,
     selection: LandTile?,
@@ -103,6 +108,11 @@ private fun Details(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 GlyphImage(ProgressGlyphs.DONE, size = 18.dp)
                 ReportHeader("Tile ${opened.name(radius)} unlocked")
+            }
+            if (status != null && map.roomForSecondTown(status)) {
+                BasicText(
+                    "Room for a second town. Open Towns & districts to plan a road link and compare jobs and visits.",
+                    style = reportBody)
             }
         }
         if (map.snapshot.unlockable.isNotEmpty()) {
