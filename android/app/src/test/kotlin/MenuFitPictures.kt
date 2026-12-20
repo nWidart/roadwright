@@ -1,6 +1,7 @@
 package com.playroadwright
 
 import com.playroadwright.game.MapLayer
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -28,26 +29,54 @@ class MenuFitPictures : Pictures() {
         showsEveryRow()
     }
 
-    // A map layer and a card left open take no room from the menu: the
-    // card waits under it until the menu closes.
+    // A map layer and a card left open take no room from the menu in a
+    // short window: the card, the key and the pills wait until it closes.
     @Test
     @Config(qualifiers = "w915dp-h364dp-land-xxhdpi")
     fun turnedWithCardAndLayer() = picture("menu-fit-landscape-card") {
         cardAndLayer()
         click("Menu")
         showsEveryRow()
-        assertTrue(runCatching { find("Small residential") }.isFailure)
+        for (hidden in listOf("Small residential", "Traffic flow", balance)) {
+            assertTrue("\"$hidden\" shows under the menu", runCatching { find(hidden) }.isFailure)
+        }
     }
 
-    // The card comes back when the menu closes.
+    // The card, the key and the pills come back when the menu closes, and
+    // a folded key stays folded.
     @Test
     @Config(qualifiers = "w915dp-h364dp-land-xxhdpi")
     fun cardReturns() = app {
         cardAndLayer()
+        // A tap on the key's title folds it.
+        click("Traffic flow")
         click("Menu")
         click("Close")
+        for (shown in listOf("Small residential", "Traffic flow", balance)) find(shown)
+        assertTrue("the key unfolded", runCatching { find("<6") }.isFailure)
+    }
+
+    // On a phone held upright the card stays open above the menu.
+    @Test fun uprightCardStaysAboveMenu() = picture("menu-fit-upright-card") {
+        cardAndLayer()
+        click("Menu")
+        val card = find("Small residential").second.boundsInRoot
+        assertTrue("the card runs into the menu", card.bottom <= find("Town overview").second.boundsInRoot.top)
+    }
+
+    // A new card while the menu is open closes the menu and shows the card.
+    @Test
+    @Config(qualifiers = "w915dp-h364dp-land-xxhdpi")
+    fun newCardClosesMenu() = app {
+        click("Menu")
+        assertTrue(model.menu)
+        cardAndLayer()
+        assertFalse(model.menu)
         find("Small residential")
     }
+
+    // The balance pill, read out as one.
+    private val balance = "\$3,000, Day 1, 06:00"
 
     private fun Picture.cardAndLayer() {
         model.progress.layers.showLayer(MapLayer.FLOW)
