@@ -73,7 +73,7 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "Website recovery game: $tag" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Prepare the website with the released game for save recovery
+      - name: Verify the archived game for save recovery
         if: inputs.website_only
         env:
           GH_TOKEN: ${{ github.token }}
@@ -83,14 +83,16 @@ jobs:
           gh release download "$TAG" --pattern roadwright.zip
           unzip -q roadwright.zip -d app/dist
           curl -fsS https://play.playroadwright.com/sw.js | cmp - app/dist/sw.js
+
+      - name: Build and test the website with the archived game
+        if: inputs.website_only
+        run: |
           npm --prefix app ci
           npm --prefix app run wasm
           npm --prefix app run site
           cd app
           npx playwright install --with-deps --no-shell chromium
           npx playwright test site.spec.mjs
-
-          (cd dist-site && zip -qr ../../target/roadwright-site.zip .)
 
       - name: Generate the release notes
         if: ${{ !inputs.website_only }}
@@ -122,7 +124,10 @@ jobs:
           npx playwright install --with-deps --no-shell chromium
           npm run smoke
           (cd dist && zip -qr ../../target/roadwright.zip .)
-          (cd dist-site && zip -qr ../../target/roadwright-site.zip .)
+
+      - name: Archive the tested website
+        working-directory: app/dist-site
+        run: zip -qr ../../target/roadwright-site.zip .
 
       - uses: actions/upload-artifact@v4
         if: ${{ !inputs.dry_run }}

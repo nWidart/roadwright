@@ -37,14 +37,13 @@ test('website recovery selects the newest published web game across release page
 
 test('website recovery rejects a game whose service worker differs from production', () => {
   const step = build.steps.find(step => step.env?.TAG === '${{ steps.game.outputs.tag }}');
-  const verify = step.run.split('npm --prefix app ci')[0];
   const check = worker => execFileSync('bash', ['-eo', 'pipefail', '-c', `
     TAG=web-v1.2.3
     gh() { [[ "$*" == "release download web-v1.2.3 --pattern roadwright.zip" ]]; }
     unzip() { [[ "$*" == "-q roadwright.zip -d app/dist" ]]; }
     curl() { echo live; }
     cmp() { [[ "$*" == "- app/dist/sw.js" ]] && command cmp - <(echo "$WORKER"); }
-    ${verify}
+    ${step.run}
   `], { env: { ...process.env, WORKER: worker }, stdio: 'pipe' });
   check('live');
   assert.throws(() => check('stale'));
