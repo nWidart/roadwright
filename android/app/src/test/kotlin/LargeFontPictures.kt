@@ -1,12 +1,9 @@
 package com.playroadwright
 
 import androidx.compose.ui.platform.ViewRootForTest
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.text.TextLayoutResult
 import com.playroadwright.game.AreaPlanner
 import com.playroadwright.game.BuildingTool.Mode
 import com.playroadwright.game.BusTool
@@ -41,7 +38,6 @@ import java.io.File
 import java.nio.file.Files
 import java.util.UUID
 import org.json.JSONObject
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -92,7 +88,6 @@ class LargeFontPictures : Pictures() {
         showTowns(model)
         click("Rename town")
     }
-
 
     @Test fun townsExport() = picture("towns-export-largest-font") {
         showTowns(model)
@@ -703,14 +698,6 @@ class LargeFontPictures : Pictures() {
 
     private val Picture.inspection: Inspection get() = model.inspection
 
-    // What shows `label` lies wholly inside its window.
-    private fun Picture.assertOnScreen(label: String) {
-        val (view, node) = find(label)
-        val bounds = node.boundsInRoot
-        val inside = bounds.left >= 0f && bounds.top >= 0f && bounds.right <= view.width && bounds.bottom <= view.height
-        assertTrue("\"$label\" is off screen", !bounds.isEmpty && inside)
-    }
-
     // A sheet's title reads whole and starts after its way back ends.
     // The menu under a sheet may show the title's words too, so this
     // looks for the heading in the window that shows the way back.
@@ -725,37 +712,6 @@ class LargeFontPictures : Pictures() {
         assertTrue("\"$title\" starts at $start, under \"$back\", which ends at $end", start >= end)
     }
 
-    // What shows `text` lays it all out and shows it at a size one can
-    // read: no line past its limit, none ending in dots, none cut at the
-    // bottom, no part hidden by what holds it, no line broken but at a
-    // space or a hyphen, and no letter under 9 dp after shrinking.
-    // Compose's own hasVisualOverflow also counts a short line in a wide
-    // box. It does not see text that something else is drawn over.
-    private fun Picture.assertWhole(text: String) = assertWhole(find(text).second, text)
-
-    private fun assertWhole(node: SemanticsNode, text: String) {
-        val layouts = mutableListOf<TextLayoutResult>()
-        node.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
-        val layout = layouts.single()
-        val cut = layout.multiParagraph.didExceedMaxLines || layout.didOverflowHeight ||
-            (0 until layout.lineCount).any(layout::isLineEllipsized)
-        assertFalse("\"$text\" is cut off", cut)
-        // The bounds are clipped by every parent; the size is not.
-        val shown = node.boundsInRoot
-        val hidden = shown.width < node.size.width - 1 || shown.height < node.size.height - 1
-        assertFalse("\"$text\" is partly hidden by what holds it", hidden)
-        for (line in 0 until layout.lineCount - 1) {
-            val last = text[layout.getLineEnd(line) - 1]
-            val atBreak = (last.isWhitespace() && last != '\u00A0') || last == '-'
-            assertTrue("\"$text\" breaks a line inside a word", atBreak)
-        }
-        val input = layout.layoutInput
-        val size = input.style.fontSize
-        if (size.isSp) {
-            val shownSize = size.value * input.density.fontScale
-            assertTrue("\"$text\" shrinks to $shownSize dp", shownSize >= 9f)
-        }
-    }
     private val Picture.bus: BusTool get() = session.tool as BusTool
     private val Picture.planner: AreaPlanner get() = session.tool as AreaPlanner
 
