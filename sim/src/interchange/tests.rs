@@ -527,3 +527,32 @@ fn a_diverging_diamond_gives_its_street_a_green_wave_both_ways() {
     }
     assert_eq!(ways, 2);
 }
+
+/// The wave needs both crossovers to start their cycles together. Lights
+/// put up again at one of them later, as by a reset, keep in step with the
+/// other's.
+#[test]
+fn lights_put_up_again_at_one_crossover_keep_in_step_with_the_other() {
+    let mut graph = Graph::new();
+    plan(&graph, Vec2::ZERO, 10., Shape::DivergingDiamond, 0.).build(&mut graph);
+    let mut world = World::new(graph);
+    world.sign_every_junction();
+    let crossovers: Vec<NodeId> = (world.graph().live_nodes())
+        .filter(|&node| crate::junction::is_crossover(world.graph(), node))
+        .collect();
+    let [first, second] = crossovers[..] else {
+        panic!("{crossovers:?}");
+    };
+    world.set_lights(second, false, 0.0);
+    while world.time() < 37.0 {
+        world.step();
+    }
+    world.reset_junction(second);
+    let now = |node| {
+        let lights = (world.controls())
+            .lights_now(world.graph(), node, world.time())
+            .expect("lights");
+        (lights.phase, lights.stage, lights.left)
+    };
+    assert_eq!(now(first), now(second));
+}

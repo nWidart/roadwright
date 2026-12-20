@@ -465,6 +465,12 @@ impl Controls {
         }
     }
 
+    /// When the lights at `node` started their first phase, if it has
+    /// lights.
+    pub(crate) fn lights_since(&self, node: NodeId) -> Option<f32> {
+        self.lights.get(&node).map(|lights| lights.since)
+    }
+
     /// Whether the lights at `node` run as the game times them, with no
     /// green or phase set by hand.
     pub(crate) fn lights_as_timed(&self, node: NodeId) -> bool {
@@ -930,7 +936,7 @@ fn plan(graph: &Graph, node: NodeId) -> Vec<(PhaseKey, Vec<SegmentId>, Vec<Movem
     }
     let crossover = junction::is_crossover(graph, node);
     let over = |group: &[EdgeId]| {
-        junction::over_another_crossover(graph, node, graph.edge(group[0]).segment)
+        junction::over_another_crossover(graph, node, graph.edge(group[0]).segment).is_some()
     };
     if crossover && groups.len() == 2 && over(&groups[0]) && !over(&groups[1]) {
         groups.swap(0, 1);

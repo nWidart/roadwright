@@ -8,7 +8,7 @@
 use glam::Vec2;
 
 use crate::catalogue::Area;
-use crate::graph::{EdgeId, Graph, NodeId, SegmentId, within_slip_angle};
+use crate::graph::{EdgeId, Graph, NodeId, SLIP_ANGLE, SegmentId, within_slip_angle};
 use crate::lanes::{Turning, mouth, turning};
 
 /// One way through a junction: in on `entry`, out on `exit`. The entry must
@@ -29,8 +29,10 @@ const LANE_SIDE: f32 = 0.012;
 const NEARLY_STRAIGHT: f32 = 0.2;
 
 /// Two one-way roads that cross at less than this, degrees, cross over, as
-/// in a diverging diamond, rather than cross as streets do.
-pub const CROSSOVER: f32 = 60.0;
+/// in a diverging diamond, rather than cross as streets do. It is the angle
+/// within which the lane rules leave only the ways straight on, so a
+/// crossover is exactly where no road in turns onto the other.
+pub const CROSSOVER: f32 = SLIP_ANGLE;
 
 /// How far the middle of a waiting driver's front stays from the
 /// path of a passing car, m: half a lane and room for both cars' corners.
@@ -116,11 +118,11 @@ pub fn is_crossover(graph: &Graph, node: NodeId) -> bool {
 /// be for the two to count as a pair, as in a diverging diamond.
 const CROSSOVER_PAIR: f32 = 400.0;
 
-/// Whether the traffic on `road`, a one-way road into the crossover at
-/// `node`, has just come over another crossover: one no more than
+/// The crossover that the traffic on `road`, a one-way road into the
+/// crossover at `node`, has just come over, if any: one no more than
 /// `CROSSOVER_PAIR` back along the road, through the forks where slip roads
 /// leave or join it. Worked out when asked, by following the road back.
-pub fn over_another_crossover(graph: &Graph, node: NodeId, road: SegmentId) -> bool {
+pub fn over_another_crossover(graph: &Graph, node: NodeId, road: SegmentId) -> Option<NodeId> {
     let (mut here, mut road, mut back) = (node, road, 0.0);
     loop {
         let segment = graph.segment(road);
@@ -131,22 +133,19 @@ pub fn over_another_crossover(graph: &Graph, node: NodeId, road: SegmentId) -> b
             segment.to
         };
         if back > CROSSOVER_PAIR {
-            return false;
+            return None;
         }
         if is_crossover(graph, here) {
-            return true;
+            return Some(here);
         }
-        let Some(before) = graph.carries_on(here, road) else {
-            return false;
-        };
-        road = before;
+        road = graph.carries_on(here, road)?;
     }
 }
 
 /// Whether traffic going `a` and traffic going `b` come at each other
 /// nearly head-on: within `CROSSOVER` degrees of it.
 pub fn head_on(a: Vec2, b: Vec2) -> bool {
-    a.dot(b) < -libm::cosf(CROSSOVER.to_radians())
+    within_slip_angle(-a, b)
 }
 
 /// Whether two ways through the same node cross each other: they come in by
