@@ -40,12 +40,7 @@ class PlaybackCheck {
         val store = TownStore(root)
         val reference = store.add(river)
         assertTrue(reference.game.buildBridge())
-        reference.game.advance(99u)
-        store.save(reference)
-        val session = session(store)
-        session.load(Source.Resume)
-        session.waitForInput()
-        assertEquals(99uL, session.status?.tick)
+        val session = openBeforeAutosave(store, reference)
         session.playing = true
         var wakes = 0
         session.play { deadline ->

@@ -26,7 +26,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 // waits for it, and that `saved` still means the town is on the disk.
 class AutosaveCheck {
     // A town one step before an autosave, open in a session.
-    private class Opened(val session: Session, val store: TownStore, val reference: Town)
+    private data class Opened(val session: Session, val store: TownStore, val reference: Town)
 
     // Holds every autosave write of `session` until `open`, then lets it
     // write, or fail with `failure`. A write held for 5 s fails instead,
@@ -60,13 +60,7 @@ class AutosaveCheck {
         // Another town, behind the one that plays.
         store.add(river)
         val reference = store.add(river, owner)
-        reference.game.advance(99u)
-        store.save(reference)
-        val session = session(store)
-        session.load(Source.Resume)
-        session.settle()
-        assertEquals(99uL, session.status?.tick)
-        return Opened(session, store, reference)
+        return Opened(openBeforeAutosave(store, reference), store, reference)
     }
 
     // Play into the autosave at tick 100 and stop. `then` runs at once
@@ -106,7 +100,7 @@ class AutosaveCheck {
     @Test
     fun `the town steps while an autosave writes`() = checking {
         val opened = open("Steps")
-        val (session, store, reference) = Triple(opened.session, opened.store, opened.reference)
+        val (session, store, reference) = opened
         val hold = Hold(session)
         opened.autosave(hold) {
             session.step(3)
@@ -126,7 +120,7 @@ class AutosaveCheck {
     @Test
     fun `an autosave writes the same bytes as a save`() = checking {
         val opened = open("Same")
-        val (session, store, reference) = Triple(opened.session, opened.store, opened.reference)
+        val (session, store, reference) = opened
         val hold = Hold(session)
         opened.autosave(hold) {
             assertFalse(session.saved)
@@ -142,7 +136,7 @@ class AutosaveCheck {
     @Test
     fun `a save right after an autosave leaves the newer town`() = checking {
         val opened = open("Newer")
-        val (session, store, reference) = Triple(opened.session, opened.store, opened.reference)
+        val (session, store, reference) = opened
         val hold = Hold(session)
         opened.autosave(hold) {
             session.step(5)
@@ -157,7 +151,7 @@ class AutosaveCheck {
     @Test
     fun `a rename right after an autosave keeps both`() = checking {
         val opened = open("Rename")
-        val (session, store, reference) = Triple(opened.session, opened.store, opened.reference)
+        val (session, store, reference) = opened
         val hold = Hold(session)
         opened.autosave(hold) {
             session.rename("Renamed")
@@ -173,7 +167,7 @@ class AutosaveCheck {
     @Test
     fun `a town switch right after an autosave keeps the town it left`() = checking {
         val opened = open("Switch")
-        val (session, store, reference) = Triple(opened.session, opened.store, opened.reference)
+        val (session, store, reference) = opened
         val hold = Hold(session)
         opened.autosave(hold) {
             session.step(3)
@@ -190,7 +184,7 @@ class AutosaveCheck {
     @Test
     fun `a flush waits for an autosave`() = checking {
         val opened = open("Flush")
-        val (session, store, reference) = Triple(opened.session, opened.store, opened.reference)
+        val (session, store, reference) = opened
         val hold = Hold(session)
         var flushed = false
         opened.autosave(hold) {
@@ -206,7 +200,7 @@ class AutosaveCheck {
     fun `a backed-up town gets its revision once the autosave is written`() = checking {
         val owner = UUID.randomUUID()
         val opened = open("Backup", owner)
-        val (session, store, reference) = Triple(opened.session, opened.store, opened.reference)
+        val (session, store, reference) = opened
         val before = session.slots[0]
         val other = session.slots[1]
         val hold = Hold(session)
@@ -233,7 +227,7 @@ class AutosaveCheck {
     @Test
     fun `a failed autosave stays unsaved and shows the error`() = checking {
         val opened = open("Failed")
-        val (session, store, reference) = Triple(opened.session, opened.store, opened.reference)
+        val (session, store, reference) = opened
         val hold = Hold(session, IOException("The disk is full."))
         opened.autosave(hold) {
             hold.open()
@@ -251,7 +245,7 @@ class AutosaveCheck {
     @Test
     fun `a failed autosave that a newer save replaced shows no error`() = checking {
         val opened = open("Replaced")
-        val (session, store, reference) = Triple(opened.session, opened.store, opened.reference)
+        val (session, store, reference) = opened
         val hold = Hold(session, IOException("The disk is full."))
         var flushed = false
         opened.autosave(hold) {

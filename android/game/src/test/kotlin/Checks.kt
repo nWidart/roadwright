@@ -2,6 +2,7 @@ package com.playroadwright.game
 
 import java.io.File
 import java.nio.file.Files
+import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -46,6 +47,18 @@ internal fun checking(body: suspend Checking.() -> Unit) = runBlocking {
 internal suspend fun Session.settle() {
     waitForInput()
     assertNull(error)
+}
+
+// Save `town` of `store` one step before its first autosave, then open it
+// in a new session, as the playback checks start.
+internal suspend fun Checking.openBeforeAutosave(store: TownStore, town: Town): Session {
+    town.game.advance((Playback.SAVE_INTERVAL - 1u).toUShort())
+    store.save(town)
+    val session = session(store)
+    session.load(Source.Resume)
+    session.settle()
+    assertEquals(Playback.SAVE_INTERVAL - 1u, session.status?.tick)
+    return session
 }
 
 // The straight bridge across the river that the Swift checks tap out with
