@@ -10,6 +10,9 @@ struct AreaDetails: View {
     var body: some View {
         NavigationStack {
             Form {
+                if planner.draft == nil, planner.selection?.parent ?? 0 == 0, let plan = planner.report.plan {
+                    Section("Plan a second town") { Text(plan) }
+                }
                 if let draft = planner.draft {
                     Section {
                         TextField("Name", text: Binding(
@@ -52,7 +55,7 @@ struct AreaDetails: View {
                     region
                 }
             }
-            .navigationTitle(planner.draft == nil ? planner.selection?.name ?? "" : "Name & market")
+            .navigationTitle(planner.draft == nil ? planner.selection?.name ?? "Towns & districts" : "Name & market")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
             .monospacedDigit()

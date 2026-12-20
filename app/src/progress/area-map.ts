@@ -19,6 +19,7 @@ interface Plot {
   open: boolean;
 }
 export interface Report {
+  plan: string | null;
   region: Settlement[];
   areas: Area[];
   plots: Plot[];

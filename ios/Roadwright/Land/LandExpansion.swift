@@ -87,6 +87,10 @@ struct LandExpansion: View {
             if let opened, selection == nil {
                 Label("Tile \(opened.name(radius: radius)) unlocked", systemImage: "checkmark.circle.fill")
                     .font(.headline)
+                if let status = session.status, status.level >= 2, status.people > 0, map.townPins.count < 2 {
+                    Text("Room for a second town. Open Towns & districts to plan a road link and compare jobs and visits.")
+                        .font(.subheadline)
+                }
             }
             if !map.snapshot.unlockable.isEmpty {
                 if map.tileTokens == 0 {

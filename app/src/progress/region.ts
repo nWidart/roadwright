@@ -30,6 +30,6 @@ export function regionalReport(report: Report, selected: Area, choose: (area: Ar
         </button>`;
       })}
     </div>
-    ${report.region.length === 1 ? html`<p>Name another settlement to compare jobs and visits. Borders do not build homes or create jobs.</p>` : null}
+    ${!report.plan && report.region.length === 1 ? html`<p>Name another settlement to compare jobs and visits. Borders do not build homes or create jobs.</p>` : null}
   </div>`;
 }

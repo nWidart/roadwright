@@ -99,6 +99,8 @@ export function setupDeck(
     find('#level-up-modal .lu-kicker').textContent = scenarioName && lvl === 2 ? `${scenarioName} complete` : 'Level Up!';
     luTitle.textContent = `City Level ${lvl}`;
     const tiles = Math.round(tileTokens);
+    const canExpand = tiles > 0 && sim.tile_info()[0];
+    const planTown = canExpand && lvl >= 2 && !scenarioName && JSON.parse(sim.area_report()).plan;
     const { challenge } = JSON.parse(sim.mission_card()) as MissionCard;
     const open = (action: () => void) => () => {
       levelUpModal.close();
@@ -106,7 +108,8 @@ export function setupDeck(
     };
     renderPanel(luRewards, html`
       ${money > 0 ? html`<span class="lu-pill">+$${Math.round(money).toLocaleString()}</span>` : nothing}
-      ${tiles && sim.tile_info()[0] ? html`<button class="lu-pill" @click=${open(expand)}>Expand map · ${tiles} token${tiles === 1 ? '' : 's'}</button>` : nothing}
+      ${canExpand ? html`<button class="lu-pill" @click=${open(expand)}>Expand map · ${tiles} token${tiles === 1 ? '' : 's'}</button>` : nothing}
+      ${planTown ? html`<button @click=${open(() => find('#open-areas').click())}>Plan a second town</button>` : nothing}
       <button @click=${open(() => find('#town-goals').click())}>
         Level ${lvl} goals · ${challenge?.goal ?? 'Place the new buildings'}
       </button>

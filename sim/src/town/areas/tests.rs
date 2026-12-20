@@ -64,7 +64,8 @@ fn a_market_needs_staff_fresh_goods_and_time_to_get_back() {
     assert_eq!(pick(&town), Some(away));
     assert_eq!(town.area_report(0)["region"][0]["idea"]["kind"], "market");
     town.arrive_at(world.graph(), id, away, 0);
-    assert_ne!(town.area_report(0)["region"][0]["idea"]["kind"], "market");
+    assert_eq!(town.area_report(0)["region"][0]["idea"]["kind"], "visits");
+    assert_eq!(town.area_report(0)["region"][0]["idea"]["count"], 1);
     assert_eq!(town.market_trip(&world, id, home, 2), None);
     assert_eq!(
         town.somewhere_out(world.graph(), home, home, true),
@@ -187,10 +188,51 @@ fn regional_links_use_home_and_work_and_follow_redrawn_borders() {
     assert_eq!(rows[0]["idea"]["target"], 2);
     assert_eq!(rows[0]["idea"]["kind"], "industry");
     assert_eq!(rows[0]["idea"]["count"], 1);
+    assert!(
+        rows[0]["idea"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("assigned")
+    );
     assert!(rows[1]["idea"].is_null());
 
     let mut plan: Value = serde_json::from_str(&two()).unwrap();
     plan[1]["cells"] = json!([[11, 0]]);
     town.set_areas(&plan.to_string()).unwrap();
     assert!(town.area_report(0)["region"][0]["idea"].is_null());
+}
+
+#[test]
+fn settlement_plan_needs_people_and_jobs_and_stops_at_two_towns() {
+    let graph = street();
+    let mut town = Town::new();
+    let home = put(&mut town, &graph, 40., 12., Model::SmallResidential);
+    town.move_in(&graph, home, 0);
+    assert!(town.area_report(0)["plan"].is_null());
+    let plant = put(&mut town, &graph, 220., -20., Model::CopperFactory);
+    assert!(
+        town.area_report(0)["plan"]
+            .as_str()
+            .unwrap()
+            .contains("Vacant")
+    );
+    let mut areas: Vec<Value> = serde_json::from_str(&two()).unwrap();
+    town.set_areas(&two()).unwrap();
+    assert!(town.area_report(0)["plan"].is_null());
+    areas.pop();
+    town.set_areas(&json!(areas).to_string()).unwrap();
+    assert!(
+        town.area_report(0)["plan"]
+            .as_str()
+            .unwrap()
+            .contains("West")
+    );
+    let jobs = town.building(plant).unwrap().places;
+    town.entities.get::<&mut Building>(plant).unwrap().taken = jobs;
+    assert!(
+        town.area_report(0)["plan"]
+            .as_str()
+            .unwrap()
+            .contains("Food market")
+    );
 }

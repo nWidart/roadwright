@@ -64,6 +64,7 @@ struct AreaReport: Decodable {
         let idea: Idea?
     }
 
+    let plan: String?
     let region: [Settlement]
     var revision: UInt32?
     var townID: UUID?

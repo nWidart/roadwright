@@ -369,6 +369,7 @@ export function setupAreas(town: TownMap, changed: () => void, expand: () => voi
                 ${selected && !selected.parent ? html`<button @click=${() => edit(selected!.id)}>New district</button>` : null}
               </div>
               ${tiles[0] ? html`<button @click=${showTiles}>Map tiles · ${tiles[5]} token${tiles[5] === 1 ? '' : 's'}</button>` : null}
+              ${report.plan && !selected?.parent ? html`<h3>Plan a second town</h3><p>${report.plan}</p>` : null}
               ${
                 selected
                   ? details(selected)
