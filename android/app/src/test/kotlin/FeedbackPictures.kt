@@ -56,6 +56,9 @@ class FeedbackPictures : Pictures() {
         activity.onBackPressedDispatcher.onBackPressed()
         settle()
         assertSame(settings, model.sheets.shown)
+        click("Volume & music")
+        click("Back")
+        assertSame(settings, model.sheets.shown)
     }
 
     // Haptics off and muted: there is nothing to try.
