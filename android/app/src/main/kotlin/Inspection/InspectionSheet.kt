@@ -219,11 +219,11 @@ private fun RowScope.CardAction(title: String, colour: Color, name: String, acti
 }
 
 // One line of the card's title that ends in dots when it is too long, as
-// on iOS. Past the font size the bars stop at, it wraps instead, so the
-// largest fonts still read whole.
+// on iOS. Past the normal font it wraps instead, so larger fonts still
+// read whole.
 @Composable
 private fun Line(text: String, style: TextStyle) =
-    if (largeFont()) {
+    if (LocalDensity.current.fontScale > 1f) {
         BasicText(text, style = style)
     } else {
         BasicText(text, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
