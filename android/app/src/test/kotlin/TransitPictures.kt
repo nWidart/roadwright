@@ -44,6 +44,16 @@ class TransitPictures : Pictures() {
         assertEquals(Page.Service, tool.transit.page)
     }
 
+    // The review at the largest font: each row's value goes below its
+    // name when the two do not fit side by side, as on iOS.
+    @Test
+    @Config(fontScale = 2f)
+    fun reviewLargest() = picture("transport-review-largest") {
+        draw()
+        click("Review")
+        assertEquals(Page.Service, tool.transit.page)
+    }
+
     // The menu beside a stop of the route.
     @Test fun stopMenu() = picture("transport-stop-menu") {
         draw()

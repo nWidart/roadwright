@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -103,7 +104,8 @@ internal fun ReportHeader(text: String) {
     BasicText(text, Modifier.semantics { heading() }, style = reportHeadline)
 }
 
-// A title on the left and its value on the right.
+// A title on the left and its value on the right, or below it when the
+// two do not fit on one line.
 @Composable
 internal fun ReportRow(
     title: String,
@@ -112,8 +114,13 @@ internal fun ReportRow(
     style: TextStyle = reportBody,
     valueStyle: TextStyle = style,
 ) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        BasicText(title, Modifier.weight(1f).padding(end = 8.dp), style = style)
+    // As the iOS LabeledContent does at a large font.
+    FlowRow(
+        modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(title, Modifier.padding(end = 8.dp), style = style)
         BasicText(value, style = valueStyle)
     }
 }
