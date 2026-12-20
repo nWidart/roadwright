@@ -123,7 +123,9 @@ class Session(
     }
 
     // The building deck of the open town, which everyone reads. It watches
-    // first, so every other watcher sees the deck of the status shown.
+    // first, so after a step every other watcher sees the deck of the
+    // status shown. After a load, an edit, Undo or Redo, the deck is read
+    // later in the queue, so for a moment it is the deck from before.
     val deck = BuildingDeck(this)
 
     private fun updatePlayback() {
