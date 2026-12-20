@@ -7,7 +7,7 @@ There is no application server to start. Local play works without a Supabase pro
 
 A push runs checks. To publish, open **Actions → Release → Run workflow** on
 `main`. The workflow tests the build, creates a version tag and GitHub release,
-then deploys that build to Cloudflare and GitHub Pages. Keep Cloudflare on
+then deploys that build to Cloudflare Pages. Keep Cloudflare on
 Direct Upload. If only a deployment failed, rerun the failed jobs for that
 release. Check that no newer release has gone live first.
 
@@ -33,8 +33,8 @@ clone to check subjects locally.
   so a player always opens the same browser saves.
 - Set the GitHub Actions variable `CLOUDFLARE_ACCOUNT_ID` and secret
   `CLOUDFLARE_API_TOKEN` (Pages Edit for the hosting account). Keep DNS and account
-  management credentials out of CI. The Release workflow uploads the same build to
-  both hosts. Leave the old GitHub Pages URL working.
+  management credentials out of CI. The Release workflow deploys only to Cloudflare.
+  Keep the last GitHub Pages build available so players can export old towns.
 - Use a dedicated Supabase project. Apply the SQL files in `supabase/migrations`
   once in order. The private towns bucket and its policies are part of the migration.
   Run `supabase/tests/access.sql` on a disposable instance to test access.
