@@ -72,14 +72,16 @@ class TurnLanesCheck {
         session.previewJunction(LayoutTool.choices[0])
         session.settle()
         val ring = session.layoutDraft!!.ring!!
-        assertTrue(session.junctionPanel == null && ring.x == 680f && ring.y == 680f)
+        assertTrue(session.tool !is JunctionTool && ring.x == 680f && ring.y == 680f)
         assertEquals(original, session.map!!.snapshot.roads)
         session.junctions()
         tap(680.0, 680.0)
         session.settle()
         session.previewJunction(turns[0])
         session.settle()
-        assertTrue(session.junctionPanel == null && session.layoutDraft != null)
+        assertTrue(session.tool !is JunctionTool && session.layoutDraft != null)
+        assertEquals(turns[0], (session.tool as LayoutTool).choice)
+        assertEquals(Point(680.0, 680.0), session.layoutSite!!.point)
         assertEquals(original, session.map!!.snapshot.roads)
     }
 }

@@ -76,7 +76,7 @@ class RoundaboutSlipsCheck {
         session.previewSlips()
         session.settle()
         slips = session.tool as RoundaboutSlipsTool
-        assertTrue(session.junctionPanel == null && slips.canBuild && slips.plan == plan, slips.plan?.note)
+        assertTrue(slips.canBuild && slips.plan == plan, slips.plan?.note)
         assertEquals(ring, session.map!!.snapshot.roads)
     }
 }
