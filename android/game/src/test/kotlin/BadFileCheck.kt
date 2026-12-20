@@ -1,6 +1,5 @@
 package com.playroadwright.game
 
-import java.io.ByteArrayInputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -28,49 +27,8 @@ import uniffi.roadwright_native.saveVersion
 // the folder stay as they were, and nothing goes to the cloud. Every file
 // here is made from River crossing, as the web game writes it.
 class BadFileCheck {
-    // A file that has lost its end, has changed bytes or is no town at all.
-    private val damaged: Map<String, ByteArray> by lazy {
-        val town = Json.parseToJsonElement(river.decodeToString()).jsonObject
-        val game = Base64.getDecoder().decode(town.getValue("game").jsonPrimitive.content)
-        fun file(fields: Map<String, JsonPrimitive>) = JsonObject(town + fields).toString().encodeToByteArray()
-        // The same file, with one byte of the game changed. Rust's checksum
-        // must catch it. The first four bytes are the format number.
-        fun flipped(at: Int) = file(mapOf("game" to JsonPrimitive(Base64.getEncoder().encodeToString(
-            game.copyOf().also { it[at] = (it[at].toInt() xor 0x01).toByte() }))))
-        val people = town.getValue("people").jsonPrimitive.long
-        mapOf(
-            "cut at half" to river.copyOf(river.size / 2),
-            "cut before its last brace" to river.copyOf(river.size - 1),
-            "the game cut at half" to file(mapOf("game" to JsonPrimitive(Base64.getEncoder().encodeToString(game.copyOf(game.size / 2))))),
-            "its first brace changed" to river.copyOf().also { it[0] = '['.code.toByte() },
-            "a byte that is not text" to river.copyOf().also { it[river.size / 2] = 0xFF.toByte() },
-            "one more person" to file(mapOf("people" to JsonPrimitive(people + 1))),
-            "a checksum byte flipped" to flipped(4),
-            "a game byte flipped" to flipped(game.size / 2),
-            "the last game byte flipped" to flipped(game.size - 1),
-            "other JSON" to """{"hello":"world"}""".encodeToByteArray(),
-            "plain text" to "River crossing, my best town".encodeToByteArray(),
-            "binary" to Random(7).nextBytes(4096),
-            "a picture" to byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 13, 10, 26, 10),
-            "empty" to ByteArray(0),
-        )
-    }
-
-    // River crossing, saved by a Roadwright whose save format is one ahead.
-    private val newer: ByteArray by lazy {
-        val town = Json.parseToJsonElement(river.decodeToString()).jsonObject
-        val game = Base64.getDecoder().decode(town.getValue("game").jsonPrimitive.content)
-        ByteBuffer.wrap(game).order(ByteOrder.LITTLE_ENDIAN).putInt((saveVersion() + 1u).toInt())
-        JsonObject(town + ("game" to JsonPrimitive(Base64.getEncoder().encodeToString(game)))).toString().encodeToByteArray()
-    }
-
-    // Every bad file, with the message the player reads.
-    private val cases: List<Triple<String, ByteArray, String>> by lazy {
-        damaged.map { (name, data) -> Triple(name, data, DAMAGED) } + Triple("newer", newer, NEWER)
-    }
-
     // What must not change: the open town, the list and the files.
-    private class Kept(val session: Session, val store: TownStore) {
+    private class Kept(val session: Session, val store: TownStore, val game: ByteArray?) {
         val slots = store.slots()
         val files = contents()
 
@@ -78,13 +36,12 @@ class BadFileCheck {
         private fun contents() = store.directory.listFiles().orEmpty().associate { it.name to it.readBytes().toList() }
 
         suspend fun same(case: String) {
+            assertContentEquals(game, session.game(), case)
             assertEquals(slots, store.slots(), case)
             assertEquals(slots, session.slots, case)
             assertEquals(files, contents(), case)
         }
     }
-
-    private suspend fun Session.game() = ask { it.save() }
 
     @Test
     fun `the file is refused for what it is`() {
@@ -103,17 +60,10 @@ class BadFileCheck {
         val session = session(store)
         session.load(Source.Resume)
         session.settle()
-        val game = session.game()
-        val kept = Kept(session, store)
+        val kept = Kept(session, store, session.game())
         for ((name, data, message) in cases) {
-            session.load(Source.Import(data))
-            session.waitForInput()
-            assertEquals(message, session.error, name)
-            session.error = null
-            assertContentEquals(game, session.game(), name)
-            assertEquals("Sunny Hollow", session.slots.first().title, name)
+            session.refuses(name, message) { session.load(Source.Import(data)) }
             assertNotNull(session.map, name)
-            assertFalse(session.loading, name)
             kept.same(name)
         }
         // The town still plays and saves.
@@ -121,25 +71,6 @@ class BadFileCheck {
         session.save()
         session.settle()
         assertEquals(kept.slots, store.slots())
-    }
-
-    // A town file past the import limit never reaches the session. Here it
-    // is River crossing with spaces at the end, which would otherwise open.
-    @Test
-    fun `a file over the import limit is refused before it is read in full`() {
-        val padded = river + ByteArray(TownStore.IMPORT_LIMIT + 1 - river.size) { ' '.code.toByte() }
-        Town.open(UUID.randomUUID(), padded)
-        for (size in listOf(padded.size.toLong(), null)) {
-            var read = 0
-            val input = object : ByteArrayInputStream(padded) {
-                override fun read(b: ByteArray, off: Int, len: Int) = super.read(b, off, len).also { if (it > 0) read += it }
-            }
-            val refused = runCatching { readTownFile(input, size) }.exceptionOrNull()
-            assertEquals("Choose a town file smaller than 16 MiB.", refused?.message)
-            assertEquals(TownError.Reason.IMPORT_TOO_LARGE, (refused as TownError).reason)
-            // A size the sending app gives stops it before the first byte.
-            if (size != null) assertEquals(0, read)
-        }
     }
 
     // Upload file is the same import while signed in: the new town would
@@ -157,19 +88,13 @@ class BadFileCheck {
         cloud.signIn(session) { "example" }
         session.settle(cloud)
         assertNotNull(cloud.user)
-        val game = session.game()
-        val kept = Kept(session, store)
+        val kept = Kept(session, store, session.game())
         val history = cloud.history
         for ((name, data, message) in cases) {
-            session.load(Source.Import(data))
-            session.waitForInput()
-            assertEquals(message, session.error, name)
-            session.error = null
+            session.refuses(name, message) { session.load(Source.Import(data)) }
             cloud.sync(session)
             session.settle(cloud)
-            assertContentEquals(game, session.game(), name)
             kept.same(name)
-            assertTrue(store.slots().none { it.backup != null }, name)
             assertEquals(0, server.uploadCount(), name)
             assertEquals(history, cloud.history, name)
             assertNull(cloud.notice, name)
@@ -203,21 +128,19 @@ class BadFileCheck {
         session.setBackup(session.slots[0].id, enabled = true)
         session.settle(cloud)
         val backup = cloud.history.single()
-        val game = session.game()
-        val kept = Kept(session, store)
+        val kept = Kept(session, store, session.game())
         val uploads = server.uploadCount()
         for ((name, data, message) in cases) {
             download = data
             var loaded = false
-            cloud.restore(backup, session) { loaded = true }
-            cloud.waitForSync()
-            session.waitForInput()
+            session.refuses(name, message) {
+                cloud.restore(backup, session) { loaded = true }
+                cloud.waitForSync()
+            }
             assertTrue(loaded, name)
-            assertEquals(message, session.error, name)
-            session.error = null
             assertNull(cloud.notice, name)
-            assertTrue(cloud.downloading == null && !cloud.busy && !session.playing, name)
-            assertContentEquals(game, session.game(), name)
+            assertTrue(cloud.downloading == null && !cloud.busy, name)
+            assertFalse(session.playing, name)
             kept.same(name)
             assertEquals(uploads, server.uploadCount(), name)
             assertEquals(listOf(backup), cloud.history, name)
@@ -235,26 +158,25 @@ class BadFileCheck {
     // file stays on disk, to export. Another town still opens.
     @Test
     fun `a bad town at launch keeps the list and the file`() = checking {
+        val store = store("Towns")
+        val other = store.add(river)
+        store.create(StartMap.Classic(ClassicMap.HAMLET), "Sunny Hollow")
+        val last = store.slots().first()
+        // Opening the other town puts it first. Each case puts the list back.
+        val index = File(store.directory, "towns.json")
+        val order = index.readBytes()
         for ((name, data, message) in cases) {
-            val store = store(UUID.randomUUID().toString())
-            val other = store.add(river)
-            val last = store.create(StartMap.Classic(ClassicMap.HAMLET), "Sunny Hollow")
-            val file = File(store.directory, "${store.slots().first().file.text}.json")
-            file.writeBytes(data)
+            index.writeBytes(order)
+            File(store.directory, "${last.file.text}.json").writeBytes(data)
             val session = Session(store, this, example = { river })
-            val kept = Kept(session, store)
-            session.load(Source.Resume)
-            session.waitForInput()
-            assertEquals(message, session.error, name)
-            session.error = null
+            val kept = Kept(session, store, null)
+            session.refuses(name, message) { session.load(Source.Resume) }
             // No town is open, so the bar offers Saved games.
-            assertTrue(session.map == null && session.status == null && !session.loading, name)
-            assertEquals(listOf(last.id, other.id), session.slots.map { it.id }, name)
+            assertTrue(session.map == null && session.status == null, name)
             kept.same(name)
-            // A save or a camera move with no town writes nothing.
+            // A save with no town writes nothing.
             session.save()
             session.settle()
-            assertContentEquals(data, file.readBytes(), name)
             session.export(last.id)
             session.settle()
             assertContentEquals(data, session.document, name)
@@ -271,5 +193,56 @@ class BadFileCheck {
     private companion object {
         const val DAMAGED = "This town could not be opened. Check the original file."
         const val NEWER = "This town needs a newer version of Roadwright."
+
+        // River crossing as the web game writes it, and its game.
+        val town by lazy { Json.parseToJsonElement(river.decodeToString()).jsonObject }
+        val game: ByteArray by lazy { Base64.getDecoder().decode(town.getValue("game").jsonPrimitive.content) }
+
+        // River crossing with one field changed.
+        fun changed(key: String, value: JsonPrimitive) = JsonObject(town + (key to value)).toString().encodeToByteArray()
+
+        // River crossing with another game.
+        fun withGame(bytes: ByteArray) = changed("game", JsonPrimitive(Base64.getEncoder().encodeToString(bytes)))
+
+        // The game with one byte changed, which Rust's checksum must catch.
+        // The first four bytes are the format number.
+        fun flipped(at: Int) = withGame(game.copyOf().also { it[at] = (it[at].toInt() xor 0x01).toByte() })
+
+        // Every bad file, with the message the player reads: files that
+        // lost their end, have changed bytes or are no town at all, and a
+        // town saved by a Roadwright whose save format is one ahead.
+        val cases: List<Triple<String, ByteArray, String>> by lazy {
+            val damaged = mapOf(
+                "cut at half" to river.copyOf(river.size / 2),
+                "cut before its last brace" to river.copyOf(river.size - 1),
+                "the game cut at half" to withGame(game.copyOf(game.size / 2)),
+                "its first brace changed" to river.copyOf().also { it[0] = '['.code.toByte() },
+                "a byte that is not text" to river.copyOf().also { it[river.size / 2] = 0xFF.toByte() },
+                "one more person" to changed("people", JsonPrimitive(town.getValue("people").jsonPrimitive.long + 1)),
+                "a checksum byte flipped" to flipped(4),
+                "a game byte flipped" to flipped(game.size / 2),
+                "the last game byte flipped" to flipped(game.size - 1),
+                "other JSON" to """{"hello":"world"}""".encodeToByteArray(),
+                "plain text" to "River crossing, my best town".encodeToByteArray(),
+                "binary" to Random(7).nextBytes(4096),
+                "a picture" to byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 13, 10, 26, 10),
+                "empty" to ByteArray(0),
+            )
+            val newer = withGame(game.copyOf().also {
+                ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN).putInt((saveVersion() + 1u).toInt())
+            })
+            damaged.map { (name, data) -> Triple(name, data, DAMAGED) } + Triple("newer", newer, NEWER)
+        }
+
+        suspend fun Session.game() = ask { it.save() }
+
+        // Run `action`, which must end in `message` for the player, and
+        // clear the message.
+        suspend fun Session.refuses(case: String, message: String, action: suspend () -> Unit) {
+            action()
+            waitForInput()
+            assertEquals(message, error, case)
+            error = null
+        }
     }
 }

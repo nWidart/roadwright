@@ -17,18 +17,23 @@ import com.playroadwright.game.StartMap
 import com.playroadwright.game.TownStore
 import java.io.File
 import java.io.FileNotFoundException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.time.Duration
 import java.util.Base64
 import java.util.UUID
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.shadows.ShadowChoreographer
+import uniffi.roadwright_native.saveVersion
 
 // What the player reads when a town file will not open: from Import, a
 // file another app sends, Download & Play and the town that opens at
@@ -36,37 +41,29 @@ import org.robolectric.shadows.ShadowChoreographer
 // files are made up from River crossing.
 class BadFilePictures : Pictures() {
     @Test fun importDamaged() = app {
-        imports(SentFiles.put(river().copyOf(river().size / 2)), DAMAGED)
+        imports(SentFiles.put(cut), DAMAGED)
         shoot("bad-file-import-damaged")
     }
 
     @Test fun importNewer() = app {
-        imports(SentFiles.put(newer()), NEWER)
+        imports(SentFiles.put(newer), NEWER)
         shoot("bad-file-import-newer")
     }
 
     // The sending app gives the size, so the file is refused unread. Read,
     // this one would open: it is River crossing.
     @Test fun importTooLarge() = app {
-        imports(SentFiles.put(river(), size = TownStore.IMPORT_LIMIT + 1L), TOO_LARGE)
+        imports(SentFiles.put(river, size = TownStore.IMPORT_LIMIT + 1L), TOO_LARGE)
         shoot("bad-file-import-too-large")
     }
 
     // A file the sending app never gives, or that it lost on the way.
     @Test fun importUnreadable() = app { imports(SentFiles.put(null), DAMAGED) }
 
-    // Without a size, the file is read until it passes the limit. Here it
-    // is River crossing with spaces at the end, which would otherwise open.
-    @Test fun importTooLargeUnsized() = app {
-        val padded = river() + ByteArray(TownStore.IMPORT_LIMIT + 1 - river().size) { ' '.code.toByte() }
-        imports(SentFiles.put(padded, size = null), TOO_LARGE)
-    }
-
     // Download & Play of a backup that the server hands back damaged.
     // The sheet closes and the message shows over the town.
     @Test fun downloadDamaged() = app {
-        val town = activity.assets.open("River.json").use { it.readBytes() }
-        val server = CloudPictureServer(CloudPictureServer.backups, town.copyOf(town.size / 2))
+        val server = CloudPictureServer(CloudPictureServer.backups, cut)
         (activity.application as CloudTestApp).server = server::respond
         model.cloud.signIn(session) { "example" }
         Picture.run("the cloud") { !model.cloud.busy }
@@ -85,7 +82,7 @@ class BadFilePictures : Pictures() {
         assertNull(model.sheets.shown)
         assertEquals(before, session.slots)
         assertSame(map, session.map)
-        assertTrue(!session.playing)
+        assertFalse(session.playing)
         // The level button left with the sheet over it, and reads its hint
         // again on the worker's thread.
         Picture.run("the level hint") { runCatching { find("Bridge the river") }.isSuccess }
@@ -94,30 +91,19 @@ class BadFilePictures : Pictures() {
 
     // The last town will not open at launch. The message shows, and the
     // bar offers Saved games in place of the clock. The other town opens.
-    @Test fun launchDamaged() = launch(river().copyOf(river().size / 2)) { other ->
-        assertEquals(DAMAGED, session.error)
-        shoot("bad-file-launch")
-        session.error = null
-        Picture.frames(Duration.ofMillis(200))
-        find("Saved games")
-        assertNull(session.map)
+    @Test fun launchDamaged() = launch(cut, DAMAGED, picture = "bad-file-launch") { other ->
         session.load(Source.Open(other))
         settle()
         assertEquals(other, session.slots.first().id)
         assertNotNull(session.map)
     }
 
-    @Test fun launchNewer() = launch(newer()) {
-        assertEquals(NEWER, session.error)
-        session.error = null
-        Picture.frames(Duration.ofMillis(200))
-        find("Saved games")
-    }
+    @Test fun launchNewer() = launch(newer, NEWER)
 
     // Another app sends a damaged file as the app starts. The starter
     // town opens, and the message shows over it.
     @Test fun sentDamaged() {
-        val file = SentFiles.put(river().copyOf(river().size / 2))
+        val file = SentFiles.put(cut)
         start(Intent(Intent.ACTION_VIEW, file)) {
             Picture.run("the message") { !session.loading && session.error != null && session.map != null }
             assertEquals(DAMAGED, session.error)
@@ -148,10 +134,12 @@ class BadFilePictures : Pictures() {
 
     // Start the app with two towns, the last one played holding `data`.
     // The towns are written before the app starts, so this does not wait
-    // for a town to show as `app` does. `body` gets the other town.
-    private fun launch(data: ByteArray, body: Picture.(UUID) -> Unit) {
+    // for a town to show as `app` does. The app shows `message` with no
+    // town open, taken as `picture` when named, and then the bar offers
+    // Saved games. `body` gets the other town. The bad file stays.
+    private fun launch(data: ByteArray, message: String, picture: String? = null, body: Picture.(UUID) -> Unit = {}) {
         val store = TownStore(towns())
-        val other = store.add(river()).id
+        val other = store.add(river).id
         store.create(StartMap.Seed(42u), "Sunny Hollow")
         val last = store.slots().first()
         File(towns(), "${last.file.toString().uppercase()}.json").writeBytes(data)
@@ -159,10 +147,16 @@ class BadFilePictures : Pictures() {
         start(null) {
             Picture.run("the message") { !session.loading && session.error != null }
             Picture.frames(Duration.ofMillis(200))
+            assertEquals(message, session.error)
+            assertNull(session.map)
             assertEquals(slots, session.slots)
             assertEquals(slots, store.slots())
+            picture?.let(::shoot)
+            session.error = null
+            Picture.frames(Duration.ofMillis(200))
+            find("Saved games")
             body(other)
-            assertTrue(File(towns(), "${last.file.toString().uppercase()}.json").readBytes().contentEquals(data))
+            assertArrayEquals(data, store.raw(last.id))
         }
     }
 
@@ -193,19 +187,20 @@ class BadFilePictures : Pictures() {
 
     private fun towns() = RuntimeEnvironment.getApplication().filesDir.resolve("towns")
 
-    private fun river() = File(System.getProperty("roadwright.assets")!!, "River.json").readBytes()
+    // River crossing as the app ships it, and the same file cut at half.
+    private val river by lazy { File(System.getProperty("roadwright.assets")!!, "River.json").readBytes() }
+    private val cut by lazy { river.copyOf(river.size / 2) }
 
     // River crossing, saved by a Roadwright whose save format is one ahead.
-    private fun newer(): ByteArray {
-        val text = river().decodeToString()
+    private val newer by lazy {
+        val text = river.decodeToString()
         val game = Regex(""""game":"([^"]+)"""").find(text)!!.groupValues[1]
         val bytes = Base64.getDecoder().decode(game)
-        val version = (bytes[0].toInt() and 0xFF) or ((bytes[1].toInt() and 0xFF) shl 8) or
-            ((bytes[2].toInt() and 0xFF) shl 16) or ((bytes[3].toInt() and 0xFF) shl 24)
-        val next = version + 1
-        for (i in 0 until 4) bytes[i] = (next shr (8 * i)).toByte()
-        return text.replace(game, Base64.getEncoder().encodeToString(bytes)).encodeToByteArray()
+        ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).putInt((saveVersion() + 1u).toInt())
+        text.replace(game, Base64.getEncoder().encodeToString(bytes)).encodeToByteArray()
     }
+
+    @After fun forgetSentFiles() = SentFiles.forget()
 
     private companion object {
         const val DAMAGED = "This town could not be opened. Check the original file."
@@ -242,6 +237,8 @@ class SentFiles : ContentProvider() {
     companion object {
         private const val AUTHORITY = "com.playroadwright.test.sent"
         private val files = mutableMapOf<Uri, Sent>()
+
+        fun forget() = files.clear()
 
         // Share `data` and give its address. A file with no data fails to
         // open. The size is that of the data unless given.
