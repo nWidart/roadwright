@@ -109,13 +109,15 @@ private fun PlayScreen(model: PlayModel) {
         if (sheets.shown != null) sheets.close() else if (!session.back()) inspection.back()
     }
     Box(Modifier.fillMaxSize()) {
-        TownSurface(session, partners, inspection, covers::contains, Modifier.fillMaxSize().underAreaPlanner(session))
+        TownSurface(
+            session, partners, inspection, covers::contains, Modifier.fillMaxSize().underAreaPlanner(session),
+            layers = model.progress.layers)
         Box(Modifier.fillMaxSize().safeDrawingPadding().underAreaPlanner(session)) {
-            if (ready && !session.loading) {
+            if (ready && !session.loading) Column(Modifier.align(Alignment.TopCenter)) {
                 // The level on the left and the balance on the right. The
                 // taller of the two sets the height of both.
                 Row(
-                    Modifier.align(Alignment.TopCenter).widthIn(max = 420.dp).fillMaxWidth()
+                    Modifier.align(Alignment.CenterHorizontally).widthIn(max = 420.dp).fillMaxWidth()
                         .padding(start = 10.dp, top = 6.dp, end = 10.dp).height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.End,
                 ) {
@@ -131,6 +133,8 @@ private fun PlayScreen(model: PlayModel) {
                                 .shadow(4.dp, CircleShape, ambientColor = ink, spotColor = ink))
                     }
                 }
+                // The key of the map layer, under the balance.
+                MapLayerKey(model.progress.layers, inspection, covers)
             }
             if (session.showsRoadHeights && sheets.shown == null) {
                 RoadHeightBar(session, Modifier.align(Alignment.CenterEnd).padding(end = 10.dp).covering(covers))
@@ -215,6 +219,7 @@ private fun PlayBar(model: PlayModel, ready: Boolean, wide: Boolean) {
         if (ready) {
             HistoryButtons(session)
             PlaybackControls(session, enabled = !session.loading, Modifier.padding(horizontal = 4.dp))
+            LayerButton(model.progress, sheets)
         } else {
             SavedGamesButton(model)
         }
