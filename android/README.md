@@ -471,8 +471,9 @@ plays, so the town gets quieter when you pause it. Now and then a passing
 car, birds by day or the sounds of the night fit the hour. Occasional
 music starts after 30 to 75 seconds and leaves three to six minutes of
 quiet between pieces. The clock speed has no effect on this timing. The
-game's sound mixes with what other apps play, and stops for a call. Silent
-and vibrate mode silence it, and haptics go on. Leaving the app stops the
+game's sound mixes with what other apps play, and stops for a call, an
+alarm, a navigation prompt or the assistant. Silent and vibrate mode
+silence it, and haptics go on. Leaving the app stops the
 sound. A song that was playing goes on when you come back.
 
 The sound settings hold **Mute audio**, **Volume & music** with the four
@@ -485,7 +486,9 @@ returns to the settings, as on iOS.
 
 The app plays the sounds that `scripts/android.sh` bakes into the `Audio`
 folder of its assets: the effects with a `SoundPool` of ten voices, the
-music and ambience from their files with `MediaPlayer`. The rules are in
+music and ambience from their files with `MediaPlayer`, which opens each
+file in the background. A file that fails to open is not tried again
+until the app restarts. The rules are in
 [game/src/main/kotlin/Feedback](game/src/main/kotlin/Feedback): which
 recordings a cue plays, at what pitch and gain, which song comes next and
 how loud each ambience is. [FeedbackCheck](game/src/test/kotlin/FeedbackCheck.kt)
@@ -502,5 +505,6 @@ adb shell am start -n com.playroadwright.dev/com.playroadwright.MainActivity --e
 ```
 
 The app decides once, when its process starts, so stop it first with
-`adb shell am force-stop com.playroadwright.dev`. No real phone has played
+`adb shell am force-stop com.playroadwright.dev`. A device test passes
+`ROADWRIGHT_AUDIO` as `0`, unless the phone is in test harness mode. No real phone has played
 the sounds yet. Listen there for gaps where the ambience loops.
