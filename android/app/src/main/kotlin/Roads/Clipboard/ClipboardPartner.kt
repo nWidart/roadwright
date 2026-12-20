@@ -16,15 +16,14 @@ import uniffi.roadwright_native.ClipboardPreview
 
 // The clipboard opens from the road catalogue's Copy area card, so it has
 // no button of its own.
-val clipboard = ToolEntry(partner = { (it as? ClipboardTool)?.let { tool -> ClipboardPartner(tool, lots) } })
+val clipboard = ToolEntry(partner = { (it as? ClipboardTool)?.let { tool -> ClipboardPartner(tool) } })
 
 // The app's half of the clipboard. It draws in metres: the box, the first
 // corner of a box tapped out in two taps, and the roads and buildings of
 // the preview in blue while it selects. While it pastes they are green
 // where the copy fits and red where it does not. Ported from the iOS
 // ClipboardMap.
-class ClipboardPartner(private val tool: ClipboardTool, lots: LotArt) : ToolPartner {
-    private val art = MapArtwork(lots)
+class ClipboardPartner(private val tool: ClipboardTool) : ToolPartner {
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -63,7 +62,7 @@ class ClipboardPartner(private val tool: ClipboardTool, lots: LotArt) : ToolPart
     // The filters under the line above the bar need room while it selects.
     override val lensRoom: Double get() = if (pasting) 110.0 else 154.0
 
-    override fun draw(canvas: Canvas, shapes: MapShapes, zoom: Float) {
+    override fun draw(canvas: Canvas, shapes: MapShapes, art: MapArtwork, zoom: Float) {
         val colour = if (pasting) (if (preview?.allowed == true) GREEN else RED) else BLUE
         if (boxed) {
             fill.color = paint(colour, 0.16f)
@@ -72,7 +71,7 @@ class ClipboardPartner(private val tool: ClipboardTool, lots: LotArt) : ToolPart
             stroke(canvas, box, Color.WHITE, 2 / zoom)
         }
         preview?.let { draft ->
-            roads(canvas, zoom, paint(colour))
+            roads(canvas, art, zoom, paint(colour))
             for (plot in draft.plots) art.building(canvas, plot, zoom, colour)
         }
         first?.let { corner ->
@@ -88,7 +87,7 @@ class ClipboardPartner(private val tool: ClipboardTool, lots: LotArt) : ToolPart
 
     // Each layer of roads with a dark edge under its colour and the
     // arrows of one-way roads on top.
-    private fun roads(canvas: Canvas, zoom: Float, colour: Int) {
+    private fun roads(canvas: Canvas, art: MapArtwork, zoom: Float, colour: Int) {
         for (layer in layers) {
             for (road in layer) stroke(canvas, road, MapArtwork.OUTLINE, maxOf(road.width, 1.6f / zoom) + 2 / zoom)
             for (road in layer) stroke(canvas, road, colour, maxOf(road.width, 1.6f / zoom))
