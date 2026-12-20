@@ -11,6 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import uniffi.roadwright_native.BuildingChoice
 import uniffi.roadwright_native.CommuteSample
+import uniffi.roadwright_native.Game
 import uniffi.roadwright_native.InspectionRequest
 import uniffi.roadwright_native.LevelReward
 import uniffi.roadwright_native.NextStep
@@ -205,17 +206,20 @@ class Progress(val session: Session, private val inspection: Inspection) : Sessi
         return true
     }
 
-    suspend fun townProgress(): TownProgress? {
-        session.waitForInput()
-        return session.ask { it.progression() }
-    }
+    suspend fun townProgress(): TownProgress? = read { it.progression() }
 
     // The worst queue in town and what might ease it.
-    suspend fun queueAdvice(): QueueAdvice? = session.ask { it.queueAdvice() }
+    suspend fun queueAdvice(): QueueAdvice? = read { it.queueAdvice() }
 
-    suspend fun accounts(): Accounts {
-        session.waitForInput()
-        return session.ask { Accounts.read(it) } ?: throw TownError(TownError.Reason.DAMAGED)
+    suspend fun accounts(): Accounts = read { Accounts.read(it) } ?: throw TownError(TownError.Reason.DAMAGED)
+
+    // Read the town for a sheet. The read waits its turn in the queue, as
+    // `Session.ask` asks, so it sees the town after the input before it.
+    // Null when no town is open or the session has closed.
+    private suspend fun <T> read(question: (Game) -> T): T? {
+        var answer: T? = null
+        session.enqueue { answer = session.ask(question) }.join()
+        return answer
     }
 
     // Read a sheet once when paused, or once a second during play.
