@@ -22,7 +22,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
@@ -36,7 +35,8 @@ import kotlinx.coroutines.flow.merge
 // The Menu button at the start of the play bar. It turns into Close while
 // the menu is open, and waits while a town loads, as on iOS. Its words
 // are its name: with the words as a child, Android would hear a plain
-// view and not a button.
+// view and not a button. Its name says whether the menu is open, so it
+// has no selected state, which TalkBack would read as a checkbox.
 @Composable
 fun MenuButton(model: PlayModel) {
     val open = model.menu
@@ -46,10 +46,7 @@ fun MenuButton(model: PlayModel) {
         Modifier.clickable(!model.session.loading, role = Role.Button) {
             model.session.cue(if (open) Cue.CLOSE else Cue.TOOL)
             model.menu = !open
-        }.clearAndSetSemantics {
-            contentDescription = title
-            selected = open
-        }.padding(horizontal = 6.dp),
+        }.clearAndSetSemantics { contentDescription = title }.padding(horizontal = 6.dp),
         selected = open)
 }
 
