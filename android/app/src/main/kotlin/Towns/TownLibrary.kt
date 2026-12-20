@@ -46,9 +46,9 @@ import java.time.format.FormatStyle
 // Saved games: the towns on this device. The current town, with Resume,
 // Save, export, rename, copies and practice, then every other town to
 // open, export or delete. New game and Import add a town. In a sandbox
-// it only offers the way out. Ported from the iOS TownLibrary, without
-// its cloud page.
-fun showTowns(model: PlayModel) = model.sheets.show(tall = true) { TownLibrary(model) }
+// it only offers the way out. While signed in, it also shows the cloud
+// saves. Ported from the iOS TownLibrary.
+fun showTowns(model: PlayModel, page: TownPage = TownPage.DEVICE) = model.sheets.show(tall = true) { TownLibrary(model, page) }
 
 // Open another town, or go into or out of the sandbox. The sheet and the
 // menu close, as on iOS.
@@ -59,17 +59,24 @@ fun openTown(model: PlayModel, source: Source) {
 }
 
 @Composable
-private fun TownLibrary(model: PlayModel) {
+private fun TownLibrary(model: PlayModel, start: TownPage) {
     val session = model.session
     var newGame by rememberSaveable { mutableStateOf(false) }
+    var page by rememberSaveable { mutableStateOf(start) }
     // Something went wrong: show it over the map, as iOS does.
     LaunchedEffect(session.error) { if (session.error != null) model.sheets.close() }
+    CloudTownsEffects(model) { page = it }
     Column(Modifier.fillMaxWidth()) {
         if (newGame) {
             SheetTitle("New game", back = "Towns" to { newGame = false })
             NewGame(session.slots) { openTown(model, it) }
         } else {
-            SheetTitle("Towns", done = model.sheets::close)
+            val user = model.cloud.user?.takeIf { !session.sandbox }
+            Box {
+                SheetTitle("Towns", done = model.sheets::close)
+                if (user != null) CloudRefresh(model, Modifier.align(Alignment.CenterStart).padding(start = 8.dp))
+            }
+            if (user != null) TownPagePicker(page) { page = it }
             Column(
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -79,6 +86,8 @@ private fun TownLibrary(model: PlayModel) {
                     Title("Sandbox")
                     Body("Nothing here is saved or backed up. Exit to return to “${current.title}”.")
                     SandboxButton(model, current, exiting = true)
+                } else if (page == TownPage.CLOUD && user != null) {
+                    CloudLibrary(model, user)
                 } else {
                     Library(model, current) { newGame = true }
                 }
@@ -91,10 +100,13 @@ private fun TownLibrary(model: PlayModel) {
 private fun ColumnScope.Library(model: PlayModel, current: Slot?, newGame: () -> Unit) {
     val session = model.session
     val files = LocalTownFiles.current
+    val signedIn = model.cloud.user != null
     if (current != null) ActiveTown(model, current)
+    if (!signedIn) CloudAccount(model) else model.cloud.notice?.let { Body(it) }
     CapsuleRow { modifier ->
         CapsuleAction("New game", modifier, Glyph.PLUS, action = newGame)
-        CapsuleAction("Import", modifier.semantics { contentDescription = "Import web town" }, Glyph.RECEIVE, primary = false) {
+        val label = if (signedIn) "Upload file" else "Import"
+        CapsuleAction(label, modifier.semantics { contentDescription = if (signedIn) label else "Import web town" }, Glyph.RECEIVE, primary = false) {
             model.sheets.close()
             files.import()
         }
@@ -104,7 +116,7 @@ private fun ColumnScope.Library(model: PlayModel, current: Slot?, newGame: () ->
         Headline("On this device", Modifier.padding(top = 8.dp))
         if (current == null) Body("If a town won’t open, use its share button to recover the original file.")
         for (slot in others) SavedTown(model, slot)
-    } else {
+    } else if (!signedIn) {
         Body("New games and imports are saved separately on this device.", faint = true)
     }
 }
@@ -146,6 +158,7 @@ private fun ActiveTown(model: PlayModel, slot: Slot) {
             ShareButton(slot)
         }
         TownSaveActions(model, slot)
+        BackupControl(model, slot)
     }
     if (renaming) {
         NameDialog(
@@ -158,33 +171,33 @@ private fun ActiveTown(model: PlayModel, slot: Slot) {
 private fun SavedTown(model: PlayModel, slot: Slot) {
     val session = model.session
     var deleting by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().catalogueCard(false), verticalAlignment = Alignment.CenterVertically) {
-        Column(
-            Modifier.weight(1f).defaultMinSize(minHeight = 50.dp)
-                .clickable(onClickLabel = "Open this town", role = Role.Button) { openTown(model, Source.Open(slot.id)) }
-                .padding(start = 16.dp, top = 12.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            TownTitle(slot)
-            slot.created?.let {
-                BasicText(dates.format(it.atZone(ZoneId.systemDefault())), style = caption.copy(color = ink.copy(alpha = 0.72f)))
+    Column(Modifier.fillMaxWidth().catalogueCard(false)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(
+                Modifier.weight(1f).defaultMinSize(minHeight = 50.dp)
+                    .clickable(onClickLabel = "Open this town", role = Role.Button) { openTown(model, Source.Open(slot.id)) }
+                    .padding(start = 16.dp, top = 12.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                TownTitle(slot)
+                slot.created?.let {
+                    BasicText(dates.format(it.atZone(ZoneId.systemDefault())), style = caption.copy(color = ink.copy(alpha = 0.72f)))
+                }
+            }
+            ShareButton(slot)
+            if (slot.id != session.slots.firstOrNull()?.id) {
+                GlyphButton(Glyph.TRASH, "Delete ${slot.title} from this device", Modifier.padding(end = 8.dp), danger) {
+                    deleting = true
+                }
             }
         }
-        ShareButton(slot)
-        if (slot.id != session.slots.firstOrNull()?.id) {
-            GlyphButton(Glyph.TRASH, "Delete ${slot.title} from this device", Modifier.padding(end = 8.dp), danger) {
-                deleting = true
-            }
-        }
+        BackupControl(model, slot, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
     }
     if (deleting) {
         val dismiss = { deleting = false }
-        // With cloud saves, say as iOS does: "This cannot be undone. Changes
-        // that haven’t backed up will be lost. Cloud versions stay
-        // available. Export first to keep a copy."
         TownDialog(
             "Delete “${slot.title}” from this device?", dismiss,
-            "This cannot be undone. Export first to keep a copy.",
+            "This cannot be undone. Changes that haven’t backed up will be lost. Cloud versions stay available. Export first to keep a copy.",
         ) {
             DialogButton("Cancel", action = dismiss)
             DialogButton("Delete local save", destructive = true) {
@@ -195,7 +208,7 @@ private fun SavedTown(model: PlayModel, slot: Slot) {
     }
 }
 
-private val dates = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+internal val dates = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
 
 // Export a town: save it as a file for the web game, or send it to
 // another app. iOS offers both from one share button.

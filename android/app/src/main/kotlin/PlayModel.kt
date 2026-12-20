@@ -52,6 +52,10 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
     val partners = Partners()
     // Sound and touch for what the player does. See Feedback.
     val feedback = GameFeedback(PhoneSpeaker(app), PhoneDefaults(app))
+    // Google sign-in and cloud backups, ready before the first town
+    // opens. See Cloud.
+    val cloud = phoneCloud(app, session, scope)
+    val browser = GoogleBrowser()
 
     init {
         session.cue = feedback::play

@@ -114,6 +114,9 @@ private class TownFile(
     }
 }
 
+// A save starts with its format number.
+internal fun saveFormat(save: ByteArray): UInt = ByteBuffer.wrap(save).order(ByteOrder.LITTLE_ENDIAN).int.toUInt()
+
 class Town private constructor(
     val id: UUID,
     // The game is shared. A copy of the town plays the same game.
@@ -185,8 +188,7 @@ class Town private constructor(
         fun open(id: UUID, data: ByteArray): Town {
             if (data.size > TownStore.LIMIT) throw TownError(Reason.TOO_LARGE)
             val file = TownFile.read(data) ?: throw TownError(Reason.DAMAGED)
-            // The save starts with its format number.
-            val version = ByteBuffer.wrap(file.game).order(ByteOrder.LITTLE_ENDIAN).int.toUInt()
+            val version = saveFormat(file.game)
             if (version > saveVersion()) throw TownError(Reason.NEWER)
             val game = openTown(file.game, file.people, file.designs.orEmpty(), file.boarding.orEmpty())
                 ?: throw TownError(Reason.DAMAGED)
@@ -215,8 +217,8 @@ internal object AppleDate : KSerializer<Instant> {
         Instant.ofEpochMilli((decoder.decodeDouble() * 1000).roundToLong() + START)
 }
 
-// The link from a slot to its cloud backup. Only the store reads it until
-// the cloud is ported.
+// The link from a slot to its cloud backup. Each save of a linked town is
+// a new revision, which waits until the server holds it.
 @Serializable
 data class BackupLink(
     @Serializable(UuidText::class) val owner: UUID,
@@ -383,6 +385,41 @@ class TownStore(val directory: File) {
     }
 
     private fun writeIndex(all: List<Slot>) = index.replace(json.encodeToString(all).encodeToByteArray())
+
+    // Link a town to the owner's backups, or unlink it. Another account's
+    // link stays. A town links only when its file opens.
+    fun setBackup(id: UUID, owner: UUID, enabled: Boolean) {
+        val all = slots().toMutableList()
+        val i = all.indexOfFirst { it.id == id }
+        if (i < 0) throw TownError(Reason.DAMAGED)
+        if (enabled) {
+            if (all[i].backup != null) return
+            Town.open(id, raw(id))
+            all[i] = all[i].copy(backup = BackupLink(owner))
+        } else {
+            if (all[i].backup?.owner != owner) return
+            all[i] = all[i].copy(backup = null)
+        }
+        writeIndex(all)
+    }
+
+    // The revision to upload, or null when the slot no longer waits for
+    // this owner as it was: an edit, a relink or a stopped backup.
+    fun upload(slot: Slot, owner: UUID, build: String): TownUpload? {
+        val link = slot.backup
+        if (!slot.pending(owner) || link == null || slot !in slots()) return null
+        return TownUpload(slot, link, path(slot.file).readBytes(), build)
+    }
+
+    // The server holds this revision. A receipt for a slot that has since
+    // changed or gone does nothing.
+    fun confirm(slot: Slot) {
+        val all = slots().toMutableList()
+        val i = all.indexOf(slot)
+        if (i < 0) return
+        all[i] = slot.copy(backup = slot.backup?.copy(uploaded = true))
+        writeIndex(all)
+    }
 
     companion object {
         // The largest town the app saves and opens from its own files, as

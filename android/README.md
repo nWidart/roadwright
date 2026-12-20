@@ -572,7 +572,7 @@ Tap **Menu** at the start of the play bar. **Town overview** opens the
 town, its goals and its traffic results; a goal step taken there closes
 the menu too. **Fit town** brings the whole
 town back on screen. **Saved games** opens **Towns**, the towns on this
-phone. **Settings** holds **Sound & haptics**. **All-tools copy** and **Start sandbox**
+phone. **Settings** holds **Sound & haptics** and **Cloud saves**. **All-tools copy** and **Start sandbox**
 sit below, under **Practice**. System Back closes the menu.
 
 In **Towns**, the current town shows first: Resume, the save button,
@@ -1012,3 +1012,56 @@ the box and the preview, and
 the filters and the bar. `ClipboardCheck` ports the iOS check and writes
 the two pastes that the web game checks in the round trip.
 `ClipboardPictures` takes the pictures.
+
+## Google sign-in and cloud saves
+
+Tap **Sign in with Google** in Towns, or in the cloud part of Settings.
+Google's page opens in a browser tab over the game. Use the same Google
+account as on the web and on iOS. Once signed in, Towns has two pages at
+the top: **On device** and **Cloud saves**.
+
+**Download & Play** opens the latest save of a town, and **Earlier
+versions** opens an older one. Each download becomes a new town on this
+phone, which starts at normal speed and stays there offline. Nothing
+else on the phone changes. Leaving the cloud page, or the app, during a
+download keeps the town that is open, and a download that ends just as
+the app leaves opens paused. Choose **Upload** on the new town to start
+its own backup history.
+
+While signed in, new games, imports and copies back up by themselves.
+Choose **Upload** on an older town, or **Upload file** for a town file
+from the web game. The starter town, all-tools copies and the sandbox
+stay on the phone. Each town shows **Local only**, **Upload pending** or
+**Local + cloud**. During play the app groups saves for up to a minute.
+It retries when the app starts, when it comes back to the screen and
+when the network returns. The refresh button at the top of Towns syncs
+now. The latest three versions of each town stay in the cloud. **Stop
+backup** and **Sign out** leave the cloud history as it is, and every
+town stays on the phone.
+
+For developers: [game/src/main/kotlin/Cloud](game/src/main/kotlin/Cloud)
+holds the port of the iOS cloud. `Supabase` makes the calls with
+`HttpURLConnection` through one `send` function, which the checks
+replace with a fake server. It uses the web project's public Supabase
+address and publishable key, as iOS does. `GoogleLogin` makes the PKCE
+address and reads the code from the redirect, and `CloudSaves` keeps the
+account, the history and the one job that may talk to the server. The
+session tells it about every save. `CloudCheck`, `CloudServerCheck` and
+the `checkCopySync` case of `SandboxCheck` port the iOS checks.
+
+[app/src/main/kotlin/Cloud](app/src/main/kotlin/Cloud) opens Google's
+page in a Custom Tab, with no library. Supabase sends the browser back
+to `com.playroadwright.dev://auth/callback`, which the manifest gives to
+the app. The one-use verifier waits in the activity's saved state, so
+the sign-in still ends well when Android closes the app while the browser
+is open. Coming back without a redirect drops the attempt quietly. The
+login is a file in `noBackupFilesDir`, sealed with an AES key in the
+Android Keystore. The backup rules name only towns, so the login never
+leaves the phone. `ConnectivityManager` tells the app when a network
+comes back, while the app shows. `CloudPictures` takes the pictures with
+a made-up server, and the tests keep their keystore in memory, since
+Robolectric has none.
+
+A signed-in pass on the emulator has tried the real server: Google's
+page in the Custom Tab, **Upload**, **Earlier versions**, **Download &
+Play** and **Sign out**, which holds after the app restarts.

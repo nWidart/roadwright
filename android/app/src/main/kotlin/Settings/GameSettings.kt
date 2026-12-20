@@ -11,13 +11,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
-// One part of the settings sheet: a heading and its controls. The iOS
-// sheet has "Cloud saves" and "Sound & haptics". "Cloud saves" comes with
-// the cloud: add it to `settingsSections`.
+// One part of the settings sheet: a heading and its controls, as in the
+// iOS sheet. Sound comes first, then the cloud.
 class SettingsSection(val title: String, val content: @Composable (PlayModel) -> Unit)
 
 val settingsSections: List<SettingsSection> = listOf(
     SettingsSection("Sound & haptics") { FeedbackSettings(it.feedback, it.sheets) },
+    cloudSettings,
 )
 
 // The sheet keeps its scroll here, so a page it opens in its place, such
