@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,7 +62,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import com.playroadwright.game.Cue
 import com.playroadwright.game.Hint
 import com.playroadwright.game.Session
@@ -79,10 +79,11 @@ val caption = TextStyle(color = ink, fontSize = 12.sp, fontFeatureSettings = "tn
 // The whole screen: the map, with the clock and the budget at the top and
 // the bar at the bottom. The map goes under the status bar, the cutout
 // and the navigation bar. Everything else keeps clear of them. Whatever
-// draws a building finds the art in `LocalLots`.
+// draws a building finds the art in `LocalLots`. On a foldable, what
+// floats keeps clear of the fold. See Hinge.kt.
 @Composable
 fun PlayView(model: PlayModel) {
-    CompositionLocalProvider(LocalLots provides model.lots) { PlayScreen(model) }
+    CompositionLocalProvider(LocalLots provides model.lots, LocalFold provides rememberFold()) { PlayScreen(model) }
 }
 
 @Composable
@@ -120,8 +121,16 @@ private fun PlayScreen(model: PlayModel) {
             // In a short window the open menu takes the room of the level,
             // the balance and the card, which do nothing while it is open.
             val menuFills = menuFills(model)
+            // Above the fold of a foldable on a table, the key of a map
+            // layer may need more room than there is. It scrolls then, and
+            // only then takes drags, which otherwise pan the map.
+            val top = foldInsets(FoldPart.TOP)
+            val above = top.getBottom(LocalDensity.current) > 0
+            val scroll = rememberScrollState()
             if (ready && !session.loading && !menuFills) Column(
-                Modifier.align(Alignment.TopCenter), horizontalAlignment = Alignment.CenterHorizontally,
+                Modifier.floating(top, Alignment.TopCenter)
+                    .then(if (above) Modifier.verticalScroll(scroll, enabled = scroll.maxValue > 0) else Modifier),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // The level on the left and the balance on the right. The
                 // taller of the two sets the height of both.
@@ -146,10 +155,14 @@ private fun PlayScreen(model: PlayModel) {
                 MapLayerKey(model.progress.layers, inspection, covers)
             }
             if (session.showsRoadHeights && sheets.shown == null) {
-                RoadHeightBar(session, Modifier.align(Alignment.CenterEnd).padding(end = 10.dp).covering(covers))
+                RoadHeightBar(
+                    session,
+                    Modifier.floating(foldInsets(FoldPart.BOTTOM), Alignment.CenterEnd).padding(end = 10.dp)
+                        .covering(covers))
             }
             Column(
-                Modifier.align(Alignment.BottomCenter).padding(start = 8.dp, end = 8.dp, bottom = 6.dp),
+                Modifier.floating(foldInsets(FoldPart.BOTTOM), Alignment.BottomCenter)
+                    .padding(start = 8.dp, end = 8.dp, bottom = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -171,6 +184,8 @@ private fun PlayScreen(model: PlayModel) {
                 }
                 // The menu takes the room above the bar, over the level and
                 // the balance if it needs to, and scrolls what does not fit.
+                // So the bar still shows below the fold of a foldable on a
+                // table.
                 PlayMenu(model, Modifier.weight(1f, fill = false).padding(top = 6.dp).covering(covers))
                 // With no town open, the bar still offers the menu and saved games.
                 if (ready || (tool == null && !session.loading)) {
@@ -200,10 +215,16 @@ private fun PlayScreen(model: PlayModel) {
 }
 
 // Whether the play bar has room for one row, as iOS decides: a phone on
-// its side or a wide screen, with text no larger than normal.
+// its side, or a wide screen, with text no larger than normal. A phone on
+// its side may be narrower than 600 points with a larger display size,
+// but a short window narrower than 480 points, as a phone upright in
+// split screen, has no room for the row. Beside the fold of a foldable
+// held like a book, only half the screen counts.
 @Composable
-private fun wideBar(): Boolean =
-    (windowHeight() < 480.dp || windowWidth() >= 600.dp) && LocalDensity.current.fontScale <= 1f
+private fun wideBar(): Boolean {
+    val width = barRoomWidth()
+    return LocalDensity.current.fontScale <= 1f && (width >= 600.dp || (windowHeight() < 480.dp && width >= 480.dp))
+}
 
 // The bar while the town plays, as on iOS: the tools of Tools.kt, then
 // Menu, Undo, Redo and the clock. They share one row when the bar is
@@ -243,7 +264,9 @@ private fun PlayBar(model: PlayModel, ready: Boolean, wide: Boolean) {
     if (wide) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (showTools) {
-                Tools()
+                // The tools scroll in the room the controls leave, so the
+                // controls show whole on a narrow phone on its side.
+                Box(Modifier.weight(1f, fill = false)) { Tools() }
                 Box(Modifier.width(1.dp).height(32.dp).background(rule))
             }
             Controls(Modifier.widthIn(min = 300.dp))
@@ -362,7 +385,7 @@ internal fun Spinner(description: String) {
 // Something went wrong, in the game's own words.
 @Composable
 private fun Alert(message: String, dismiss: () -> Unit) {
-    Dialog(onDismissRequest = dismiss) {
+    FoldDialog(dismiss) {
         Column(
             Modifier.background(paper, RoundedCornerShape(20.dp)).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),

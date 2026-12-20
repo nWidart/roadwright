@@ -17,7 +17,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -184,7 +184,7 @@ internal fun <T> BusPicker(title: String, options: List<T>, chosen: T, name: (T)
 // Insert a stop before or after this one, or take it out of the route.
 @Composable
 private fun StopMenu(i: Int, tool: BusTool) {
-    var open by remember { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf(false) }
     Box {
         Box(
             Modifier.size(44.dp).clickable(role = Role.Button) { open = true }

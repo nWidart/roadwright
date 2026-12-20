@@ -6,6 +6,7 @@ coroutines = "1.11.0"
 activity = "1.13.1"
 core = "1.19.0"
 lifecycle = "2.10.0"
+window = "1.5.1"
 jna = "5.19.1"
 serialization = "1.13.0"
 # Screenshots on this machine. Robolectric 4.18 draws up to SDK 37.
@@ -22,6 +23,8 @@ coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-androi
 activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
 core-ktx = { module = "androidx.core:core-ktx", version.ref = "core" }
 lifecycle-viewmodel = { module = "androidx.lifecycle:lifecycle-viewmodel", version.ref = "lifecycle" }
+window = { module = "androidx.window:window", version.ref = "window" }
+window-testing = { module = "androidx.window:window-testing", version.ref = "window" }
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }

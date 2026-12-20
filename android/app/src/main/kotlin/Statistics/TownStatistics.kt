@@ -94,10 +94,11 @@ private fun TownStatistics(progress: Progress, back: () -> Unit, leave: () -> Un
     BackHandler(onBack = back)
     var history by remember { mutableStateOf(emptyList<TownReading>()) }
     var hours by rememberSaveable { mutableIntStateOf(24) }
-    var selection by remember { mutableStateOf<Int?>(null) }
-    // Keep the selected reading still while the day rolls forward.
+    var selection by rememberSaveable { mutableStateOf<Int?>(null) }
+    // Keep the selected reading still while the day rolls forward. A
+    // selection kept through a turn of the phone still needs the readings.
     LaunchedEffect(selection == null) {
-        if (selection != null) return@LaunchedEffect
+        if (selection != null && history.isNotEmpty()) return@LaunchedEffect
         progress.refreshReport { history = progress.session.townReadings() }
     }
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

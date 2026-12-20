@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,7 +37,8 @@ fun AreaDetails(planner: AreaPlanner, close: () -> Unit) {
         planner.show(id)
         close()
     }
-    var removing by remember { mutableStateOf(false) }
+    // Kept through a turn or a fold, for the area it was asked about.
+    var removing by rememberSaveable(selection?.id) { mutableStateOf(false) }
     val title = if (draft == null) selection?.name ?: "Towns & districts" else "Name & market"
     ReportSheet(title, "Done", close) {
         val plan = report.plan

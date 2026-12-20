@@ -118,7 +118,7 @@ fun TownPagePicker(page: TownPage, choose: (TownPage) -> Unit) {
 @Composable
 fun CloudAccount(model: PlayModel, openCloud: (() -> Unit)? = null) {
     val cloud = model.cloud
-    var signingOut by remember { mutableStateOf(false) }
+    var signingOut by rememberSaveable { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().catalogueCard(false).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
