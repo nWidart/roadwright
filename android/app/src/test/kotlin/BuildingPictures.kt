@@ -91,12 +91,13 @@ class BuildingPictures : Pictures() {
     // tool closed, as on iOS. Farm shows only on Production.
     @Test fun `the catalogue keeps its tab`() = app {
         unlimited()
+        val farm = card("Farm")
         click("Small home")
         click("Production")
         click("Close catalogue")
         click("Done")
         click("Buildings")
-        click("Farm")
+        click(farm)
         val mode = tool.mode as Mode.Place
         assertEquals(3u, tool.choices[mode.model.toInt()].kind)
     }
@@ -108,7 +109,7 @@ class BuildingPictures : Pictures() {
         click("Copy with unlimited buildings")
         settle()
         click("Small home")
-        click("Medium home")
+        click(card("Medium home"))
         assertEquals(Mode.Place(1u), tool.mode)
     }
 
@@ -119,7 +120,7 @@ class BuildingPictures : Pictures() {
         val farm = tool.choices.first { it.kind == 3u }
         click("Small home")
         click("Production")
-        click("${farm.shortName}, ${farm.facts}")
+        click(card(farm.shortName))
         assertEquals(Mode.Place(farm.model), tool.mode)
     }
 
@@ -139,6 +140,10 @@ class BuildingPictures : Pictures() {
     }
 
     private val Picture.tool: BuildingTool get() = session.tool as BuildingTool
+
+    // What a card of the catalogue says to TalkBack. The card hides its
+    // own words, so a test finds it by this.
+    private fun Picture.card(name: String) = tool.choices.first { it.shortName == name }.let { "$name, ${it.facts}" }
 
     private fun Picture.unlimited() {
         session.copyWithUnlimitedBuildings()
