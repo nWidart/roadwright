@@ -47,10 +47,29 @@ class CloudSaves(
     private var started = false
     private var scheduled: Job? = null
 
-    // Read the login kept from the last launch.
-    fun start() {
+    // The refresh on its way. It may write a new login after this cloud's
+    // scope is cancelled, so the next CloudSaves on the same login waits
+    // for it.
+    var refreshing: Job? = null
+        private set
+
+    // Read the login kept from the last launch. `earlier` may still write
+    // that login, as the refresh of an app that closed: read it once that
+    // ends, and stay busy and signed out until then. Otherwise a sign-out
+    // here could be undone, and the old refresh token sent twice.
+    fun start(earlier: Job? = null) {
         if (started) return
         started = true
+        if (earlier?.isActive != true) return readLogin()
+        busy = true
+        scope.launch {
+            earlier.join()
+            busy = false
+            readLogin()
+        }
+    }
+
+    private fun readLogin() {
         try {
             login = credentials.read()
             user = login?.user
@@ -100,6 +119,7 @@ class CloudSaves(
     // refresh runs to its end and keeps the new login, even when the app
     // closes meanwhile. A sign-out meanwhile keeps none.
     private suspend fun refresh(old: Login) = withContext(NonCancellable) {
+        refreshing = coroutineContext[Job]
         val new = api.refresh(old)
         if (login !== old) return@withContext
         credentials.write(new)

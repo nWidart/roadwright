@@ -29,6 +29,7 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import uniffi.roadwright_native.saveVersion
 
 // A session whose saves back up through `cloud`.
@@ -383,6 +384,45 @@ class CloudCheck {
             while (parent.children.any()) parent.children.toList().joinAll()
             if (signOut) assertNull(token) else assertEquals("rotated", token?.refreshToken)
         }
+    }
+
+    // An app that closes during a refresh may still write the new login
+    // when the player has opened the app again. The new app reads the
+    // login only once that refresh ends, so a sign-out there sticks, and
+    // the old refresh token goes to the server only once.
+    @Test
+    fun `a new app waits for the refresh of the app that closed`() = checking {
+        val store = TownStore(root)
+        val server = CloudServer()
+        var token: Login? = null
+        val credentials = LoginStore({ token }, { token = it })
+        var refreshes = 0
+        val reached = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val api = Supabase { request ->
+            if (request.url.endsWith("grant_type=refresh_token")) {
+                refreshes += 1
+                reached.complete(Unit)
+                release.await()
+            }
+            server.respond(request)
+        }
+        val closing = CoroutineScope(coroutineContext + Job())
+        val old = CloudSaves(api, credentials, closing, "Android check")
+        old.start()
+        old.signIn(session(store, old)) { "example" }
+        reached.await()
+        closing.cancel()
+        val fresh = CloudSaves(api, credentials, this, "Android check")
+        fresh.start(earlier = old.refreshing)
+        assertTrue(fresh.user == null && fresh.busy)
+        release.complete(Unit)
+        while (fresh.busy) yield()
+        assertEquals(server.owner, fresh.user?.id)
+        fresh.signOut()
+        old.refreshing?.join()
+        assertNull(token)
+        assertEquals(1, refreshes)
     }
 
     // A download that ends while the app is away opens the town paused,

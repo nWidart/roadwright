@@ -24,10 +24,17 @@ import com.playroadwright.game.Session
 import com.playroadwright.game.Supabase
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+// The cloud saves of the model made last. Only the main thread reads and
+// writes it.
+private var lastCloud: CloudSaves? = null
 
 // The cloud saves of this phone: the login sealed in the app's own files,
 // and the version of the app in each upload. The session backs up through
-// them from the first town it opens.
+// them from the first town it opens. A model that closed may still be
+// refreshing the login: read it once the model has closed and that
+// refresh has ended, as the town waits for the model's save.
 fun phoneCloud(app: Application, session: Session, scope: CoroutineScope): CloudSaves {
     val version = try {
         app.packageManager.getPackageInfo(app.packageName, 0).versionName
@@ -36,9 +43,16 @@ fun phoneCloud(app: Application, session: Session, scope: CoroutineScope): Cloud
     }
     val logins = keystoreLogins(app.noBackupFilesDir.resolve("google-login"))
     val api = (app as? CloudNetwork)?.let { Supabase(it::send) } ?: Supabase()
+    val closing = PlayModel.closing?.takeIf { it.isActive }
+    val replaced = lastCloud
+    val earlier = if (closing == null && replaced?.refreshing?.isActive != true) null else scope.launch {
+        closing?.join()
+        replaced?.refreshing?.join()
+    }
     return CloudSaves(api, logins, scope, "Android ${version ?: "dev"}").also {
+        lastCloud = it
         session.cloud = it
-        it.start()
+        it.start(earlier)
     }
 }
 
