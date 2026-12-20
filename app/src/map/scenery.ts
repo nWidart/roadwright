@@ -10,6 +10,7 @@ import {
   FERTILE_EDGE,
   INK,
   MEADOW,
+  mix,
   ROCK,
   ROUGH,
   SAND,
@@ -33,8 +34,8 @@ const MOUNTAIN_SHADOW = 12;
  *  foot, and how far towards the light it sits, as a share of the size. */
 const LEVELS = [
   { size: 0.7, lean: 0.05 },
-  { size: 0.42, lean: 0.09 },
-  { size: 0.19, lean: 0.12 },
+  { size: 0.45, lean: 0.09 },
+  { size: 0.23, lean: 0.12 },
 ];
 /** Side of the squares that the room taken by roads and buildings is kept
  *  in, m, and how many squares round each place are taken. */
@@ -102,23 +103,18 @@ export function drawGround(ground: Graphics, trees: Float32Array) {
   ]) {
     for (let patch = 0; patch < patches; patch++) {
       const at = seed + 4 * patch;
-      ground.ellipse(
-        left + (right - left) * noise(at),
-        top + (bottom - top) * noise(at + 1),
-        70 + 130 * noise(at + 2),
-        50 + 90 * noise(at + 3),
-      );
+      const x = left + (right - left) * noise(at), y = top + (bottom - top) * noise(at + 1);
+      const width = 70 + 130 * noise(at + 2), height = 50 + 90 * noise(at + 3);
+      const edge = [];
+      for (let i = 0; i < 24; i++) {
+        const angle = Math.PI * i / 12;
+        const radius = 0.85 + 0.2 * Math.sin(3 * angle + at) + 0.12 * noise(at * 24 + i);
+        edge.push(x + width * radius * Math.cos(angle), y + height * radius * Math.sin(angle));
+      }
+      ground.poly(edge);
     }
     ground.fill({ color, alpha: 0.5 });
   }
-
-  // Small clumps of long grass. Keep them faint under the fertile soil.
-  for (let i = 0; i < patches * 3; i++) {
-    const x = left + (right - left) * noise(3000 + 2 * i);
-    const y = top + (bottom - top) * noise(3001 + 2 * i);
-    ground.poly([x - 3, y - 2, x, y, x + 1, y - 4, x + 2, y, x + 5, y - 1, x + 2, y + 2, x - 1, y + 2]);
-  }
-  if (patches) ground.fill({ color: FERTILE_EDGE, alpha: 0.27 });
 }
 
 /** Lakes and rivers, with a beach round them, then the mountains. */
@@ -189,38 +185,53 @@ export function drawTerrain(water: Graphics, mountains: Graphics, terrain: Float
     const [x, y, size] = middleOf(hill.points);
     mountains.poly(hill.points);
     mountains.fill({ color: ROCK[0] }).stroke({ width: 1.4, color: INK, join: 'round' });
-    let previous: Vertex[] = [];
-    for (let i = 0; i < hill.points.length; i += 8) previous.push([hill.points[i], hill.points[i + 1], 0]);
-    LEVELS.forEach(({ size: share, lean }, level) => {
-      // Break the smooth outline into uneven, angular rock faces. Keep the
-      // foot exactly where the simulation puts it.
-      const ridge: number[] = [];
-      const stride = 8;
-      for (let i = 0; i < hill.points.length; i += stride) {
-        const scale = share * (0.85 + 0.3 * noise(x + y + i + level));
-        ridge.push(
-          x + (hill.points[i] - x) * scale - lean * size,
-          y + (hill.points[i + 1] - y) * scale - lean * size,
-        );
-      }
-      const next: Vertex[] = [];
-      for (let i = 0; i < ridge.length; i += 2) {
-        next.push([ridge[i], ridge[i + 1], size * (level + 1) * 0.19]);
-      }
-      faces.sides(previous, next, ROCK[level + 1]);
-      previous = next;
-      mountains.poly(ridge).fill({ color: ROCK[level + 1] });
-      // The southeast side of each ledge is in shadow.
-      if (level < LEVELS.length - 1) {
-        const shift = -size * 0.035 * share;
-        mountains.poly(scaled(ridge, x, y, 0.91, shift, shift));
-        mountains.fill({ color: 0xffffff, alpha: 0.12 });
-      }
-    });
-    faces.face(0xfffdf5, previous);
+    drawPeak(mountains, faces, hill.points, x, y, size);
   }
   peaks?.replace(faces);
   if (peaks) return waterSurface(rivers, lakes);
+}
+
+/** Join the same ridges in both views. The uneven snow line follows the
+ *  gullies between the higher spurs. */
+function drawPeak(layer: Graphics, faces: Faces, points: number[], x: number, y: number, size: number) {
+  function triangle(a: Vertex, b: Vertex, c: Vertex, color: number) {
+    layer.poly([a[0], a[1], b[0], b[1], c[0], c[1]]).fill({ color });
+    faces.face(color, [a, b, c]);
+  }
+  const seed = Math.round(x * 31 + y);
+  let base: Vertex[] = [];
+  for (let i = 0; i < points.length; i += 4) base.push([points[i], points[i + 1], 0]);
+  LEVELS.forEach(({ size: share, lean }, level) => {
+    const ridge = base.map((_, i): Vertex => {
+      const spur = i % 2 === 0;
+      const variation = noise(seed + level * 100 + i);
+      const scale = share * (0.76 + 0.32 * variation + (spur ? 0.12 : 0));
+      const twist = (noise(seed + 500 + i + level * 100) - 0.5) * 0.17;
+      const dx = points[4 * i] - x, dy = points[4 * i + 1] - y;
+      return [
+        x + (dx - dy * twist) * scale - lean * size,
+        y + (dy + dx * twist) * scale - lean * size,
+        size * (0.18 * (level + 1) + (spur ? 0.045 : -0.025) * variation),
+      ];
+    });
+    base.forEach((a, i) => {
+      const j = (i + 1) % base.length, b = base[j];
+      const light = (x - a[0] + y - a[1]) / Math.hypot(x - a[0], y - a[1]);
+      const shade = 0.17 - light * 0.11 + 0.14 * noise(seed + i);
+      const snow = level === LEVELS.length - 1;
+      const rock = ROCK[level + 1];
+      // Snow reaches farther down some faces than their neighbours.
+      const lower = snow && noise(seed + 300 + i) < 0.65 ? ROCK[level] : rock;
+      triangle(a, b, ridge[j], mix(lower, INK, shade + 0.06));
+      triangle(a, ridge[j], ridge[i], mix(rock, INK, snow ? shade * 0.48 : shade));
+    });
+    base = ridge;
+  });
+  const summit: Vertex = [x - size * 0.12, y - size * 0.12, size * 0.65];
+  base.forEach((a, i) => {
+    const snow = a[0] + a[1] < summit[0] + summit[1] ? 0xfffdf5 : 0xe0e8f7;
+    triangle(a, base[(i + 1) % base.length], summit, snow);
+  });
 }
 
 /** The trees, less those that a road or a building has taken the place of. */
@@ -305,14 +316,30 @@ export class Trees {
         const [x, y, r] = [trees[at], trees[at + 1], trees[at + 2]];
         const kind = Math.floor(noise(at) * TREES.length);
         const { crown, light } = TREES[kind];
-        const high = r * (kind === 2 ? 3.6 : 2.6);
+        const high = r * ((kind === 2 ? 3.4 : 2.3) + noise(at + 1) * 0.6);
         faces.block(ring(x, y, r * 0.14, 0, 4), r, 0x855037);
-        const skirt = ring(x, y, r, r * 0.8, 6);
-        const upper = ring(x, y, r * (kind === 2 ? 0.55 : 0.92), high * 0.63, 6);
-        const tip = ring(x, y, r * (kind === 2 ? 0.04 : 0.48), high, 6);
-        faces.sides(skirt, upper, crown);
-        faces.sides(upper, tip, light);
-        faces.face(light, tip);
+        if (kind === 2) {
+          // The upper boughs overhang the lower tier.
+          for (let tier = 0; tier < 2; tier++) {
+            const skirt = ring(x, y, r * (tier ? 0.76 : 1), high * (tier ? 0.48 : 0.21), 7);
+            const tip: Vertex = [x, y, high * (tier ? 1 : 0.78)];
+            skirt.forEach((point, i) => {
+              const shade = (point[0] - x + point[1] - y) / r;
+              faces.face(mix(tier ? light : crown, INK, 0.23 + shade * 0.13), [point, skirt[(i + 1) % 7], tip]);
+            });
+          }
+        } else {
+          const skirt = ring(x, y, r * 0.84, r * 0.76, 8).reverse();
+          const upper = ring(x, y, r, high * 0.61, 8).reverse();
+          const tip = ring(x - r * 0.16, y - r * 0.16, r * 0.56, high, 8).reverse();
+          for (let i = 0; i < upper.length; i++) {
+            upper[i][2] += r * (noise(at * 8 + i) - 0.5) * 0.65;
+            tip[i][2] -= r * noise(at * 8 + i + 8) * 0.35;
+          }
+          faces.sides(skirt, upper, crown);
+          faces.sides(upper, tip, light);
+          faces.face(light, tip);
+        }
       }
       this.forest.replace(faces);
     }
@@ -341,7 +368,14 @@ export class Trees {
             x, y + r, x - c, y + b, x - a, y + b, x - d, y, x - a, y - b, x - c, y - b,
           ]);
         } else {
-          layer.circle(x, y, r);
+          const edge = [];
+          const phase = noise(at + 2) * Math.PI;
+          for (let i = 0; i < 24; i++) {
+            const angle = phase + i * Math.PI / 12;
+            const size = r * (i % 3 ? 1 : 0.89);
+            edge.push(x + size * Math.cos(angle), y + size * Math.sin(angle));
+          }
+          layer.poly(edge);
         }
         any = true;
       }
@@ -350,7 +384,13 @@ export class Trees {
     coat(0x000000, SHADE, null, 1, 0.45);
     coat(INK, 1, null, 1.12, 0);
     TREES.forEach(({ crown }, kind) => coat(crown, 1, kind, 1, 0));
-    TREES.forEach(({ light }, kind) => coat(light, 1, kind, 0.55, -0.26));
+    TREES.forEach(({ light }, kind) => coat(light, 1, kind, 0.64, -0.2));
+    for (const at of standing) {
+      const [x, y, r] = [trees[at], trees[at + 1], trees[at + 2]];
+      layer.circle(x - r * 0.42, y - r * 0.25, r * 0.18);
+      layer.circle(x - r * 0.12, y - r * 0.5, r * 0.11);
+    }
+    if (standing.length) layer.fill({ color: 0xfffbc1, alpha: 0.42 });
   }
 }
 

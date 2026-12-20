@@ -17,6 +17,7 @@ import { RoadTargets } from './road-targets';
 import { RoadPaint } from './road-paint';
 import { paintArrows, raisedArrows, readSigns, type LaneSign } from './lanes';
 import { RingLayer } from './lost-time';
+import { meadow } from './grass';
 import { Trees, drawGround, drawTerrain } from './scenery';
 import { play } from '../sound';
 import { CanvasTrafficOverlay, TrafficOverlay } from './traffic';
@@ -76,6 +77,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   const controlLayer = new Graphics();
   map.addChild(
     ground,
+    meadow(),
     water,
     mountains,
     bridgeLayer,
@@ -113,7 +115,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   const surface = drawTerrain(water, mountains, terrain, relief?.peaks);
   if (surface) map.addChildAt(surface.mesh, map.getChildIndex(water) + 1);
   // On phones, reuse the overhead crowns in both views. This saves a
-  // second mesh with 74 vertices per tree while keeping the solid town.
+  // second mesh for each tree while keeping the solid town.
   const forest = light ? undefined : relief?.forest;
   const trees = new Trees(treeLayer, treeSpots, forest);
   // Raised roads, over everything on the ground, with the overlays of their

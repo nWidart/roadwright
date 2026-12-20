@@ -15,10 +15,12 @@ function paint() {
   return {
     coats: [],
     clear() {},
-    poly(shape) { shapes.push(shape); },
+    poly(shape) { shapes.push(shape); return this; },
+    stroke() { return this; },
     fill(style) {
       this.coats.push({ ...style, shapes });
       shapes = [];
+      return this;
     },
   };
 }
@@ -134,7 +136,7 @@ test('firs have a distinct outline that returns after a road is removed', async 
   const trees = new Trees(layer, new Float32Array(spots));
   trees.draw();
   const original = layer.shapes;
-  assert.ok(original.some(shape => shape.length > 3));
+  assert.ok(original.some(shape => shape.length === 24));
   trees.clearRoads(new Float32Array([2, 8, 6, 0, 0, 400, 0]));
   trees.draw();
   assert.equal(layer.shapes.length, 0);
@@ -260,4 +262,18 @@ test('every model has usable parking and freight customers have a separate unloa
       for (const [, along] of lot.bays) assert.ok(Math.abs(y - along) > (parallel ? 6.2 : 2.125));
     }
   }
+});
+
+test('the flat map and tilted view share the same rock faces and snow line', async () => {
+  const { module: { drawTerrain } } = await runnerImport('./src/map/scenery.ts', { root, configFile: false });
+  const hill = Array.from({ length: 56 }, (_, i) => {
+    const angle = i * Math.PI / 28;
+    return [100 * Math.cos(angle), 100 * Math.sin(angle)];
+  }).flat();
+  const mountain = paint();
+  let mesh;
+  drawTerrain({}, mountain, Float32Array.of(1, 0, 56, ...hill), { replace(faces) { mesh = faces; } });
+  const triangles = mountain.coats.flatMap(coat => coat.shapes).filter(points => points.length === 6);
+  assert.ok(triangles.length > 56);
+  assert.deepEqual(triangles.flat(), mesh.vertices.filter((_, i) => i % 3 !== 2));
 });
