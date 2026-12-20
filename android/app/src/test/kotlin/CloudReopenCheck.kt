@@ -6,11 +6,13 @@ import com.playroadwright.game.Session
 import com.playroadwright.game.TownStore
 import java.lang.ref.WeakReference
 import java.nio.file.Files
+import java.time.Duration
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -31,6 +33,11 @@ class CloudReopenCheck : Pictures() {
         val session = Session(TownStore(towns), scope)
         return Model(scope, session, phoneCloud(app, session, scope))
     }
+
+    // Run what the test left on the main thread, as `app` does after each
+    // picture. Compose keeps one dispatcher for every test, and a task it
+    // lost would stop the next app's state from ever reaching the screen.
+    @After fun drain() = Picture.frames(Duration.ofMillis(16))
 
     // The player closes the app during a slow refresh, opens it, closes it
     // again at once and opens it a third time. The third model reads the
