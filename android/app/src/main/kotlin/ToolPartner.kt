@@ -30,7 +30,10 @@ interface ToolPartner {
     val lensRoom: Double? get() = 110.0
 
     // What shows above the tool bar. The line of words of the tool's hint
-    // by default. The iOS bus and clipboard tools show more.
+    // by default. The iOS bus and clipboard tools show more. As on iOS, a
+    // stroke may end over words. Mark a part that takes touches, such as
+    // a button, with `Modifier.covering(LocalCovers.current)`, so a
+    // stroke that ends there builds nothing.
     @Composable
     fun Feedback(tool: Tool) {
         ToolHint(tool)

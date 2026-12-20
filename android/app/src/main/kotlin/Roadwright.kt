@@ -34,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -115,7 +116,7 @@ fun PlayView(model: PlayModel) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (session.loading) Spinner()
-                tool?.let { Box(Modifier.covering(covers)) { partners.of(it).Feedback(it) } }
+                tool?.let { CompositionLocalProvider(LocalCovers provides covers) { partners.of(it).Feedback(it) } }
                 // The clock goes on with a tool that does not draw, as on iOS.
                 if (ready && tool != null && !session.drawing) {
                     PlaybackControls(
@@ -314,6 +315,9 @@ class Covers {
         if (box == null) boxes.remove(key) else boxes[key] = box
     }
 }
+
+// The covers of the screen, for a tool's feedback that takes touches.
+val LocalCovers = staticCompositionLocalOf { Covers() }
 
 // This floats over the map. It stops counting when it leaves the screen.
 fun Modifier.covering(covers: Covers): Modifier = this then CoveringElement(covers)
