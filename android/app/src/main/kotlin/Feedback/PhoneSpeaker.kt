@@ -104,8 +104,7 @@ class PhoneSpeaker(private val context: Context) : Speaker {
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             context.assets.openFd("${SoundBank.FOLDER}/$file").use { player.setDataSource(it) }
             player.isLooping = looping
-            player.prepare()
-            FileTrack(player)
+            FileTrack(file, player)
         } catch (failure: Exception) {
             Log.w(TAG, "Cannot open $file", failure)
             player.release()
@@ -135,21 +134,43 @@ class PhoneSpeaker(private val context: Context) : Speaker {
 
     private companion object {
         const val VOICES = 10
-        const val TAG = "RoadwrightSound"
     }
 }
 
-// One file that MediaPlayer plays. A fade moves the volume a little every
-// frame.
-private class FileTrack(private val player: MediaPlayer) : Track {
+private const val TAG = "RoadwrightSound"
+
+// One file that MediaPlayer plays. It opens in the background, so the main
+// thread never waits for it, and starts once it has opened if it was asked
+// to play. A fade moves the volume a little every frame.
+private class FileTrack(override val file: String, private val player: MediaPlayer) : Track {
     private var released = false
+    // Whether the game wants it to play.
+    private var wanted = false
     private var fading: ValueAnimator? = null
     // What the player plays at now, which a fade moves towards `volume`.
     private var heard = 1f
 
-    override val playing: Boolean get() = !released && player.isPlaying
+    override var ready = false
+        private set
+    override var failed = false
+        private set
+    override val playing: Boolean get() = !released && !failed && if (ready) player.isPlaying else wanted
     override var volume = 1f
         private set
+
+    init {
+        player.setOnPreparedListener {
+            ready = true
+            apply(heard)
+            if (wanted) player.start()
+        }
+        player.setOnErrorListener { _, what, extra ->
+            Log.w(TAG, "$file broke ($what, $extra)")
+            failed = true
+            true
+        }
+        player.prepareAsync()
+    }
 
     override fun setVolume(level: Float, fade: Double) {
         fading?.cancel()
@@ -168,13 +189,14 @@ private class FileTrack(private val player: MediaPlayer) : Track {
     }
 
     private fun apply(level: Float) {
-        if (released) return
         heard = level
-        player.setVolume(level, level)
+        if (ready && !released && !failed) player.setVolume(level, level)
     }
 
     override fun play(): Boolean {
-        if (released) return false
+        if (released || failed) return false
+        wanted = true
+        if (!ready) return true
         return try {
             player.start()
             true
@@ -184,6 +206,7 @@ private class FileTrack(private val player: MediaPlayer) : Track {
     }
 
     override fun pause() {
+        wanted = false
         if (playing) player.pause()
     }
 

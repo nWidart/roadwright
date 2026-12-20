@@ -33,8 +33,18 @@ interface Speaker {
     fun close()
 }
 
-// One song or ambience file.
+// One song or ambience file. It opens in the background and plays once it
+// has opened.
 interface Track {
+    // The file it plays, from the Audio folder.
+    val file: String
+
+    // Whether the file has opened.
+    val ready: Boolean
+
+    // Whether the player broke. A broken track plays no more.
+    val failed: Boolean
+
     val playing: Boolean
     val volume: Float
 
@@ -64,6 +74,10 @@ class Atmosphere(
     private var resumeTrack = false
     private var detail: Track? = null
     private val loops = mutableMapOf<String, Track>()
+    // Files that never opened in this run, and files that broke after they
+    // opened, with when they may open again.
+    private val unusable = mutableSetOf<String>()
+    private val resting = mutableMapOf<String, Double>()
     private val history = defaults.string(KEY)
         ?.let { runCatching { feedbackJson.decodeFromString<MusicHistory>(it) }.getOrNull() } ?: MusicHistory()
     private var nextMusic = clock() + random.nextDouble(30.0, 75.0)
@@ -104,10 +118,26 @@ class Atmosphere(
         }
     }
 
+    // Opens a file unless it cannot open now.
+    private fun open(file: String, looping: Boolean): Track? {
+        if (file in unusable || clock() < (resting[file] ?: 0.0)) return null
+        return speaker.track(file, looping) ?: null.also { unusable += file }
+    }
+
+    // Frees a track that broke. A file that never opened is not tried
+    // again: it would fail each time. One that broke after it opened, as
+    // when the phone's media server restarts, rests 5 seconds first.
+    private fun broken(track: Track?): Boolean {
+        if (track?.failed != true) return false
+        if (track.ready) resting[track.file] = clock() + 5 else unusable += track.file
+        track.stop()
+        return true
+    }
+
     private fun soundtrack(mix: SoundMix) {
         if (mix.frequency == SoundMix.Frequency.OFF || mix.music <= 0) return
         music?.let { track ->
-            if (track.playing) return
+            if (!broken(track) && track.playing) return
             if (resumeTrack) {
                 resumeTrack = false
                 track.play()
@@ -119,9 +149,10 @@ class Atmosphere(
         }
         val now = clock()
         if (now < nextMusic) return
-        val options = history.available(bank.songs, now, occasional = mix.frequency == SoundMix.Frequency.OCCASIONAL)
+        val songs = bank.songs.filter { it !in unusable }
+        val options = history.available(songs, now, occasional = mix.frequency == SoundMix.Frequency.OCCASIONAL)
         val song = options.randomOrNull(random) ?: return
-        val track = speaker.track(song, looping = false) ?: return
+        val track = open(song, looping = false) ?: return
         track.setVolume(mix.volume * mix.music)
         if (!track.play()) {
             track.stop()
@@ -133,7 +164,8 @@ class Atmosphere(
     }
 
     private fun loop(name: String, gain: Float) {
-        val sound = loops[name] ?: (speaker.track("$name.wav", looping = true) ?: return).also { loops[name] = it }
+        if (broken(loops[name])) loops.remove(name)
+        val sound = loops[name] ?: (open("$name.wav", looping = true) ?: return).also { loops[name] = it }
         if (!sound.playing) {
             sound.setVolume(0f)
             sound.play()
@@ -177,8 +209,8 @@ class Atmosphere(
             moving == 0 -> if (hour < 6 || hour >= 19) "night.wav" else "birds.wav"
             else -> return
         }
-        detail?.stop()
-        detail = speaker.track(file, looping = false)?.apply {
+        if (!broken(detail)) detail?.stop()
+        detail = open(file, looping = false)?.apply {
             setVolume(level)
             play()
         }
