@@ -964,8 +964,13 @@ folders under [app/src/main/kotlin](app/src/main/kotlin). The checks
 ones; `RoundaboutSlipsCheck` covers the slip roads. `HighwayPictures`
 draws the tools and the Layouts tab.
 
-Left for other tracks: the Tools tab, with the exit, entrance and
-roundabout slips cards (`rampCards` and `roundaboutSlipsCard`); the
-junction panel, which can preview a layout or slips on a junction
-(`layoutCards(atJunction = ...)`); and **Remove lane** on the ramp's
-extra lane.
+The **Tools** tab starts with **Add exit** and **Add entrance**, and shows
+**Roundabout slips** before Clear traffic, from the slip road's level:
+tap the centre of a four-way roundabout to preview a slip lane for each
+right turn, then **Build**. The cards are `rampToolCard` and
+`roundaboutSlipsToolCard` in `roadToolCards`.
+
+Left for other tracks: the junction panel, with its Layouts tab and the
+**Edit junctions** button, which can preview a layout or slips on a
+junction (`layoutCards(atJunction = ...)`, `chooseLayout` and
+`roundaboutSlips`).
