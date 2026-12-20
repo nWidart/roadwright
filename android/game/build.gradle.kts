@@ -65,6 +65,17 @@ tasks.test {
     // So must newly baked art.
     inputs.file(assets.resolve("lots.json"))
         .withPropertyName("lots").withPathSensitivity(PathSensitivity.NAME_ONLY)
+    // scripts/interop.sh names a folder of towns for InteropCheck to take
+    // through the app, where to write them and how many ticks to play.
+    // The hop must run every time, never come from the cache.
+    val interop = providers.gradleProperty("interopInput")
+    if (interop.isPresent) {
+        systemProperty("roadwright.interop.input", interop.get())
+        systemProperty("roadwright.interop.output", providers.gradleProperty("interopOutput").get())
+        systemProperty("roadwright.interop.ticks", providers.gradleProperty("interopTicks").get())
+        outputs.upToDateWhen { false }
+        outputs.cacheIf { false }
+    }
 }
 
 // scripts/android.sh benchmark builds the optimised Rust library first and
