@@ -357,6 +357,22 @@ fn short_highway_marks_only_the_missing_end() {
     assert!(point.distance(Vec2::new(END, 0.)) < SAME_END);
 }
 
+/// Only a diverging diamond has crossovers.
+#[test]
+fn no_other_interchange_has_a_crossover() {
+    for shape in Shape::ALL {
+        if shape == Shape::DivergingDiamond {
+            continue;
+        }
+        let mut graph = Graph::new();
+        plan(&graph, Vec2::ZERO, 10., shape, 0.).build(&mut graph);
+        let crossovers = graph
+            .live_nodes()
+            .filter(|&n| crate::junction::is_crossover(&graph, n));
+        assert_eq!(crossovers.count(), 0, "{shape:?}");
+    }
+}
+
 /// Between its two crossovers a diverging diamond keeps its traffic on the
 /// left, so a left turn onto or off the motorway crosses no oncoming
 /// traffic: it only merges and splits, and goes straight over one X.

@@ -380,21 +380,29 @@ fn pair_branch(
 /// diverging diamond cross over. At a node, the road must run on through
 /// it.
 pub(super) fn only_crosses(graph: &Graph, anchor: Anchor, travel: Vec2, lanes: Lanes) -> bool {
-    if lanes.backward > 0 {
-        return false;
-    }
-    let meets = |segment: SegmentId, t: f32| {
-        let traffic = graph.segment(segment).one_way_traffic(t);
-        traffic.is_some_and(|traffic| junction::head_on(traffic, travel))
+    lanes.backward == 0
+        && one_way_traffic_at(graph, anchor)
+            .is_some_and(|traffic| junction::head_on(traffic, travel))
+}
+
+/// The direction the traffic runs in at `anchor`, on a one-way road there
+/// or on one that runs on through a node there.
+pub(super) fn one_way_traffic_at(graph: &Graph, anchor: Anchor) -> Option<Vec2> {
+    let at_node = |road: SegmentId, node: NodeId| {
+        let road = graph.segment(road);
+        road.one_way_traffic(f32::from(road.to == node))
     };
     match anchor {
-        Anchor::Free(_) => false,
+        Anchor::Free(_) => None,
         Anchor::Road { segment, along } => {
-            meets(segment, graph.segment(segment).centre.param_at(along))
+            let road = graph.segment(segment);
+            road.one_way_traffic(road.centre.param_at(along))
         }
-        Anchor::Node(node) => graph.bend(node).is_some_and(|roads| {
-            (roads.into_iter()).all(|road| meets(road, f32::from(graph.segment(road).to == node)))
-        }),
+        Anchor::Node(node) => {
+            let [a, b] = graph.bend(node)?;
+            let (a, b) = (at_node(a, node)?, at_node(b, node)?);
+            (a.dot(b) > 0.0).then_some(a)
+        }
     }
 }
 

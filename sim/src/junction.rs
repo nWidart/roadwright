@@ -107,7 +107,9 @@ pub fn ahead_crosses(graph: &Graph, a: EdgeId, b: EdgeId) -> bool {
 /// `Graph::crosses_over`), so that the room the crossover takes, how it is
 /// drawn and its rules all agree.
 pub fn is_crossover(graph: &Graph, node: NodeId) -> bool {
-    graph.crosses_over(node)
+    // Cheap checks first, with nothing to gather: this is asked of every
+    // node the map draws. Two lanes in and two out at the least.
+    graph.in_edges(node).len() >= 2 && graph.out_edges(node).len() >= 2 && graph.crosses_over(node)
 }
 
 /// Whether traffic going `a` and traffic going `b` come at each other

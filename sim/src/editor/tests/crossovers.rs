@@ -352,6 +352,91 @@ fn a_road_drawn_from_the_end_of_a_road_of_the_other_kind_carries_it_on() {
 }
 
 #[test]
+fn a_one_way_road_that_is_no_crossover_stops_where_it_is_clicked_on() {
+    // Eastbound one-way, 400 m along the x axis, and a street down from
+    // its middle, which makes a junction there.
+    let eastbound = || {
+        let mut graph = Graph::new();
+        let [west, east] = [-200.0, 200.0].map(|x| graph.add_node(x, 0.0));
+        straight(&mut graph, west, east, Lanes::one_way(1));
+        graph
+    };
+    let mut junction = Graph::new();
+    let [west, middle, east, south] = [(-200.0, 0.0), (0.0, 0.0), (200.0, 0.0), (0.0, 200.0)]
+        .map(|(x, y)| junction.add_node(x, y));
+    straight(&mut junction, west, middle, Lanes::one_way(1));
+    straight(&mut junction, middle, east, Lanes::one_way(1));
+    straight(&mut junction, middle, south, Lanes::two_way(1));
+    let head_on_at =
+        |degrees: f32| -crate::curve::unit_vector((180.0 - degrees).to_radians()) * 150.0;
+    for (graph, from, case) in [
+        // The same way as its traffic, at a shallow angle.
+        (eastbound(), point(-150.0, -70.0), "the same way"),
+        // Nearly head-on, but steeper than a crossover.
+        (eastbound(), head_on_at(65.0), "65 degrees"),
+        // Onto a junction.
+        (junction.clone(), point(150.0, -60.0), "a junction"),
+    ] {
+        let mut world = World::new(graph);
+        let mut tool = RoadTool::default();
+        tool.click(&mut world, from, one_way(1), STREET);
+        let plan = planned(&tool, world.graph(), Vec2::ZERO, one_way(1));
+        assert_eq!(plan.problem, None, "{case}: {}", plan.summary());
+        assert!(
+            tool.click(&mut world, Vec2::ZERO, one_way(1), STREET),
+            "{case}"
+        );
+        assert!(!tool.is_drawing(), "{case}");
+    }
+}
+
+#[test]
+fn the_preview_says_how_to_cross_over_where_a_road_crosses_nearly_head_on_but_too_steeply() {
+    let mut graph = Graph::new();
+    let [west, east] = [-200.0, 200.0].map(|x| graph.add_node(x, 0.0));
+    straight(&mut graph, west, east, Lanes::one_way(1));
+    // A road through the origin, at `degrees` from head-on with eastbound.
+    let across = |degrees: f32, options: Options, to_origin: bool| {
+        let towards = -crate::curve::unit_vector(degrees.to_radians());
+        let start = Anchor::Free(-towards * 100.0);
+        let end = if to_origin {
+            Vec2::ZERO
+        } else {
+            towards * 100.0
+        };
+        plan(&graph, start, None, end, options)
+    };
+    for to_origin in [false, true] {
+        let steep = across(70.0, one_way(1), to_origin);
+        let (at, degrees) = steep.near_crossover.expect("a note");
+        assert!(
+            at.length() < 0.5 && (degrees - 70.0).abs() < 0.5,
+            "{at} {degrees}"
+        );
+        assert!(
+            steep
+                .summary()
+                .contains("cross at 60° or less to make a crossover")
+        );
+        // Shallow enough is a crossover; square across, a plain junction;
+        // and a two-way road no crossover at all.
+        for (degrees, options) in [(44.0, one_way(1)), (85.0, one_way(1)), (70.0, HELP)] {
+            let plan = across(degrees, options, to_origin);
+            assert_eq!(plan.near_crossover, None, "{degrees}° {to_origin}");
+        }
+    }
+    // Nor across a road whose traffic goes the same way.
+    let same_way = plan(
+        &graph,
+        Anchor::Free(point(-60.0, -80.0)),
+        None,
+        point(60.0, 80.0),
+        one_way(1),
+    );
+    assert_eq!(same_way.near_crossover, None);
+}
+
+#[test]
 fn a_road_clicked_onto_one_it_can_turn_onto_stops_there() {
     // A road that meets another at a right angle, a one-way road that
     // meets a one-way road it could turn onto, and one that meets a
