@@ -437,6 +437,7 @@ class Session(
     private suspend fun stepped(current: Status, frame: Status, changed: MapPaths?) {
         try {
             watchers.forEach { it.stepping(current, frame) }
+            tool?.stepping(current, frame)
         } finally {
             show(changed, frame)
             saved = false
