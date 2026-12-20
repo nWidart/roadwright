@@ -53,9 +53,10 @@ class StreetTool(private val session: Session, choice: RoadChoice = roads[0], pa
 
     // Switch to another kind of road. A divided highway snaps to its
     // median, so keep the pin only when the next road uses the same kind
-    // of anchor.
+    // of anchor. It sounds as opening the tool does, as on iOS.
     fun choose(choice: RoadChoice, paired: Boolean) {
         if (paired == this.paired) session.cancelTouch() else clearStart()
+        session.cue(Cue.CHOOSE)
         road = choice
         this.paired = paired
         select(choice, paired)
