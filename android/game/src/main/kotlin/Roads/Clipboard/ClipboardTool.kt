@@ -9,9 +9,9 @@ import uniffi.roadwright_native.ClipboardTarget
 import uniffi.roadwright_native.Game
 import uniffi.roadwright_native.Status
 
-// What the clipboard can do with the last preview.
-enum class ClipboardAction {
-    COPY, CUT, PASTE;
+// What the clipboard can do with the last preview, and what it sounds like.
+enum class ClipboardAction(val cue: Cue) {
+    COPY(Cue.CHOOSE), CUT(Cue.DEMOLISH), PASTE(Cue.PLACE);
 
     fun apply(game: Game, id: ULong): Boolean = when (this) {
         COPY, CUT -> game.takeArea(id, this == CUT)
@@ -50,6 +50,10 @@ class ClipboardTool(private val session: Session) : Tool {
         private set
     var preview by mutableStateOf<ClipboardPreview?>(null)
         private set
+    // Every preview asked for, and every one asked for with no finger
+    // moving, as iOS counts them in the session. A filter asks too.
+    private var requests = 0
+    private var contacts = 0
 
     val hasCopy: Boolean get() = contents != null
     val canTake: Boolean get() = !pasting && !moving && box != null && preview?.allowed == true
@@ -162,18 +166,17 @@ class ClipboardTool(private val session: Session) : Tool {
     // shows while it is dragged. A release or a pinch drops every answer
     // from that finger.
     private fun preview(target: ClipboardTarget?, feedback: Boolean = false) {
-        session.generation += 1
-        val request = session.generation
+        val request = ++requests
         if (!moving) {
-            session.gesture += 1
+            contacts += 1
             preview = null
         }
-        val contact = session.gesture
+        val contact = contacts
         if (target == null) return
         session.enqueue {
-            if (request != session.generation || session.tool !== this) return@enqueue
+            if (request != requests || session.tool !== this) return@enqueue
             val draft = session.ask { it.previewClipboard(target) }
-            if (contact != session.gesture || session.tool !== this) return@enqueue
+            if (contact != contacts || session.tool !== this) return@enqueue
             preview = draft
             if (feedback) session.cue(if (draft?.allowed == true) Cue.CHOOSE else Cue.REFUSED)
         }
@@ -195,12 +198,7 @@ class ClipboardTool(private val session: Session) : Tool {
                 }
                 memory.contents = draft.summary
                 reset(pasting = true)
-                session.cue(
-                    when (action) {
-                        ClipboardAction.COPY -> Cue.CHOOSE
-                        ClipboardAction.CUT -> Cue.DEMOLISH
-                        ClipboardAction.PASTE -> Cue.PLACE
-                    })
+                session.cue(action.cue)
             } finally {
                 busy = false
             }

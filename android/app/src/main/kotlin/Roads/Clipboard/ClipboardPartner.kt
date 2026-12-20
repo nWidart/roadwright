@@ -34,23 +34,30 @@ class ClipboardPartner(private val tool: ClipboardTool, lots: LotArt) : ToolPart
     }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
-    private var selection: RectF? = null
+    private val box = RectF()
+    private var boxed = false
     private var first: Point? = null
     private var pasting = false
     private var preview: ClipboardPreview? = null
     // One road of the preview, made once for each preview.
-    private class Ghost(val path: Path, val width: Float, val raised: Boolean, val arrow: RoadArrow?)
-    private var ghosts = emptyList<Ghost>()
+    // Ground roads first, then raised ones over them.
+    private class Ghost(val path: Path, val width: Float, val arrow: RoadArrow?)
+    private var layers = emptyList<List<Ghost>>()
 
     override fun read() {
-        selection = tool.selection?.let { RectF(it.minX.toFloat(), it.minY.toFloat(), it.maxX.toFloat(), it.maxY.toFloat()) }
+        val selection = tool.selection
+        boxed = selection != null
+        selection?.let { box.set(it.minX.toFloat(), it.minY.toFloat(), it.maxX.toFloat(), it.maxY.toFloat()) }
         first = tool.first
         pasting = tool.pasting
         val draft = tool.preview
         if (draft !== preview) {
-            ghosts = draft?.roads.orEmpty().map {
-                val points = it.points.toFloatArray()
-                Ghost(points.path(), it.width, it.raised, if (it.oneWay) RoadArrow.of(points) else null)
+            val (raised, ground) = draft?.roads.orEmpty().partition { it.raised }
+            layers = listOf(ground, raised).map { roads ->
+                roads.map {
+                    val points = it.points.toFloatArray()
+                    Ghost(points.path(), it.width, if (it.oneWay) RoadArrow.of(points) else null)
+                }
             }
         }
         preview = draft
@@ -61,7 +68,7 @@ class ClipboardPartner(private val tool: ClipboardTool, lots: LotArt) : ToolPart
 
     override fun draw(canvas: Canvas, shapes: MapShapes, zoom: Float) {
         val colour = if (pasting) (if (preview?.allowed == true) GREEN else RED) else BLUE
-        selection?.let { box ->
+        if (boxed) {
             fill.color = paint(colour, 0.16f)
             canvas.drawRect(box, fill)
             stroke(canvas, box, MapArtwork.OUTLINE, 4 / zoom)
@@ -82,20 +89,20 @@ class ClipboardPartner(private val tool: ClipboardTool, lots: LotArt) : ToolPart
         }
     }
 
-    // Ground roads first, then raised ones over them, each with a dark
-    // edge under its colour and the arrows of one-way roads on top.
+    // Each layer of roads with a dark edge under its colour and the
+    // arrows of one-way roads on top.
     private fun roads(canvas: Canvas, zoom: Float, colour: Int) {
-        for (raised in listOf(false, true)) {
-            val layer = ghosts.filter { it.raised == raised }
-            for (outline in listOf(true, false)) {
-                line.color = if (outline) MapArtwork.OUTLINE else colour
-                for (road in layer) {
-                    line.strokeWidth = maxOf(road.width, 1.6f / zoom) + if (outline) 2 / zoom else 0f
-                    canvas.drawPath(road.path, line)
-                }
-            }
+        for (layer in layers) {
+            for (road in layer) stroke(canvas, road, MapArtwork.OUTLINE, maxOf(road.width, 1.6f / zoom) + 2 / zoom)
+            for (road in layer) stroke(canvas, road, colour, maxOf(road.width, 1.6f / zoom))
             for (road in layer) road.arrow?.let { art.direction(canvas, it, zoom) }
         }
+    }
+
+    private fun stroke(canvas: Canvas, road: Ghost, colour: Int, width: Float) {
+        line.color = colour
+        line.strokeWidth = width
+        canvas.drawPath(road.path, line)
     }
 
     // The roof of the building with its lot in the colour of the preview.
@@ -112,10 +119,10 @@ class ClipboardPartner(private val tool: ClipboardTool, lots: LotArt) : ToolPart
         }
     }
 
-    private fun stroke(canvas: Canvas, box: RectF, colour: Int, width: Float) {
+    private fun stroke(canvas: Canvas, edge: RectF, colour: Int, width: Float) {
         line.color = colour
         line.strokeWidth = width
-        canvas.drawRect(box, line)
+        canvas.drawRect(edge, line)
     }
 
     @Composable
