@@ -3,6 +3,7 @@ package com.playroadwright.game
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -82,10 +83,10 @@ class LayerTimingCheck {
         // Watched after the layers, so this sees what the map shows while
         // the next status waits to show.
         var watching = false
-        val early = mutableListOf<String>()
+        var droppedEarly = false
         session.watch(object : Session.Watcher {
             override suspend fun showing(previous: Status?, status: Status, map: MapPaths?) {
-                if (watching && layers.overlay == null) early += "${status.tick}"
+                if (watching && layers.overlay == null) droppedEarly = true
             }
         })
         session.load(Source.Resume)
@@ -111,7 +112,7 @@ class LayerTimingCheck {
             ask()
             session.waitForInput()
             watching = false
-            assertTrue(early.isEmpty(), "$name dropped the layer before its status showed")
+            assertFalse(droppedEarly, "$name dropped the layer before its status showed")
             assertNull(layers.overlay, name)
             assertEquals("The layer could not be read", session.error, name)
             session.error = null

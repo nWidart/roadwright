@@ -137,18 +137,17 @@ class MapLayers(val session: Session) : Session.Watcher {
         val step = previous != null && previous.tick != status.tick && map === session.map
         // While the town plays, most layers read again only now and then.
         if (step && session.playing && !current.layer.needsRefresh(previous.tick, status.tick)) return
-        answer = try {
-            when {
+        // A failed reading leaves `answer` null, which `shown` shows. A
+        // session that is closing never reaches `shown`.
+        try {
+            answer = when {
                 previous == null -> read(current.layer, map, size)
                 step -> reread(current, map)
                 else -> read(current.layer, map, size, current.filter)
             }
-        } catch (failure: Exception) {
-            currentCoroutineContext().ensureActive()
+        } finally {
             answered = true
-            throw failure
         }
-        answered = true
     }
 
     override fun shown(previous: Status?, status: Status) {
