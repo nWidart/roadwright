@@ -468,3 +468,62 @@ fn a_diverging_diamond_swaps_sides_at_two_crossovers() {
     }
     assert_eq!(turns, 8);
 }
+
+/// The lights at the two crossovers of a diverging diamond are timed as a
+/// pair. Traffic along the street gets green at the second crossover half
+/// a cycle after it gets green at the first, about when it gets there, so
+/// that it need not stop again, both ways.
+#[test]
+fn a_diverging_diamond_gives_its_street_a_green_wave_both_ways() {
+    let mut graph = Graph::new();
+    plan(&graph, Vec2::ZERO, 10., Shape::DivergingDiamond, 0.).build(&mut graph);
+    let mut world = World::new(graph);
+    world.sign_every_junction();
+    let (graph, controls) = (world.graph(), world.controls());
+    let (entering, leaving) = arm_ends(graph);
+    let mut ways = 0;
+    for &start in &entering {
+        for &end in &leaving {
+            let Some(route) = shortest_route(graph, start, end, |e| graph.free_flow_time(e)) else {
+                continue;
+            };
+            let crossing: Vec<_> = (route.windows(2))
+                .enumerate()
+                .filter(|(_, pair)| crate::junction::is_crossover(graph, graph.edge(pair[0]).to))
+                .collect();
+            let [(first, a), (second, b)] = crossing[..] else {
+                continue;
+            };
+            // When the way over each crossover turns green, s into the
+            // cycle, which is as long at both.
+            let green_at = |pair: &[EdgeId]| {
+                let movement = crate::junction::Movement {
+                    entry: pair[0],
+                    exit: pair[1],
+                };
+                let phases = controls.phases(graph, graph.edge(pair[0]).to);
+                let lengths: Vec<f32> = phases.iter().map(|phase| phase.length()).collect();
+                let at = (phases.iter())
+                    .position(|phase| phase.movements.iter().any(|&(m, _)| m == movement))
+                    .unwrap();
+                (
+                    lengths[..at].iter().sum::<f32>(),
+                    lengths.iter().sum::<f32>(),
+                )
+            };
+            let ((green_a, cycle), (green_b, other_cycle)) = (green_at(a), green_at(b));
+            assert_eq!(cycle, other_cycle);
+            let later = (green_b - green_a).rem_euclid(cycle);
+            assert_eq!(later, cycle / 2.);
+            let drive: f32 = (route[first + 1..=second].iter())
+                .map(|&e| graph.free_flow_time(e))
+                .sum();
+            assert!(
+                (drive..drive + 8.).contains(&later),
+                "green {later} s later for a drive of {drive} s"
+            );
+            ways += 1;
+        }
+    }
+    assert_eq!(ways, 2);
+}

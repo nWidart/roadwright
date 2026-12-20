@@ -58,6 +58,10 @@ pub const ALL_RED: f32 = 2.0;
 pub const GREEN: f32 = 12.0;
 /// The same for a phase that only turns left.
 pub const LEFT_GREEN: f32 = 6.0;
+/// The same at a crossover, where each phase carries one road alone. Half
+/// the cycle there, 20 s, is about the drive from one crossover of a
+/// diverging diamond to the other, so that the two give a green wave.
+pub const CROSSOVER_GREEN: f32 = 15.0;
 /// The shortest and the longest green the player can set, s.
 pub const LEAST_GREEN: f32 = 4.0;
 pub const MOST_GREEN: f32 = 60.0;
@@ -669,8 +673,7 @@ impl Controls {
                 None => {
                     let greens = &self.lights[&node].greens;
                     (plan(graph, node).into_iter())
-                        .map(|(key, roads, movements)| {
-                            let default = if key.left_turns { LEFT_GREEN } else { GREEN };
+                        .map(|(key, roads, movements, default)| {
                             let green = greens.get(&key).copied().unwrap_or(default);
                             (key, roads, movements, green)
                         })
@@ -852,13 +855,21 @@ impl Controls {
     }
 }
 
-/// The phases of lights at `node`: for each, its key, its roads, and the
-/// movements that have green. Roads that come in from opposite sides share
-/// a phase, unless their traffic straight on crosses, as at a crossover; a
+/// The phases of lights at `node`: for each, its key, its roads, the
+/// movements that have green, and how long the green lasts until the
+/// player changes it. Roads that come in from opposite sides share a
+/// phase, unless their traffic straight on crosses, as at a crossover; a
 /// road with no road opposite has one of its own. Where one of
 /// two opposite roads has more than one lane in, their left turns and
 /// U-turns get a phase of their own first.
-fn plan(graph: &Graph, node: NodeId) -> Vec<(PhaseKey, Vec<SegmentId>, Vec<Movement>)> {
+///
+/// At a crossover the road whose traffic has just come over another
+/// crossover goes second, half a cycle after the other road, and each
+/// green is `CROSSOVER_GREEN`. So two crossovers lit together, as those of
+/// a diverging diamond, give the road between them a green wave both
+/// ways: the cars let through at one get to the other as it turns green
+/// for them.
+fn plan(graph: &Graph, node: NodeId) -> Vec<(PhaseKey, Vec<SegmentId>, Vec<Movement>, f32)> {
     // The lane by the kerb of each road in, in order round the node from
     // the east.
     let mut ways: Vec<EdgeId> = graph
@@ -897,6 +908,14 @@ fn plan(graph: &Graph, node: NodeId) -> Vec<(PhaseKey, Vec<SegmentId>, Vec<Movem
         }
         groups.push(group);
     }
+    let crossover = junction::is_crossover(graph, node);
+    let over = |group: &[EdgeId]| {
+        junction::over_another_crossover(graph, node, graph.edge(group[0]).segment)
+    };
+    if crossover && groups.len() == 2 && over(&groups[0]) && !over(&groups[1]) {
+        groups.swap(0, 1);
+    }
+    let green = if crossover { CROSSOVER_GREEN } else { GREEN };
 
     let mut phases = Vec::new();
     for group in groups {
@@ -925,9 +944,9 @@ fn plan(graph: &Graph, node: NodeId) -> Vec<(PhaseKey, Vec<SegmentId>, Vec<Movem
             left_turns,
         };
         if group.len() == 2 && wide && turns_left {
-            phases.push((key(true), roads.clone(), lefts));
+            phases.push((key(true), roads.clone(), lefts, LEFT_GREEN));
         }
-        phases.push((key(false), roads, movements));
+        phases.push((key(false), roads, movements, green));
     }
     phases
 }

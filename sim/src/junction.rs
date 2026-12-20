@@ -112,6 +112,37 @@ pub fn is_crossover(graph: &Graph, node: NodeId) -> bool {
     graph.in_edges(node).len() >= 2 && graph.out_edges(node).len() >= 2 && graph.crosses_over(node)
 }
 
+/// How far back along a road into a crossover, m, another crossover can
+/// be for the two to count as a pair, as in a diverging diamond.
+const CROSSOVER_PAIR: f32 = 400.0;
+
+/// Whether the traffic on `road`, a one-way road into the crossover at
+/// `node`, has just come over another crossover: one no more than
+/// `CROSSOVER_PAIR` back along the road, through the forks where slip roads
+/// leave or join it. Worked out when asked, by following the road back.
+pub fn over_another_crossover(graph: &Graph, node: NodeId, road: SegmentId) -> bool {
+    let (mut here, mut road, mut back) = (node, road, 0.0);
+    loop {
+        let segment = graph.segment(road);
+        back += segment.centre.length();
+        here = if segment.to == here {
+            segment.from
+        } else {
+            segment.to
+        };
+        if back > CROSSOVER_PAIR {
+            return false;
+        }
+        if is_crossover(graph, here) {
+            return true;
+        }
+        let Some(before) = graph.carries_on(here, road) else {
+            return false;
+        };
+        road = before;
+    }
+}
+
 /// Whether traffic going `a` and traffic going `b` come at each other
 /// nearly head-on: within `CROSSOVER` degrees of it.
 pub fn head_on(a: Vec2, b: Vec2) -> bool {

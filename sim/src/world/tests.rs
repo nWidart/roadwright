@@ -7,6 +7,7 @@ use crate::vehicle::VehicleClass;
 
 mod benchmarks;
 mod bus_lanes;
+mod crossovers;
 mod delays;
 mod driveways;
 mod lane_choice;
