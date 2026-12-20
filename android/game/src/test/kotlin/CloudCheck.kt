@@ -413,4 +413,24 @@ class CloudCheck {
         assertTrue(session.playing && session.slots.size == count + 2)
         session.playing = false
     }
+
+    // Cancelling a call that waits for the server's answer stops it at
+    // once, not when the 45 s read timeout ends.
+    @Test
+    fun `a cancelled call stops waiting for the server`() = runBlocking {
+        ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { listener ->
+            val accepted = CompletableDeferred<Socket>()
+            thread { accepted.complete(listener.accept()) }
+            val url = "http://127.0.0.1:${listener.localPort}/"
+            val call = launch(Dispatchers.Default) { Supabase.http(CloudRequest(url, "GET", emptyMap(), null)) }
+            val socket = withTimeout(5_000) { accepted.await() }
+            // Let the call reach the read of the answer.
+            delay(300)
+            try {
+                withTimeout(5_000) { call.cancelAndJoin() }
+            } finally {
+                socket.close()
+            }
+        }
+    }
 }

@@ -6,10 +6,12 @@ import java.net.URI
 import java.util.Base64
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -120,11 +122,20 @@ class Supabase(var send: suspend (CloudRequest) -> CloudResponse = ::http) {
         internal val json = Json { ignoreUnknownKeys = true }
 
         // Make the call with the platform's own HTTP client, off the main
-        // thread. A cancelled call stops waiting at once.
-        private suspend fun http(request: CloudRequest): CloudResponse = withContext(Dispatchers.IO) {
-            runInterruptible {
-                val connection = URI(request.url).toURL().openConnection() as HttpURLConnection
+        // thread. An interrupt does not wake a socket that waits for the
+        // answer, so a cancelled call closes its connection, and the wait
+        // ends at once.
+        internal suspend fun http(request: CloudRequest): CloudResponse = coroutineScope {
+            val connection = URI(request.url).toURL().openConnection() as HttpURLConnection
+            val closer = launch {
                 try {
+                    awaitCancellation()
+                } finally {
+                    connection.disconnect()
+                }
+            }
+            try {
+                runInterruptible(Dispatchers.IO) {
                     connection.requestMethod = request.method
                     connection.connectTimeout = 45_000
                     connection.readTimeout = 45_000
@@ -139,9 +150,13 @@ class Supabase(var send: suspend (CloudRequest) -> CloudResponse = ::http) {
                     if (status < 0) throw IOException("No HTTP answer")
                     val stream = if (status >= 400) connection.errorStream else connection.inputStream
                     CloudResponse(status, stream?.use { it.readBytes() } ?: ByteArray(0))
-                } finally {
-                    connection.disconnect()
                 }
+            } catch (failure: IOException) {
+                // The closed connection's error, when the call was cancelled.
+                currentCoroutineContext().ensureActive()
+                throw failure
+            } finally {
+                closer.cancel()
             }
         }
     }
