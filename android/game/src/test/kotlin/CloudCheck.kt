@@ -410,6 +410,35 @@ class CloudCheck {
         assertEquals(1, held.refreshes)
     }
 
+    // An app that is still closing may start a refresh as it saves, after
+    // the next app was made. That app reads the login only once the closing
+    // ends, and then waits for the refresh too, so the old refresh token
+    // goes to the server only once and a sign-out sticks.
+    @Test
+    fun `a new app waits for an app that is still closing`() = holding { held ->
+        val store = TownStore(root)
+        held.token = Login.decode(
+            """{"user":{"id":"${held.server.owner}"},"access_token":"old","refresh_token":"first","expires_at":0}""",
+        )
+        val old = CloudSaves(held.api, held.credentials, this, "Android check")
+        val closingSession = session(store, old)
+        old.start(closingSession)
+        val closing = Job()
+        val fresh = CloudSaves(held.api, held.credentials, this, "Android check")
+        fresh.start(session(store, fresh), earlier = closing)
+        // The old app's sync starts the refresh while the app closes.
+        old.sync(closingSession)
+        held.reached.await()
+        closing.complete()
+        yield()
+        assertTrue(fresh.user == null && fresh.busy)
+        held.release.complete(Unit)
+        while (fresh.busy) yield()
+        assertEquals(held.server.owner, fresh.user?.id)
+        fresh.signOut()
+        assertTrue(held.token == null && held.refreshes == 1)
+    }
+
     // The saves made while a new app waits for that refresh find no
     // login. Once it reads the login, it sends them.
     @Test
