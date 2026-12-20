@@ -365,6 +365,9 @@ A tool has two halves, as on iOS.
      that lets the town play, and `busy` turns Undo and Redo off during
      an edit. Keep `busy` in Compose state, and call
      `session.toolChanged()` when `draws` or `stopsClock` change.
+   - What should outlast the tool until Done goes in a
+     `Session.Watcher` that forgets it in `closed`, as
+     [RoadMemory](game/src/main/kotlin/Roads/RoadMemory.kt) does.
    - Open the tool with `session.open`. Test it in `game/src/test`
      against the host library, as [ToolTest](game/src/test/kotlin/ToolTest.kt)
      does.
@@ -636,7 +639,8 @@ snapping, smooth turns on tap and a held radius on and off, chooses a
 short turn or a wide curve from a road end, adds bus lanes to a street
 with two lanes or more, and reverses a one-way road before its first
 piece. Close the sheet to go on from the same pin. The options last
-while you move to the bulldozer and back. Done on the map resets them.
+while you move to another tool and back. Done resets them, whichever
+tool is open.
 The catalogue opens on the tab you used last.
 
 **Bulldoze**, at the foot of the catalogue, removes roads. Slide over a
@@ -658,7 +662,8 @@ road options are plain data in
 [RoadOptions](game/src/main/kotlin/Roads/RoadOptions.kt), which the sheet
 changes. [RoadMemory](game/src/main/kotlin/Roads/RoadMemory.kt) keeps
 them, the catalogue's tab and its divided highway choice for the
-session, as the iOS session and views do. Each street built notes its
+session, as the iOS session and views do. It watches the session, whose
+`Watcher.closed` tells it when Done closes a tool. Each street built notes its
 pins in the session's history, so Undo and Redo put the pin back. The checks are
 `RoadOptionsCheck`, `RemovalCheck` and the road cases of `Check`, ported
 from iOS. `RoadOptionsCheck` writes the ramps that the web game then

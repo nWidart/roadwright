@@ -109,6 +109,10 @@ class Session(
         // The player turned to something else: a tool, another town, Undo
         // or Redo.
         fun interrupted() {}
+
+        // The open tool closed, with Done, Back or a load, and no tool is
+        // open now.
+        fun closed() {}
     }
 
     private val watchers = mutableListOf<Watcher>()
@@ -429,6 +433,7 @@ class Session(
         if (tool == null) return
         cancelTouch()
         tool = null
+        watchers.forEach { it.closed() }
     }
 
     // System Back: the tool goes one step back, or closes. False when no
