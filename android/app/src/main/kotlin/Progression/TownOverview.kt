@@ -185,6 +185,7 @@ private fun Summary(progress: Progress, town: TownProgress, sheets: Sheets, back
                 ReportLink("Town accounts", ProgressGlyphs.LEDGER) { sheets.show { TownAccounts(progress, back) } }
             }
         }
+        StatisticsLink(progress, sheets, back)
     }
 }
 
