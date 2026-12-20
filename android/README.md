@@ -978,3 +978,36 @@ On the Layouts tab, **Edit junctions** opens the junction tool. The
 junction panel's own Layouts tab previews a layout or slips on the
 junction it shows, through `previewJunction` and `previewSlips`; see
 [Edit a junction](#edit-a-junction).
+
+## Copy, cut and paste an area
+
+**Copy area**, in the Tools tab of the road catalogue, opens the
+clipboard. Drag a box over the map, or tap two opposite corners. The box
+takes whole roads and whole buildings only: blue shows what it holds.
+**Roads** and **Buildings** under the line above the bar choose what it
+takes, with how many of each. **Copy** keeps the original. **Cut** asks
+first, then removes what the box holds and refunds the roads; residents
+leave and workers lose their jobs, and Undo brings the buildings back
+empty.
+
+After Copy or Cut, tap or drag to see where the copy would go: green
+where it fits, with its price, red with the reason where it does not.
+**Paste** builds it, and the copy stays for the next paste. **New box**
+selects again, and the clipboard button beside the filters pastes the
+last copy again. Back drops the box, its first corner or the paste
+position, then closes the tool. Undo and Redo take back a cut or a paste,
+and wait while one is under way. Opening another town empties the
+clipboard. Two fingers pan and zoom the map.
+
+For developers: [ClipboardTool](game/src/main/kotlin/Roads/Clipboard/ClipboardTool.kt)
+is the tool. Rust holds the copy and the one preview it may confirm.
+`ClipboardMemory` keeps the filters and what was copied while the player
+moves between tools, and forgets them when another town opens. Open the
+tool with `session.openClipboard()`. `CopyAreaCard` holds the card for
+the road catalogue's Tools tab. The
+[partner](app/src/main/kotlin/Roads/Clipboard/ClipboardPartner.kt) draws
+the box and the preview, and
+[ClipboardControls](app/src/main/kotlin/Roads/Clipboard/ClipboardControls.kt)
+the filters and the bar. `ClipboardCheck` ports the iOS check and writes
+the two pastes that the web game checks in the round trip.
+`ClipboardPictures` takes the pictures.
