@@ -63,9 +63,9 @@ fun SavedGamesButton(model: PlayModel) {
 // The menu above the play bar, as on iOS: the town, saved games and
 // settings, then practice. Add a row with one `MenuRow` line where it
 // belongs. It closes when a tool opens or a town starts to load, and
-// with system Back. It grows up to the level and the balance, and
-// scrolls what does not fit. A phone on its side puts practice in a
-// second column, so the whole menu shows at once.
+// with system Back. In a short window it takes the room of the level and
+// the balance, and scrolls what does not fit. A phone on its side puts
+// practice in a second column, so the whole menu shows at once.
 @Composable
 fun PlayMenu(model: PlayModel, modifier: Modifier = Modifier) {
     val session = model.session
@@ -112,7 +112,7 @@ fun PlayMenu(model: PlayModel, modifier: Modifier = Modifier) {
 
     val spaced = Arrangement.spacedBy(4.dp)
     Column(
-        modifier.widthIn(max = if (columns) 680.dp else 440.dp).fillMaxWidth().heightIn(max = 496.dp)
+        modifier.padding(top = 6.dp).widthIn(max = if (columns) 680.dp else 440.dp).fillMaxWidth().heightIn(max = 496.dp)
             .background(paper, RoundedCornerShape(24.dp)).verticalScroll(rememberScrollState()).padding(12.dp),
         verticalArrangement = spaced,
     ) {
