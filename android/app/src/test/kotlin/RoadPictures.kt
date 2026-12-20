@@ -56,7 +56,7 @@ class RoadPictures : Pictures() {
         session.camera = Camera(540.0, 660.0, 2.0)
         session.street()
         tap(Point(470.0, 680.0))
-        click("L1")
+        click("Level 1")
         aim(Point(590.0, 640.0))
     }
 

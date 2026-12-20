@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -56,8 +57,10 @@ fun RoadHeightBar(session: Session, modifier: Modifier = Modifier) {
                 contentAlignment = Alignment.Center,
             ) {
                 val size = if (level == 0) 12.sp else 15.sp
+                // The button already says the level's full name.
                 BasicText(
                     if (level == 0) "Ground" else "L$level",
+                    Modifier.clearAndSetSemantics {},
                     style = heading.copy(fontSize = size, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold),
                     maxLines = 1,
                     autoSize = TextAutoSize.StepBased(minFontSize = size * 0.75f, maxFontSize = size),
