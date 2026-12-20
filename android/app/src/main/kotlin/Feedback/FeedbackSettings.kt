@@ -82,7 +82,7 @@ fun FeedbackSettings(feedback: GameFeedback, sheets: Sheets, modifier: Modifier 
             Switch("Haptic feedback", Glyph.HAPTICS, mix.haptics) { feedback.change { copy(haptics = it) } }
         }
         BasicText(
-            "Silent mode silences game audio. Haptics work independently.",
+            "Silent and vibrate modes silence game audio. Haptics work independently.",
             style = caption.copy(color = ink.copy(alpha = 0.75f), fontSize = 13.sp))
         val preview = mix.canPreview
         Row(
