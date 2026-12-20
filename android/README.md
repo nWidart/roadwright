@@ -271,8 +271,9 @@ ticks on, the evening town of the other benchmark. Then:
   how many are missing. Android tells of a lost time only with the next
   time it sends, so the count can be a little off at the start and end
   of a trial. A frame counts in a trial when its frame time, as the
-  app's frame callbacks see it, falls inside the trial. Under the frame times, a "Parts" line shows where
-  the time went: the main thread (input, animation, layout and drawing),
+  app's frame callbacks see it, falls inside the trial. Under the frame
+  times, a "Parts" line shows where the time went: the main thread
+  (input, animation, layout and drawing),
   then sync, commands and swap on the render thread, and the graphics
   card's own time from Android 12. The JSON holds each part of each frame.
 - **Zoom settle.** A short pinch to each zoom from 0.03× to 4× over the
@@ -297,12 +298,14 @@ ticks on, the evening town of the other benchmark. Then:
   and graphics parts,
   what the Java heap and native heap hold, and the bytes of the map's
   pictures. The benchmark keeps its copy of the town and the frame times
-  of the trials in files until the end, so they do not count.
+  of the trials in files until the end, so they do not count, except
+  that the first sample may still hold the town it just read.
 - **Soak.** The town plays at Normal for `-e minutes`, 3 when left out,
   with a memory sample each minute. A line says when a measure grew at
   every sample, which memory that is never given back does. That needs
-  3 samples, so with fewer minutes a line says the check was skipped. Run 60
-  minutes for a real answer.
+  3 samples, so with fewer minutes a line says the check was skipped. A
+  short soak can grow every minute by chance, and the line says so. Run
+  60 minutes for a real answer.
 
 `adb logcat -s RoadwrightMapBenchmark` shows the same lines. The JSON
 holds every frame time and every sample. A failed check prints `Failed:`.

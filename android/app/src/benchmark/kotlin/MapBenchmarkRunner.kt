@@ -135,7 +135,9 @@ private class MapBenchmark(
             json.put("failed", failure.toString())
             throw failure
         } finally {
-            json.put("trials", JSONArray(if (trials.exists()) trials.readLines().map(::JSONObject) else emptyList()))
+            // A line cut short by the failure must not hide why the run stopped.
+            val kept = if (trials.exists()) trials.readLines().mapNotNull { runCatching { JSONObject(it) }.getOrNull() } else emptyList()
+            json.put("trials", JSONArray(kept))
             file.writeText(json.toString(1))
             print("Wrote the samples to ${file.path}")
             evening.delete()
@@ -446,7 +448,11 @@ private class MapBenchmark(
             return
         }
         for (key in listOf("totalPssKiB", "javaUsedKiB", "nativeKiB")) {
-            if (alwaysGrew(samples.map { it.getDouble(key) })) print("  $key grew every minute")
+            // A short soak can rise every minute by chance, as the garbage
+            // collector frees memory in its own time.
+            if (alwaysGrew(samples.map { it.getDouble(key) })) {
+                print("  $key grew every minute" + if (samples.size < 10) ", which a short run can show by chance" else "")
+            }
         }
     }
 
