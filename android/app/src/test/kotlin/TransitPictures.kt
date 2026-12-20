@@ -52,15 +52,21 @@ class TransitPictures : Pictures() {
         find("Insert before")
     }
 
-    // Three periods. A drag in the sheet flings it to its foot, so the
-    // periods are set here and only the timetable shows the drag.
+    // Three periods, and the timetable back. A quick drag in the sheet
+    // flings it to its foot, so the periods are set here and slow drags
+    // bring the timetable up before the tap.
     @Test fun schedule() = picture("transport-schedule") {
         draw()
         click("Review")
         tool.schedule(tool.transit.draft!!.copy(periods = listOf(listOf(6, 2), listOf(16, 1), listOf(20, 0))))
         settle()
+        // Slow drags, until the timetable shows.
+        repeat(4) {
+            if (find("Return").second.boundsInRoot.isEmpty) drag(200f, 820f, 200f, 520f, steps = 60)
+        }
         click("Return")
         assertEquals(3, tool.transit.draft?.periods?.size)
+        assertEquals(Page.Service, tool.transit.page)
     }
 
     // The periods in the review.
