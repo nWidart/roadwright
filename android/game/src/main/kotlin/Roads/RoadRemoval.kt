@@ -25,15 +25,17 @@ class RoadRemovalTool(private val session: Session) : Tool {
         val contact = session.gesture
         session.enqueue {
             if (request != session.generation) return@enqueue
-            val point = stroke.point
-            val segment = session.ask { it.roadRemoval(point.x.toFloat(), point.y.toFloat(), stroke.reach) }
+            val (x, y) = stroke.point.let { it.x.toFloat() to it.y.toFloat() }
+            // A road can be within finger reach even in the middle of a
+            // home. A building under the finger is not a road.
+            val segment = session.ask { if (it.buildingTarget(x, y) != null) null else it.roadRemoval(x, y, stroke.reach) }
             if (contact != session.gesture || session.tool !== this) return@enqueue
             if (ended) {
                 if (request != session.generation) return@enqueue
                 preview = null
                 removal = segment
                 session.cue(if (segment == null) Cue.REFUSED else Cue.CHOOSE)
-                session.notice = if (segment == null) "Tap closer to a road" else null
+                session.notice = if (segment == null) "Tap a road" else null
             } else if (preview?.road != segment?.road) {
                 preview = segment
             }
@@ -75,7 +77,7 @@ val RoadRemoval.summary: String
         for (i in 2 until line.size step 2) {
             length += hypot((line[i] - line[i - 2]).toDouble(), (line[i + 1] - line[i - 1]).toDouble())
         }
-        return "Remove ${length.roundToInt()} m of road? · ${dollars(refund, signed = false)} refund"
+        return "Remove ${length.roundToInt()} m of road? · \$$refund refund"
     }
 
 // Open the bulldozer.

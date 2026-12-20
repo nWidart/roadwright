@@ -5,6 +5,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import uniffi.roadwright_native.RoadRemoval
 
 // Ports ios/RemovalCheck.swift.
 class RemovalCheck {
@@ -100,5 +101,46 @@ class RemovalCheck {
         assertNotNull(session.removal)
         assertTrue(session.back() && session.removal == null && session.tool is RoadRemovalTool)
         assertTrue(session.back() && session.tool == null)
+    }
+
+    // Not in the Swift check, whose bulldozer then selects the building:
+    // a road can be within reach from the middle of a home, and is not
+    // picked from there.
+    @Test
+    fun `A building under the finger blocks the road`() = checking {
+        val session = session(store("Home"))
+        session.load(Source.Import(river))
+        session.settle()
+        // A point in a home with a road within reach.
+        var home: Point? = null
+        session.enqueue {
+            home = session.map!!.lots.firstNotNullOfOrNull { lot ->
+                (-12..12).flatMap { dx -> (-12..12).map { dy -> Point(lot.plot.x + dx * 1.0, lot.plot.y + dy * 1.0) } }
+                    .firstOrNull { point ->
+                        val (x, y) = point.x.toFloat() to point.y.toFloat()
+                        val reach = Stroke(point, 1.05).reach
+                        session.ask { it.buildingTarget(x, y) != null && it.roadRemoval(x, y, reach) != null } == true
+                    }
+            }
+        }
+        session.settle()
+        session.removeRoads()
+        session.touch(Stroke(home!!, 1.05), ended = true)
+        session.settle()
+        assertNull(session.removal)
+        assertEquals("Tap a road", session.notice)
+    }
+
+    @Test
+    fun `A missed tap and the refund read as on iOS`() = checking {
+        val session = session(store("Miss"))
+        session.load(Source.Import(river))
+        session.settle()
+        session.removeRoads()
+        session.touch(Stroke(Point(250.0, 100.0), 1.05), ended = true)
+        session.settle()
+        assertEquals("Tap a road", session.notice)
+        val long = RoadRemoval(1u, 1u, listOf(0f, 0f, 0f, 1500f), 8f, 1234)
+        assertEquals("Remove 1500 m of road? · \$1234 refund", long.summary)
     }
 }
