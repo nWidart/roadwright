@@ -152,8 +152,8 @@ private actor Worker {
         guard let game = town?.game, action.apply(to: game, id: id) else { throw EditError() }
     }
 
-    func previewLayout(_ request: LayoutRequest, stroke: Stroke) -> LayoutPreview? {
-        town.flatMap { request.preview(in: $0.game, stroke: stroke) }
+    func previewLayout(_ request: LayoutRequest, site: LayoutSite) -> LayoutPreview? {
+        town.flatMap { request.preview(in: $0.game, site: site) }
     }
 
     func buildLayout(_ id: UInt64) throws {
@@ -294,6 +294,7 @@ final class Session: ObservableObject {
     }
     nonisolated static let layouts = layoutCatalogue()
     @Published private(set) var layout = LayoutTool()
+    var interchangeDegrees = 0
     @Published var clipboard = ClipboardTool()
     nonisolated static let roads = roadCatalogue()
     @Published private(set) var road = Session.roads[0]
@@ -842,6 +843,8 @@ final class Session: ObservableObject {
         let tool = buildingTool
         let picking = bar == .junction
         let choice = layoutRequest
+        let layoutSite = choice.map { _ in LayoutSite(layoutChoice, stroke, degrees: interchangeDegrees) }
+        if ended, let layoutSite { interchangeDegrees = layoutSite.degrees }
         if layout.released { layout.released = false }
         let mode = roadMode
         let block = blockSize
@@ -878,11 +881,11 @@ final class Session: ObservableObject {
                 }
                 return
             }
-            if let choice {
+            if let choice, let layoutSite {
                 guard request == generation else { return }
-                let draft = await worker.previewLayout(choice, stroke: stroke)
+                let draft = await worker.previewLayout(choice, site: layoutSite)
                 guard contact == gesture, request == generation || !ended else { return }
-                layout = LayoutTool(preview: draft, released: ended, stroke: stroke)
+                layout = LayoutTool(preview: draft, released: ended, site: layoutSite)
                 if ended { cue(layout.canBuild ? .choose : .refused) }
                 return
             }
@@ -1167,6 +1170,7 @@ final class Session: ObservableObject {
         if let choice = layoutChoice, choice.level > (status?.level ?? 1) { return }
         guard layout.canBuild, let draft = layout.preview else { return }
         layout = LayoutTool()
+        interchangeDegrees = 0
         enqueue { [self] in
             try await worker.buildLayout(draft.id)
             try await finishEdit(.roadBuilt)
@@ -1276,7 +1280,8 @@ final class Session: ObservableObject {
         try await persist()
     }
 
-    func cancelTouch() {
+    func cancelTouch(navigating: Bool = false) {
+        if !navigating { interchangeDegrees = 0 }
         if roadMode.ramp { ramp = RampTool() }
         snapped = false
         if bar == .removeRoad && selection != nil { selection = nil }

@@ -180,7 +180,7 @@ final class MapView: UIView {
         finger = nil
         lensSide = nil
         backdrop = nil
-        if cancelled && stroke != nil { session.cancelTouch() }
+        if cancelled && stroke != nil { session.cancelTouch(navigating: fingers.count > 1) }
         stroke = nil
         redraw()
     }
