@@ -57,7 +57,6 @@ data class DailyNotice(
     val revision: UInt,
     val worst: JunctionDelay?,
     val remaining: Duration = 15.seconds,
-    val announced: Boolean = false,
     val id: UUID = UUID.randomUUID(),
 ) {
     constructor(report: Midnight, finances: String) : this(

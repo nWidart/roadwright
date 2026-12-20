@@ -13,6 +13,7 @@ import uniffi.roadwright_native.BuildingChoice
 import uniffi.roadwright_native.CommuteSample
 import uniffi.roadwright_native.LevelReward
 import uniffi.roadwright_native.NextStep
+import uniffi.roadwright_native.QueueAdvice
 import uniffi.roadwright_native.Status
 import uniffi.roadwright_native.TownProgress
 
@@ -169,6 +170,9 @@ class Progress(val session: Session, private val inspection: Inspection) : Sessi
         session.waitForInput()
         return session.ask { it.progression() }
     }
+
+    // The worst queue in town and what might ease it.
+    suspend fun queueAdvice(): QueueAdvice? = session.ask { it.queueAdvice() }
 
     suspend fun accounts(): Accounts {
         session.waitForInput()
