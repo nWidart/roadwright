@@ -950,7 +950,8 @@ preview. On open ground, press at the centre of an interchange and drag
 to turn it in steps of 5°, or tap the rotation button in the bar. A
 straight highway sets the angle itself. Tap away from it to use your last
 manual angle again. Pan or zoom with two fingers. Back or a new layout
-resets the angle. A locked card still previews. **Build** places the
+resets the angle. A locked interchange card still previews; a locked
+roundabout or turn-lane card cannot be picked. **Build** places the
 whole layout, and **Undo** removes it in one step. Tap the layout name in
 the bar to switch cards.
 
