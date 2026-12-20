@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -76,8 +77,9 @@ internal fun JunctionPanel(session: Session, tool: JunctionTool, sheets: Sheets)
         picked = lane.id.toLong()
         tool.message = null
     }
+    // As tall as the iOS panel opens, so the map shows above it.
     Column(
-        Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp),
+        Modifier.heightIn(max = 640.dp).padding(start = 16.dp, end = 16.dp, top = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
