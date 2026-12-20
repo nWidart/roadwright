@@ -22,7 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -191,7 +190,7 @@ fun RoadSegments(titles: List<String>, chosen: Int, name: String, enabled: Boole
                 // the iOS picker: to 9 sp at the normal font, and to 7 sp
                 // past it, so it still fits at the largest font and
                 // display size.
-                val least = if (LocalDensity.current.fontScale > 1f) 7.sp else 9.sp
+                val least = if (fontAboveNormal()) 7.sp else 9.sp
                 BasicText(
                     title,
                     style = caption.copy(

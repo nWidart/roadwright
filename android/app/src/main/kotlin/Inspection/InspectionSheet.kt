@@ -223,7 +223,7 @@ private fun RowScope.CardAction(title: String, colour: Color, name: String, acti
 // read whole.
 @Composable
 private fun Line(text: String, style: TextStyle) =
-    if (LocalDensity.current.fontScale > 1f) {
+    if (fontAboveNormal()) {
         BasicText(text, style = style)
     } else {
         BasicText(text, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
