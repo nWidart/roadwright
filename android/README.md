@@ -453,7 +453,9 @@ With no tool open, tap a road, a building or a car to see its card above
 the bar. A home card lists its residents; tap one to see their day and
 their usual drive. Follow keeps the camera on a car until you drag the
 map. System Back goes from a resident to their home, then closes the card.
-Opening a tool, loading a town, Undo and Redo close it too.
+Opening a tool, loading a town, Undo and Redo close it too. A building's
+card has **Move**, which opens the building tool with the building
+picked, and **Demolish**, which opens the bulldozer with it picked.
 
 Envelopes over the map are letters from residents with a slow drive. Tap
 one to read it. Pin shows the slowest part of the drive, Home shows where
@@ -646,12 +648,14 @@ while you move to another tool and back. Done resets them, whichever
 tool is open.
 The catalogue opens on the tab you used last.
 
-**Bulldoze**, at the foot of the catalogue, removes roads. Slide over a
-road to see which piece would go, in red, with its length and refund.
-Lift to select it, then tap **Remove**. **Cancel** or Back clears the
-selection. Undo brings the road back. The bulldozer removes roads only,
-and picks no road while your finger is on a building. When the piece is
-a ramp, it asks to remove the ramp and its auxiliary lane together.
+**Bulldoze**, at the foot of the catalogue, removes buildings and roads.
+Slide over a building or a road to see what would go, in red: the
+building and what its removal does, or the piece of road with its
+length and refund. A building under your finger comes before a road
+within reach. Lift to select it, then tap **Remove**. **Cancel** or Back
+clears the selection. Undo brings it back. Removing a building is free.
+When the piece is a ramp, it asks to remove the ramp and its auxiliary
+lane together.
 
 Not on Android yet, from the iOS road tools: the labelled Undo and Redo
 in the play bar, **Remove lane** and the other road edits, the

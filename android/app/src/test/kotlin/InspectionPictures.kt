@@ -1,8 +1,10 @@
 package com.playroadwright
 
+import com.playroadwright.game.BuildingTool
 import com.playroadwright.game.Camera
 import com.playroadwright.game.Inspection
 import com.playroadwright.game.LetterMark
+import com.playroadwright.game.RoadRemovalTool
 import com.playroadwright.game.Source
 import com.playroadwright.game.TownStore
 import com.playroadwright.game.nextLetter
@@ -42,6 +44,26 @@ class InspectionPictures : Pictures() {
         inspection.inspect(InspectionRequest.Map(x, y, 16f))
         settle()
         assertNotNull(inspection.inspector.detail)
+    }
+
+    // Demolish on a home's card opens the bulldozer with the home picked
+    // in red, waiting for Remove.
+    @Test fun demolishFromCard() = picture("removal-building") {
+        bridged()
+        pick(115f, 305f)
+        click("Demolish this building")
+        settle()
+        assertTrue(session.tool is RoadRemovalTool)
+        find("Confirm building removal")
+    }
+
+    // Move on a home's card opens the building tool with the home picked.
+    @Test fun moveFromCard() = picture("move-from-card") {
+        bridged()
+        pick(115f, 305f)
+        click("Move this building")
+        settle()
+        assertTrue(session.tool is BuildingTool)
     }
 
     // A tap on the bridge shows the road, its lanes and its traffic.

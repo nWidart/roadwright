@@ -156,6 +156,23 @@ class Inspection(internal val session: Session) : Session.Watcher {
         inspect(InspectionRequest.Entity(building.id))
     }
 
+    // Move on the card of a building: the building tool picks it, ready
+    // for its new spot. Ported from the iOS moveInspectedBuilding.
+    fun moveInspected() {
+        val building = inspector.detail?.building ?: return
+        session.buildings(BuildingTool.Mode.Move)
+        session.touch(Stroke(building.point, session.camera?.zoom ?: 1.0), ended = true)
+    }
+
+    // Demolish on the card of a building: the bulldozer picks it, waiting
+    // for Remove. Ported from the iOS demolishInspectedBuilding.
+    fun demolishInspected() {
+        if (session.tool != null || session.loading) return
+        val building = inspector.detail?.building ?: return
+        session.removeRoads()
+        (session.tool as? RoadRemovalTool)?.pick(building.point, building.id)
+    }
+
     fun toggleFollowing() {
         if (inspector.detail?.canFollow != true) return
         val following = !inspector.following

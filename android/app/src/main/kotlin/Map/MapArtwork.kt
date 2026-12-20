@@ -167,6 +167,25 @@ class MapArtwork(private val lots: LotArt) {
         }
     }
 
+    // A building the player picks or places: the same roof as the
+    // finished lot, with an edge of `outline`, as 0xRRGGBB.
+    fun building(canvas: Canvas, plot: Plot, zoom: Float, outline: Int) {
+        building(canvas, plot, FULL_ART)
+        canvas.withTranslation(plot.x, plot.y) {
+            // Catalogue art faces down, while a facing angle of zero points right.
+            rotate(Math.toDegrees(plot.facing.toDouble()).toFloat() - 90)
+            lot.set(-plot.width / 2, -plot.depth / 2, plot.width / 2, plot.depth / 2)
+            fill.color = paint(outline, 0.22f)
+            drawRect(lot, fill)
+            line.color = OUTLINE
+            line.strokeWidth = 4 / zoom
+            drawRect(lot, line)
+            line.color = paint(outline)
+            line.strokeWidth = 2.5f / zoom
+            drawRect(lot, line)
+        }
+    }
+
     // The edge of the player's land. These lines stay the same size over
     // both the overview and the detailed map.
     fun landBoundary(canvas: Canvas, shapes: MapShapes, zoom: Float) {

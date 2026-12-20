@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import kotlin.coroutines.cancellation.CancellationException
 import uniffi.roadwright_native.BuildingChoice
 import uniffi.roadwright_native.BuildingSite
+import uniffi.roadwright_native.BuildingTarget
 import uniffi.roadwright_native.Game
 import uniffi.roadwright_native.Status
 
@@ -41,6 +42,14 @@ class BuildingDeck internal constructor(private val session: Session) : Session.
     // A town with limited buildings has missions. One with unlimited
     // buildings has none.
     val limited: Boolean get() = choices.firstOrNull()?.remaining != null
+
+    // What removing this building does, for the building tool and the
+    // bulldozer.
+    fun removalHint(selected: BuildingTarget): String {
+        val choice = choices.getOrNull(selected.plot.model.toInt())
+        val consequence = if (choice?.kind == 0u) "Residents will leave town." else "Workers will lose their jobs."
+        return "Remove ${choice?.name?.lowercase() ?: "this building"}? Free. $consequence"
+    }
 
     // How the deck is read. A check swaps it to make the read fail.
     internal var read: (Game) -> List<BuildingChoice> = { it.buildingCatalogue() }

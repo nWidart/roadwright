@@ -12,8 +12,7 @@ import uniffi.roadwright_native.Status
 import uniffi.roadwright_native.StreetShape
 
 // Ports ios/InspectionCheck.swift. Its first cases, the idle tap, are in
-// Inspection/IdleTapTest.kt. Its last cases, Move and Demolish from the
-// card and the removal tool, belong to the building and road tools.
+// Inspection/IdleTapTest.kt.
 class InspectionCheck {
     @Test
     fun checkInspection() = checking {
@@ -106,6 +105,70 @@ class InspectionCheck {
         session.load(Source.Resume)
         session.settle()
         assertNull(inspection.inspector.detail)
+        pick(home)
+        session.settle()
+        inspection.moveInspected()
+        session.settle()
+        assertTrue(session.buildingMode == BuildingTool.Mode.Move && session.selection?.key == building.id)
+        assertTrue(inspection.inspector.detail == null && !session.playing)
+        session.stopDrawing()
+        pick(home)
+        session.settle()
+        val intact = session.map!!.snapshot
+        inspection.demolishInspected()
+        session.settle()
+        assertTrue(session.tool is RoadRemovalTool && session.selection?.key == building.id)
+        assertTrue(session.removal == null && inspection.inspector.detail == null)
+        session.back()
+        session.removeSelected()
+        session.settle()
+        assertTrue(session.selection == null && session.map!!.snapshot.buildings == intact.buildings)
+        session.stopDrawing()
+
+        session.removeRoads()
+        // At this zoom the street next to the home is also within reach.
+        val plot = Stroke(home, 0.5)
+        assertNotNull(session.ask { it.roadRemoval(115f, 305f, plot.reach) })
+        session.touch(plot, ended = false)
+        session.settle()
+        assertTrue(session.plotPreview?.key == building.id && session.removalPreview == null)
+        session.removeSelected()
+        session.cancelTouch()
+        session.settle()
+        assertTrue(session.plotPreview == null && session.map!!.snapshot.buildings == intact.buildings)
+        session.touch(plot, ended = true)
+        session.settle()
+        assertTrue(session.selection?.key == building.id && session.removal == null)
+        session.back()
+        session.settle()
+        assertTrue(session.tool is RoadRemovalTool && session.selection == null && inspection.inspector.detail == null)
+        session.touch(plot, ended = true)
+        session.settle()
+        val budget = session.status!!.budget
+        session.removeSelected()
+        session.removeSelected()
+        session.settle()
+        assertEquals(intact.buildings.size - 6, session.map!!.snapshot.buildings.size)
+        assertEquals(budget, session.status!!.budget)
+        assertTrue(session.map!!.snapshot.roads == intact.roads && session.tool is RoadRemovalTool)
+        session.touch(Stroke(road, 1.0), ended = true)
+        session.settle()
+        assertTrue(session.removal != null && session.selection == null)
+        session.removeSelectedRoad()
+        session.settle()
+        assertTrue(session.map!!.snapshot.roads != intact.roads && session.tool is RoadRemovalTool)
+        session.undo()
+        session.settle()
+        assertEquals(intact.roads, session.map!!.snapshot.roads)
+        session.undo()
+        session.settle()
+        assertEquals(intact.buildings.size, session.map!!.snapshot.buildings.size)
+        session.touch(plot, ended = true)
+        session.settle()
+        assertNotNull(session.selection)
+        session.redo()
+        session.settle()
+        assertTrue(session.selection == null && session.map!!.snapshot.buildings.size == intact.buildings.size - 6)
     }
 
     // Android only: system Back goes from a resident back to their home,
