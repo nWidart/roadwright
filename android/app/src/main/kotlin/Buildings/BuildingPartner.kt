@@ -18,6 +18,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -133,9 +136,13 @@ class BuildingPartner(private val tool: BuildingTool, lots: LotArt) : ToolPartne
         if (tool.mode == BuildingTool.Mode.Remove && tool.selection != null) {
             BasicText(
                 "Remove",
-                Modifier.defaultMinSize(minHeight = 44.dp).background(Color(paint(RED)), CircleShape)
+                Modifier.defaultMinSize(minHeight = 44.dp).background(REMOVE, CircleShape)
                     .clickable(role = Role.Button, onClick = tool::removeSelected)
-                    .semantics { contentDescription = "Confirm removal" }
+                    .clearAndSetSemantics {
+                        contentDescription = "Confirm removal"
+                        role = Role.Button
+                        onClick { tool.removeSelected(); true }
+                    }
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 style = heading.copy(color = Color.White, fontSize = 14.sp))
         } else {

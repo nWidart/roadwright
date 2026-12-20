@@ -73,7 +73,8 @@ private val tabs = listOf(
     "Homes" to Glyph.HOUSE, "Shops" to Glyph.SHOP, "Offices" to Glyph.OFFICE, "Production" to Glyph.FACTORY,
 )
 
-private val REMOVE = Color(0xFFB82924)
+// The red of Remove, in the catalogue and on the button that confirms.
+internal val REMOVE = Color(0xFFB82924)
 
 // The tab the player saw last. It outlives the tool and a turn of the
 // phone, as the iOS catalogue keeps it in the root view.

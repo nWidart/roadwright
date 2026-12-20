@@ -114,6 +114,21 @@ class BuildingPictures : Pictures() {
         assertEquals(Mode.Place(farm.model), tool.mode)
     }
 
+    // TalkBack hears the red button as Confirm removal only. The word
+    // Remove is then the name in the bar alone, which opens the catalogue.
+    @Test fun `the confirm button is read as confirm removal`() = app {
+        placeHome()
+        click("Small home")
+        click("Remove")
+        touch(HOME, ended = true)
+        val count = session.map!!.lots.size
+        click("Remove")
+        click("Close catalogue")
+        click("Confirm removal")
+        settle()
+        assertEquals(count - 1, session.map!!.lots.size)
+    }
+
     private val Picture.tool: BuildingTool get() = session.tool as BuildingTool
 
     private fun Picture.unlimited() {
