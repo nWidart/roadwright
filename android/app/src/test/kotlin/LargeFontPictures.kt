@@ -584,14 +584,24 @@ class LargeFontPictures : Pictures() {
 
     // The title and the lanes wrap, and each action reads whole, so the
     // two that remove say what they remove.
-    @Test fun inspectRoadActions() = picture("inspect-road-actions-largest-font") {
+    @Test fun inspectRoadActions() = picture("inspect-road-actions-largest-font") { roadActions() }
+
+    // Just under the size the bars stop at, where the card still keeps
+    // its layout for normal fonts.
+    @Test
+    @Config(fontScale = 1.3f)
+    fun inspectRoadActionsNearLarge() = picture("inspect-road-actions-130-font") { roadActions() }
+
+    private fun Picture.roadActions() {
         eastStreet()
         inspection.inspect(InspectionRequest.Map(540f, 683f, 8f))
         settle()
         inspection.inspector = inspection.inspector.copy(expanded = true)
         settle()
-        val road = inspection.inspector.detail!!.frame.road!!
+        val detail = inspection.inspector.detail!!
+        val road = detail.frame.road!!
         assertWhole(road.name)
+        detail.summary?.let { assertWhole(it) }
         assertWhole("${road.forward} forward · ${road.backward} reverse · ${road.speed}\u00A0km/h")
         for (action in listOf("Add lane", "Remove lane", "Upgrade", "Reshape", "Remove road")) assertWhole(action)
     }
@@ -629,6 +639,16 @@ class LargeFontPictures : Pictures() {
     // The name and what the resident does read whole, and Follow sits
     // below them.
     @Test fun inspectResident() = picture("inspect-resident-largest-font") {
+        resident()
+        val detail = inspection.inspector.detail!!
+        assertTrue(find("Follow").second.boundsInRoot.top > find(detail.title).second.boundsInRoot.bottom)
+    }
+
+    @Test
+    @Config(fontScale = 1.3f)
+    fun inspectResidentNearLarge() = picture("inspect-resident-130-font") { resident() }
+
+    private fun Picture.resident() {
         bridged()
         pick(115f, 305f)
         inspection.inspectPerson(inspection.inspector.detail!!.building!!.people.first().id)
@@ -636,7 +656,6 @@ class LargeFontPictures : Pictures() {
         val detail = inspection.inspector.detail!!
         assertWhole(detail.title)
         detail.summary?.let { assertWhole(it) }
-        assertTrue(find("Follow").second.boundsInRoot.top > find(detail.title).second.boundsInRoot.bottom)
     }
 
     @Test fun inspectVehicle() = picture("inspect-vehicle-largest-font") {
