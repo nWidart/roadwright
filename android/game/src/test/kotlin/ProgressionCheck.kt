@@ -264,4 +264,33 @@ class ProgressionCheck {
         session.playing = false
         session.waitForInput()
     }
+
+    // A reward that Rust has handed over shows, even when a later read of
+    // the same step fails.
+    @Test
+    fun checkRewardAfterFailedRead() = checking {
+        val store = store("reward-failed-read")
+        val town = store.add(river)
+        val game = town.game
+        assertTrue(game.buildBridge())
+        game.advance(1801u)
+        val next = game.progression().mission!!.next
+        store.save(town)
+        val session = session(store)
+        val progress = Progress(session, Inspection(session))
+        session.load(Source.Resume)
+        session.waitForInput()
+        val cues = mutableListOf<Cue>()
+        session.cue = { cues += it }
+        progress.catalogue = { error("Buildings unreadable") }
+        session.playing = true
+        session.play { deadline ->
+            if (session.status!!.tick > 6000u) session.playing = false
+            deadline + 250.milliseconds
+        }
+        session.waitForInput()
+        // The step still showed, as the session promises.
+        assertEquals(2u, session.status?.level)
+        assertTrue(progress.reward == next && Cue.UNLOCK in cues)
+    }
 }
