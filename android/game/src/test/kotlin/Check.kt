@@ -217,6 +217,7 @@ class Check {
         // Swift calls it original. The sandbox case below has that name.
         val originalSlot = session.slots[0].id
         val originalRoads = session.map!!.snapshot.roads
+        // No tool is open, so this reads what the catalogue shows.
         val deck = session.buildingChoices()
         assertTrue(deck.all { it.remaining == 0u })
         assertTrue(deck.none { it.available })
@@ -228,7 +229,7 @@ class Check {
         session.copyWithUnlimitedBuildings()
         session.settle()
         assertTrue(session.slots.size == 2 && session.slots[0].id != originalSlot)
-        val unlimited = session.buildingChoices()
+        val unlimited = session.choices
         assertTrue(unlimited.size == 16 && unlimited.all { it.remaining == null && it.available })
         assertEquals(setOf(0u, 1u, 2u, 3u), unlimited.map { it.kind }.toSet())
         assertEquals(originalRoads, session.map!!.snapshot.roads)
@@ -259,6 +260,7 @@ class Check {
         tap(home)
         session.settle()
         assertTrue(buildingCount() == count + 6 && session.notice != null)
+        assertTrue(session.choices.all { it.remaining == null })
         session.buildings(BuildingTool.Mode.Move)
         tap(home)
         session.touch(Stroke(destination, 1.0), ended = false)
@@ -298,6 +300,7 @@ class Check {
         session.redo()
         session.settle()
         assertEquals(count, buildingCount())
+        assertEquals(16, session.choices.size)
         session.undo()
         session.settle()
         assertEquals(count + 6, buildingCount())
@@ -316,6 +319,7 @@ class Check {
         assertTrue(session.start == null && buildingCount() == count + 6)
         session.load(Source.Open(originalSlot))
         session.settle()
+        // The load closed the tool, so this reads what the catalogue shows.
         assertTrue(session.buildingChoices().all { it.remaining == 0u })
         assertEquals(count, buildingCount())
 

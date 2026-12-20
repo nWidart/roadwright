@@ -4,6 +4,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 // The building tool beyond what the Swift check reads from its session.
 class BuildingToolCheck {
@@ -20,6 +22,60 @@ class BuildingToolCheck {
         val tool = session.tool as BuildingTool
         assertNotNull(tool.selection)
         assertEquals("Remove small residential? Free. Residents will leave town.", tool.hint.text)
+    }
+
+    // River crossing starts with no cards. Removing a home gives its card
+    // back, and Undo and Redo take it away and bring it back again.
+    @Test
+    fun `the bar counts the cards after each edit`() = checking {
+        val session = session(store("Deck"))
+        session.load(Source.Import(river))
+        session.settle()
+        val home = session.map!!.lots.first { it.plot.model == 0u }.plot
+        val at = Point(home.x.toDouble(), home.y.toDouble())
+        fun tap(point: Point) = session.touch(Stroke(point, 1.0), ended = true)
+        session.buildings(BuildingTool.Mode.Remove)
+        session.settle()
+        val tool = session.tool as BuildingTool
+        assertEquals(0u, tool.choices[0].remaining)
+        tap(at)
+        session.settle()
+        assertNotNull(tool.selection)
+        tool.removeSelected()
+        session.settle()
+        assertEquals(1u, tool.choices[0].remaining)
+        session.undo()
+        session.settle()
+        assertEquals(0u, tool.choices[0].remaining)
+        session.redo()
+        session.settle()
+        assertEquals(1u, tool.choices[0].remaining)
+        session.buildings(BuildingTool.Mode.Place(0u))
+        assertEquals("Small home ×1", tool.name)
+        tap(at)
+        session.settle()
+        assertEquals("Small home ×0", tool.name)
+        assertEquals("None left · Choose another building", tool.hint.text)
+    }
+
+    // The first Back drops the building picked to move. The second closes
+    // the tool.
+    @Test
+    fun `a second Back closes the tool`() = checking {
+        val session = session(store("Back"))
+        session.load(Source.Import(river))
+        session.settle()
+        val home = session.map!!.lots.first().plot
+        session.buildings(BuildingTool.Mode.Move)
+        session.touch(Stroke(Point(home.x.toDouble(), home.y.toDouble()), 1.0), ended = true)
+        session.settle()
+        val tool = session.tool as BuildingTool
+        assertNotNull(tool.selection)
+        assertTrue(session.back())
+        assertSame(tool, session.tool)
+        assertNull(tool.selection)
+        assertTrue(session.back())
+        assertNull(session.tool)
     }
 
     // An edit that was queued before the copy changes the town, then the
