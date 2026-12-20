@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.playroadwright.game.MissionGoal
 import com.playroadwright.game.Progress
@@ -132,7 +133,8 @@ private fun Goal(
         GlyphImage(
             if (done) ProgressGlyphs.DONE else ProgressGlyphs.RING,
             Modifier.semantics { contentDescription = if (done) "Complete" else "In progress" }, size = 18.dp)
-        ReportRow(title, value, modifier = Modifier.weight(1f))
+        // The value is bold, as on iOS.
+        ReportRow(title, value, Modifier.weight(1f), valueStyle = reportBold)
     }
 }
 
@@ -179,3 +181,5 @@ private fun hint(target: NextStep, people: Boolean): String = when (target) {
     is NextStep.Locate -> "Show the worst junction on the map"
     else -> if (people) "Show people at this building" else "Inspect the affected building"
 }
+
+private val reportBold = reportBody.copy(fontWeight = FontWeight.Bold)

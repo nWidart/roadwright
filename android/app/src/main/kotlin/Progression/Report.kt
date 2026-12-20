@@ -105,10 +105,16 @@ internal fun ReportHeader(text: String) {
 
 // A title on the left and its value on the right.
 @Composable
-internal fun ReportRow(title: String, value: String, modifier: Modifier = Modifier, style: TextStyle = reportBody) {
+internal fun ReportRow(
+    title: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    style: TextStyle = reportBody,
+    valueStyle: TextStyle = style,
+) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         BasicText(title, Modifier.weight(1f).padding(end = 8.dp), style = style)
-        BasicText(value, style = style)
+        BasicText(value, style = valueStyle)
     }
 }
 
