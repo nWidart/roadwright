@@ -835,3 +835,49 @@ and [app/src/main/kotlin/Statistics](app/src/main/kotlin/Statistics). The
 checks `OverlayCheck` and `SurveyCheck` are ports of the iOS ones and write
 the layers and the survey for the round trip. `OverlayDrawingCheck` checks
 the pixels the layer paints, and `LayerPictures` takes the pictures.
+
+## Run buses
+
+Tap **Transport** on the play bar to open the bus manager. The town goes
+on playing, and the map still moves with one finger. **New line**, in the
+manager or as **New** in the bar, starts a line: tap streets in order to
+place its stops. Hold or slide a finger for the magnifier, and use two
+fingers to move the map. Tap a stop that is already there to share it
+with another line. The circles show how far people walk to each stop.
+The line above the bar counts who could reach work, directly or with a
+change of bus. It does not predict who will ride. **Place a stop** puts
+down a stop of no line yet, and **Done** ends it.
+
+While you draw a line, the bar shows **Cancel** and Undo and Redo of one
+stop edit. **Review** opens the price, the service hours and the
+timetable each way. The menu beside a stop inserts a stop before or
+after it, or takes it out of the route. **Start line** buys any buses the
+line needs and saves the stops. **Cancel**, or Back, asks before it
+throws the draft away.
+
+Tap a stop to see the next buses, how full they are and who waits for
+where. The page keeps up as the town plays. **Lines** opens the manager.
+Pick a line to edit its stops, name, colour or fleet, pause it, move a
+bus to another line or see how it did each day. Removing a line keeps its
+stops. Under **Fleet and schedule**, choose all day or three to five
+periods. Zero buses turns service off for a period. **Match demand**
+shares the buses out by each period's busiest hour, from nearby shifts
+until the line has recorded trips. The line keeps its peak fleet, and
+the daily cost follows the scheduled hours.
+
+System Back closes the manager first. Then it asks to discard a draft,
+ends placing a stop, or closes the tool.
+
+For developers: [BusTool](game/src/main/kotlin/Transit/BusTool.kt) is the
+tool. It keeps [Transit](game/src/main/kotlin/Transit/Transit.kt), what
+Rust says about lines and stops, and the draft, as the iOS session does.
+Every request goes through `session.change`, since a tap may place a
+stop. Bus edits are ones Rust's Undo cannot take back. Undo and Redo of
+roads start the manager again. The tool follows the town through
+`Tool.stepping`, so an open page stays current. The
+[partner](app/src/main/kotlin/Transit/BusPartner.kt) draws the lines and
+fills the bar, and shows the [manager](app/src/main/kotlin/Transit/BusManager.kt)
+in the shared sheet while the tool has a page. `TransitCheck` ports the
+iOS check, and the round trip checks the timetable and the saved line
+against the web game. `TransitPictures` takes the pictures. The bus
+demand layer belongs with the other map layers.

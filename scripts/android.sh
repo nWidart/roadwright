@@ -55,7 +55,7 @@ node ios/audio.mjs "$out/android/assets/Audio"
 # The game module runs on this machine against the library built above.
 # The web game writes a town for the tests, then reads back what they saved.
 # It also writes the starter town that ships in the app.
-parts=--only=town,copy,starts,letters,buildings,ramps,areas,layers,survey
+parts=--only=town,copy,starts,letters,buildings,ramps,areas,layers,survey,shuttle
 node ios/roundtrip.mjs "$out/android/Placed.json" $parts
 # Start clean so a test that stops writing a file cannot pass on an old one.
 rm -rf "$out/android/roundtrip"

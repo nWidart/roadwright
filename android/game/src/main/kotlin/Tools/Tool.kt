@@ -1,5 +1,7 @@
 package com.playroadwright.game
 
+import uniffi.roadwright_native.Status
+
 // A tool the player opens from the bar: streets, buildings, junctions and
 // so on. Each keeps its own state and works through the session, which
 // it gets when it is made, from inside `session.enqueue`:
@@ -52,6 +54,13 @@ interface Tool {
     // the town changes, before any other edit. A tool can turn `busy` on
     // until then, as the iOS junction panel does.
     fun replaying(redo: Boolean) {}
+
+    // The town took steps while the tool was open, as the iOS bus manager
+    // follows its arrivals. It runs in the queue before the new status
+    // shows, so the tool can ask Rust about the same step. Unlike a
+    // watcher, a tool may show what it read at once. It then shows for one
+    // frame beside the old status, as the iOS bus tool does.
+    suspend fun stepping(from: Status, to: Status) {}
 
     // Whether one finger on the map draws with the tool. When false it
     // moves the map and taps, as the iOS bus tool does while no line is
