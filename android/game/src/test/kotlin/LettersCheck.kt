@@ -61,6 +61,7 @@ class LettersCheck {
             store.add(text.encodeToByteArray())
             session.load(Source.Resume)
             session.settle()
+            assertNull(session.error)
             assertNull(inspection.letters.lastWriter)
         }
         suspend fun play(steps: ULong) {
@@ -165,6 +166,7 @@ class LettersCheck {
             session.settle()
             session.load(Source.Resume)
             session.settle()
+            assertNull(session.error)
             assertEquals(towns.thanked, inspection.letters.thanks.firstOrNull()?.said)
             assertTrue(inspection.letters.fresh.isEmpty() && session.status?.budget == after.budget)
             inspection.readMark(LetterMark.Heart(inspection.letters.thanks[0]))
