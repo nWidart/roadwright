@@ -72,13 +72,6 @@ for (const [level, population] of [[10, 275], [25, 951]]) {
     const { sim } = loadPlaytest(level);
     try {
       // Check every lane against the simulation's jam threshold once a second.
-      // In the level 10 town an avenue drops to one lane each way at
-      // (856, -833), where drivers no longer turn round, as nobody turns
-      // round where a road gains or drops a lane. They go on through the
-      // merge to the junction 366 m on instead, and in rush hours the lane
-      // that ends there loses up to 35 s over 3 days and 43 s over 50.
-      // Before, the worst lane in the town lost 18 s and 23 s.
-      const most = level === 10 ? 45 : 30;
       const perSecond = Math.round(1 / step_seconds());
       const perDay = steps_per_day();
       const rides = JSON.parse(sim.bus_lines())[0].completed;
@@ -91,7 +84,7 @@ for (const [level, population] of [[10, 275], [25, 951]]) {
           if (level === 25) cars += passengerCars(sim);
           assert.equal(sim.queue_advice(), undefined, `unexpected advice on day ${day}, step ${step}`);
           const delay = Math.max(...sim.lane_delays());
-          assert(delay < most, `day ${day}, step ${step} lost ${delay}s on one lane`);
+          assert(delay < 30, `day ${day}, step ${step} lost ${delay}s on one lane`);
         }
         if (level === 25) {
           const average = cars / (perDay / perSecond);

@@ -494,10 +494,10 @@ so one would have to wait for the other.
   By the lane rule a driver turns back along their road at a dead end,
   from every lane, and from the lane next to the middle where two streets
   or more meet, as at a crossroads or a T junction, or where the road only
-  runs on, as where it was drawn in two clicks. Not where a slip road
-  leaves or joins it, nor where the road gains or drops a lane, as where
-  the lane beside a slip road starts, nor where a two-way road splits into
-  two one-way roads. A road that heads back within 60 degrees of the way a
+  runs on, as where it was drawn in two clicks or where an avenue gains or
+  drops a lane. Not where a slip road leaves or joins it, nor where the
+  lane beside a slip road starts or ends, nor where a two-way road splits
+  into two one-way roads. A road that heads back within 60 degrees of the way a
   driver came is no way to go from one one-way road into another, as at a
   crossover, nor onto or off a slip road, as onto a slip road for the
   traffic the other way; it stays only where it is the only way out, and

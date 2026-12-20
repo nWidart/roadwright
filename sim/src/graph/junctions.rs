@@ -12,6 +12,32 @@ use std::f32::consts::{PI, TAU};
 impl Graph {
     /// Works out how much room the junction at `node` takes from each road
     /// that meets there, and the turns through it.
+    /// Shapes the junctions at `nodes` again, and then each node one road
+    /// away from them where a road only runs on: whether drivers turn round
+    /// where the lane beside a slip road starts or ends depends on the slip
+    /// road at the far end of its road (`lanes::turns_round`).
+    pub(super) fn shape_junctions(&mut self, nodes: &[NodeId]) {
+        nodes.iter().for_each(|&node| self.shape_junction(node));
+        let graph: &Graph = self;
+        let mut near: Vec<NodeId> = (nodes.iter())
+            .flat_map(|&node| {
+                let roads = graph.segments_at(node).into_iter();
+                roads.map(move |road| {
+                    let road = graph.segment(road);
+                    if road.from == node {
+                        road.to
+                    } else {
+                        road.from
+                    }
+                })
+            })
+            .filter(|node| !nodes.contains(node) && graph.segments_at(*node).len() == 2)
+            .collect();
+        near.sort();
+        near.dedup();
+        near.into_iter().for_each(|node| self.shape_junction(node));
+    }
+
     pub(super) fn shape_junction(&mut self, node: NodeId) {
         // The roads in order round the node, by the angle they leave it at.
         let mut arms: Vec<Arm> = self

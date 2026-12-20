@@ -669,8 +669,8 @@ planned.
   does the same as a C31. **Follows** in effect; no sign is drawn. No
   C33: U-turns are lawful wherever no sign or solid line forbids them.
   The sim allows them by its lane rule at dead ends, where streets meet
-  and where a road only runs on, but not at slip roads or where a road
-  gains or drops a lane (`road-rules.md` 2.7). The player can add one
+  and where a road only runs on, but not at slip roads or where the lane
+  beside a slip road starts or ends (`road-rules.md` 2.7). The player can add one
   anywhere in the junction panel.
 - **Speed limit sign (C43).** 1975 art. 68; 2028 art. 66. Every road
   kind's limit stands in for a C43 or a zone. **Follows**.

@@ -27,8 +27,9 @@
 //! - from the lane next to the middle where two streets meet or more, as
 //!   at a crossroads or a T junction (`streets_meet`), or where the road
 //!   only runs on, as where it was drawn in two clicks;
-//! - but not where a slip road leaves or joins the road, nor where the road
-//!   gains or drops a lane, as where the lane beside a slip road starts.
+//! - but not where a slip road leaves or joins the road, nor where the lane
+//!   beside a slip road starts or ends (`slip_lane_ends`). Where an avenue
+//!   gains or drops a lane, it only runs on.
 //!
 //! A turn onto another road that heads back is a turn between two-way
 //! roads, as at a sharp corner between two streets, or from a one-way
@@ -566,7 +567,7 @@ pub fn turns_round(graph: &Graph, entry: EdgeId, exit: EdgeId) -> bool {
     let road = graph.edge(exit).segment;
     if road == into.segment {
         let dead_end = ways_out().all(heads_back);
-        let runs_on = !junction && !lanes_change(graph, node);
+        let runs_on = !junction && !slip_lane_ends(graph, node);
         !(dead_end || runs_on || streets_meet(graph, node))
     } else if !heads_back(exit) {
         false
@@ -582,9 +583,12 @@ pub fn turns_round(graph: &Graph, entry: EdgeId, exit: EdgeId) -> bool {
     }
 }
 
-/// Whether the road gains or drops a lane at `node`, where two roads meet,
-/// as where the lane beside a slip road starts or ends.
-fn lanes_change(graph: &Graph, node: NodeId) -> bool {
+/// Whether the lane beside a slip road starts or ends at `node`, where two
+/// roads meet: the road gains or drops a lane there one way only, and a slip
+/// road meets the wider of the two at its other end. Where an avenue drops
+/// a lane each way, or gains one with no slip road beyond, the road only
+/// runs on.
+fn slip_lane_ends(graph: &Graph, node: NodeId) -> bool {
     let [a, b] = graph.segments_at(node)[..] else {
         return false;
     };
@@ -595,7 +599,36 @@ fn lanes_change(graph: &Graph, node: NodeId) -> bool {
             .count()
     };
     let (ins, outs) = (graph.in_edges(node), graph.out_edges(node));
-    count(ins, a) != count(outs, b) || count(ins, b) != count(outs, a)
+    // The lanes in by one road and on out by the other, each way.
+    let ways = [
+        (count(ins, a), count(outs, b)),
+        (count(ins, b), count(outs, a)),
+    ];
+    let wider = match ways {
+        [(into, out), (back, on)] if into != out && back == on => {
+            if into > out {
+                a
+            } else {
+                b
+            }
+        }
+        [(into, out), (back, on)] if into == out && back != on => {
+            if back > on {
+                b
+            } else {
+                a
+            }
+        }
+        _ => return false,
+    };
+    let road = graph.segment(wider);
+    let far = if road.from == node {
+        road.to
+    } else {
+        road.from
+    };
+    (graph.segments_at(far).into_iter())
+        .any(|other| is_slip(graph, far, other, graph.carries_on(far, other)))
 }
 
 /// Whether `road`, which carries on into road `on` at `node` if any, is a
@@ -1122,6 +1155,36 @@ mod tests {
     }
 
     #[test]
+    fn where_the_lane_beside_a_slip_road_starts_drivers_turn_round_again_once_it_is_gone() {
+        // The node is one road away from the slip road, and is worked out
+        // again when the slip road goes, or another comes.
+        let (mut graph, fork) = slip_road(Lanes::two_way(2), true);
+        let slip = (graph.segments_at(fork).into_iter())
+            .find(|&road| graph.segment(road).backward.is_empty())
+            .unwrap();
+        let wider = (graph.segments_at(fork).into_iter())
+            .find(|&road| graph.segment(road).forward.len() == 3)
+            .unwrap();
+        let start = graph.segment(wider).from;
+        let u_turns = |graph: &Graph| {
+            let into = graph.in_edges(start).iter().copied();
+            into.flat_map(|entry| {
+                exits(graph, entry)
+                    .into_iter()
+                    .map(move |exit| (entry, exit))
+            })
+            .filter(|&(entry, exit)| turning(graph, entry, exit) == Turning::Back)
+            .count()
+        };
+        assert_eq!(u_turns(&graph), 0);
+        graph.remove_segment(slip);
+        assert_eq!(u_turns(&graph), 2);
+        let far = graph.add_node(100.0, 100.0);
+        straight(&mut graph, fork, far, Lanes::one_way(1));
+        assert_eq!(u_turns(&graph), 0);
+    }
+
+    #[test]
     fn at_a_crossover_of_two_one_way_roads_every_lane_goes_straight_on() {
         // As in a diverging diamond: two one-way roads cross in an X at 40
         // degrees, so that a turn from one into the other would be a turn
@@ -1196,6 +1259,20 @@ mod tests {
         let (on, back) = straight(&mut graph, a, b, Lanes::two_way(2));
         straight(&mut graph, b, c, Lanes::two_way(2));
         assert_eq!(joined(&graph, &on, &back), [(on[1], back[0])]);
+
+        // Where an avenue drops to one lane each way, or gains one lane by
+        // its kerb with no slip road beyond.
+        for lanes in [
+            Lanes::two_way(1),
+            Lanes::two_way(2).with_lane_by_kerb(false),
+        ] {
+            let mut graph = Graph::new();
+            let [a, b, c] =
+                [(0.0, 0.0), (200.0, 0.0), (400.0, 0.0)].map(|(x, y)| graph.add_node(x, y));
+            let (on, back) = straight(&mut graph, a, b, Lanes::two_way(2));
+            straight(&mut graph, b, c, lanes);
+            assert_eq!(joined(&graph, &on, &back), [(on[1], back[0])], "{lanes:?}");
+        }
     }
 
     #[test]

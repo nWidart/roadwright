@@ -749,9 +749,7 @@ impl Graph {
         }
         ends.sort();
         ends.dedup();
-        for &node in &ends {
-            self.shape_junction(node);
-        }
+        self.shape_junctions(&ends);
         ends
     }
 
@@ -867,7 +865,7 @@ impl Graph {
             }
         }
         let ends = [segment.from, segment.to];
-        ends.into_iter().for_each(|node| self.shape_junction(node));
+        self.shape_junctions(&ends);
     }
 
     fn set_node(&mut self, id: NodeId, live: bool) {
