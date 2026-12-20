@@ -1,0 +1,103 @@
+package com.playroadwright
+
+import com.playroadwright.game.BuildingTool
+import com.playroadwright.game.BuildingTool.Mode
+import com.playroadwright.game.Camera
+import com.playroadwright.game.Point
+import com.playroadwright.game.Stroke
+import com.playroadwright.game.buildings
+import com.playroadwright.game.copyWithUnlimitedBuildings
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.robolectric.annotation.Config
+
+// The building catalogue and the building tool: the empty deck of River
+// crossing, an unlimited copy, a site under the finger, a move and a
+// removal. The finger touches the map through the session, in metres,
+// as the checks do, so a site shows without the finger lifting.
+class BuildingPictures : Pictures() {
+    // River crossing starts with no cards.
+    @Test fun deck() = picture("buildings-deck") {
+        click("Buildings")
+    }
+
+    @Test
+    @Config(qualifiers = "+land")
+    fun deckLandscape() = picture("buildings-deck-landscape") {
+        click("Buildings")
+    }
+
+    // The copy opens with a small home picked. Its catalogue has no deck.
+    @Test fun unlimited() = picture("buildings-unlimited") {
+        unlimited()
+        click("Small home")
+        click("Shops")
+    }
+
+    // A home beside the street, with the office whose air would reach it.
+    @Test fun site() = picture("buildings-site") {
+        unlimited()
+        touch(Point(350.0, 345.0))
+        assertTrue(tool.site?.sources?.isNotEmpty() == true)
+    }
+
+    // A home in the river is refused.
+    @Test fun blocked() = picture("buildings-blocked") {
+        unlimited()
+        touch(Point(250.0, 400.0))
+        assertEquals(false, tool.site?.allowed)
+    }
+
+    // A shop reaches the homes around it. The circle shows how far.
+    @Test fun reach() = picture("buildings-reach") {
+        unlimited()
+        session.buildings(Mode.Place(3u))
+        touch(Point(150.0, 470.0))
+        assertTrue((tool.site?.reach ?: 0f) > 0f)
+    }
+
+    // Move: the home picked, and where it would go.
+    @Test fun move() = picture("buildings-move") {
+        placeHome()
+        click("Small home")
+        click("Move")
+        touch(HOME, ended = true)
+        touch(Point(150.0, 470.0))
+        assertNotNull(tool.selection)
+    }
+
+    // Remove: the home in red, and what removing it costs.
+    @Test fun remove() = picture("buildings-remove") {
+        placeHome()
+        click("Small home")
+        click("Remove")
+        touch(HOME, ended = true)
+        assertNotNull(tool.selection)
+    }
+
+    private val Picture.tool: BuildingTool get() = session.tool as BuildingTool
+
+    private fun Picture.unlimited() {
+        session.copyWithUnlimitedBuildings()
+        settle()
+        session.camera = Camera(230.0, 420.0, 1.3)
+        settle()
+    }
+
+    private fun Picture.placeHome() {
+        unlimited()
+        touch(HOME, ended = true)
+        assertEquals(Mode.Place(0u), tool.mode)
+    }
+
+    private fun Picture.touch(point: Point, ended: Boolean = false) {
+        session.touch(Stroke(point, session.camera!!.zoom), ended)
+        settle()
+    }
+
+    private companion object {
+        val HOME = Point(150.0, 405.0)
+    }
+}
