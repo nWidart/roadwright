@@ -64,3 +64,6 @@ fun Inspection.editRoad(action: InspectedRoadAction) {
         }
     }
 }
+
+// The city level, for the road card's choice of upgrades.
+val Inspection.townLevel: UInt get() = session.status?.level ?: 1u
