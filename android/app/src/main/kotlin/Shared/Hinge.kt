@@ -133,21 +133,22 @@ fun FoldDialog(onDismissRequest: () -> Unit, content: @Composable () -> Unit) {
     val width = with(density) { room.width.toDp() } - 32.dp
     val split = room != IntRect(0, 0, window.width, window.height)
     Dialog(onDismissRequest) {
-        if (!split) {
-            content()
-            return@Dialog
-        }
         val dialog = (LocalView.current.parent as? DialogWindowProvider)?.window
         val typing = WindowInsets.isImeVisible
+        // A fold that opens flat while the dialog shows sends it back to
+        // the middle.
+        val across = if (split) x else 0
+        val down = if (split && !typing) y else 0
         SideEffect {
             val place = dialog?.attributes ?: return@SideEffect
-            val down = if (typing) 0 else y
-            if (place.x != x || place.y != down) {
-                place.x = x
+            if (place.x != across || place.y != down) {
+                place.x = across
                 place.y = down
                 dialog.attributes = place
             }
         }
-        Box(Modifier.widthIn(max = width)) { content() }
+        // The same Box with or without a fold, so what the dialog holds,
+        // such as a name being typed, outlasts the fold.
+        Box(Modifier.widthIn(max = if (split) width else Dp.Unspecified)) { content() }
     }
 }
