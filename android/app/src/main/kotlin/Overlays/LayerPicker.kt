@@ -88,12 +88,13 @@ fun LayerButton(progress: Progress, sheets: Sheets) {
 }
 
 // The overview's way to the congestion layer, for the map it was read
-// from. It closes the overview once the layer shows.
+// from. Once the layer shows it runs `leave`, which closes the overview
+// and the menu behind it.
 @Composable
-fun ShowCongestionButton(progress: Progress, survey: MapPaths?, sheets: Sheets) {
+fun ShowCongestionButton(progress: Progress, survey: MapPaths?, leave: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp).background(sun, CircleShape)
-            .clickable(role = Role.Button) { if (survey?.let(progress::showCongestion) == true) sheets.close() },
+            .clickable(role = Role.Button) { if (survey?.let(progress::showCongestion) == true) leave() },
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {

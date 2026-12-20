@@ -119,7 +119,7 @@ private fun TownOverview(
             Results(current.lastDay)
         }
         if (!trafficFirst && (!goalsOnly || current.trafficBlocked)) TrafficResults(current, queue, guide, review)
-        if (current.trafficBlocked && queue == null) ShowCongestionButton(progress, survey, sheets)
+        if (current.trafficBlocked && queue == null) ShowCongestionButton(progress, survey, leave)
         LandButton(progress, sheets, missions = current.mission != null, back = reopen)
         val mission = current.mission
         if (mission != null) {
