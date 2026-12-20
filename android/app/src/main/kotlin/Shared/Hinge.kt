@@ -1,8 +1,13 @@
 package com.playroadwright
 
 import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
@@ -14,11 +19,14 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
@@ -102,24 +110,44 @@ fun barRoomWidth(): Dp {
 fun Modifier.floating(insets: WindowInsets, alignment: Alignment): Modifier =
     fillMaxSize().windowInsetsPadding(insets).wrapContentSize(alignment)
 
-// Moves the dialog it is called in to the middle of the part of the
-// window the bars keep to, off a fold that splits the window. Call it in
-// the dialog's content. With no such fold the dialog stays in the middle.
+// A dialog in the middle of the part of the window the bars keep to, off
+// a fold that splits the window, with a margin on each side. While the
+// keyboard shows, the dialog sits above it, as any dialog does. With no
+// such fold it is a plain dialog.
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun DialogClearOfFold() {
-    val dialog = (LocalView.current.parent as? DialogWindowProvider)?.window ?: return
-    val decor = LocalActivity.current?.window?.decorView ?: return
-    val window = IntSize(decor.width, decor.height)
+fun FoldDialog(onDismissRequest: () -> Unit, content: @Composable () -> Unit) {
+    val window = LocalWindowInfo.current.containerSize
     val room = foldRoom(window, LocalFold.current).bottom
-    // A dialog sits in the middle of the window, moved by x and y.
-    val x = room.center.x - window.width / 2
-    val y = room.center.y - window.height / 2
-    SideEffect {
-        val place = dialog.attributes
-        if (place.x != x || place.y != y) {
-            place.x = x
-            place.y = y
-            dialog.attributes = place
+    val density = LocalDensity.current
+    // A dialog sits in the middle of the window less its system bars,
+    // moved by x and y.
+    val bars = WindowInsets.systemBars
+    val direction = LocalLayoutDirection.current
+    val left = bars.getLeft(density, direction)
+    val right = window.width - bars.getRight(density, direction)
+    val top = bars.getTop(density)
+    val bottom = window.height - bars.getBottom(density)
+    val x = room.center.x - (left + right) / 2
+    val y = room.center.y - (top + bottom) / 2
+    val width = with(density) { room.width.toDp() } - 32.dp
+    val split = room != IntRect(0, 0, window.width, window.height)
+    Dialog(onDismissRequest) {
+        if (!split) {
+            content()
+            return@Dialog
         }
+        val dialog = (LocalView.current.parent as? DialogWindowProvider)?.window
+        val typing = WindowInsets.isImeVisible
+        SideEffect {
+            val place = dialog?.attributes ?: return@SideEffect
+            val down = if (typing) 0 else y
+            if (place.x != x || place.y != down) {
+                place.x = x
+                place.y = down
+                dialog.attributes = place
+            }
+        }
+        Box(Modifier.widthIn(max = width)) { content() }
     }
 }

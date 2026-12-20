@@ -40,7 +40,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 
 // The controls the town screens share, after the iOS ones.
 
@@ -155,8 +154,7 @@ fun TownDialog(
     content: @Composable () -> Unit = {},
     buttons: @Composable RowScope.() -> Unit,
 ) {
-    Dialog(onDismissRequest = dismiss) {
-        DialogClearOfFold()
+    FoldDialog(dismiss) {
         Column(
             Modifier.widthIn(max = 420.dp).background(paper, RoundedCornerShape(20.dp)).verticalScroll(rememberScrollState())
                 .padding(20.dp),

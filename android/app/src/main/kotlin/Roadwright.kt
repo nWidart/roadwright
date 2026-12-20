@@ -62,7 +62,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import com.playroadwright.game.Cue
 import com.playroadwright.game.Hint
 import com.playroadwright.game.Session
@@ -384,8 +383,7 @@ internal fun Spinner(description: String) {
 // Something went wrong, in the game's own words.
 @Composable
 private fun Alert(message: String, dismiss: () -> Unit) {
-    Dialog(onDismissRequest = dismiss) {
-        DialogClearOfFold()
+    FoldDialog(dismiss) {
         Column(
             Modifier.background(paper, RoundedCornerShape(20.dp)).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
