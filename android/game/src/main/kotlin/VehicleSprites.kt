@@ -47,7 +47,7 @@ object VehicleSprites {
     fun quad(zoom: Double, size: Int): Bounds {
         val body = VehiclePose.body(zoom)
         val reach = margin(SIZES[size]) * body.width / SIZES[size]
-        return Bounds(body.minX - reach, body.minY - reach, body.maxX + reach, body.maxY + reach)
+        return body.inset(-reach, -reach)
     }
 }
 
@@ -58,6 +58,9 @@ class VehicleAtlas {
     val buses = IntArray(VehicleSprites.SIZES.size)
     val width: Int
     val height: Int
+    // The corners of every sprite, as `texture` gives them: for each size
+    // the car, then the bus.
+    private val corners = FloatArray(VehicleSprites.SIZES.size * 16)
 
     init {
         var width = 0
@@ -67,6 +70,13 @@ class VehicleAtlas {
             buses[index] = cell
             tops[index] = height
             width = maxOf(width, 2 * cell)
+            for (bus in 0..1) {
+                val left = bus * cell.toFloat()
+                val top = tops[index].toFloat()
+                val right = left + VehicleSprites.width(size).toFloat()
+                val bottom = top + VehicleSprites.height(size).toFloat()
+                floatArrayOf(left, top, right, top, right, bottom, left, bottom).copyInto(corners, (index * 2 + bus) * 8)
+            }
             height += ceil(VehicleSprites.height(size)).toInt()
         }
         this.width = width
@@ -76,25 +86,15 @@ class VehicleAtlas {
     // The corners of a sprite in the atlas, in the order of
     // VehiclePose.corners, as x and y from `at` in `out`.
     fun texture(out: FloatArray, at: Int, size: Int, bus: Boolean) {
-        val left = if (bus) buses[size].toFloat() else 0f
-        val top = tops[size].toFloat()
-        val right = left + VehicleSprites.width(VehicleSprites.SIZES[size]).toFloat()
-        val bottom = top + VehicleSprites.height(VehicleSprites.SIZES[size]).toFloat()
-        out[at] = left
-        out[at + 1] = top
-        out[at + 2] = right
-        out[at + 3] = top
-        out[at + 4] = right
-        out[at + 5] = bottom
-        out[at + 6] = left
-        out[at + 7] = bottom
+        val from = (size * 2 + if (bus) 1 else 0) * 8
+        corners.copyInto(out, at, from, from + 8)
     }
 }
 
 // The quads of one step's vehicles: their corners on the map and in the
 // atlas, `call` vehicles at most at a time. The arrays grow with the
-// traffic, up to one call's worth, and are kept, so a frame makes no
-// garbage.
+// traffic, up to one call's worth, and are kept, so a frame makes only a
+// few small objects, and none for each vehicle.
 class VehicleQuads(private val atlas: VehicleAtlas, private val call: Int = CALL) {
     // Draws the first `count` quads of the arrays.
     fun interface Draw {
@@ -118,9 +118,7 @@ class VehicleQuads(private val atlas: VehicleAtlas, private val call: Int = CALL
         val maxX = quad.maxX.toFloat()
         val maxY = quad.maxY.toFloat()
         var count = 0
-        for (i in 0..positions.size - VehiclePose.STRIDE step VehiclePose.STRIDE) {
-            pose.place(positions, motion, i, blend)
-            if (pose.x < left || pose.x > right || pose.y < top || pose.y > bottom) continue
+        pose.each(positions, motion, blend, left, top, right, bottom) {
             if (count == call) {
                 draw.quads(corners, texture, count)
                 count = 0

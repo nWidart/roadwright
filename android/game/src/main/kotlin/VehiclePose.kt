@@ -43,6 +43,19 @@ class VehiclePose {
         return this
     }
 
+    // Place this pose on each vehicle in turn whose point lies inside
+    // `left`, `top`, `right` and `bottom`, and run `action` for it.
+    inline fun each(
+        positions: FloatArray, motion: FloatArray, blend: Float,
+        left: Float, top: Float, right: Float, bottom: Float, action: () -> Unit,
+    ) {
+        for (i in 0..positions.size - STRIDE step STRIDE) {
+            place(positions, motion, i, blend)
+            if (x < left || x > right || y < top || y > bottom) continue
+            action()
+        }
+    }
+
     // Use the two simulation poses so the lights stay steady between ticks
     // and on pause. They only show close up.
     fun brakes(zoom: Double) = showsBrakes(zoom) && stopped
