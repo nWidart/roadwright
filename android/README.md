@@ -556,8 +556,8 @@ test the tool, and `BuildingPictures` takes its pictures.
 
 Tap **Menu** at the start of the play bar. **Fit town** brings the whole
 town back on screen. **Saved games** opens **Towns**, the towns on this
-phone. **Settings** opens the settings sheet, which is empty until the
-sound and cloud settings land. **All-tools copy** and **Start sandbox**
+phone. **Settings** shows once the sound or cloud settings land; until
+then the sheet would be empty. **All-tools copy** and **Start sandbox**
 sit below, under **Practice**. System Back closes the menu.
 
 In **Towns**, the current town shows first: Resume, the save button,
@@ -580,8 +580,10 @@ tool, tile and building, and opens it. Free roads and buses are on
 unless you turn them off. **Start sandbox** saves the town, then opens
 its map as it started with every tool and Free build. The balance says
 **Sandbox**. Nothing in a sandbox is saved, copied or exported. **Exit
-sandbox** in the menu returns to the town. Quitting the app discards
-the sandbox too.
+sandbox** in the menu returns to the town, and Undo still reaches its
+edits. Quitting the app discards the sandbox too. A town file sent from
+another app during a sandbox is not opened: the app asks you to exit
+the sandbox first.
 
 Towns go with Android's backups and move to a new phone in a transfer.
 Android skips the cloud backup of an app above 25 MB. The rules are in
