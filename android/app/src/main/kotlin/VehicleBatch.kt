@@ -110,7 +110,7 @@ class VehicleBatch(private val body: (Canvas, Float, Float, Float, Float, Boolea
         val canvas = Canvas(bitmap)
         for ((index, sprite) in VehicleSprites.SIZES.withIndex()) {
             val margin = VehicleSprites.margin(sprite).toFloat()
-            // A body at town scale is 5 m by 3 m.
+            // At scale 1, VehiclePose.body is 5 m by 3 m.
             val scale = sprite.toFloat() / 5f
             for ((left, bus) in listOf(0f to false, buses[index] to true)) {
                 canvas.withTranslation(left + margin, tops[index] + margin) {
