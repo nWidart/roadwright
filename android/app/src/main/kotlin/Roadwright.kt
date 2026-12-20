@@ -116,7 +116,7 @@ private fun PlayScreen(model: PlayModel) {
         Box(Modifier.fillMaxSize().safeDrawingPadding().underAreaPlanner(session)) {
             // In a short window the open menu takes the room of the level,
             // the balance and the card, which do nothing while it is open.
-            val menuFills = model.menu && windowHeight() < 480.dp
+            val menuFills = menuFills(model)
             if (ready && !session.loading && !menuFills) Column(
                 Modifier.align(Alignment.TopCenter), horizontalAlignment = Alignment.CenterHorizontally,
             ) {
