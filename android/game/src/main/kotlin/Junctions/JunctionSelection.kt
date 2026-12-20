@@ -64,7 +64,7 @@ val JunctionLane.label: String get() = if (count > 1u) "$direction · ${index + 
 // Turns first, U-turns last. Keep indices into the original exits. Only
 // change the display order.
 val JunctionLane.exitOrder: List<Int>
-    get() = turns.indices.filter { turns[it] != 0u } + turns.indices.filter { turns[it] == 0u }
+    get() = turns.indices.sortedBy { turns[it] == 0u }
 
 fun SignalPhase.serves(lane: UInt): Boolean = movements.any { it.entry == lane }
 

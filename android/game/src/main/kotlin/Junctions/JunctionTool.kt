@@ -33,7 +33,7 @@ class JunctionTool(private val session: Session) : Tool {
             val points = session.map?.snapshot?.junctions ?: return@enqueue
             val node = nearestJunction(stroke, points)
             if (!ended) {
-                if (hover != node) hover = node
+                hover = node
             } else if (node != null) {
                 val view = session.ask { it.junction(node) }
                 if (session.tool === this && request == session.generation) {
@@ -82,21 +82,22 @@ class JunctionTool(private val session: Session) : Tool {
         busy = true
         session.enqueue {
             try {
-                // The session reports a refused edit as a changed town.
-                // Here it is the player's to fix, so say why instead.
-                val done = try {
-                    session.commit(by = this) { it.changeJunction(current.node, current.revision, edit) }
-                    true
+                // Read the junction back in the same trip as the edit.
+                var updated: JunctionView? = null
+                try {
+                    session.commit(by = this) { game ->
+                        game.changeJunction(current.node, current.revision, edit)
+                            .also { if (it) updated = game.junction(current.node) }
+                    }
                 } catch (_: EditError) {
-                    false
-                }
-                if (!done) {
+                    // The session reports a refused edit as a changed town.
+                    // Here it is the player's to fix, so say why instead.
                     session.cue(Cue.REFUSED)
                     refused(edit, current)
                     return@enqueue
                 }
                 session.cue(Cue.SIGN)
-                refresh(current.node)
+                show(current.node, updated)
             } finally {
                 busy = false
             }
@@ -116,8 +117,9 @@ class JunctionTool(private val session: Session) : Tool {
         session.enqueue { refresh(node) }
     }
 
-    private suspend fun refresh(node: UInt) {
-        val updated = session.ask { it.junction(node) }
+    private suspend fun refresh(node: UInt) = show(node, session.ask { it.junction(node) })
+
+    private fun show(node: UInt, updated: JunctionView?) {
         if (panel?.node == node) {
             panel = updated
             message = null

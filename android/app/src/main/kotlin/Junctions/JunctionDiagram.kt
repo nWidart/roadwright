@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -17,6 +18,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotateRad
 import androidx.compose.ui.graphics.drawscope.scale
@@ -62,13 +64,17 @@ internal fun JunctionDiagram(
         val center = Offset(maxWidth.value / 2, maxHeight.value / 2)
         val width = minOf(17f, 74f / (junction.lanes.maxOfOrNull { it.count.toInt() } ?: 1) / 2)
         val radius = minOf(center.x, center.y) - 25
-        val arms = if (showsSigns) junction.approaches else junction.entries
+        val entries = remember(junction) { junction.entries }
+        val arms = if (showsSigns) remember(junction) { junction.approaches } else entries
+        // Roads with lanes both ways, whose lanes sit each side of the middle.
+        val paired = remember(junction) {
+            junction.lanes.groupBy { it.road }.filterValues { lanes -> lanes.any { it.incoming } && lanes.any { !it.incoming } }.keys
+        }
         // In points from the top left.
         fun position(lane: JunctionLane, distance: Float): Offset {
             val outward = lane.bearing.toFloat()
-            val paired = junction.lanes.any { it.road == lane.road && it.incoming != lane.incoming }
             var across = lane.count.toFloat() - lane.index.toFloat() - 0.5f
-            if (!paired) across -= lane.count.toFloat() / 2
+            if (lane.road !in paired) across -= lane.count.toFloat() / 2
             val offset = across * width * (if (lane.incoming) -1 else 1)
             return Offset(
                 center.x + sin(outward) * distance + cos(outward) * offset,
@@ -80,7 +86,7 @@ internal fun JunctionDiagram(
             scale(density, Offset.Zero) {
                 for (outline in listOf(true, false)) {
                     for (lane in junction.lanes) {
-                        val chosen = showsSigns && selected?.road == lane.road && lane.incoming
+                        val chosen = showsSigns && lane.incoming && active(lane)
                         drawLine(
                             if (outline) ink else if (chosen) sun else paper,
                             position(lane, 0f), position(lane, radius * 4),
@@ -92,7 +98,7 @@ internal fun JunctionDiagram(
                     val end = position(lane, radius)
                     rotateRad(lane.bearing.toFloat(), end) { drawGlyph(Glyph.UP, ink, end - Offset(6f, 6f), 12f) }
                 }
-                if (!showsSigns) links(junction, selected, phase, radius) { lane, distance -> position(lane, distance) }
+                if (!showsSigns) links(entries, junction.exits, selected, phase, radius, ::position)
                 for (lane in arms) {
                     val at = position(lane, radius)
                     val size = if (showsSigns) 30f else width + 1
@@ -145,33 +151,35 @@ internal fun JunctionDiagram(
 // the phase, green where it lets traffic through and faint red where it
 // does not. A dashed green turn gives way.
 private fun DrawScope.links(
-    junction: JunctionView,
+    entries: List<JunctionLane>,
+    exits: List<JunctionLane>,
     selected: JunctionLane?,
     phase: SignalPhase?,
     radius: Float,
     position: (JunctionLane, Float) -> Offset,
 ) {
-    for (entry in junction.entries) {
+    val movements = phase?.movements?.associateBy { it.entry to it.exit }
+    val link = Path()
+    for (entry in entries) {
         if (phase == null && entry.id != selected?.id) continue
-        for (exit in junction.exits) {
+        for (exit in exits) {
             if (exit.id !in entry.exits) continue
-            val movement = phase?.movements?.firstOrNull { it.entry == entry.id && it.exit == exit.id }
+            val movement = movements?.get(entry.id to exit.id)
             val active = phase == null || movement != null
             val colour = if (phase == null) BLUE else if (active) junctionGreen else junctionRed.copy(alpha = 0.26f)
             val start = position(entry, radius - 7)
             val one = position(entry, 5f)
             val two = position(exit, 5f)
             val end = position(exit, radius - 12)
-            val link = Path().apply {
-                moveTo(start.x, start.y)
-                cubicTo(one.x, one.y, two.x, two.y, end.x, end.y)
+            link.reset()
+            link.moveTo(start.x, start.y)
+            link.cubicTo(one.x, one.y, two.x, two.y, end.x, end.y)
+            val style = when {
+                !active -> THIN_LINK
+                movement?.protected == false -> GIVE_WAY_LINK
+                else -> LINK
             }
-            val dashed = movement?.protected == false
-            drawPath(
-                link, colour,
-                style = Stroke(
-                    if (active) 4f else 2f, cap = StrokeCap.Round,
-                    pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(5f, 6f)) else null))
+            drawPath(link, colour, style = style)
         }
     }
 }
@@ -183,23 +191,25 @@ internal fun DrawScope.drawSign(kind: UInt, side: Float) {
         return
     }
     val yield = kind == 1u
-    val count = if (yield) 3 else 8
-    val turn = if (yield) PI / 2 else PI / 8
+    val shape = if (yield) TRIANGLE else OCTAGON
     val r = side / 2
-    fun shape(scale: Float) = Path().apply {
-        for (i in 0 until count) {
-            val a = turn + i * 2 * PI / count
-            val x = (r * scale * cos(a)).toFloat()
-            val y = (r * scale * sin(a)).toFloat()
-            if (i == 0) moveTo(x, y) else lineTo(x, y)
-        }
-        close()
-    }
     translate(r, if (yield) r * 0.8f else r) {
-        drawPath(shape(1f), SIGN_RED)
-        if (yield) drawPath(shape(0.67f), Color.White)
-        else drawPath(shape(0.67f), Color.White, style = Stroke(1.4f))
+        scale(r, Offset.Zero) {
+            drawPath(shape, SIGN_RED)
+            scale(0.67f, Offset.Zero) {
+                drawPath(shape, Color.White, style = if (yield) Fill else Stroke(1.4f / (r * 0.67f)))
+            }
+        }
     }
+}
+
+// A polygon of radius 1 around the origin, for the signs.
+private fun polygon(sides: Int, turn: Double) = Path().apply {
+    for (i in 0 until sides) {
+        val a = turn + i * 2 * PI / sides
+        if (i == 0) moveTo(cos(a).toFloat(), sin(a).toFloat()) else lineTo(cos(a).toFloat(), sin(a).toFloat())
+    }
+    close()
 }
 
 // A sign as a picture of its own, for the buttons that choose one.
@@ -214,3 +224,8 @@ internal val junctionGreen = Color(0xFF34C759)
 internal val junctionRed = Color(0xFFFF3B30)
 private val BLUE = Color(0xFF007AFF)
 private val SIGN_RED = Color(0xFFE32E29)
+private val TRIANGLE = polygon(3, PI / 2)
+private val OCTAGON = polygon(8, PI / 8)
+private val LINK = Stroke(4f, cap = StrokeCap.Round)
+private val THIN_LINK = Stroke(2f, cap = StrokeCap.Round)
+private val GIVE_WAY_LINK = Stroke(4f, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 6f)))

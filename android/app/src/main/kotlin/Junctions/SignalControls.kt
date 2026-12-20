@@ -48,7 +48,7 @@ internal fun SignalControls(junction: JunctionView, edit: (JunctionEdit) -> Unit
         selected = 0
         edit(JunctionEdit.Lights(on))
     }
-    val centred = junctionText.copy(textAlign = TextAlign.Center)
+    val centred = heading.copy(textAlign = TextAlign.Center)
     if (!junction.canLight) {
         BasicText(if (junction.motorway) "Use the street end of the ramp." else "Lights need at least three roads.", style = centred)
         return
@@ -61,7 +61,7 @@ internal fun SignalControls(junction: JunctionView, edit: (JunctionEdit) -> Unit
         return
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        BasicText("Cycle · ${junction.cycle} s", Modifier.weight(1f), style = junctionText)
+        BasicText("Cycle · ${junction.cycle} s", Modifier.weight(1f), style = heading)
         Row(
             Modifier.defaultMinSize(minHeight = 44.dp).clickable(role = Role.Button) {
                 selected = junction.phases.size
@@ -71,7 +71,7 @@ internal fun SignalControls(junction: JunctionView, edit: (JunctionEdit) -> Unit
             verticalAlignment = Alignment.CenterVertically,
         ) {
             GlyphImage(JunctionGlyphs.PLUS, size = 18.dp)
-            BasicText("Add phase", style = junctionText)
+            BasicText("Add phase", style = heading)
         }
     }
     if (junction.phases.isNotEmpty()) {
@@ -81,28 +81,27 @@ internal fun SignalControls(junction: JunctionView, edit: (JunctionEdit) -> Unit
         JunctionGrid(66.dp, junction.phases.indices.toList()) { i ->
             Column(
                 Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
-                    .background(if (index == i) sun else ink.copy(alpha = 0.06f), RoundedCornerShape(12.dp))
-                    .clickable(role = Role.Tab) { selected = i }.semantics { this.selected = index == i },
+                    .junctionChoice(index == i, RoundedCornerShape(12.dp), Role.Tab) { selected = i },
                 verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                BasicText("Phase ${i + 1}", style = junctionCaption.copy(fontWeight = FontWeight.Bold))
-                BasicText("${junction.phases[i].seconds} s", style = junctionCaption)
+                BasicText("Phase ${i + 1}", style = caption.copy(fontWeight = FontWeight.Bold))
+                BasicText("${junction.phases[i].seconds} s", style = caption)
             }
         }
         JunctionDiagram(junction, null, phase, showsSigns = false, Modifier.fillMaxWidth().height(174.dp)) {
             edit(JunctionEdit.Toggle(number, it.id))
         }
         BasicText(phase.name, Modifier.fillMaxWidth(), style = centred)
-        BasicText(phase.turnSummary, style = junctionFootnote)
+        BasicText(phase.turnSummary, style = reportFootnote)
         if (0u in phase.turns) {
-            BasicText("U-turns give way. Each lane can use only its connected exits.", style = junctionCaption)
+            BasicText("U-turns give way. Each lane can use only its connected exits.", style = caption)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Step(JunctionGlyphs.MINUS, "Shorter phase", phase.seconds > 4u) {
                 edit(JunctionEdit.Green(number, maxOf(4u, phase.seconds - 2u)))
             }
-            BasicText("${phase.seconds} s", style = junctionText)
+            BasicText("${phase.seconds} s", style = heading)
             Step(JunctionGlyphs.PLUS, "Longer phase", phase.seconds < 60u) {
                 edit(JunctionEdit.Green(number, phase.seconds + 2u))
             }
@@ -110,13 +109,13 @@ internal fun SignalControls(junction: JunctionView, edit: (JunctionEdit) -> Unit
         if (phase.clash) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 GlyphImage(JunctionGlyphs.WARNING, size = 18.dp, colour = junctionRed)
-                BasicText("Crossing traffic shares this green.", style = junctionText.copy(color = junctionRed))
+                BasicText("Crossing traffic shares this green.", style = heading.copy(color = junctionRed))
             }
         }
         BasicText(
             "Tap a lane to change its light. Directions show where traffic comes from. Lane 1 is by the right kerb.",
-            style = junctionCaption)
-        if (phase.movements.any { !it.protected }) BasicText("Dashed green turns give way.", style = junctionCaption)
+            style = caption)
+        if (phase.movements.any { !it.protected }) BasicText("Dashed green turns give way.", style = caption)
         JunctionGrid(104.dp, junction.entries) { lane ->
             val on = phase.serves(lane.id)
             Row(
@@ -127,14 +126,14 @@ internal fun SignalControls(junction: JunctionView, edit: (JunctionEdit) -> Unit
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(11.dp).background(if (on) junctionGreen else junctionRed, CircleShape))
-                BasicText(lane.label, style = junctionCaption.copy(fontWeight = FontWeight.Bold))
+                BasicText(lane.label, style = caption.copy(fontWeight = FontWeight.Bold))
             }
         }
         if (phase.movements.isNotEmpty()) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                BasicText("${phase.waiting} waiting · Peak ${phase.peak?.toString() ?: "—"}", style = junctionCaption)
-                BasicText(phase.usedPercent?.let { "$it% of green used" } ?: "No green measured yet", style = junctionCaption)
-                BasicText("Recent traffic · Up to 120 seconds", style = junctionCaption.copy(color = ink.copy(alpha = 0.65f)))
+                BasicText("${phase.waiting} waiting · Peak ${phase.peak?.toString() ?: "—"}", style = caption)
+                BasicText(phase.usedPercent?.let { "$it% of green used" } ?: "No green measured yet", style = caption)
+                BasicText("Recent traffic · Up to 120 seconds", style = caption.copy(color = ink.copy(alpha = 0.65f)))
             }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

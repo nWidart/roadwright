@@ -46,7 +46,7 @@ class JunctionPartner(private val tool: JunctionTool) : ToolPartner {
             ring.color = MapArtwork.OUTLINE
             ring.strokeWidth = 5 / zoom
             canvas.drawCircle(point.x, point.y, radius, ring)
-            ring.color = if (active) Color.WHITE else YELLOW
+            ring.color = if (active) Color.WHITE else JunctionMap.YELLOW
             ring.strokeWidth = 2.5f / zoom
             canvas.drawCircle(point.x, point.y, radius, ring)
         }
@@ -77,10 +77,5 @@ class JunctionPartner(private val tool: JunctionTool) : ToolPartner {
                 }
             }
         }
-    }
-
-    private companion object {
-        // The system yellow that iOS rings junctions with.
-        val YELLOW = paint(0xffcc00)
     }
 }

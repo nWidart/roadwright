@@ -35,16 +35,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.playroadwright.game.JunctionTool
 import com.playroadwright.game.Session
 import com.playroadwright.game.approaches
@@ -105,7 +104,7 @@ internal fun JunctionPanel(session: Session, tool: JunctionTool, sheets: Sheets)
                 }
                 BasicText(
                     junction.trafficSummary, Modifier.fillMaxWidth(),
-                    style = junctionFootnote.copy(textAlign = TextAlign.Center))
+                    style = reportFootnote.copy(textAlign = TextAlign.Center))
                 Divider()
                 JunctionButton("Reset junction", enabled = !junction.standard) { confirmReset = true }
             }
@@ -139,11 +138,10 @@ private fun JunctionTabs(tab: Int, choose: (Int) -> Unit) {
             val selected = index == tab
             Box(
                 Modifier.weight(1f).defaultMinSize(minHeight = 44.dp)
-                    .background(if (selected) sun else Color.Transparent, RoundedCornerShape(12.dp))
-                    .clickable(role = Role.Tab) { choose(index) }.semantics { this.selected = selected },
+                    .junctionChoice(selected, RoundedCornerShape(12.dp), Role.Tab, Color.Transparent) { choose(index) },
                 contentAlignment = Alignment.Center,
             ) {
-                BasicText(title, style = junctionText)
+                BasicText(title, style = heading)
             }
         }
     }
@@ -163,23 +161,22 @@ private fun Approaches(
     val options = if (signs) junction.approaches else junction.entries
     val chosen = options.firstOrNull { it.id.toLong() == picked } ?: options.firstOrNull()
     if (chosen == null) {
-        BasicText("No traffic enters here.", Modifier.padding(16.dp), style = junctionText)
+        BasicText("No traffic enters here.", Modifier.padding(16.dp), style = heading)
         return
     }
     JunctionDiagram(junction, chosen, null, signs, Modifier.fillMaxWidth().height(182.dp), choose)
     BasicText(
         if (signs) "Traffic from the ${chosen.direction.lowercase()}"
         else "Choose a lane by where traffic comes from. Lane 1 is beside the right kerb.",
-        Modifier.fillMaxWidth(), style = junctionText.copy(textAlign = TextAlign.Center))
+        Modifier.fillMaxWidth(), style = heading.copy(textAlign = TextAlign.Center))
     JunctionGrid(88.dp, options, spacing = 5.dp) { lane ->
         val selected = lane.id == chosen.id
         Box(
             Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
-                .background(if (selected) sun else ink.copy(alpha = 0.06f), CircleShape)
-                .clickable(role = Role.Button) { choose(lane) }.semantics { this.selected = selected },
+                .junctionChoice(selected, CircleShape, Role.Button) { choose(lane) },
             contentAlignment = Alignment.Center,
         ) {
-            BasicText(if (signs) lane.direction else lane.label, style = junctionCaption.copy(fontWeight = FontWeight.Bold))
+            BasicText(if (signs) lane.direction else lane.label, style = caption.copy(fontWeight = FontWeight.Bold))
         }
     }
     if (signs) Signs(junction, chosen, tool, lights) else Links(junction, chosen, tool)
@@ -188,7 +185,7 @@ private fun Approaches(
 @Composable
 private fun Signs(junction: JunctionView, lane: JunctionLane, tool: JunctionTool, lights: () -> Unit) {
     if (junction.motorway) {
-        BasicText("Joining traffic gives way to the motorway.", style = junctionText)
+        BasicText("Joining traffic gives way to the motorway.", style = heading)
         return
     }
     if (junction.lit) {
@@ -200,7 +197,7 @@ private fun Signs(junction: JunctionView, lane: JunctionLane, tool: JunctionTool
             verticalAlignment = Alignment.CenterVertically,
         ) {
             GlyphImage(JunctionGlyphs.OPEN, size = 20.dp)
-            BasicText("Turn off lights to edit signs", style = junctionText)
+            BasicText("Turn off lights to edit signs", style = heading)
         }
     } else {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -215,7 +212,7 @@ private fun Signs(junction: JunctionView, lane: JunctionLane, tool: JunctionTool
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     SignIcon(kind, Modifier.size(29.dp))
-                    BasicText(name, style = junctionText)
+                    BasicText(name, style = heading)
                 }
             }
         }
@@ -236,9 +233,9 @@ private fun Signs(junction: JunctionView, lane: JunctionLane, tool: JunctionTool
 private fun Links(junction: JunctionView, lane: JunctionLane, tool: JunctionTool) {
     val exits = junction.exits
     tool.message?.let {
-        BasicText(it, Modifier.fillMaxWidth(), style = junctionCaption.copy(color = junctionRed, fontWeight = FontWeight.Bold))
+        BasicText(it, Modifier.fillMaxWidth(), style = caption.copy(color = junctionRed, fontWeight = FontWeight.Bold))
     }
-    BasicText("Allowed exits from ${lane.label}", Modifier.fillMaxWidth(), style = junctionText)
+    BasicText("Allowed exits from ${lane.label}", Modifier.fillMaxWidth(), style = heading)
     for (i in lane.exitOrder) {
         val exit = exits[i]
         val active = exit.id in lane.exits
@@ -253,8 +250,8 @@ private fun Links(junction: JunctionView, lane: JunctionLane, tool: JunctionTool
             verticalAlignment = Alignment.CenterVertically,
         ) {
             GlyphImage(TURN_GLYPHS[turn.toInt()], Modifier.width(26.dp), size = 20.dp)
-            BasicText(junctionTurn(turn), Modifier.weight(1f), style = junctionText)
-            BasicText("To ${exit.label}", style = junctionText)
+            BasicText(junctionTurn(turn), Modifier.weight(1f), style = heading)
+            BasicText("To ${exit.label}", style = heading)
             GlyphImage(if (active) JunctionGlyphs.ALLOWED else JunctionGlyphs.OFF, size = 22.dp)
         }
     }
@@ -262,10 +259,15 @@ private fun Links(junction: JunctionView, lane: JunctionLane, tool: JunctionTool
 
 private val TURN_GLYPHS = listOf(JunctionGlyphs.U_TURN, JunctionGlyphs.LEFT, Glyph.UP, JunctionGlyphs.RIGHT)
 
-// The words of the panel, in the bold of the iOS panel.
-internal val junctionText = heading
-internal val junctionCaption = caption
-internal val junctionFootnote = caption.copy(fontSize = 13.sp)
+// A choice among others, such as a tab or a road, in sun while chosen.
+internal fun Modifier.junctionChoice(
+    selected: Boolean,
+    shape: Shape,
+    role: Role,
+    unselected: Color = ink.copy(alpha = 0.06f),
+    choose: () -> Unit,
+) = background(if (selected) sun else unselected, shape)
+    .clickable(role = role, onClick = choose).semantics { this.selected = selected }
 
 // A switch with its words, and a line under them, as the iOS Toggle.
 @Composable
@@ -282,8 +284,8 @@ internal fun JunctionSwitch(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            BasicText(title, style = junctionText)
-            detail?.let { BasicText(it, style = junctionCaption.copy(color = ink.copy(alpha = 0.75f))) }
+            BasicText(title, style = heading)
+            detail?.let { BasicText(it, style = caption.copy(color = ink.copy(alpha = 0.75f))) }
         }
         Box(
             Modifier.size(51.dp, 31.dp).background(if (on) ink else ink.copy(alpha = 0.16f), CircleShape).padding(2.dp),
@@ -296,18 +298,12 @@ internal fun JunctionSwitch(
 
 // Bold words that do something, dimmed while they cannot.
 @Composable
-internal fun JunctionButton(
-    title: String,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    style: TextStyle = junctionText,
-    action: () -> Unit,
-) {
+internal fun JunctionButton(title: String, enabled: Boolean = true, action: () -> Unit) {
     BasicText(
         title,
-        modifier.defaultMinSize(minHeight = 44.dp).clickable(enabled, role = Role.Button, onClick = action)
+        Modifier.defaultMinSize(minHeight = 44.dp).clickable(enabled, role = Role.Button, onClick = action)
             .alpha(if (enabled) 1f else 0.45f).padding(horizontal = 8.dp, vertical = 12.dp),
-        style = style)
+        style = heading)
 }
 
 // Items in as many equal columns of at least `minimum` as fit, as the
