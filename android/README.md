@@ -268,7 +268,10 @@ ticks on, the evening town of the other benchmark. Then:
   prints the ticks and vehicles it covered and the garbage collected. A
   trial at Normal or Fastest fails if the town did not play. When the
   runner falls behind, Android drops some frame times. A line then says
-  how many are missing.
+  how many are missing. Under the frame times, a "Parts" line shows where
+  the time went: the main thread (input, animation, layout and drawing),
+  then sync, commands and swap on the render thread, and the graphics
+  card's own time from Android 12. The JSON holds each part of each frame.
 - **Zoom settle.** A short pinch to each zoom from 0.03× to 4× over the
   busy road, paused and at Normal. The time is from the last camera move
   until the first frame where the map is as sharp as the screen needs is

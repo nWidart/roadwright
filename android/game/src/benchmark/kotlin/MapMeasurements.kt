@@ -13,8 +13,23 @@ import kotlin.math.pow
 
 // One frame as Android timed it. `deadlineMs` is how long the frame had,
 // which Android tells from version 12. Before that, a 60 Hz frame.
-class FrameTime(val totalMs: Double, val deadlineMs: Double?) {
+// `parts` says where the time went.
+class FrameTime(val totalMs: Double, val deadlineMs: Double?, val parts: FrameParts? = null) {
     val dropped: Boolean get() = totalMs > (deadlineMs ?: (1000.0 / 60))
+}
+
+// Where one frame's time went, as Android splits it. `mainMs` is the main
+// thread: input, animation, layout and drawing into a list. Then the
+// render thread syncs that list, issues the commands to the graphics card
+// and swaps the buffers. `gpuMs` is the graphics card's own time, which
+// Android tells from version 12.
+class FrameParts(val mainMs: Double, val syncMs: Double, val commandMs: Double, val swapMs: Double, val gpuMs: Double?) {
+    companion object {
+        // The names of the parts, as the report and the JSON give them.
+        val NAMES = listOf("main", "sync", "commands", "swap", "GPU")
+    }
+
+    val values: List<Double?> get() = listOf(mainMs, syncMs, commandMs, swapMs, gpuMs)
 }
 
 // The frames of one trial: their percentiles and how many missed their deadline.
@@ -26,6 +41,21 @@ fun List<FrameTime>.report(label: String, print: (String) -> Unit) {
     val samples = Samples().apply { values += map { it.totalMs } }
     val times = listOf(50, 95, 99, 100).joinToString("/") { "%.2f".format(Locale.ROOT, samples.percentile(it)) }
     print("  $label ms, p50/p95/p99/max $times, dropped ${count { it.dropped }}/$size")
+    partsLine(this)?.let { print("  $it") }
+}
+
+// One line of p50/p95/max for each part of the frames that has values,
+// or null when Android gave no parts.
+fun partsLine(frames: List<FrameTime>): String? {
+    val parts = frames.mapNotNull { it.parts }
+    if (parts.isEmpty()) return null
+    val columns = FrameParts.NAMES.indices.mapNotNull { index ->
+        val samples = Samples().apply { values += parts.mapNotNull { it.values[index] } }
+        if (samples.values.isEmpty()) return@mapNotNull null
+        val times = listOf(50, 95, 100).joinToString("/") { "%.2f".format(Locale.ROOT, samples.percentile(it)) }
+        "${FrameParts.NAMES[index]} $times"
+    }
+    return "Parts ms, p50/p95/max: " + columns.joinToString(", ")
 }
 
 // Where the play camera looks in each trial, in the points and zoom of
@@ -118,6 +148,14 @@ fun alwaysGrew(values: List<Double>) = values.size >= 3 && values.zipWithNext().
 fun checkMapMeasurements() {
     check(FrameTime(17.0, null).dropped && !FrameTime(16.0, null).dropped)
     check(FrameTime(9.0, 8.33).dropped && !FrameTime(20.0, 33.3).dropped)
+    check(partsLine(listOf(FrameTime(1.0, null))) == null)
+    val parted = (1..20).map { FrameTime(10.0, null, FrameParts(it.toDouble(), 1.0, 2.0, 3.0, if (it == 1) 4.0 else null)) }
+    check(
+        partsLine(parted) ==
+            "Parts ms, p50/p95/max: main 10.00/19.00/20.00, sync 1.00/1.00/1.00, commands 2.00/2.00/2.00, " +
+            "swap 3.00/3.00/3.00, GPU 4.00/4.00/4.00",
+    )
+    check(partsLine(listOf(FrameTime(1.0, null, FrameParts(1.0, 1.0, 1.0, 1.0, null))))?.contains("GPU") == false)
 
     val full = MapCameras.full(10.0, 20.0, 1040.0, 2.0, 390.0, 844.0)
     check(full == Camera(10.0, 20.0, 0.075))

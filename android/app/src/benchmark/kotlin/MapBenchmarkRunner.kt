@@ -20,6 +20,7 @@ import android.view.ViewTreeObserver
 import android.view.Window
 import android.view.WindowManager
 import com.playroadwright.benchmark.BenchmarkError
+import com.playroadwright.benchmark.FrameParts
 import com.playroadwright.benchmark.FrameTime
 import com.playroadwright.benchmark.Garbage
 import com.playroadwright.benchmark.MapCameras
@@ -270,7 +271,15 @@ private class MapBenchmark(
                 .put("collections", collected.collections).put("collectionMs", collected.ms)
                 .put("lostFrameTimes", lost)
                 .put("totalMs", JSONArray(drawn.map { it.totalMs }))
-                .put("deadlineMs", JSONArray(drawn.map { it.deadlineMs ?: JSONObject.NULL })),
+                .put("deadlineMs", JSONArray(drawn.map { it.deadlineMs ?: JSONObject.NULL }))
+                .put(
+                    "parts",
+                    JSONObject().apply {
+                        for ((index, name) in FrameParts.NAMES.withIndex()) {
+                            put("${name}Ms", JSONArray(drawn.map { it.parts?.values?.get(index) ?: JSONObject.NULL }))
+                        }
+                    },
+                ),
         )
         // A moving camera or a playing town must draw.
         if (drawn.isEmpty() && (speed != null || view != "full" && view != "close")) {
@@ -491,8 +500,14 @@ private class FrameRecorder(private val window: Window) : Window.OnFrameMetricsA
         if (metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L) return
         val deadline = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) metrics.getMetric(FrameMetrics.DEADLINE) / 1e6 else null
         val total = metrics.getMetric(FrameMetrics.TOTAL_DURATION)
+        fun ms(vararg ids: Int) = ids.sumOf { metrics.getMetric(it) } / 1e6
+        val parts = FrameParts(
+            ms(FrameMetrics.INPUT_HANDLING_DURATION, FrameMetrics.ANIMATION_DURATION,
+                FrameMetrics.LAYOUT_MEASURE_DURATION, FrameMetrics.DRAW_DURATION),
+            ms(FrameMetrics.SYNC_DURATION), ms(FrameMetrics.COMMAND_ISSUE_DURATION), ms(FrameMetrics.SWAP_BUFFERS_DURATION),
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) ms(FrameMetrics.GPU_DURATION) else null)
         val frame = Frame(
-            metrics.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP), FrameTime(total / 1e6, deadline), total,
+            metrics.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP), FrameTime(total / 1e6, deadline, parts), total,
             dropCountSinceLastInvocation)
         synchronized(frames) { frames += frame }
     }
