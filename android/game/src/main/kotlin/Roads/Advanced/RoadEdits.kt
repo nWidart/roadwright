@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.util.WeakHashMap
 import uniffi.roadwright_native.RoadChoice
+import uniffi.roadwright_native.Status
 
 // A road tool that changes the map in one mode: the road edits, parallel
 // roads and the traffic brush. The street tool draws in the Draw mode.
@@ -17,11 +18,17 @@ interface RoadModeTool : Tool {
 
 // The spacing, block size and road the catalogue offers again, as the
 // iOS session keeps them.
-class RoadEditMemory {
+class RoadEditMemory : Session.Watcher {
     var parallelSpacing by mutableIntStateOf(60)
     var blockSize by mutableIntStateOf(64)
-    // The road a road tool opened with last.
+    // The road a road tool opened with last, in this town.
     var road by mutableStateOf<RoadChoice?>(null)
+
+    // A town shows its first status after a load. As on iOS, another
+    // town starts with no road chosen.
+    override fun shown(previous: Status?, status: Status) {
+        if (previous == null) road = null
+    }
 
     companion object {
         val spacings = listOf(40, 60, 80, 120)
@@ -31,7 +38,8 @@ class RoadEditMemory {
 
 private val editMemories = WeakHashMap<Session, RoadEditMemory>()
 
-val Session.roadEdits: RoadEditMemory get() = editMemories.getOrPut(this, ::RoadEditMemory)
+val Session.roadEdits: RoadEditMemory
+    get() = editMemories.getOrPut(this) { RoadEditMemory().also(::watch) }
 
 // The mode of the open road tool, or null when none is open.
 val Session.roadEditMode: RoadEditMode?
@@ -53,8 +61,8 @@ fun Session.editRoads(
 ) {
     val level = status?.level ?: return
     if (loading || choice.level > level) return
-    roadEdits.road = choice
     if (mode == RoadEditMode.DRAW) return street(choice, paired)
+    roadEdits.road = choice
     if (mode == RoadEditMode.GRID) roadEdits.blockSize = block
     if (mode == RoadEditMode.PARALLEL) roadEdits.parallelSpacing = spacing
     keepRoadOptions()

@@ -12,19 +12,45 @@ import uniffi.roadwright_native.StreetShape
 // brushes, lanes, bus lanes and the traffic brush.
 class AdvancedRoadCheck {
     // Reshape opens with the road drawn last, even after Done, as the iOS
-    // catalogue passes `session.road`.
+    // catalogue passes `session.road`. As on iOS, every way to draw sets
+    // that road, the guide's first step too, and a load forgets it.
     @Test
     fun checkReshapeRoad() = checking {
         val store = store("Reshape")
         val session = session(store)
         allTools(session, store)
+        val street = StreetTool.roads[0]
         val avenue = StreetTool.roads.first { it.name == "Avenue" }
+        suspend fun draw(open: () -> Unit) {
+            open()
+            session.settle()
+            session.stopDrawing()
+            session.settle()
+        }
         session.editRoads(RoadEditMode.DRAW, avenue)
         session.settle()
         assertEquals(avenue, session.reshapeRoad())
         session.stopDrawing()
         session.settle()
         assertEquals(avenue, session.reshapeRoad())
+        draw { session.street() }
+        assertEquals(street, session.reshapeRoad(), "The guide's street")
+        draw { session.editRoads(RoadEditMode.DRAW, avenue) }
+        allTools(session, store)
+        assertEquals(street, session.reshapeRoad(), "Another town")
+    }
+
+    // A town that has not reached the road drawn last reshapes with the
+    // Street.
+    @Test
+    fun checkReshapeRoadLevel() = checking {
+        val session = session(store("Reshape level"))
+        session.load(Source.New(StartMap.Classic(ClassicMap.HAMLET), "Hamlet"))
+        session.settle()
+        val avenue = StreetTool.roads.first { it.name == "Avenue" }
+        assertTrue(avenue.level > session.status!!.level)
+        session.roadEdits.road = avenue
+        assertEquals(StreetTool.roads[0], session.reshapeRoad())
     }
 
     @Test
