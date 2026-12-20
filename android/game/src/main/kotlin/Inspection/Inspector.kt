@@ -167,6 +167,15 @@ class Inspection(internal val session: Session) : Session.Watcher {
         if (session.camera != next) session.camera = next
     }
 
+    // The camera that brings what is inspected out from under the card at
+    // `sheet`, in points of the map view.
+    fun revealing(camera: Camera, center: Point, sheet: Bounds): Camera {
+        val detail = inspector.detail ?: return camera
+        val status = session.status ?: return camera
+        val point = detail.building?.point ?: detail.position(status, 1f) ?: inspector.pickedPoint ?: return camera
+        return camera.revealing(point, sheet, center)
+    }
+
     override suspend fun stepping(from: Status, to: Status) {
         val id = inspector.request ?: return
         if (!inspector.needsRefresh(from.tick, to.tick)) return

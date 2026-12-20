@@ -1,0 +1,171 @@
+package com.playroadwright
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.playroadwright.game.Bounds
+import com.playroadwright.game.Inspection
+import com.playroadwright.game.InspectionDetail
+import com.playroadwright.game.selectedLetter
+
+val cardText = TextStyle(color = ink, fontSize = 13.sp)
+
+// The card above the play bar: what was tapped on the map, or the thanks
+// of a resident. It stays on the map so the clock, Undo and the next tap
+// all keep working. `modifier` marks it as floating over the map.
+@Composable
+fun InspectionCards(inspection: Inspection, lots: LotArt, modifier: Modifier) {
+    val detail = inspection.inspector.detail
+    val heart = inspection.letters.reading
+    // A phone on its side keeps the card to the right, so a followed
+    // vehicle stays visible in the middle of the screen.
+    val short = windowHeight() < 480.dp
+    val width = if (short) minOf(370.dp, windowWidth() * 0.46f) else 370.dp
+    Box(Modifier.fillMaxWidth(), contentAlignment = if (short) Alignment.CenterEnd else Alignment.Center) {
+        if (detail != null) {
+            key(inspection.inspector.request) { InspectionSheet(inspection, detail, lots, short, modifier.width(width)) }
+        } else if (heart != null) {
+            ThanksCard(inspection, heart, modifier.width(width))
+        }
+    }
+}
+
+@Composable
+private fun InspectionSheet(
+    inspection: Inspection,
+    detail: InspectionDetail,
+    lots: LotArt,
+    short: Boolean,
+    modifier: Modifier,
+) {
+    val inspector = inspection.inspector
+    val expanded = inspector.expanded
+    val density = LocalDensity.current.density
+    Column(
+        modifier.padding(horizontal = 8.dp).onGloballyPositioned { coordinates ->
+            val box = coordinates.boundsInWindow()
+            val sheet = Bounds(
+                box.left / density.toDouble(), box.top / density.toDouble(),
+                box.right / density.toDouble(), box.bottom / density.toDouble())
+            if (inspection.inspector.sheet != sheet) inspection.inspector = inspection.inspector.copy(sheet = sheet)
+        }.shadow(5.dp, RoundedCornerShape(22.dp), ambientColor = ink, spotColor = ink)
+            .background(paper, RoundedCornerShape(22.dp)).padding(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            inspector.back?.let { back ->
+                CardButton(Glyph.BACK, "Back to ${back.name}", inspection::backToBuilding)
+            }
+            Row(
+                Modifier.weight(1f).defaultMinSize(minHeight = 44.dp)
+                    .clickable(role = Role.Button, onClickLabel = if (expanded) "Collapse details" else "Expand details") {
+                        inspection.inspector = inspection.inspector.copy(expanded = !expanded)
+                    }.padding(start = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GlyphImage(if (expanded) Glyph.LESS else Glyph.MORE, size = 12.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val road = detail.frame.road
+                    Line(road?.name ?: detail.title, heading)
+                    if (road != null) {
+                        Line(
+                            "${road.forward} forward · ${road.backward} reverse · ${road.speed} km/h",
+                            caption.copy(fontWeight = FontWeight.Bold))
+                    }
+                    detail.summary?.let { Line(it, caption) }
+                }
+            }
+            if (detail.canFollow) {
+                val following = inspector.following
+                BasicText(
+                    if (following) "Stop" else "Follow",
+                    Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp).background(sun, CircleShape)
+                        .clickable(role = Role.Button, onClick = inspection::toggleFollowing)
+                        .semantics { contentDescription = if (following) "Stop following" else "Follow" }
+                        .padding(horizontal = 12.dp, vertical = 14.dp),
+                    style = caption.copy(fontWeight = FontWeight.Bold))
+            }
+            CardButton(Glyph.CLOSE, "Close inspection", inspection::dismiss)
+        }
+        if (expanded) {
+            Divider()
+            Column(
+                Modifier.heightIn(max = if (short) 120.dp else 250.dp).verticalScroll(rememberScrollState())
+                    .padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                val building = detail.building
+                val road = detail.frame.road
+                val picked = inspector.pickedPoint
+                when {
+                    building != null -> BuildingDetails(inspection, building, lots)
+                    road != null && picked != null -> {
+                        RoadDetails(road)
+                        CardWords(detail.frame.note)
+                    }
+                    else -> {
+                        inspection.selectedLetter?.let { LetterDetails(inspection, it) }
+                        CardWords(detail.frame.note)
+                        if (detail.canFollow) {
+                            CardWords("White ring · current location")
+                            if (detail.frame.marks.isNotEmpty()) CardWords("Green · home   Blue · work   Gold · destination")
+                            if (detail.frame.route.isNotEmpty()) CardWords("Yellow line · route ahead")
+                            if (detail.frame.usual.isNotEmpty()) CardWords("Dashes · usual way to work")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// One line of the card's title that ends in dots when it is too long.
+@Composable
+private fun Line(text: String, style: TextStyle) =
+    BasicText(text, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+// A paragraph of the card's details.
+@Composable
+fun CardWords(text: String, style: TextStyle = cardText) = BasicText(text, Modifier.fillMaxWidth(), style = style)
+
+// A glyph to tap, with a name for screen readers.
+@Composable
+fun CardButton(glyph: Glyph, name: String, action: () -> Unit) {
+    Box(
+        Modifier.size(44.dp).clickable(role = Role.Button, onClick = action).semantics { contentDescription = name },
+        contentAlignment = Alignment.Center,
+    ) {
+        GlyphImage(glyph, size = 16.dp)
+    }
+}
