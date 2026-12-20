@@ -12,6 +12,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -47,23 +48,19 @@ class CloudSaves(
     private var started = false
     private var scheduled: Job? = null
 
-    // The refresh on its way. It may write a new login after this cloud's
-    // scope is cancelled, so the next CloudSaves on the same login waits
-    // for it.
-    var refreshing: Job? = null
-        private set
-
-    // Read the login kept from the last launch. `earlier` may still write
-    // that login, as the refresh of an app that closed: read it once that
-    // ends, and stay busy and signed out until then. Otherwise a sign-out
-    // here could be undone, and the old refresh token sent twice.
-    fun start(earlier: Job? = null) {
+    // Read the login kept from the last launch. An app that closed may
+    // still write that login: `earlier` as it closes, and its refresh after
+    // it closed. Read it once both end, and stay busy and signed out until
+    // then. Otherwise a sign-out here could be undone, and the old refresh
+    // token sent twice.
+    fun start(session: Session, earlier: Job? = null) {
         if (started) return
         started = true
-        if (earlier?.isActive != true) return readLogin()
+        if (earlier?.isActive != true && refreshing == null) return readLogin()
         busy = true
         scope.launch {
-            earlier.join()
+            earlier?.join()
+            while (true) (refreshing ?: break).join()
             busy = false
             readLogin()
         }
@@ -119,12 +116,17 @@ class CloudSaves(
     // refresh runs to its end and keeps the new login, even when the app
     // closes meanwhile. A sign-out meanwhile keeps none.
     private suspend fun refresh(old: Login) = withContext(NonCancellable) {
-        refreshing = coroutineContext[Job]
-        val new = api.refresh(old)
-        if (login !== old) return@withContext
-        credentials.write(new)
-        login = new
-        user = new.user
+        val job = coroutineContext.job
+        refreshing = job
+        try {
+            val new = api.refresh(old)
+            if (login !== old) return@withContext
+            credentials.write(new)
+            login = new
+            user = new.user
+        } finally {
+            if (refreshing === job) refreshing = null
+        }
     }
 
     fun signOut() {
@@ -258,5 +260,13 @@ class CloudSaves(
 
     suspend fun waitForSync() {
         while (busy) job?.join()
+    }
+
+    private companion object {
+        // The refresh on its way in this process, by any CloudSaves. It
+        // goes on after its app closes and may write a new login, so every
+        // CloudSaves waits for it before it reads the login. Use it from
+        // one thread, as the rest.
+        var refreshing: Job? = null
     }
 }

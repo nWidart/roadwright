@@ -150,7 +150,7 @@ class CloudPictures : Pictures() {
 class CloudPictureServer(backups: List<Backup>, private val town: ByteArray) {
     class Backup(val title: String, val people: Int, val savedAt: String, val id: String)
 
-    private val owner = UUID.randomUUID().toString()
+    val owner = UUID.randomUUID().toString()
     var offline = false
     private val rows = backups.map { row(it.id, UUID.randomUUID().toString(), it.title, it.people, it.savedAt) }.toMutableList()
 

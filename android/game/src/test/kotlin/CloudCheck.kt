@@ -62,8 +62,7 @@ class CloudCheck {
         val reads = listOf<() -> Login?>({ null }, { throw LoginStore.ReadError() }, { error("Damaged") })
         for ((case, read) in reads.withIndex()) {
             val cloud = CloudSaves(Supabase(), LoginStore(read) { error("Startup must not write credentials") }, this, "")
-            session(store, cloud)
-            cloud.start()
+            cloud.start(session(store, cloud))
             assertNull(cloud.user)
             assertEquals(case == 0, cloud.notice == null)
             assertEquals(case != 1, cloud.canSignIn)
@@ -387,13 +386,33 @@ class CloudCheck {
     }
 
     // An app that closes during a refresh may still write the new login
-    // when the player has opened the app again. The new app reads the
-    // login only once that refresh ends, so a sign-out there sticks, and
-    // the old refresh token goes to the server only once.
+    // after the player opened the app again, even twice. Every new app
+    // reads the login only once that refresh ends, so a sign-out there
+    // sticks, and the old refresh token goes to the server only once.
     @Test
-    fun `a new app waits for the refresh of the app that closed`() = checking {
+    fun `new apps wait for the refresh of an app that closed`() = checking {
         val store = TownStore(root)
-        val server = CloudServer()
+        val held = HeldRefresh(CloudServer())
+        val old = held.closedDuringRefresh(this, store)
+        // Opened again, and closed again before the refresh ends.
+        val second = CoroutineScope(coroutineContext + Job())
+        val brief = CloudSaves(held.api, held.credentials, second, "Android check")
+        brief.start(session(store, brief))
+        assertTrue(brief.user == null && brief.busy)
+        second.cancel()
+        val fresh = CloudSaves(held.api, held.credentials, this, "Android check")
+        fresh.start(session(store, fresh))
+        assertTrue(fresh.user == null && fresh.busy)
+        held.release.complete(Unit)
+        while (fresh.busy) yield()
+        assertEquals(held.server.owner, fresh.user?.id)
+        fresh.signOut()
+        assertTrue(old.user != null && held.token == null)
+        assertEquals(1, held.refreshes)
+    }
+
+    // A server whose refresh waits for `release`, and one login file.
+    private class HeldRefresh(val server: CloudServer) {
         var token: Login? = null
         val credentials = LoginStore({ token }, { token = it })
         var refreshes = 0
@@ -407,22 +426,18 @@ class CloudCheck {
             }
             server.respond(request)
         }
-        val closing = CoroutineScope(coroutineContext + Job())
-        val old = CloudSaves(api, credentials, closing, "Android check")
-        old.start()
-        old.signIn(session(store, old)) { "example" }
-        reached.await()
-        closing.cancel()
-        val fresh = CloudSaves(api, credentials, this, "Android check")
-        fresh.start(earlier = old.refreshing)
-        assertTrue(fresh.user == null && fresh.busy)
-        release.complete(Unit)
-        while (fresh.busy) yield()
-        assertEquals(server.owner, fresh.user?.id)
-        fresh.signOut()
-        old.refreshing?.join()
-        assertNull(token)
-        assertEquals(1, refreshes)
+
+        // An app that signs in, starts the refresh and closes before it ends.
+        suspend fun closedDuringRefresh(checking: Checking, store: TownStore): CloudSaves {
+            val scope = CoroutineScope(checking.coroutineContext + Job())
+            val cloud = CloudSaves(api, credentials, scope, "Android check")
+            val session = checking.session(store, cloud)
+            cloud.start(session)
+            cloud.signIn(session) { "example" }
+            reached.await()
+            scope.cancel()
+            return cloud
+        }
     }
 
     // A download that ends while the app is away opens the town paused,

@@ -26,7 +26,7 @@ import javax.crypto.spec.SecretKeySpec
 // this app adds a keystore that keeps its keys in memory, for as long as
 // the tests run. Its cloud calls reach `server`, or fail as offline.
 class CloudTestApp : Application(), CloudNetwork {
-    var server: ((CloudRequest) -> CloudResponse)? = null
+    var server: (suspend (CloudRequest) -> CloudResponse)? = null
 
     override fun onCreate() {
         super.onCreate()
