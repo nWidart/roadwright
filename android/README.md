@@ -645,8 +645,8 @@ road options are plain data in
 [RoadOptions](game/src/main/kotlin/Roads/RoadOptions.kt), which the sheet
 changes. [RoadMemory](game/src/main/kotlin/Roads/RoadMemory.kt) keeps
 them, the catalogue's tab and its divided highway choice for the
-session, as the iOS session and views do. Each street built notes its pins in the
-session's history, so Undo and Redo put the pin back. The checks are
+session, as the iOS session and views do. Each street built notes its
+pins in the session's history, so Undo and Redo put the pin back. The checks are
 `RoadOptionsCheck`, `RemovalCheck` and the road cases of `Check`, ported
 from iOS. `RoadOptionsCheck` writes the ramps that the web game then
 checks in the round trip.
