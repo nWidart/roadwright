@@ -207,14 +207,6 @@ class Benchmark(
         return Results(phases, lists)
     }
 
-    private fun prepareEvening(source: ByteArray): ByteArray {
-        val town = Town.open(UUID.randomUUID(), source)
-        return town.game.use {
-            it.advance(1300u)
-            town.export()
-        }
-    }
-
     private suspend fun play(source: ByteArray, store: TownStore, speed: Playback.Speed): Phase {
         // The session runs on this thread, as the app's runs on the main one.
         val scope = CoroutineScope(currentCoroutineContext() + Job())
@@ -393,4 +385,14 @@ class Benchmark(
     private fun TownMap.floats() =
         listOf(terrain, roads, bridges, markings, buildings, trees, tiles, signs).sumOf { it.size } +
             rampKerbs.sumOf { it.points.size }
+}
+
+// The evening town: a copy of the fixture, 1,300 ticks on. Both benchmarks
+// play it. Never a player's save.
+fun prepareEvening(source: ByteArray): ByteArray {
+    val town = Town.open(UUID.randomUUID(), source)
+    return town.game.use {
+        it.advance(1300u)
+        town.export()
+    }
 }

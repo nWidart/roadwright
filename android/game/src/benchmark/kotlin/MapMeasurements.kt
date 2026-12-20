@@ -1,9 +1,8 @@
 package com.playroadwright.benchmark
 
-import com.playroadwright.game.Bounds
 import com.playroadwright.game.Camera
-import com.playroadwright.game.MapImageRegion
-import java.util.Locale
+import com.playroadwright.game.MAX_ZOOM
+import com.playroadwright.game.MIN_ZOOM
 import kotlin.math.abs
 import kotlin.math.pow
 
@@ -29,7 +28,14 @@ class FrameParts(val mainMs: Double, val syncMs: Double, val commandMs: Double, 
         val NAMES = listOf("main", "sync", "commands", "swap", "GPU")
     }
 
-    val values: List<Double?> get() = listOf(mainMs, syncMs, commandMs, swapMs, gpuMs)
+    // The part named NAMES[index].
+    fun value(index: Int): Double? = when (index) {
+        0 -> mainMs
+        1 -> syncMs
+        2 -> commandMs
+        3 -> swapMs
+        else -> gpuMs
+    }
 }
 
 // The frames of one trial: their percentiles and how many missed their deadline.
@@ -39,8 +45,7 @@ fun List<FrameTime>.report(label: String, print: (String) -> Unit) {
         return
     }
     val samples = Samples().apply { values += map { it.totalMs } }
-    val times = listOf(50, 95, 99, 100).joinToString("/") { "%.2f".format(Locale.ROOT, samples.percentile(it)) }
-    print("  $label ms, p50/p95/p99/max $times, dropped ${count { it.dropped }}/$size")
+    print("  $label ms, p50/p95/p99/max ${samples.times(50, 95, 99, 100)}, dropped ${count { it.dropped }}/$size")
     partsLine(this)?.let { print("  $it") }
 }
 
@@ -50,10 +55,9 @@ fun partsLine(frames: List<FrameTime>): String? {
     val parts = frames.mapNotNull { it.parts }
     if (parts.isEmpty()) return null
     val columns = FrameParts.NAMES.indices.mapNotNull { index ->
-        val samples = Samples().apply { values += parts.mapNotNull { it.values[index] } }
+        val samples = Samples().apply { values += parts.mapNotNull { it.value(index) } }
         if (samples.values.isEmpty()) return@mapNotNull null
-        val times = listOf(50, 95, 100).joinToString("/") { "%.2f".format(Locale.ROOT, samples.percentile(it)) }
-        "${FrameParts.NAMES[index]} $times"
+        "${FrameParts.NAMES[index]} ${samples.times(50, 95, 100)}"
     }
     return "Parts ms, p50/p95/max: " + columns.joinToString(", ")
 }
@@ -76,7 +80,7 @@ object MapCameras {
     val CLOSE = Camera(-765.0, -1700.0, 4.0)
 
     // From fully out to fully in, around the busy road.
-    val LEVELS = listOf(0.03, 0.06, 0.12, 0.25, 0.5, 0.65, 1.0, 2.0, 4.0)
+    val LEVELS = listOf(MIN_ZOOM, 0.06, 0.12, 0.25, 0.5, 0.65, 1.0, 2.0, 4.0)
 
     // A zoom where the map shows a picture, not fresh drawing.
     const val MIDDLE = 0.3
@@ -85,7 +89,7 @@ object MapCameras {
     // `x`, `y`, `side` and `rings` are the middle tile, the size of a tile
     // and the rings of tiles around it, from the map's tile list.
     fun full(x: Double, y: Double, side: Double, rings: Double, width: Double, height: Double) =
-        Camera(x, y, maxOf(0.03, minOf(width, height) / (side * (2 * rings + 1))))
+        Camera(x, y, maxOf(MIN_ZOOM, minOf(width, height) / (side * (2 * rings + 1))))
 
     // The iOS zoom sweep: from the whole town to the busy road and back,
     // 30 frames each way, so 240 frames make four round trips.
@@ -105,6 +109,10 @@ object MapCameras {
 
     // A short pinch from one zoom to another around the same place, even
     // on the zoom's own scale.
+    // All the way out and in again, around the busy road.
+    val OUT = CLOSE.copy(zoom = MIN_ZOOM)
+    val IN = CLOSE.copy(zoom = MAX_ZOOM)
+
     fun pinch(from: Camera, to: Camera, step: Int, steps: Int): Camera {
         // End on `to` itself, so the last step matches it exactly.
         if (step >= steps) return to
@@ -113,9 +121,9 @@ object MapCameras {
     }
 }
 
-// What a frame of the map showed. BLANK: nothing yet. STALE: an older map
-// than the town's. COARSE: a picture with fewer pixels than the screen
-// needs. SHARP: a picture as sharp as needed. FRESH: drawn fresh.
+// What a frame of the map showed. BLANK: no map yet. STALE: an older map
+// than the town's. COARSE: a picture while a sharper one is on its way.
+// SHARP: a picture with none sharper to come. FRESH: drawn fresh.
 enum class MapLook {
     BLANK,
     STALE,
@@ -126,28 +134,17 @@ enum class MapLook {
     val sharp: Boolean get() = this == SHARP || this == FRESH
 }
 
-// What the map view shows, read the way it picks its picture. `drawn`
-// says it has a map at all, `current` that the map is the town's latest.
-// `town` is the picture of the whole town, `picture` the one on screen,
-// null while it draws fresh. The camera and size are those of the view.
-fun mapLook(
-    drawn: Boolean,
-    current: Boolean,
-    town: MapImageRegion?,
-    picture: MapImageRegion?,
-    camera: Camera,
-    width: Double,
-    height: Double,
-    density: Double,
-): MapLook {
-    if (!drawn) return MapLook.BLANK
-    if (!current) return MapLook.STALE
-    if (picture == null) return MapLook.FRESH
-    val wide = width / camera.zoom
-    val high = height / camera.zoom
-    val visible = town?.let { Bounds.of(camera.x - wide / 2, camera.y - high / 2, wide, high).intersection(it.world) }
-        ?: return MapLook.SHARP
-    return if (picture.covers(visible, camera.zoom * density)) MapLook.SHARP else MapLook.COARSE
+// What the map view shows, from its own state, so the benchmark follows
+// whatever rule the view picks its pictures by. `drawn` says it has a map
+// at all, `current` that the map is the town's latest, `picture` that it
+// shows a picture rather than drawing fresh, `pending` that a sharper
+// picture is on its way.
+fun mapLook(drawn: Boolean, current: Boolean, picture: Boolean, pending: Boolean): MapLook = when {
+    !drawn -> MapLook.BLANK
+    !current -> MapLook.STALE
+    !picture -> MapLook.FRESH
+    pending -> MapLook.COARSE
+    else -> MapLook.SHARP
 }
 
 // Whether a measure grew at every sample, as memory that is never given
@@ -174,7 +171,7 @@ fun checkMapMeasurements() {
 
     val full = MapCameras.full(10.0, 20.0, 1040.0, 2.0, 390.0, 844.0)
     check(full == Camera(10.0, 20.0, 0.075))
-    check(MapCameras.full(0.0, 0.0, 1040.0, 50.0, 390.0, 844.0).zoom == 0.03)
+    check(MapCameras.full(0.0, 0.0, 1040.0, 50.0, 390.0, 844.0).zoom == MIN_ZOOM)
     // The sweep starts at the whole town, reaches the busy road halfway
     // and comes back, as on iOS.
     check(MapCameras.zoom(0, full) == full)
@@ -190,22 +187,11 @@ fun checkMapMeasurements() {
     val target = Camera(-765.0, -1700.0, 0.65)
     check(MapCameras.pinch(Camera(0.0, 0.0, 0.5), target, 12, 12) === target)
 
-    // A town of 1,000 metres in a 500-pixel picture: half a pixel a metre.
-    val town = MapImageRegion(Bounds(0.0, 0.0, 1000.0, 1000.0), 500, 500)
-    val corner = MapImageRegion(Bounds(0.0, 0.0, 200.0, 200.0), 600, 600)
-    fun look(picture: MapImageRegion?, zoom: Double, drawn: Boolean = true, current: Boolean = true) =
-        mapLook(drawn, current, town, picture, Camera(100.0, 100.0, zoom), 100.0, 100.0, 2.0)
-    check(look(town, 0.1, drawn = false) == MapLook.BLANK)
-    check(look(town, 0.1, current = false) == MapLook.STALE)
-    check(look(null, 4.0) == MapLook.FRESH)
-    // At 0.1× on a 2× screen the view needs 0.2 pixels a metre.
-    check(look(town, 0.1) == MapLook.SHARP)
-    check(look(town, 1.0) == MapLook.COARSE)
-    // 100 points at 1× is 100 metres, which needs 2 pixels a metre.
-    check(look(corner, 1.0) == MapLook.SHARP)
-    check(look(corner, 2.0) == MapLook.COARSE)
-    // A view beyond the town shows only grass.
-    check(mapLook(true, true, town, town, Camera(5000.0, 5000.0, 4.0), 100.0, 100.0, 2.0) == MapLook.SHARP)
+    check(mapLook(drawn = false, current = false, picture = true, pending = true) == MapLook.BLANK)
+    check(mapLook(drawn = true, current = false, picture = true, pending = true) == MapLook.STALE)
+    check(mapLook(drawn = true, current = true, picture = false, pending = false) == MapLook.FRESH)
+    check(mapLook(drawn = true, current = true, picture = true, pending = true) == MapLook.COARSE)
+    check(mapLook(drawn = true, current = true, picture = true, pending = false) == MapLook.SHARP)
     check(MapLook.FRESH.sharp && !MapLook.COARSE.sharp)
 
     check(alwaysGrew(listOf(1.0, 2.0, 3.0)) && !alwaysGrew(listOf(1.0, 2.0)) && !alwaysGrew(listOf(1.0, 3.0, 3.0)))

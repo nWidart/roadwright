@@ -20,9 +20,12 @@ class Samples {
 
     fun over(budget: Double) = values.count { it > budget }
 
+    // These percentiles, as "1.00/2.00/3.00". 100 is the largest value.
+    fun times(vararg percents: Int) = percents.joinToString("/") { "%.2f".format(Locale.ROOT, percentile(it)) }
+
     fun report(label: String, budget: Double, print: (String) -> Unit) {
         if (values.isEmpty()) return
-        val times = listOf(50, 95, 99, 100).joinToString("/") { "%.2f".format(Locale.ROOT, percentile(it)) }
+        val times = times(50, 95, 99, 100)
         val limit = "%.2f".format(Locale.ROOT, budget)
         print("  $label ms, p50/p95/p99/max $times over $limit ${over(budget)}/${values.size}")
     }
@@ -30,7 +33,7 @@ class Samples {
     // For amounts that have no budget, such as bytes.
     fun report(label: String, unit: String, print: (String) -> Unit) {
         if (values.isEmpty()) return
-        val amounts = listOf(50, 95, 100).joinToString("/") { "%.2f".format(Locale.ROOT, percentile(it)) }
+        val amounts = times(50, 95, 100)
         print("  $label $unit, p50/p95/max $amounts")
     }
 }

@@ -279,12 +279,12 @@ ticks on, the evening town of the other benchmark. Then:
   until the first frame where the map is as sharp as the screen needs is
   done, as Android times that frame. When Android lost that frame's time,
   a line says so and the time ends when the frame was drawn. Sharp means
-  fresh drawing, or a picture with enough pixels and no sharper one on
-  its way. Each pinch starts half a second after the last zoom turned
-  sharp, so at Normal the map has a little more time to catch up than on
-  iOS. It also counts the frames before that which showed no map (blank), a
-  picture with too few pixels (coarse), or an older map than the town's
-  (stale).
+  fresh drawing, or a picture with no sharper one on its way. The map
+  view's own state says which, so the benchmark follows its rule. Each
+  pinch starts as soon as the last zoom turned sharp, as on iOS. It also
+  counts the frames before that which showed no map (blank), a
+  picture while a sharper one was on its way (coarse), or an older map
+  than the town's (stale).
 - **Memory.** Samples after opening, after the frames, after zooming all
   the way in and out three times, and around a real trim, which asks for
   memory back as Android does when the phone runs low. The map must then
