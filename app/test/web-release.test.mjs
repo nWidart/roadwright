@@ -22,9 +22,11 @@ test('website recovery selects the newest published web game across release page
   const script = build.steps.find(step => step.id === 'game').run;
   const select = pages => execFileSync('bash', ['-eo', 'pipefail', '-c', `
     gh() { cat; }
-    GITHUB_OUTPUT=/dev/stdout
+    GITHUB_OUTPUT=$(mktemp)
+    trap 'rm -f "$GITHUB_OUTPUT"' EXIT
     GITHUB_STEP_SUMMARY=/dev/null
     ${script}
+    cat "$GITHUB_OUTPUT"
   `], { input: JSON.stringify(pages), encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
   const release = (tag_name, day, extra) => ({ tag_name, published_at: `2026-12-${day}T00:00:00Z`, ...extra });
   const other = [release('ios-v3.0.0-b9', 18), release('android-v2.0.0-b8', 17),
