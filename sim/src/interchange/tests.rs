@@ -372,8 +372,20 @@ fn a_diverging_diamond_swaps_sides_at_two_crossovers() {
     assert_eq!(crossovers.len(), 2);
     for &node in &crossovers {
         assert_eq!(graph.node(node).level, 0);
+        // It is a crossover, and so takes only the room where its roads
+        // lie across each other.
+        assert!(crate::junction::is_crossover(&graph, node));
         let roads = graph.segments_at(node);
         assert_eq!(roads.len(), 4);
+        for &id in &roads {
+            let (start, end) = graph.setbacks(id);
+            let setback = if graph.segment(id).to == node {
+                end
+            } else {
+                start
+            };
+            assert!(setback < 12., "{setback} m of room at the X");
+        }
         let entering: Vec<_> = (roads.iter())
             .filter(|&&id| graph.segment(id).to == node)
             .map(|&id| graph.segment(id).direction_from(node))
