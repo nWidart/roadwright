@@ -74,7 +74,7 @@ class SceneView(context: Context, private val session: Session, private val part
         canvas.scale(density, density)
         // The names of the towns, unless a tool draws.
         if (!session.drawing) {
-            townPins.draw(canvas, shapes.paths, Bounds(0.0, 0.0, center.x * 2, center.y * 2), camera)
+            townPins.draw(canvas, shapes.paths, center, camera)
         }
         val tool = partner ?: return
         canvas.withSave {
