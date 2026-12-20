@@ -20,7 +20,7 @@ class ToolTest {
         override var busy = false
 
         // One edit that Undo can take back.
-        fun edit(note: Any?, change: (Game) -> Boolean) = session.enqueue { session.commit(note, change) }
+        fun edit(note: Any?, change: (Game) -> Boolean) = session.enqueue { session.commit(note, change = change) }
 
         // One edit that Undo cannot take back, such as a bus stop.
         fun alter(change: (Game) -> Boolean) = session.enqueue { session.change(change) }
