@@ -211,8 +211,8 @@ fun Session.previewJunction(choice: LayoutChoice) {
     val site = map?.snapshot?.junctions?.firstOrNull { it.node == panel.node } ?: return
     chooseLayout(choice)
     if (tool !is LayoutTool) return
-    touch(site.stroke, ended = true)
+    touch(site.layoutStroke, ended = true)
 }
 
 // The exact place of a junction, with the smallest snap radius.
-internal val JunctionPoint.stroke: Stroke get() = Stroke(Point(x.toDouble(), y.toDouble()), 6.0)
+internal val JunctionPoint.layoutStroke: Stroke get() = Stroke(Point(x.toDouble(), y.toDouble()), 6.0)

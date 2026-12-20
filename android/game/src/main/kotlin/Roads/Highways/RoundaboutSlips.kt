@@ -106,5 +106,5 @@ fun Session.previewSlips() {
     if (junction.busy) return
     roundaboutSlips()
     if (tool !is RoundaboutSlipsTool) return
-    touch(centre.stroke, ended = true)
+    touch(centre.layoutStroke, ended = true)
 }
