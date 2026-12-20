@@ -15,7 +15,7 @@ test('road choices describe the selected design without hover', { tag: '@desktop
   await expect(caption).not.toContainText('Level 1');
   await page.keyboard.press('g');
   await page.locator('#road-groups').getByText('Highways').click();
-  await page.keyboard.press('3');
+  await page.keyboard.press('6');
   await expect(caption).toContainText('3+3 lanes');
   await page.getByText('One side', { exact: true }).click();
   await expect(caption).toContainText('one-way');
@@ -202,4 +202,36 @@ test('discover highway tools and switch between junction editing and layouts', {
   await expect(page.locator('#practice-free')).toBeChecked();
   await expect(page.locator('#town-copy')).toBeHidden();
   await game.shot('practice-entry', 400);
+});
+
+test('road keys change elevation without cycling groups or replacing the road', { tag: '@desktop' }, async ({ game, page, map }) => {
+  await game.commandOnce('unlock');
+  await page.keyboard.down('r');
+  const group = page.locator('input[name=road-group]:checked');
+  const first = await group.inputValue();
+  await page.keyboard.down('r');
+  await page.keyboard.up('r');
+  await expect(group).toHaveValue(first);
+  await page.keyboard.press('5');
+  const road = page.locator('input[name=road-type]:checked');
+  await expect(road).toHaveAttribute('aria-keyshortcuts', '5');
+  await map.click(90, 425);
+  await map.move(330, 425);
+  for (const key of ['3', '1', '2']) {
+    await page.keyboard.press(key);
+    await expect(page.locator('input[name=road-level]:checked')).toHaveValue(String(Number(key) - 1));
+    await expect(road).toHaveAttribute('aria-keyshortcuts', '5');
+    if (process.env.ROADWRIGHT_VIDEO) await page.waitForTimeout(700);
+  }
+  expect(await game.chips()).toContain('Ground → level 1');
+  await game.shot('road-level-keys');
+  await page.keyboard.press('r');
+  await expect(group).not.toHaveValue(first);
+});
+
+test('Layouts skips locked choices and leaves road snapping alone', { tag: '@desktop' }, async ({ game, page }) => {
+  for (const key of ['i', 'i', 'i', 'n']) await page.keyboard.press(key);
+  await expect(page.locator('input[name=layout]:checked')).toHaveValue('3');
+  await page.keyboard.press('r');
+  await expect(page.locator('#snap')).toHaveAttribute('aria-pressed', 'true');
 });

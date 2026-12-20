@@ -6,7 +6,7 @@ test('Draw a bus lane, paint the other side and take the stroke back', { tag: '@
   await page.keyboard.press('Space');
   await map.focus(220, 480, -1420);
   await page.keyboard.press('KeyR');
-  await page.keyboard.press('Digit2');
+  await page.keyboard.press('Digit5');
   await page.locator('#road-bus label:has(input[value="1"])').click();
   await map.click(130, 480);
   await map.move(220, 480);
@@ -56,7 +56,7 @@ test('Paint both directions in a rotated view and restore just one', { tag: '@to
   await game.frames();
   const x = map.width / 2, y = 70 + map.room / 2 - 30;
   await page.keyboard.press('KeyR');
-  await page.keyboard.press('Digit2');
+  await page.keyboard.press('Digit5');
   await page.locator('#road-bus label:has(input[value="2"])').click();
   await page.mouse.click(x, y - 100);
   await page.mouse.move(x, y + 100);
@@ -91,7 +91,7 @@ test('Check a narrow street, widen it and preview a bus lane before lifting a fi
   await map.move(170, 482);
   await expect(page.locator('#note')).toContainText('Need two lanes');
   await mode('upgrade');
-  await page.keyboard.press('Digit2');
+  await page.keyboard.press('Digit5');
   await map.click(170, 482);
   await mode('buslane');
   await map.touch('touchStart', [[200, 485]]);
@@ -166,9 +166,9 @@ test('Each town road accepts a bus lane and the highway tools refuse one', { tag
     await page.keyboard.press('Escape');
   }
   await roadGroup(page, 'Highways');
-  await page.keyboard.press('Digit4');
+  await page.keyboard.press('Digit7');
   await expect(page.locator('#road-bus')).toBeHidden();
-  await page.keyboard.press('Digit1');
+  await page.keyboard.press('Digit4');
   await map.click(68, 506, map.SHIFT);
   await map.click(68, 454, map.SHIFT);
   await page.keyboard.press('Escape');

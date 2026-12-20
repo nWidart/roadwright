@@ -48,7 +48,7 @@ test('link a street to a roundabout and widen a short bend', { tag: '@short' }, 
   await zoomTo(bx, by, 8);
   if ((await toolInHand()) !== 'road') await page.keyboard.press('KeyR');
   await page.keyboard.press('KeyU');
-  await page.keyboard.press('Digit2');
+  await page.keyboard.press('Digit5');
   await move(bx + 8.6, by + 3.5);
   await expect.poll(chips).toContain('1 road');
   await expect(page.locator('#note')).not.toHaveAttribute('data-refused');

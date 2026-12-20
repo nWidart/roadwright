@@ -44,7 +44,7 @@ function topics(): Topics {
       ['Bulldoze', 'Click a building or road to remove it. Choose a brush and drag to cut away part of a road.', tool('bulldoze')],
       ['Tiles', 'Click Tiles, then a green + to spend a token on a neighbouring map tile.', shortcut('#tiles-button')],
       ['Clear traffic', 'Choose Bulldoze, then Clear traffic. Drag over vehicles. Roads and buildings stay in place.', [binding('bulldoze'), pick[3]].join(' → ')],
-      ['Tool choices', 'Pick an option in the current group. You can also Tab to the toolbar, move with the arrow keys and press Space to choose.', pick.join('') === '123456789' ? '1–9' : pick.join(' ')],
+      ['Tool choices', 'Pick an option in the current group. In Road, the first three keys set elevation. Road types start at the fourth key. You can also Tab to the toolbar, move with the arrow keys and press Space to choose.', pick.join('') === '123456789' ? '1–9' : pick.join(' ')],
     ],
     'Map and gestures': [
       ['Pan', `Drag with Look. With any tool, ${pan}. Hold the pan keys to move the map, even while using the keyboard cursor.`, [binding('up'), binding('left'), binding('down'), binding('right')].join(' ')],
@@ -71,7 +71,7 @@ function topics(): Topics {
       ['Curve shape', 'Switch between a short turn with a straight end and one wide curve.', shortcut('#road-curves label')],
       ['Hold radius', 'Lock the curve radius while drawing. Press again to release it.', shortcut('#hold')],
       ['Adjust radius', 'Make the held radius smaller or larger.', `${shortcut('#hold-less')} / ${shortcut('#hold-more')}`],
-      ['Bridges', 'Raise or lower the next point to cross another road. Return to ground level to come down.', shortcut('#road-levels label')],
+      ['Bridges', `Choose Ground, Level 1 or Level 2 for the next road point. Use ${binding('raise')} to raise it or ${binding('lower')} to lower it one step.`, pick.slice(0, 3).join(' ')],
       ['Flip one-way', 'Reverse the traffic direction before building the first piece.', shortcut('#flip')],
       ['Slip lane', 'Draw a one-way ramp at a shallow angle from the right side of a road. Toggle the extra lane for slowing down or speeding up. With Snap on, point the Slip road tool at the centre of a four-way roundabout to preview all missing turns. Click to build them together.', shortcut('#slip-lane')],
     ],
@@ -145,12 +145,12 @@ export function setupReference() {
     status.textContent = rows.length ? `${rows.length} ${rows.length === 1 ? 'result' : 'results'}` : 'No results';
   }
 
-  open.addEventListener('click', () => {
+  open.addEventListener('click', event => {
     groups = topics();
     search.value = '';
     filter();
-    // Give the native dialog a return target even when a click doesn't focus buttons.
-    open.focus();
+    // A shortcut should return to the map or control the player was using.
+    if (event.isTrusted) open.focus();
     dialog.showModal();
   });
   find('#reference-close').addEventListener('click', () => dialog.close());

@@ -71,9 +71,9 @@ export function setupStatus(
   const menu = find('#overlay-menu');
   const panel = find('#overlay-panel');
   menu.addEventListener('change', showOverlay);
-  find('#overlay-off').onclick = () => {
+  find('#overlay-off').onclick = event => {
     find<HTMLInputElement>('input[name=overlay][value=none]').click();
-    overlayButton.focus();
+    if (event.detail === 0) overlayButton.focus();
   };
   overlayButton.addEventListener('click', () => openOverlays(overlayButton.ariaExpanded !== 'true'));
 

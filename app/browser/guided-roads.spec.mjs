@@ -29,7 +29,7 @@ test('draw a bend and recover a refused exit before confirming', { tag: ['@inter
   await page.keyboard.press('Control+KeyZ');
   await page.keyboard.press('KeyR');
   await page.keyboard.press('KeyR');
-  await page.keyboard.press('Digit5');
+  await page.keyboard.press('Digit8');
   await click(65, 390, 'Shift');
   await click(675, 390, 'Shift');
   await page.keyboard.press('KeyI');
@@ -112,7 +112,7 @@ test('a hold moves the start, a rejected drag keeps it', { tag: '@interchanges' 
   // sideways should still draw from the original point.
   await page.keyboard.press('KeyR');
   await page.keyboard.press('KeyR');
-  await page.keyboard.press('Digit5');
+  await page.keyboard.press('Digit8');
   await map.click(65, 390, 'Shift');
   await map.click(675, 390, 'Shift');
   await page.keyboard.press('Escape');
@@ -208,7 +208,7 @@ test.describe('Inspect a highway by touch', () => {
     await expect(exit).toBeHidden();
     await page.keyboard.press('Control+z');
     await roadGroup(page, 'Highways');
-    await page.keyboard.press('Digit5');
+    await page.keyboard.press('Digit8');
     await road([[x - 250, y], [x + 250, y]]);
     await inspect();
     await exit.tap();
@@ -236,7 +236,7 @@ test('connect both ramp directions to a raised street', { tag: ['@interchanges',
   await page.keyboard.press('Escape');
   await roadGroup(page, 'Highways');
   await page.keyboard.press('PageDown');
-  await page.keyboard.press('Digit5');
+  await page.keyboard.press('Digit8');
   await map.click(65, 390, 'Shift');
   await map.click(675, 390, 'Shift');
   const status = page.locator('#placement-status');
@@ -265,7 +265,7 @@ test('repair a highway lane and undo a ramp removal', { tag: ['@interchanges', '
   const { x, y } = map.TILE;
   await zoomTo(x, y, 1.25);
   await roadGroup(page, 'Highways');
-  await page.keyboard.press('Digit5');
+  await page.keyboard.press('Digit8');
   await road([[x - 250, y], [x + 250, y]]);
   await page.keyboard.press('KeyV');
   const panel = page.locator('#road-properties');

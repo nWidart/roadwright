@@ -203,3 +203,28 @@ test('Space-drag pans mid-road without building or pausing', { tag: '@desktop' }
   await expect.poll(game.budget).toBeLessThan(3000);
   await game.shot('pan-built');
 });
+
+test('Space pauses after leaving Help, Watch or a mouse-selected overlay', { tag: '@desktop' }, async ({ page, game }) => {
+  const press = key => page.keyboard.press(key);
+  const pause = page.locator('#pause');
+  await press('Shift+Slash');
+  await expect(page.locator('#reference')).toBeVisible();
+  await press('Escape');
+  await press('Space');
+  await expect(pause).toHaveAttribute('aria-pressed', 'true');
+  await press('F2');
+  await press('Escape');
+  await press('Space');
+  await expect(pause).toHaveAttribute('aria-pressed', 'false');
+  await page.locator('#overlay-button').click();
+  await page.locator('#overlay-choices').getByText('Lane delay').click();
+  await press('Escape');
+  await press('Space');
+  await expect(pause).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#overlay-off').click();
+  await press('Space');
+  await expect(pause).toHaveAttribute('aria-pressed', 'false');
+  await page.locator('#guide-close').click();
+  await press('Space');
+  await expect(pause).toHaveAttribute('aria-pressed', 'true');
+});

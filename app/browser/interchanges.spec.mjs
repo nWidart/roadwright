@@ -66,7 +66,7 @@ test('build, extend and undo motorway interchanges', { tag: '@interchanges' }, a
   await page.keyboard.press('KeyR');
   await page.keyboard.press('KeyR');
   await page.keyboard.press('KeyR');
-  await page.keyboard.press('Digit5');
+  await page.keyboard.press('Digit8');
   await expect(page.locator('#road-groups label:has(input:checked)')).toHaveAttribute('data-name', 'Highways');
   await expect(page.locator('#highway-direction input:checked')).toHaveValue('2');
   await expect(page.locator('#flip')).toHaveJSProperty('hidden', true);
@@ -95,7 +95,7 @@ test('build, extend and undo motorway interchanges', { tag: '@interchanges' }, a
   await build.click();
   await expect(announce).toContainText('Diamond built');
   await page.keyboard.press('KeyR');
-  await page.keyboard.press('Digit2');
+  await page.keyboard.press('Digit5');
   await move(675, 399);
   await expect.poll(chips, 'either end of the pair continues both roads').toContain('Extend both');
   await click(675, 399);
@@ -115,7 +115,7 @@ test('build, extend and undo motorway interchanges', { tag: '@interchanges' }, a
   for (const screen of [PHONE, NARROW]) {
     await size(screen);
     await page.keyboard.press('KeyR');
-    await page.keyboard.press('Digit3');
+    await page.keyboard.press('Digit6');
     await shot('highways-' + screen.name);
     const choices = page.locator('#road-options label:not([hidden]), #highway-direction label');
     await expect(page.locator('#tools [data-tool=road]')).toBeInViewport({ ratio: 1 });
@@ -170,7 +170,7 @@ test('standalone diamond shows obstructions through rotation', { tag: '@intercha
   await expect(status).toContainText('0°');
   await page.keyboard.press('Escape');
   await page.keyboard.press('KeyR');
-  await page.keyboard.press('Digit1');
+  await page.keyboard.press('Digit4');
   await map.click(585, 350, 'Shift');
   await map.click(585, 430, 'Shift');
   await page.keyboard.press('Escape');
