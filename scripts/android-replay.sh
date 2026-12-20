@@ -7,8 +7,7 @@
 #
 # The serial comes from the argument or ANDROID_SERIAL, as `adb devices`
 # lists it. Needs adb, ANDROID_NDK_HOME, cargo-ndk, the Rust target for the
-# device and the WebAssembly build (`npm --prefix app run wasm`). See
-# android/README.md.
+# device and what `npm --prefix app run wasm` needs. See android/README.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -17,10 +16,9 @@ if [[ -z $serial ]]; then
   echo "Give the device serial as an argument or in ANDROID_SERIAL." >&2
   exit 1
 fi
-if [[ ! -f app/src/pkg/sim_wasm_bg.wasm ]]; then
-  echo "Build the WebAssembly first: npm --prefix app run wasm" >&2
-  exit 1
-fi
+# Build the WebAssembly from this code. An old build would fail the
+# check with no hint why. Cargo skips the work when nothing changed.
+npm --prefix app run wasm
 
 # Run a command on the device and fail when it fails. Old adb versions
 # drop the exit status of `adb shell`, so the device prints it last and

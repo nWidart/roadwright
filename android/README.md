@@ -131,16 +131,15 @@ an emulator but cannot go to a store.
 The replay check plays the demo country for 16 days and saves 32 made-up
 towns, then checks that the WebAssembly build saves the same bytes. CI
 runs it on Linux and on a Mac. To run it on an Android phone or emulator,
-build the WebAssembly once and give the device's serial from `adb devices`:
+give the device's serial from `adb devices`:
 
 ```sh
-npm --prefix app run wasm
 scripts/android-replay.sh emulator-5554
 ```
 
-[The script](../scripts/android-replay.sh) reads the device's ABI, builds
-the replay for it with `cargo ndk` in release, as the app's library is
-built, and plays the towns on the device. It then pulls the saves back,
+[The script](../scripts/android-replay.sh) builds the WebAssembly, reads
+the device's ABI, builds the replay for it with `cargo ndk` in release,
+as the app's library is built, and plays the towns on the device. It then pulls the saves back,
 checks them with `node scripts/replay.mjs <folder>` and cleans up on the
 device. It stops at the first save that differs. The app ships for
 arm64-v8a and x86_64: a phone or an emulator on this Mac checks arm64.
