@@ -77,7 +77,8 @@ enum class FoldPart { TOP, BOTTOM }
 
 // The space between the window's edges and the part of it that `part`
 // keeps to. Inside the safe drawing padding, only what goes past that
-// padding pads, as with any window insets.
+// padding pads, as with any window insets. What pads by it must fill the
+// window, apart from padding that its parents used up.
 @Composable
 fun foldInsets(part: FoldPart): WindowInsets {
     val window = LocalWindowInfo.current.containerSize

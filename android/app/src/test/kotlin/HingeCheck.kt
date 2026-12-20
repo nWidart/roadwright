@@ -58,4 +58,11 @@ class HingeCheck {
         assertEquals(FoldRoom(whole, whole), foldRoom(window, Fold(IntRect(0, 0, 0, 1840), vertical = true, separating = true)))
         assertEquals(FoldRoom(whole, whole), foldRoom(window, Fold(IntRect(0, 1840, 2208, 1840), vertical = false, separating = true)))
     }
+
+    // A window in split screen that the fold does not cross.
+    @Test
+    fun `A fold outside the window is ignored`() {
+        assertEquals(FoldRoom(whole, whole), foldRoom(window, Fold(IntRect(3000, 0, 3000, 1840), vertical = true, separating = true)))
+        assertEquals(FoldRoom(whole, whole), foldRoom(window, Fold(IntRect(0, -40, 2208, -40), vertical = false, separating = true)))
+    }
 }

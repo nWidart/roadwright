@@ -66,7 +66,7 @@ class Sheets(private val opened: () -> Unit = {}) {
 // a foldable as the bars are. A tap beside it closes it. It is as tall as
 // its content, up to 490 points, as the iOS sheets open on a phone. In a
 // wide window, such as a tablet's, it may grow to two thirds of the
-// height, as the taller iPad sheets do. On a short screen, when it is
+// height, near the size of an iPad form sheet. On a short screen, when it is
 // tall, or past the font size the bars stop at, it may use all of it, as
 // iOS opens its sheets large at the accessibility sizes.
 @Composable
