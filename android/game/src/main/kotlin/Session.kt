@@ -109,7 +109,8 @@ class Session(
         // A new status is about to show, with `map`. This runs in the
         // queue after `stepping`, so a watcher can read Rust for what
         // draws over that map. Keep what it reads until `shown`.
-        // `previous` is as in `shown`. A failure here still lets it show.
+        // `previous` is as in `shown`. A failure here shows as the error,
+        // and the status still shows and the action still finishes.
         suspend fun showing(previous: Status?, status: Status, map: MapPaths?) {}
 
         // The player turned to something else: a tool, another town, Undo
@@ -254,12 +255,16 @@ class Session(
     // Show a new status, and a new map with it, once the watchers have read
     // what goes with them. `opened` is as in `display`.
     private suspend fun show(changed: MapPaths?, frame: Status, opened: Boolean = false) {
-        try {
-            val previous = if (opened) null else status
-            watchers.forEach { it.showing(previous, frame, changed ?: map) }
-        } finally {
-            display(changed, frame, opened)
+        val previous = if (opened) null else status
+        for (watcher in watchers) {
+            try {
+                watcher.showing(previous, frame, changed ?: map)
+            } catch (failure: Exception) {
+                currentCoroutineContext().ensureActive()
+                error = failure.message ?: failure.toString()
+            }
         }
+        display(changed, frame, opened)
     }
 
     // `opened` is true for the first status of a town.
