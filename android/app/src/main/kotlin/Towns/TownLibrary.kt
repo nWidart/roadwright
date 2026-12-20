@@ -11,9 +11,9 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,10 +27,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.playroadwright.game.Slot
@@ -242,28 +244,55 @@ private fun TownTitle(slot: Slot) {
 // the way back at the start when there is one. System Back takes that way
 // too, as it does on iOS, where the sheet sits over the one it came from.
 // Its text stops growing where the bars do, as an iOS navigation bar's,
-// so the title and its buttons keep to one line.
+// so the title and its buttons keep to one line. A title too long for the
+// middle moves over into the room the buttons leave, then shrinks, so it
+// never runs under them.
 @Composable
 fun SheetTitle(title: String, back: Pair<String, () -> Unit>? = null, done: (() -> Unit)? = null) = BarText {
     BackHandler(back != null) { back?.second?.invoke() }
-    Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 8.dp)) {
-        back?.let { (label, action) ->
-            Row(
-                Modifier.align(Alignment.CenterStart).defaultMinSize(minHeight = 48.dp)
-                    .clickable(role = Role.Button, onClick = action).padding(end = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                GlyphImage(Glyph.BACK, size = 18.dp)
-                BasicText(label, style = heading.copy(fontSize = 16.sp, fontWeight = FontWeight.Normal))
+    Layout(
+        content = {
+            Box {
+                back?.let { (label, action) ->
+                    Row(
+                        Modifier.defaultMinSize(minHeight = 48.dp)
+                            .clickable(role = Role.Button, onClick = action).padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        GlyphImage(Glyph.BACK, size = 18.dp)
+                        BasicText(label, style = heading.copy(fontSize = 16.sp, fontWeight = FontWeight.Normal))
+                    }
+                }
             }
-        }
-        BasicText(title, Modifier.align(Alignment.Center).widthIn(max = 220.dp).semantics { heading() }, style = heading.copy(fontSize = 17.sp), maxLines = 1)
-        done?.let {
             BasicText(
-                "Done",
-                Modifier.align(Alignment.CenterEnd).defaultMinSize(minHeight = 48.dp)
-                    .clickable(role = Role.Button, onClick = it).padding(horizontal = 10.dp, vertical = 14.dp),
-                style = heading.copy(fontSize = 16.sp))
+                title, Modifier.semantics { heading() }, style = heading.copy(fontSize = 17.sp), maxLines = 1,
+                overflow = TextOverflow.Ellipsis, autoSize = TextAutoSize.StepBased(17.sp * 0.7f, 17.sp))
+            Box {
+                done?.let {
+                    BasicText(
+                        "Done",
+                        Modifier.defaultMinSize(minHeight = 48.dp)
+                            .clickable(role = Role.Button, onClick = it).padding(horizontal = 10.dp, vertical = 14.dp),
+                        style = heading.copy(fontSize = 16.sp))
+                }
+            }
+        },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 8.dp),
+    ) { (backButton, heading, doneButton), constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val start = backButton.measure(loose)
+        val end = doneButton.measure(loose.copy(maxWidth = (loose.maxWidth - start.width).coerceAtLeast(0)))
+        val width = constraints.maxWidth
+        val room = (width - start.width - end.width).coerceAtLeast(0)
+        val text = heading.measure(loose.copy(maxWidth = minOf(room, 220.dp.roundToPx())))
+        val height = maxOf(constraints.minHeight, start.height, text.height, end.height)
+        layout(width, height) {
+            start.place(0, (height - start.height) / 2)
+            end.place(width - end.width, (height - end.height) / 2)
+            val middle = (width - text.width) / 2
+            val clear = middle >= start.width && middle + text.width <= width - end.width
+            val x = if (clear) middle else start.width + (room - text.width) / 2
+            text.place(x, (height - text.height) / 2)
         }
     }
 }
