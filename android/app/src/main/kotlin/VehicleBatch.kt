@@ -16,13 +16,17 @@ import com.playroadwright.game.VehicleSprites
 // Draws small vehicles in one call: a quad for each, showing its sprite
 // from an atlas that `body` paints once. See VehicleSprites. `body` draws
 // a car or a bus with its body in the given rectangle, in metres.
-class VehicleBatch(private val body: (Canvas, Float, Float, Float, Float, Boolean) -> Unit) : VehicleQuads.Draw {
+class VehicleBatch(private val body: (Canvas, Float, Float, Float, Float, Boolean) -> Unit) {
     private val matrix = Matrix()
     private val atlas = VehicleAtlas()
     private val quads = VehicleQuads(atlas)
     private var paint: Paint? = null
-    // Where the quads of this frame go.
+    // Where the quads of this frame go, while `draw` runs.
     private var canvas: Canvas? = null
+    private val vertices = VehicleQuads.Draw { corners, texture, count ->
+        canvas!!.drawVertices(
+            Canvas.VertexMode.TRIANGLES, count * 8, corners, 0, texture, 0, null, 0, INDICES, 0, count * 6, paint!!)
+    }
 
     // Draw the vehicles of one step, or return false when they are too
     // big for sprites or this canvas cannot draw them in one call.
@@ -42,16 +46,11 @@ class VehicleBatch(private val body: (Canvas, Float, Float, Float, Float, Boolea
         try {
             quads.fill(
                 positions, motion, zoom, blend, size,
-                clip.left.toFloat(), clip.top.toFloat(), clip.right.toFloat(), clip.bottom.toFloat(), this)
+                clip.left.toFloat(), clip.top.toFloat(), clip.right.toFloat(), clip.bottom.toFloat(), vertices)
         } finally {
             this.canvas = null
         }
         return true
-    }
-
-    override fun quads(corners: FloatArray, texture: FloatArray, count: Int) {
-        canvas!!.drawVertices(
-            Canvas.VertexMode.TRIANGLES, count * 8, corners, 0, texture, 0, null, 0, INDICES, 0, count * 6, paint!!)
     }
 
     // Paint every sprite into the atlas, and the paint that draws quads
