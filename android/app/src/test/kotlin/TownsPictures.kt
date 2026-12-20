@@ -106,14 +106,20 @@ class TownsPictures : Pictures() {
     @Config(qualifiers = "+land")
     fun townsLandscape() = picture("towns-landscape") {
         click("Menu")
+        scrollMenu()
         click("Saved games")
     }
+
+    // A turned phone shows three rows of the menu, so Saved games shows
+    // only once the menu scrolls up.
+    private fun Picture.scrollMenu() = drag(450f, 320f, 450f, 250f, steps = 30)
 
     // A turned phone shows New game only once the library scrolls up.
     @Test
     @Config(qualifiers = "+land")
     fun newGameLandscape() = picture("new-game-landscape") {
         click("Menu")
+        scrollMenu()
         click("Saved games")
         drag(450f, 360f, 450f, 60f)
         click("New game")

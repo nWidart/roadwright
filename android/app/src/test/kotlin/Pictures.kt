@@ -164,6 +164,9 @@ class Picture(val activity: MainActivity) : AutoCloseable {
         // middle is that of what shows the label.
         val at = IntArray(2).also(view::getLocationOnScreen)
         val bounds = node.boundsInRoot
+        // What a list has scrolled out of sight has no bounds left, and a
+        // tap there would miss without a word.
+        check(!bounds.isEmpty) { "\"$label\" is scrolled out of sight" }
         gesture(listOf(at[0] + bounds.center.x to at[1] + bounds.center.y))
     }
 
