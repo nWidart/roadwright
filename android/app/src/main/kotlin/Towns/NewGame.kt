@@ -1,7 +1,6 @@
 package com.playroadwright
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -11,6 +10,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.KeyboardOptions
@@ -54,7 +55,8 @@ fun ColumnScope.NewGame(slots: List<Slot>, start: (Source) -> Unit) {
     }
 
     Column(
-        Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(18.dp),
+        // One group of choices, so TalkBack counts them.
+        Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).selectableGroup().padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Title("Campaign")
@@ -108,7 +110,7 @@ private fun newSeed() = Random.nextLong(0, 1L shl 32)
 @Composable
 private fun Choice(title: String, glyph: Glyph, detail: String, selected: Boolean, modifier: Modifier = Modifier, choose: () -> Unit) {
     Row(
-        modifier.fillMaxWidth().clickable(role = Role.RadioButton, onClick = choose).padding(14.dp),
+        modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = choose).padding(14.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

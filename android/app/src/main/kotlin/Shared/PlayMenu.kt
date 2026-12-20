@@ -21,20 +21,29 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.playroadwright.game.Cue
 
 // The Menu button at the start of the play bar. It turns into Close while
-// the menu is open.
+// the menu is open, and waits while a town loads, as on iOS. Its words
+// are its name: with the words as a child, Android would hear a plain
+// view and not a button.
 @Composable
 fun MenuButton(model: PlayModel) {
     val open = model.menu
+    val title = if (open) "Close" else "Menu"
     ToolLabel(
-        if (open) "Close" else "Menu", if (open) Glyph.CLOSE else Glyph.MENU,
-        Modifier.clickable(role = Role.Button) {
+        title, if (open) Glyph.CLOSE else Glyph.MENU,
+        Modifier.clickable(!model.session.loading, role = Role.Button) {
             model.session.cue(if (open) Cue.CLOSE else Cue.TOOL)
             model.menu = !open
+        }.clearAndSetSemantics {
+            contentDescription = title
+            selected = open
         }.padding(horizontal = 6.dp),
         selected = open)
 }
@@ -80,7 +89,8 @@ fun PlayMenu(model: PlayModel, modifier: Modifier = Modifier) {
             Divider()
         }
         if (!session.sandbox) MenuRow(model, "Saved games", Glyph.FOLDER) { showTowns(model) }
-        MenuRow(model, "Settings", Glyph.GEAR) { showSettings(model) }
+        // The sound track adds the first section.
+        if (settingsSections.isNotEmpty()) MenuRow(model, "Settings", Glyph.GEAR) { showSettings(model) }
         if (town && slot != null) {
             Divider()
             Headline("Practice", Modifier.padding(top = 6.dp))

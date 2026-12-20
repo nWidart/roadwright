@@ -159,8 +159,10 @@ class TownsPictures : Pictures() {
         assertEquals(listOf("River crossing"), session.slots.map { it.title })
     }
 
-    @Test fun settings() = picture("settings") {
+    // Settings has no section yet, so the menu has no row for it. The
+    // sound track adds the first one.
+    @Test fun settingsHidden() = app {
         click("Menu")
-        click("Settings")
+        assertThrows(IllegalStateException::class.java) { click("Settings") }
     }
 }
