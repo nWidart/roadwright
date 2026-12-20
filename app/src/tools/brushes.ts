@@ -116,7 +116,7 @@ export function setupBrushes(context: ToolContext, drawFootprint: Drawing['drawF
       piece = {
         preview() {
           drawRoad(preview, line, sim.road_width(road), ...DOOMED);
-          return removalChips(sim, `Remove ${Math.round(lengthOf(line))} m of road`,
+          return removalChips(sim, sim.removes_auxiliary_lane(road) ? 'Remove ramp and auxiliary lane' : `Remove ${Math.round(lengthOf(line))} m of road`,
             sim.demolish_gives(road), sim.demolish_access_loss(road));
         },
         remove() {

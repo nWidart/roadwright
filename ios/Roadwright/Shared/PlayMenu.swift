@@ -6,15 +6,12 @@ struct ToolLabel: View {
     var selected = false
 
     var body: some View {
-        VStack(spacing: 3) {
-            Image(systemName: icon).font(.body.bold()).frame(height: 23)
-            Text(title).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.75)
-        }
-        .frame(maxWidth: .infinity, minHeight: 48)
-        .background(selected ? sun : .clear, in: RoundedRectangle(cornerRadius: 14))
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        ToolCaption(title: title, icon: icon)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(selected ? sun : .clear, in: RoundedRectangle(cornerRadius: 14))
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

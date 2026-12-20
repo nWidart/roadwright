@@ -1331,6 +1331,21 @@ final class Session: ObservableObject {
         }
     }
 
+    var showsRoadHeights: Bool {
+        bar == .street && roadMode == .draw && canElevate && !loading
+    }
+
+    func chooseRoadHeight(_ level: Int32) {
+        guard showsRoadHeights, (0...2).contains(level) else { return }
+        cancelTouch()
+        // Let any released stroke finish before setting the next destination.
+        enqueue { [self] in
+            guard showsRoadHeights else { return }
+            options.level = level
+            cue(.choose)
+        }
+    }
+
     func clearStart(resetOptions: Bool = false) {
         junction = JunctionSelection()
         cancelTouch()
@@ -1378,7 +1393,11 @@ final class Session: ObservableObject {
             let pin = pins.replay(redo: redo, paired: paired)
             start = resume ? pin?.point : nil
             if resume, let pin {
+                // Undo moves the pin back, but the next endpoint still
+                // targets the level the player chose for the climb.
+                let destination = options.level
                 options.restore(pin, oneWay: singleOneWay)
+                if !redo { options.level = destination }
             } else {
                 options.stop()
             }
@@ -1447,6 +1466,9 @@ extension Session {
             guard let status, choice.level <= status.level else { return }
             street(choice, mode: .upgrade)
             edit = stroke.roadEdit(.upgrade, pin: nil)
+        case .removeLane:
+            street(mode: .removeLane)
+            edit = stroke.roadEdit(.removeLane, pin: nil)
         case .addLane, .reshape:
             street(mode: action == .addLane ? .addLane : .reshape)
             edit = stroke.roadEdit(roadMode, pin: nil)
@@ -1469,7 +1491,7 @@ extension Session {
                 notice = plan?.note ?? "Choose a road"
                 return
             }
-            if roadMode == .upgrade {
+            if roadMode == .upgrade || roadMode == .removeLane {
                 roadPlan = plan
                 pendingRoad = (edit, reach)
             } else {

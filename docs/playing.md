@@ -24,7 +24,7 @@ map cursor and numbered tool choices. Backspace restores a single default.
 
 Open **Road** to see the speed, lanes and height of the road you’re drawing. On small screens, swipe along the toolbar or the **Build** cards to see more choices. Tap **+** beside the city level or choose **City goals** from **Menu** or **Overlays**. In the road tool, rings mark open ends and arrows show one-way traffic.
 
-Choose **Look** and select a road to see its width, speed and lane counts. **Reshape** starts a bend at your selection. **Add lane** starts on the side you chose. Pick the other end, check the price and choose **Apply**. To narrow a segment, select its outer lane and choose **Remove lane**. Check the highlighted lane before confirming. **Upgrade** previews a different road type. **Remove road** takes out the entire segment. **Undo** reverses each edit.
+Choose **Look** and select a road to see its width, speed and lane counts. **Reshape** starts a bend at your selection. **Add lane** starts on the side you chose. Pick the other end, check the price and choose **Apply**. Removing a ramp also removes its unshared auxiliary lane. Undo restores both. Select a widened highway section or the outer lane of a street and choose **Remove lane**. This also repairs lanes left behind in older towns. Check the highlighted lane before confirming. **Upgrade** previews a different road type. **Remove road** takes out the entire segment. **Undo** reverses each edit.
 
 Choose **Junction → Lanes** and select a crossing. Open **Improve junction** to preview turn lanes or a roundabout. On a four-way ring, select an entrance to preview missing slip roads. **Road → Highways** also links to slip roads and interchanges.
 

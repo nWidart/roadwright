@@ -4,6 +4,13 @@ import SwiftUI
 @MainActor
 private func checkHistoryButtons(_ session: Session) {
     for size in [DynamicTypeSize.large, .accessibility5] {
+        let navigation = HStack(spacing: 2) {
+            ToolCaption(title: "Close", icon: "xmark").frame(width: 52, height: 48)
+            HistoryButtons(session: session, labelled: true)
+        }.buttonStyle(.plain).dynamicTypeSize(size)
+        ImageRenderer(content: navigation).render { size, _ in
+            precondition(size == CGSize(width: 144, height: 48), "Tool buttons moved: \(size)")
+        }
         let buttons = HStack(spacing: 2) {
             HistoryButtons(session: session)
         }.buttonStyle(.plain).dynamicTypeSize(size)
@@ -44,7 +51,10 @@ func checkRoadOptions(root: URL, input: Data, output: String) async throws {
     let session = Session(store: TownStore(directory: root))
     session.load(.restore(input))
     await session.waitForInput()
-    precondition(!session.canElevate)
+    precondition(!session.canElevate && !session.showsRoadHeights)
+    session.chooseRoadHeight(1)
+    await session.waitForInput()
+    precondition(session.options.level == 0)
     session.load(.allTools(name: "All tools", freeBuild: false))
     await session.waitForInput()
     precondition(session.canElevate)
@@ -55,7 +65,10 @@ func checkRoadOptions(root: URL, input: Data, output: String) async throws {
     tap(470)
     await session.waitForInput()
     session.options.flipped = true
-    session.options.level = 1
+    precondition(session.showsRoadHeights)
+    session.chooseRoadHeight(1)
+    await session.waitForInput()
+    precondition(session.options.startLevel == 0 && session.options.level == 1 && session.start?.x == 470)
     let money = session.status!.budget
     let steep = Stroke(CGPoint(x: 490, y: 680), zoom: 2)
     session.touch(steep, ended: true)
@@ -86,11 +99,16 @@ func checkRoadOptions(root: URL, input: Data, output: String) async throws {
     await session.waitForInput()
     checkHistoryButtons(session)
     precondition(session.start?.x == 470 && session.options.startLevel == 0 && !session.options.continuing)
+    precondition(session.options.level == 1, "Undo keeps the chosen destination level")
+    session.touch(next, ended: false)
+    await session.waitForInput()
+    precondition(session.preview?.fromLevel == 0 && session.preview?.toLevel == 1)
+    session.cancelTouch()
     session.redo()
     await session.waitForInput()
     checkHistoryButtons(session)
     precondition(session.start?.x == 550 && session.options.level == 1 && session.options.flipped)
-    session.options.level = 2
+    session.chooseRoadHeight(2)
     tap(630)
     await session.waitForInput()
     precondition(Array(session.map!.snapshot.levels.suffix(4)) == [1, 0, 2, 1])
@@ -105,7 +123,7 @@ func checkRoadOptions(root: URL, input: Data, output: String) async throws {
     precondition(session.start == nil && !session.options.flipped && !session.options.continuing)
     session.stopDrawing()
     await session.waitForInput()
-    precondition(session.options.level == 0)
+    precondition(session.options.level == 0 && !session.showsRoadHeights)
 }
 
 // Keep the curve history out of the byte-for-byte web ramp comparison.

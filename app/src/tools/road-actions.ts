@@ -70,6 +70,27 @@ export function setupRoadActions(
     if (!sim.add_lane_preview(x, y, x, y, radius, false).length) return refuse(sim.preview_note());
     start('addlane', point);
   });
+  action('Remove lane', (id, point) => {
+    edits.confirm('Remove outside lane', () => {
+      try {
+        const data = sim.remove_kerb_lane(id, ...point, false);
+        const line = data.subarray(1);
+        const [dx, dy] = heightOffset();
+        sim.preview_heights().forEach((height, i) => {
+          line[2 * i] += dx * height;
+          line[2 * i + 1] += dy * height;
+        });
+        drawing.drawGhost(line, lane_width(), REFUSED);
+        return [priced(sim, ['Remove the highlighted lane'], data[0]), false];
+      } catch (reason) {
+        return [[String(reason)], true];
+      }
+    }, () => {
+      sim.remove_kerb_lane(id, ...point, true);
+      report('Lane removed', 'upgrade');
+      return true;
+    });
+  }, true);
   action('Reshape', (id, point) => {
     const pick = sim.reshape_pick(...point);
     if (pick.length !== 4 || pick[3] !== id || pick[2]) return refuse('Select a bendable road away from a junction.');
@@ -112,32 +133,11 @@ export function setupRoadActions(
     return projection.ground(0, -context.scene.elevation * projection.rise);
   }
 
-  action('Remove lane', (id, point) => {
-    edits.confirm('Remove kerb lane', () => {
-      try {
-        const data = sim.remove_kerb_lane(id, ...point, false);
-        const line = data.subarray(1);
-        const [dx, dy] = heightOffset();
-        sim.preview_heights().forEach((height, i) => {
-          line[2 * i] += dx * height;
-          line[2 * i + 1] += dy * height;
-        });
-        drawing.drawGhost(line, lane_width(), REFUSED);
-        return [priced(sim, ['Remove the highlighted lane'], data[0]), false];
-      } catch (reason) {
-        return [[String(reason)], true];
-      }
-    }, () => {
-      sim.remove_kerb_lane(id, ...point, true);
-      report('Lane removed', 'upgrade');
-      return true;
-    });
-  }, true);
   action('Remove road', id => {
     edits.confirm('Remove road', () => {
       const [dx, dy] = heightOffset();
       drawing.drawGhost(sim.route_at(dx, dy), sim.road_width(id), REFUSED);
-      return [removalChips(sim, 'Remove this entire segment and its vehicles',
+      return [removalChips(sim, sim.removes_auxiliary_lane(id) ? 'Remove ramp and auxiliary lane' : 'Remove this entire segment and its vehicles',
         sim.demolish_gives(id), sim.demolish_access_loss(id)), false];
     }, () => {
       sim.demolish(id);
