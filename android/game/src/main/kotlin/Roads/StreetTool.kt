@@ -244,3 +244,20 @@ fun Session.street(choice: RoadChoice = StreetTool.roads[0], paired: Boolean = f
         open(StreetTool(this, choice, paired))
     }
 }
+
+// The road height bar shows while the street tool draws, once raised
+// roads are open, as on iOS.
+val Session.showsRoadHeights: Boolean get() = tool is StreetTool && canElevate && !loading
+
+// Set the height of the start, or of the next point once a pin is down.
+fun Session.chooseRoadHeight(level: Int) {
+    if (!showsRoadHeights || level !in 0..2) return
+    cancelTouch()
+    // Let a released stroke finish before setting the next height.
+    enqueue {
+        val street = tool as? StreetTool ?: return@enqueue
+        if (!showsRoadHeights) return@enqueue
+        street.options = street.options.copy(level = level)
+        cue(Cue.CHOOSE)
+    }
+}
