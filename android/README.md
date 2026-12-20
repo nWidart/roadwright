@@ -376,8 +376,8 @@ On 21 December 2026, on that emulator, with a quiet Mac, Alderhaven at
 22:00 gave a render-thread command time of about 0.7 ms a frame for the
 whole town, zoom settles under 200 ms with no blank or stale frame,
 100 MiB after a trim, and no growth of the Java heap over an hour. The
-evening step at Fastest stays under its 12.5 ms budget at p50; a batch
-with an autosave sits near it. The figures and what is left are in
+evening step at Fastest takes about 5 ms against its 12.5 ms budget,
+and a step with an autosave about 10 ms. The figures and what is left are in
 [what the benchmark found](../docs/android-plan.md#what-the-benchmark-found).
 
 ## Screenshots

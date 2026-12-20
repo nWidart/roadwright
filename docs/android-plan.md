@@ -411,32 +411,33 @@ no growth (its mean by quarter hour: 27, 37, 36, 34 MiB). Native memory
 rose 6.5 MiB over the hour, more slowly each quarter. No run ran out of
 memory.
 
-**Steps** ([the step benchmark](../android/README.md#on-a-phone), two
-runs on the low-end emulator at a load of 24 to 37). The live evening
-step at Fastest took 5.7 to 9.2 ms at p50 against its 12.5 ms budget,
-with p95 at 8 to 25 ms; a few steps missed the budget in the noisier
-run. Garbage took 4.4 to 4.5% of the Fastest evening phase. The miss was
-the autosave every 100 steps: a batch with an autosave took 14 to 46 ms
-at every speed, because the worker encoded the town and wrote it, with
-an fsync, before the next step. The autosave change writes it on
-another thread, in order with every other file call. On a copy of the
-same emulator, `Roadwright_Builder_P_Save_API_36`, three runs of each,
-alternated, at a load of 10 to 36, p50:
+**Steps** ([the step benchmark](../android/README.md#on-a-phone)). Two
+earlier runs, at a load of 24 to 37, found the live evening step at
+Fastest at 5.7 to 9.2 ms at p50 against its 12.5 ms budget, and the miss
+in the autosave every 100 steps: a batch with an autosave took 14 to
+46 ms at every speed, because the worker encoded the town and wrote it,
+with an fsync, before the next step. #185 writes it on another thread,
+in order with every other file call. Two runs of each, alternated, at a
+load of 6 to 8, p50:
 
-| Batch with an autosave | Before | After |
+| Batch with an autosave (budget) | Before #185 | After #185 |
 | --- | --- | --- |
-| Fastest from 09:00 | 13.0 to 14.6 ms | 5.3 to 7.2 ms |
-| Fastest from 22:00 | 18.9 to 21.6 ms | 10.1 to 14.3 ms |
-| Fast from 22:00 | 20.6 to 21.4 ms | 9.9 to 11.7 ms |
-| Normal from 22:00 | 20.8 to 21.5 ms | 11.6 to 11.8 ms |
+| Fastest from 09:00 (12.5 ms) | 13.0 to 14.0 ms | 5.0 to 6.0 ms |
+| Fastest from 22:00 (12.5 ms) | 19.5 to 19.9 ms | 9.4 to 10.3 ms |
+| Fast from 22:00 (25 ms) | 20.1 to 21.2 ms | 11.0 to 12.2 ms |
+| Normal from 22:00 (50 ms) | 25.1 to 28.8 ms | 10.5 to 11.9 ms |
+
+In those runs the live evening step at Fastest took 5.1 to 5.3 ms at
+p50 and 6.6 to 7.1 ms at p95, and no live step at Fastest missed its
+budget. Garbage took 3.3 to 3.8% of the Fastest evening phase.
 
 **What is left.**
 
-- The evening batch with an autosave at Fastest sits near its budget,
-  not well under it. About 2 to 4 ms of it is Rust's `game.save()`,
+- The evening batch with an autosave at Fastest is under its budget,
+  but not well under it. About 2 to 4 ms of it is Rust's `game.save()`,
   which must read the town at that tick on the worker. A cheaper save
   needs a Rust change, out of this wave.
-- The evening step itself, 5 to 9 ms at p50 on the emulator, is the
+- The evening step itself, about 5 ms at p50 on the emulator, is the
   simulation's own work in Rust, with no single hot spot: give-way
   checks, lane lookups and route choices each take under a tenth. A
   phone several times slower than this Mac would miss Fastest in the
