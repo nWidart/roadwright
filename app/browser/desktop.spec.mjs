@@ -204,9 +204,11 @@ test('demolish an inspected home and keep bulldozing', { tag: ['@desktop', '@dem
   await game.shot('demolish-inspector');
   await demolish.click();
   await expect(preview).toContainText('Residents');
+  await expect(preview).toContainText('Free');
   await game.shot('demolish-preview');
   await preview.getByText('Cancel').click();
   await expect(demolish).toBeVisible();
+  await expect(page.locator('button[data-tool="look"]')).toHaveAttribute('aria-pressed', 'true');
   await demolish.click();
   await preview.getByText('Apply').click();
   await expect(page.locator('button[data-tool="bulldoze"]')).toHaveAttribute('aria-pressed', 'true');
@@ -216,7 +218,11 @@ test('demolish an inspected home and keep bulldozing', { tag: ['@desktop', '@dem
   await expect(page.locator('#glance-people')).toContainText('12');
   await page.mouse.move(487, 380);
   await expect.poll(game.chips).toContain('Remove');
+  await expect.poll(game.chips).toContain('Free');
   await game.shot('demolish-undo');
+  await page.mouse.move(1050, 345);
+  await expect.poll(game.chips).toContain('9 buildings will lose road access');
+  await game.shot('demolish-access');
   // A dab on the plot must not cut the street beside it.
   await page.keyboard.press('Digit3');
   await home();
@@ -225,6 +231,34 @@ test('demolish an inspected home and keep bulldozing', { tag: ['@desktop', '@dem
   await home();
   await page.mouse.move(487, 380);
   await expect(page.locator('#redo')).toHaveAttribute('aria-disabled', 'true');
+  await page.locator('button[data-tool=look]').click();
+  await page.mouse.click(1050, 345);
+  await page.locator('#road-properties').getByText('Remove road').click();
+  await expect(preview).toContainText('will lose road access');
+  await game.shot('demolish-road');
+  await preview.getByText('Cancel').click();
+});
+
+test('a touch previews one piece before removal', { tag: '@desktop' }, async ({ page, game }) => {
+  await page.setViewportSize({ width: 1280, height: 773 });
+  await loadSave(page, game, 'west');
+  await page.locator('button[data-tool=bulldoze]').click();
+  const preview = page.locator('#edit-preview');
+  const tap = async (x, y) => {
+    await game.cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await game.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  await tap(487, 380);
+  await expect(preview).toContainText('Free');
+  await preview.getByText('Cancel').click();
+  await expect(page.locator('#glance-people')).toContainText('15');
+  await tap(1050, 345);
+  await expect(preview).toContainText('will lose road access');
+  await preview.getByText('Cancel').click();
+  await tap(487, 380);
+  await preview.getByText('Apply').click();
+  await expect(page.locator('#glance-people')).toContainText('12');
+  await expect(page.locator('button[data-tool=bulldoze]')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('inspect a stranded household, letters and history', { tag: '@desktop' }, async ({ page, game }) => {

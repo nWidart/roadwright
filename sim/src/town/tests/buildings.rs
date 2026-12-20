@@ -416,3 +416,27 @@ fn a_motorway_behind_a_home_does_not_prevent_widening_its_street() {
     assert_eq!(*moved, id);
     assert_eq!(site.facing, town.building(id).unwrap().facing);
 }
+
+#[test]
+fn removal_warns_only_for_plots_without_another_driveway() {
+    for (level, speed, lost) in [(0, 30., 1), (1, 30., 2), (0, 120., 2)] {
+        let mut graph = street();
+        let mut town = Town::new();
+        put(&mut town, &graph, 100., 12., Model::SmallResidential);
+        put(&mut town, &graph, 200., -12., Model::SmallResidential);
+        town.end_stroke();
+        parallel_road(&mut graph, 30., level, speed);
+        assert_eq!(town.demolition_access_loss(&graph, SegmentId(0)), lost);
+        let mut trial = graph.clone();
+        let edit = crate::editor::demolish(&mut trial, SegmentId(0));
+        assert_eq!(town.lost_access(&trial, &edit), lost);
+        town.make_room_for_roads(&trial, &edit, 0);
+        let disconnected = buildings(&town)
+            .iter()
+            .filter(|b| !trial.segment_is_live(b.door.segment))
+            .count();
+        assert_eq!(disconnected, lost);
+        let next = crate::editor::demolish(&mut trial, SegmentId(1));
+        assert_eq!(town.lost_access(&trial, &next), 2 - lost);
+    }
+}

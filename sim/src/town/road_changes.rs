@@ -201,6 +201,33 @@ impl Town {
         }
     }
 
+    /// Preview a single road without cloning the graph on every pointer move.
+    pub fn demolition_access_loss(&self, graph: &Graph, road: SegmentId) -> usize {
+        if super::sites::access_problem(graph, road).is_some() {
+            return 0;
+        }
+        self.entities
+            .query::<&Building>()
+            .iter()
+            .filter(|building| {
+                building.door.segment == road
+                    && building.site().replacement(graph, Some(road)).is_none()
+            })
+            .count()
+    }
+
+    /// Count only driveways that cannot reconnect on the map after this cut.
+    pub fn lost_access(&self, graph: &Graph, edit: &Edit) -> usize {
+        self.entities
+            .query::<&Building>()
+            .iter()
+            .filter(|building| {
+                edit.removed_segments.contains(&building.door.segment)
+                    && !graph.segment_is_live(building.site().reconnected(graph).door.segment)
+            })
+            .count()
+    }
+
     pub(super) fn reconnect_doors(&mut self, graph: &Graph, edit: Option<&Edit>) {
         for building in self.entities.query_mut::<&mut Building>() {
             let from = building.site();

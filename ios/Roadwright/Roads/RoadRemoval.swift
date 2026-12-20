@@ -8,7 +8,11 @@ extension RoadRemoval {
             let b = line.point(index)
             length += hypot(b.x - a.x, b.y - a.y)
         }
-        return "Remove \(Int(length.rounded())) m of road? · $\(refund) refund"
+        let price = refund == 0 ? "No refund" : "\(dollars(Int(refund), signed: false)) refund"
+        let question = "Remove \(Int(length.rounded())) m of road? · \(price)"
+        guard lostAccess > 0 else { return question }
+        let plots = lostAccess == 1 ? "1 building" : "\(lostAccess) buildings"
+        return "\(question)\n\(plots) will lose road access"
     }
 
     func draw(in ctx: CGContext, zoom: CGFloat) {

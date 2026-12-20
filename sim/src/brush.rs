@@ -54,11 +54,22 @@ pub struct Plan {
     /// What taking them away costs, in metres of road (see
     /// `budget::cost`): below zero, as it gives metres back.
     pub cost: i32,
+    pub lost_access: usize,
 }
 
 /// What a brush of `radius` takes away along `stroke`, a line of points:
 /// one point for a dab.
 pub fn plan(graph: &Graph, stroke: &[Vec2], radius: f32) -> Plan {
+    plan_with_town(graph, stroke, radius, None)
+}
+
+/// Use the final trial map so a driveway can reconnect to either remaining end.
+pub fn plan_with_town(
+    graph: &Graph,
+    stroke: &[Vec2],
+    radius: f32,
+    town: Option<&crate::town::Town>,
+) -> Plan {
     if stroke.is_empty() {
         return Plan::default();
     }
@@ -81,7 +92,12 @@ pub fn plan(graph: &Graph, stroke: &[Vec2], radius: f32) -> Plan {
             .collect();
         if short.is_empty() || round == 4 {
             let cost = budget::cost(&trial, &edit);
-            return Plan { stretches, cost };
+            let lost_access = town.map_or(0, |town| town.lost_access(&trial, &edit));
+            return Plan {
+                stretches,
+                cost,
+                lost_access,
+            };
         }
         stretches = tidy(graph, stretches.into_iter().chain(short));
     }

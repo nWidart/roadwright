@@ -53,7 +53,19 @@ impl Site {
         if access_problem(graph, self.door.segment).is_none() {
             return self;
         }
-        let closest = roads_in_reach(graph, self.pos, self.model)
+        if let Some(site) = self.replacement(graph, None) {
+            return site;
+        }
+        if graph.segment_is_live(self.door.segment) {
+            self.door.segment = DISCONNECTED;
+        }
+        self
+    }
+
+    /// During a single-road preview, ignore that road for both access and clearance.
+    pub(super) fn replacement(self, graph: &Graph, removed: Option<SegmentId>) -> Option<Site> {
+        roads_in_reach(graph, self.pos, self.model)
+            .filter(|(door, _)| Some(door.segment) != removed)
             .filter_map(|(door, distance)| {
                 let kerb = graph.segment(door.segment).centre.point_at(door.along);
                 let facing = (kerb - self.pos).normalize_or(self.facing);
@@ -65,17 +77,14 @@ impl Site {
                 // A wide building turned sideways can stick out into traffic.
                 let fits = facing == self.facing
                     || facing == -self.facing
-                    || !turned.plot().run_over(graph, graph.live_segments());
+                    || !turned.plot().run_over(
+                        graph,
+                        graph.live_segments().filter(|&id| Some(id) != removed),
+                    );
                 fits.then_some((turned, distance))
             })
-            .min_by(|a, b| a.1.total_cmp(&b.1));
-        if let Some((site, _)) = closest {
-            return site;
-        }
-        if graph.segment_is_live(self.door.segment) {
-            self.door.segment = DISCONNECTED;
-        }
-        self
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(site, _)| site)
     }
 }
 

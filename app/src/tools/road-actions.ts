@@ -2,6 +2,7 @@ import { button, element, find, setText } from '../dom';
 import { lane_width } from '../pkg/sim_wasm.js';
 import { priced } from '../progress/pay';
 import { REFUSED } from '../theme';
+import { removalChips } from './brushes';
 import { choices } from './choices';
 import type { Drawing, ToolContext, Toolbar } from './context';
 import type { setupEditPreview } from './edit-preview';
@@ -136,7 +137,8 @@ export function setupRoadActions(
     edits.confirm('Remove road', () => {
       const [dx, dy] = heightOffset();
       drawing.drawGhost(sim.route_at(dx, dy), sim.road_width(id), REFUSED);
-      return [priced(sim, ['Remove this entire segment and its vehicles'], -sim.demolish_gives(id)), false];
+      return [removalChips(sim, 'Remove this entire segment and its vehicles',
+        sim.demolish_gives(id), sim.demolish_access_loss(id)), false];
     }, () => {
       sim.demolish(id);
       report('Road removed');

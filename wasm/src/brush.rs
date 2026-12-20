@@ -9,13 +9,16 @@ use crate::{Sim, points};
 impl Sim {
     /// What a stroke of the brush, `radius` metres round, along `stroke`
     /// would take away. `stroke` is x, y pairs; one pair is a dab. First the
-    /// metres of road the crew would get back, then for each stretch of
+    /// refund and number of buildings losing access, then for each stretch of
     /// road the number of its points, its width kerb to kerb, m, and x, y
     /// for each point.
     pub fn brush_preview(&self, stroke: &[f32], radius: f32) -> Vec<f32> {
         let graph = self.world.graph();
-        let plan = brush::plan(graph, &points(stroke), radius);
-        let mut shown = vec![-self.world.budget().price(plan.cost) as f32];
+        let plan = brush::plan_with_town(graph, &points(stroke), radius, Some(&self.town));
+        let mut shown = vec![
+            -self.world.budget().price(plan.cost) as f32,
+            plan.lost_access as f32,
+        ];
         for stretch in &plan.stretches {
             let line = stretch.line(graph);
             let width = graph.segment(stretch.segment).lanes().width();

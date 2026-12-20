@@ -25,6 +25,7 @@ pub struct RoadRemoval {
     pub line: Vec<f32>,
     pub width: f32,
     pub refund: i32,
+    pub lost_access: u32,
 }
 
 fn divided(road: RoadType) -> bool {
@@ -69,6 +70,7 @@ impl Game {
             line: sim.road_line(road),
             width: sim.road_width(road),
             refund: sim.demolish_gives(road),
+            lost_access: sim.demolish_access_loss(road),
         })
     }
 
