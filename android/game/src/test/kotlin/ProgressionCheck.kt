@@ -3,6 +3,7 @@ package com.playroadwright.game
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -238,6 +239,28 @@ class ProgressionCheck {
         town.mission!!.flow = 0f
         assertNull(town.step(MissionGoal.Flow))
         assertContentEquals(listOf(0, 0), session.map!!.snapshot.unlocked)
+        session.playing = false
+        session.waitForInput()
+    }
+
+    // A read for a sheet or for display that fails leaves the town as it
+    // was: it plays on, with no error and no sound. A sheet hears of it.
+    @Test
+    fun checkFailedReads() = checking {
+        val store = store("failed-reads")
+        store.add(river)
+        val session = session(store)
+        val progress = Progress(session, Inspection(session))
+        session.load(Source.Resume)
+        session.waitForInput()
+        val cues = mutableListOf<Cue>()
+        session.cue = { cues += it }
+        session.playing = true
+        assertFailsWith<IllegalStateException> { progress.read { error("Damaged report") } }
+        assertTrue(session.playing && session.error == null && cues.isEmpty())
+        progress.later { error("Damaged sample") }
+        session.waitForInput()
+        assertTrue(session.playing && session.error == null && cues.isEmpty())
         session.playing = false
         session.waitForInput()
     }

@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import java.util.UUID
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -111,10 +112,11 @@ class Progress(val session: Session, private val inspection: Inspection) : Sessi
 
     // Read Rust after the new status shows, in the queue, so that showing
     // it never waits for the read or fails on it. A town opened since
-    // drops what was read.
-    private fun later(read: suspend () -> Unit) {
+    // drops what was read. A read that fails keeps what showed before and
+    // leaves the town playing.
+    internal fun later(read: suspend () -> Unit) {
         val town = opened
-        session.enqueue { if (town == opened) read() }
+        session.enqueue { if (town == opened) attempt { read() } }
     }
 
     // The town plays, with no tool open.
@@ -211,20 +213,33 @@ class Progress(val session: Session, private val inspection: Inspection) : Sessi
         return true
     }
 
-    suspend fun townProgress(): TownProgress? = read { it.progression() }
+    // Null also when the read failed. The level button, the banners and
+    // the goals then wait for the next reading, as when no town is open.
+    suspend fun townProgress(): TownProgress? = attempt { read { it.progression() } }.getOrNull()
 
     // The worst queue in town and what might ease it.
-    suspend fun queueAdvice(): QueueAdvice? = read { it.queueAdvice() }
+    suspend fun queueAdvice(): QueueAdvice? = attempt { read { it.queueAdvice() } }.getOrNull()
 
     suspend fun accounts(): Accounts = read { Accounts.read(it) } ?: throw TownError(TownError.Reason.DAMAGED)
 
     // Read the town for a sheet. The read waits its turn in the queue, as
     // `Session.ask` asks, so it sees the town after the input before it.
-    // Null when no town is open or the session has closed.
-    private suspend fun <T> read(question: (Game) -> T): T? {
-        var answer: T? = null
-        session.enqueue { answer = session.ask(question) }.join()
-        return answer
+    // Null when no town is open or the session has closed. A read that
+    // fails throws here, to the sheet, and leaves the town playing: the
+    // queue would stop the town and show an error.
+    internal suspend fun <T> read(question: (Game) -> T): T? {
+        var answer = Result.success<T?>(null)
+        session.enqueue { answer = attempt { session.ask(question) } }.join()
+        return answer.getOrThrow()
+    }
+
+    // What a read answers or throws, but not the end of the session.
+    private inline fun <T> attempt(read: () -> T): Result<T> = try {
+        Result.success(read())
+    } catch (closing: CancellationException) {
+        throw closing
+    } catch (failure: Exception) {
+        Result.failure(failure)
     }
 
     // Read a sheet once when paused, or once a second during play.
