@@ -210,7 +210,7 @@ fun Session.previewJunction(choice: LayoutChoice) {
     if (junction.busy) return
     val site = map?.snapshot?.junctions?.firstOrNull { it.node == panel.node } ?: return
     chooseLayout(choice)
-    if ((tool as? LayoutTool)?.choice?.index != choice.index) return
+    if (tool !is LayoutTool) return
     touch(site.stroke, ended = true)
 }
 

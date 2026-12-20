@@ -27,9 +27,12 @@ internal fun nearestJunction(stroke: Stroke, points: List<JunctionPoint>): UInt?
     return node
 }
 
+// How many roads meet here.
+val JunctionView.roadCount: Int get() = lanes.map { it.road }.toSet().size
+
 // 1 for a junction of three roads, 0 for more, as the layouts choose
 // their turn lanes.
-val JunctionView.turnShape: UInt get() = if (lanes.map { it.road }.toSet().size == 3) 1u else 0u
+val JunctionView.turnShape: UInt get() = if (roadCount == 3) 1u else 0u
 
 // Spell out turn names for TalkBack and fonts without the return arrow.
 val JunctionView.trafficSummary: String

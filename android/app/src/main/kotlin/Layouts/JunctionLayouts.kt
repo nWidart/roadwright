@@ -11,11 +11,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.playroadwright.game.LayoutTool
 import com.playroadwright.game.RampTool
 import com.playroadwright.game.Session
@@ -23,6 +21,7 @@ import com.playroadwright.game.group
 import com.playroadwright.game.previewJunction
 import com.playroadwright.game.previewSlips
 import com.playroadwright.game.reachedLayout
+import com.playroadwright.game.roadCount
 import com.playroadwright.game.turnShape
 import uniffi.roadwright_native.JunctionView
 
@@ -41,7 +40,7 @@ internal fun JunctionLayouts(session: Session, junction: JunctionView) {
         BasicText(
             if (locked) "Unlocks at level ${slip.level}." else "Preview right turns around a four-way ring.",
             Modifier.fillMaxWidth(), style = words)
-    } else if (junction.motorway || junction.lanes.map { it.road }.toSet().size < 3) {
+    } else if (junction.motorway || junction.roadCount < 3) {
         BasicText(
             "Select a street junction with at least three roads to add turns or a roundabout.",
             Modifier.fillMaxWidth(), style = words)
@@ -51,10 +50,8 @@ internal fun JunctionLayouts(session: Session, junction: JunctionView) {
             LayoutAction("Add turn lanes", Glyph.LAYOUT_TURN_LANES, enabled = !locked) { session.previewJunction(turns) }
             if (locked) BasicText("Unlocks at level ${turns.level}.", Modifier.fillMaxWidth(), style = words)
         }
-        BasicText("Convert to roundabout", Modifier.fillMaxWidth(), style = heading.copy(fontSize = 17.sp))
-        // Two columns at a large font, so no name breaks inside a word.
-        val large = LocalDensity.current.fontScale > BAR_FONT_SCALE
-        JunctionGrid(if (large) 150.dp else 98.dp, LayoutTool.choices.filter { it.group == 0 }, spacing = 9.dp) { choice ->
+        ReportHeader("Convert to roundabout")
+        JunctionGrid(catalogueCardWidth(), LayoutTool.choices.filter { it.group == 0 }, spacing = 9.dp) { choice ->
             LayoutChoiceCard(session, choice) { session.previewJunction(choice) }
         }
         BasicText(

@@ -71,15 +71,10 @@ fun LayoutOptions(session: Session, close: () -> Unit) {
         BasicText(
             layoutGroupHint(memory.group), Modifier.weight(1f).padding(end = 8.dp),
             style = heading.copy(fontWeight = FontWeight.Normal))
-        BasicText(
-            "Edit junctions",
-            Modifier.defaultMinSize(minHeight = 44.dp).background(ink.copy(alpha = 0.06f), CircleShape)
-                .clickable(role = Role.Button) {
-                    session.junctions()
-                    close()
-                }
-                .padding(horizontal = 10.dp, vertical = 12.dp),
-            style = heading)
+        RoadPill("Edit junctions", ink.copy(alpha = 0.06f), ink) {
+            session.junctions()
+            close()
+        }
     }
 }
 

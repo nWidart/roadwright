@@ -170,11 +170,7 @@ class HighwayPictures : Pictures() {
 
     // Matching slips round a small roundabout.
     @Test fun roundaboutSlips() = picture("roundabout-slips") {
-        crossroads()
-        session.chooseLayout(LayoutTool.choices[0])
-        tap(Point(610.0, 680.0))
-        session.buildLayout()
-        settle()
+        roundabout()
         session.roundaboutSlips()
         tap(Point(610.0, 680.0))
     }
@@ -189,11 +185,7 @@ class HighwayPictures : Pictures() {
 
     // On a ring entry, the Layouts tab offers its slips.
     @Test fun junctionLayoutsRing() = picture("junction-layouts-ring") {
-        crossroads()
-        session.chooseLayout(LayoutTool.choices[0])
-        tap(Point(610.0, 680.0))
-        session.buildLayout()
-        settle()
+        roundabout()
         session.stopDrawing()
         click("Junctions")
         tap(Point(592.0, 680.0))
@@ -228,6 +220,15 @@ class HighwayPictures : Pictures() {
         session.camera = Camera(610.0, 680.0, 2.4)
         street(Point(470.0, 680.0), Point(750.0, 680.0))
         street(Point(610.0, 600.0), Point(610.0, 760.0))
+    }
+
+    // A small roundabout built on the crossroads.
+    private fun Picture.roundabout() {
+        crossroads()
+        session.chooseLayout(LayoutTool.choices[0])
+        tap(Point(610.0, 680.0))
+        session.buildLayout()
+        settle()
     }
 }
 
