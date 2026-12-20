@@ -77,7 +77,11 @@ val RoadRemoval.summary: String
         for (i in 2 until line.size step 2) {
             length += hypot((line[i] - line[i - 2]).toDouble(), (line[i + 1] - line[i - 1]).toDouble())
         }
-        return "Remove ${length.roundToInt()} m of road? · \$$refund refund"
+        val price = if (refund == 0) "No refund" else "${dollars(refund, signed = false)} refund"
+        val question = "Remove ${length.roundToInt()} m of road? · $price"
+        if (lostAccess == 0u) return question
+        val plots = if (lostAccess == 1u) "1 building" else "$lostAccess buildings"
+        return "$question\n$plots will lose road access"
     }
 
 // Open the bulldozer.

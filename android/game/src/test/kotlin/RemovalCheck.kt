@@ -132,7 +132,7 @@ class RemovalCheck {
     }
 
     @Test
-    fun `A missed tap and the refund read as on iOS`() = checking {
+    fun `A missed tap reads as on iOS`() = checking {
         val session = session(store("Miss"))
         session.load(Source.Import(river))
         session.settle()
@@ -140,7 +140,20 @@ class RemovalCheck {
         session.touch(Stroke(Point(250.0, 100.0), 1.05), ended = true)
         session.settle()
         assertEquals("Tap a road", session.notice)
-        val long = RoadRemoval(1u, 1u, listOf(0f, 0f, 0f, 1500f), 8f, 1234)
-        assertEquals("Remove 1500 m of road? · \$1234 refund", long.summary)
+    }
+
+    // Not in the Swift checks: the question names the refund, or says there
+    // is none, and warns about buildings left without a road.
+    @Test
+    fun `The question names the refund and the buildings cut off`() {
+        val line = listOf(0f, 0f, 0f, 1500f)
+        assertEquals("Remove 1500 m of road? · \$1,234 refund", RoadRemoval(1u, 1u, line, 8f, 1234, 0u).summary)
+        assertEquals("Remove 1500 m of road? · No refund", RoadRemoval(1u, 1u, line, 8f, 0, 0u).summary)
+        assertEquals(
+            "Remove 1500 m of road? · \$5 refund\n1 building will lose road access",
+            RoadRemoval(1u, 1u, line, 8f, 5, 1u).summary)
+        assertEquals(
+            "Remove 1500 m of road? · No refund\n3 buildings will lose road access",
+            RoadRemoval(1u, 1u, line, 8f, 0, 3u).summary)
     }
 }
