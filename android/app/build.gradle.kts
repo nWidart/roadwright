@@ -142,6 +142,8 @@ dependencies {
     implementation(libs.core.ktx)
     // The view model that keeps the town through a turn of the phone.
     implementation(libs.lifecycle.viewmodel)
+    // The hinge of a foldable, which the floating controls keep clear of.
+    implementation(libs.window)
     // The session runs on the main thread, which this finds for coroutines.
     implementation(libs.coroutines.android)
 
