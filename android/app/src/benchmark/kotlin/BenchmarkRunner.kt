@@ -58,7 +58,7 @@ class BenchmarkRunner : Instrumentation() {
     }
 }
 
-private object Phone : Machine {
+internal object Phone : Machine {
     override fun cpuNanos() = Debug.threadCpuTimeNanos()
 
     // Android marks these old, and they still count. Nothing newer counts
