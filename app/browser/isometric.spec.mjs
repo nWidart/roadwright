@@ -301,3 +301,23 @@ for (const zoom of [4, 12]) {
     expect(problems).toEqual([]);
   });
 }
+
+for (const [name, camera, view] of [
+  ['ridgeline', { x: -220, y: -170, zoom: 1.8 }, { angle: 0.35, elevation: 0.8 }],
+  ['woodland', { x: -287, y: 440, zoom: 7 }, { angle: 0, elevation: 0.6 }],
+  ['meadow', { x: -55, y: -165, zoom: 5 }, { flat: true }],
+]) {
+  test(`countryside from the ${name}`, async ({ page }) => {
+    const sim = new Sim();
+    sim.unlock_everything();
+    sim.set_free_build(true);
+    street(sim, -120, 55, -130);
+    street(sim, -350, -200, 465);
+    const problems = await openTown(page, sim, camera, view);
+    await expect(page.locator('#view-mode')).toHaveAttribute('aria-pressed', String(!view.flat));
+    if (process.env.ROADWRIGHT_SHOTS) {
+      await page.screenshot({ path: process.env.ROADWRIGHT_OUTPUT + '/' + name + '.png' });
+    }
+    expect(problems).toEqual([]);
+  });
+}
