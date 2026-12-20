@@ -44,21 +44,26 @@ class FeedbackCheck {
 
     // The effects are short recordings at 44.1 kHz in one channel, as iOS
     // decodes them. The songs and the ambience play from their files.
+    //
+    // iOS decodes every file. This machine cannot, so the check reads their
+    // structure: every MP3 frame to the end of each effect, and the boxes
+    // and length of each song. It does not prove that a song is neither
+    // silent nor clipped. Only the ambience, which is plain PCM, has its
+    // samples checked.
     @Test
     fun `the bank holds every cue, six songs and the ambience`() {
         for (cue in Cue.entries) {
             val sound = assertNotNull(bank.effects[cue.sound], cue.sound)
             for (layer in sound.all) {
                 assertTrue(layer.files.isNotEmpty())
-                for (name in layer.files) assertTrue(mp3IsMono44k(folder.resolve(SoundBank.sample(name))), name)
+                for (name in layer.files) assertTrue(mp3Frames(folder.resolve(SoundBank.sample(name))) > 0, name)
             }
         }
         assertEquals(6, bank.songs.size)
-        // This machine cannot decode the songs. Check that each is a whole
-        // MPEG-4 file.
+        // Each song is a whole MPEG-4 file of one to ten minutes.
         for (song in bank.songs) {
-            val bytes = folder.resolve(song).readBytes()
-            assertTrue(bytes.size > 10_000 && bytes.decodeToString(4, 8) == "ftyp", song)
+            val length = songSeconds(folder.resolve(song))
+            assertTrue(length in 60.0..600.0, "$song lasts $length s")
         }
         for (name in listOf("wind", "river", "traffic", "car", "birds", "night").map { "$it.wav" }) {
             val peak = wavePeak(folder.resolve(name))
@@ -466,18 +471,75 @@ class FeedbackCheck {
     }
 
     // MPEG-1 layer III at 44.1 kHz in one channel, after any ID3 tag.
-    private fun mp3IsMono44k(file: File): Boolean {
+    // The frames of an MP3 file, each MPEG-1 layer III at 44.1 kHz in one
+    // channel, from its tag to its end. An ID3v1 tag may close the file.
+    // Zero when a frame is missing or of another kind.
+    private fun mp3Frames(file: File): Int {
         val bytes = file.readBytes()
+        var end = bytes.size
+        if (end >= 128 && bytes.decodeToString(end - 128, end - 125) == "TAG") end -= 128
         var at = 0
         if (bytes.decodeToString(0, 3) == "ID3") {
             at = 10 + (0 until 4).fold(0) { size, k -> (size shl 7) or (bytes[6 + k].toInt() and 0x7f) }
         }
-        if (bytes.size < at + 4) return false
-        val header = (0 until 4).map { bytes[at + it].toInt() and 0xff }
-        val frame = header[0] == 0xff && header[1] and 0xfe == 0xfa
-        val rate44k = (header[2] shr 2) and 3 == 0
-        val mono = header[3] shr 6 == 3
-        return frame && rate44k && mono
+        val kbps = intArrayOf(0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0)
+        var frames = 0
+        while (at < end) {
+            if (end - at < 4) return 0
+            val header = (0 until 4).map { bytes[at + it].toInt() and 0xff }
+            val frame = header[0] == 0xff && header[1] and 0xfe == 0xfa
+            val rate44k = (header[2] shr 2) and 3 == 0
+            val mono = header[3] shr 6 == 3
+            val bitrate = kbps[header[2] shr 4]
+            if (!frame || !rate44k || !mono || bitrate == 0) return 0
+            at += 144 * bitrate * 1000 / 44100 + ((header[2] shr 1) and 1)
+            frames += 1
+        }
+        return if (at == end) frames else 0
+    }
+
+    // The length of an MPEG-4 file in seconds, from the header of its movie.
+    // Its boxes must cover the whole file, and one must hold the media.
+    private fun songSeconds(file: File): Double {
+        val data = ByteBuffer.wrap(file.readBytes())
+        var seconds = -1.0
+        var media = false
+        while (data.remaining() >= 8) {
+            val start = data.position()
+            var size = data.getInt().toLong() and 0xffffffffL
+            val type = ByteArray(4).also(data::get).decodeToString()
+            if (size == 1L) size = data.getLong() else if (size == 0L) size = (data.limit() - start).toLong()
+            check(size >= 8 && start + size <= data.limit()) { "$file has a broken $type box" }
+            if (type == "mdat") media = size > 16
+            if (type == "moov") seconds = movieSeconds(data.slice(data.position(), (start + size - data.position()).toInt()))
+            data.position((start + size).toInt())
+        }
+        check(data.remaining() == 0 && media) { "$file is not a whole MPEG-4 file" }
+        return seconds
+    }
+
+    // The `mvhd` box of a movie: its time scale and duration.
+    private fun movieSeconds(movie: ByteBuffer): Double {
+        while (movie.remaining() >= 8) {
+            val start = movie.position()
+            val size = movie.getInt()
+            val type = ByteArray(4).also(movie::get).decodeToString()
+            if (type == "mvhd") {
+                val version = movie.get().toInt()
+                movie.position(movie.position() + 3)
+                return if (version == 1) {
+                    movie.position(movie.position() + 16)
+                    val scale = movie.getInt()
+                    movie.getLong().toDouble() / scale
+                } else {
+                    movie.position(movie.position() + 8)
+                    val scale = movie.getInt()
+                    (movie.getInt().toLong() and 0xffffffffL).toDouble() / scale
+                }
+            }
+            movie.position(start + size)
+        }
+        return -1.0
     }
 
     // The loudest sample of a 16-bit wave file, from 0 to 1.
