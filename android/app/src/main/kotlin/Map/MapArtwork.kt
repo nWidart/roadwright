@@ -23,6 +23,8 @@ class MapArtwork(private val lots: LotArt) {
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
+    // The edge of a picked or placed building, with square corners.
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val image = Paint(Paint.FILTER_BITMAP_FLAG)
     private val clip = Rect()
     private val lot = RectF()
@@ -177,12 +179,12 @@ class MapArtwork(private val lots: LotArt) {
             lot.set(-plot.width / 2, -plot.depth / 2, plot.width / 2, plot.depth / 2)
             fill.color = paint(outline, 0.22f)
             drawRect(lot, fill)
-            line.color = OUTLINE
-            line.strokeWidth = 4 / zoom
-            drawRect(lot, line)
-            line.color = paint(outline)
-            line.strokeWidth = 2.5f / zoom
-            drawRect(lot, line)
+            edge.color = OUTLINE
+            edge.strokeWidth = 4 / zoom
+            drawRect(lot, edge)
+            edge.color = paint(outline)
+            edge.strokeWidth = 2.5f / zoom
+            drawRect(lot, edge)
         }
     }
 
