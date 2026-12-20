@@ -35,13 +35,7 @@ struct OrbitRoadChanges {
         let hit = pick(screen)
         stroke.orbitRoad = hit.road
         stroke.orbitHeight = hit.height
-        let count = stroke.trace.count
         stroke.move(hit.point, screen: screen)
-        // Keep the segment ids aligned with Stroke's decimated samples.
-        if count > stroke.trace.count {
-            stroke.orbitTrace = [stroke.orbitTrace[0]] + stride(from: 1, through: count, by: 2).map { stroke.orbitTrace[$0] }
-        }
-        if stroke.trace.count == stroke.orbitTrace.count { stroke.orbitTrace.append(hit.road) }
     }
 
     private func streets(in bounds: CGRect, _ visit: (Int, OrbitRoadProjection.Road, CGFloat) -> Void) {

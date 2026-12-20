@@ -49,13 +49,9 @@ final class OrbitMarkup: UIView {
         switch tool {
         case .building, .clipboard:
             OrbitBuildings.draw(in: ctx, session: session, camera: camera, center: center)
-        case .bulldoze:
-            if session.selection != nil || session.plotPreview != nil {
-                OrbitBuildings.draw(in: ctx, session: session, camera: camera, center: center)
-            } else {
-                OrbitRoadChanges.draw(in: ctx, session: session, camera: camera, center: center)
-            }
-        case .roadChange:
+        case .bulldoze where session.selection != nil || session.plotPreview != nil:
+            OrbitBuildings.draw(in: ctx, session: session, camera: camera, center: center)
+        case .bulldoze, .roadChange:
             OrbitRoadChanges.draw(in: ctx, session: session, camera: camera, center: center)
         case .junction:
             let selected = session.junction.panel?.node ?? session.junction.hover

@@ -1,7 +1,7 @@
 #if ORBIT_EXPLORATION && canImport(UIKit)
 import SwiftUI
 
-// The same Metal view stays mounted while a player opens and closes Roads.
+// The same Metal view stays mounted when the player switches tools.
 struct OrbitScreen: View {
     @ObservedObject var session: Session
     @ObservedObject var cloud: CloudSaves
@@ -45,7 +45,6 @@ private struct OrbitMapScreen: View {
 
     private var available: Bool {
         !controls.failed && !session.loading && session.map?.snapshot.orbit != nil &&
-            (session.bar == .play || session.bar == .menu || session.orbitTool != nil) &&
             session.overlay == nil &&
             session.inspector.detail == nil && session.letters.reading == nil
     }

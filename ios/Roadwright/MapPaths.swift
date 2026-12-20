@@ -351,8 +351,16 @@ struct Stroke {
         // A lift can repeat the last sample. Keep the preview's exact trace.
         if projection != nil && trace.last == next { return }
         // Keep long, slow drags cheap even on a high refresh rate display.
-        if trace.count >= 128 { trace = stride(from: 0, to: trace.count, by: 2).map { trace[$0] } }
+        if trace.count >= 128 {
+            let kept = stride(from: 0, to: trace.count, by: 2)
+            // Road ids also include the origin, which is separate from trace.
+            if let first = orbitTrace.first {
+                orbitTrace = [first] + kept.map { orbitTrace[$0 + 1] }
+            }
+            trace = kept.map { trace[$0] }
+        }
         trace.append(next)
+        if let orbitRoad { orbitTrace.append(orbitRoad) }
     }
 
     private func distanceToPin(_ start: CGPoint, from world: CGPoint, screen: CGPoint?) -> CGFloat {
