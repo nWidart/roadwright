@@ -21,7 +21,7 @@ import com.playroadwright.game.Session
 import com.playroadwright.game.StreetTool
 import com.playroadwright.game.editRoads
 import com.playroadwright.game.roadEdits
-import com.playroadwright.game.street
+import com.playroadwright.game.reshapeRoad
 import uniffi.roadwright_native.RoadChoice
 
 // What the road tabs of the catalogue do with a card: draw the road,
@@ -36,9 +36,7 @@ class RoadModeChoice(mode: RoadEditMode, spacing: Int, block: Int) {
     // A divided highway builds both ways only when drawn.
     fun paired(road: RoadChoice, bothWays: Boolean) = mode == RoadEditMode.DRAW && road.divided && bothWays
 
-    fun pick(session: Session, road: RoadChoice, paired: Boolean) {
-        if (mode == RoadEditMode.DRAW) session.street(road, paired) else session.editRoads(mode, road, block, spacing)
-    }
+    fun pick(session: Session, road: RoadChoice, paired: Boolean) = session.editRoads(mode, road, block, spacing, paired)
 
     // The card of the road the open tool works with, in this mode.
     fun selected(session: Session, road: RoadChoice, paired: Boolean): Boolean = when (val open = session.tool) {
@@ -80,9 +78,7 @@ fun RoadModePicker(session: Session, choice: RoadModeChoice, close: () -> Unit, 
         val mode = modes[index]
         if (mode == RoadEditMode.RESHAPE) {
             // Reshape any road, with the road last picked.
-            val open = session.tool
-            val road = (open as? StreetTool)?.road ?: (open as? RoadModeTool)?.road ?: StreetTool.roads[0]
-            session.editRoads(RoadEditMode.RESHAPE, road)
+            session.editRoads(RoadEditMode.RESHAPE, session.reshapeRoad())
             close()
         } else {
             choice.mode = mode

@@ -2,6 +2,7 @@ package com.playroadwright.game
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.util.WeakHashMap
 import uniffi.roadwright_native.RoadChoice
@@ -14,11 +15,13 @@ interface RoadModeTool : Tool {
     val road: RoadChoice
 }
 
-// The spacing and block size the catalogue offers again, as the iOS
-// session keeps them.
+// The spacing, block size and road the catalogue offers again, as the
+// iOS session keeps them.
 class RoadEditMemory {
     var parallelSpacing by mutableIntStateOf(60)
     var blockSize by mutableIntStateOf(64)
+    // The road a road tool opened with last.
+    var road by mutableStateOf<RoadChoice?>(null)
 
     companion object {
         val spacings = listOf(40, 60, 80, 120)
@@ -46,10 +49,12 @@ fun Session.editRoads(
     choice: RoadChoice = StreetTool.roads[0],
     block: Int = 64,
     spacing: Int = 60,
+    paired: Boolean = false,
 ) {
-    if (mode == RoadEditMode.DRAW) return street(choice)
     val level = status?.level ?: return
     if (loading || choice.level > level) return
+    roadEdits.road = choice
+    if (mode == RoadEditMode.DRAW) return street(choice, paired)
     if (mode == RoadEditMode.GRID) roadEdits.blockSize = block
     if (mode == RoadEditMode.PARALLEL) roadEdits.parallelSpacing = spacing
     keepRoadOptions()
@@ -59,6 +64,15 @@ fun Session.editRoads(
             RoadEditMode.CLEAR_TRAFFIC -> TrafficTool(this, choice)
             else -> RoadEditTool(this, choice, mode, block)
         })
+}
+
+// The road Reshape opens with: the road of the open tool, or the road a
+// road tool used last, as the iOS `session.road`. Another town may not
+// have reached that road yet.
+fun Session.reshapeRoad(): RoadChoice = when (val open = tool) {
+    is StreetTool -> open.road
+    is RoadModeTool -> open.road
+    else -> roadEdits.road?.takeIf { it.level <= (status?.level ?: 1u) } ?: StreetTool.roads[0]
 }
 
 // Rust edits and previews with the road the tool builds, one side at a

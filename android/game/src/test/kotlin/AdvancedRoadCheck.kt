@@ -11,6 +11,22 @@ import uniffi.roadwright_native.StreetShape
 // Ports ios/AdvancedRoadCheck.swift: grids, the road card's edits, the
 // brushes, lanes, bus lanes and the traffic brush.
 class AdvancedRoadCheck {
+    // Reshape opens with the road drawn last, even after Done, as the iOS
+    // catalogue passes `session.road`.
+    @Test
+    fun checkReshapeRoad() = checking {
+        val store = store("Reshape")
+        val session = session(store)
+        allTools(session, store)
+        val avenue = StreetTool.roads.first { it.name == "Avenue" }
+        session.editRoads(RoadEditMode.DRAW, avenue)
+        session.settle()
+        assertEquals(avenue, session.reshapeRoad())
+        session.stopDrawing()
+        session.settle()
+        assertEquals(avenue, session.reshapeRoad())
+    }
+
     @Test
     fun checkAdvancedRoads() = checking {
         // The Swift check runs in an all-tools copy of River crossing.
