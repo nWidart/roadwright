@@ -20,7 +20,7 @@ class ToolTest {
         override var busy = false
 
         // One edit that Undo can take back.
-        fun edit(note: Any?, change: (Game) -> Boolean) = session.enqueue { session.commit(note, change = change) }
+        fun edit(note: Any?, change: (Game) -> Boolean) = session.enqueue { session.commit(note, by = this, change = change) }
 
         // One edit that Undo cannot take back, such as a bus stop.
         fun alter(change: (Game) -> Boolean) = session.enqueue { session.change(change) }
@@ -190,6 +190,23 @@ class ToolTest {
         session.redo()
         session.settle()
         assertEquals(Point(370.0, 400.0), session.start)
+    }
+
+    // The tool names itself as the maker, so an edit that runs after the
+    // player closed the tool still keeps its note for the next one.
+    @Test
+    fun `an edit that runs after its tool closed keeps its note`() = checking {
+        val session = river("Closed")
+        val tool = Fake(session)
+        session.open(tool)
+        tool.edit("bridge") { it.buildBridge() }
+        session.stopDrawing()
+        session.settle()
+        val next = Fake(session)
+        session.open(next)
+        session.undo()
+        session.settle()
+        assertEquals(listOf<Pair<Boolean, Any?>>(false to "bridge"), next.replays)
     }
 
     @Test

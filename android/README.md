@@ -348,9 +348,11 @@ A tool has two halves, as on iOS.
      preview or a selection, as `selectRoad` and `cancelStreet` do, but
      never the town. Drop an answer when `session.generation` or
      `session.gesture` has moved on since the touch.
-   - Change the town with `session.commit(note) { game -> ... }` for an
-     edit that Rust's Undo can take back, such as a street. Undo and
-     Redo give the note back to `replayed`, on a tool of the same kind.
+   - Change the town with `session.commit(note, by = this) { game -> ... }`
+     for an edit that Rust's Undo can take back, such as a street. Undo
+     and Redo give the note back to `replayed`, on a tool of the same
+     kind. Pass `by = this`, because the edit may run after the player
+     has closed the tool, and an edit with no tool keeps no note.
      Change it with `session.change { game -> ... }` for an edit that
      Rust's Undo cannot take back, such as a bus stop. Both show the new
      town and save it once the action is over, so move a pin or play a
