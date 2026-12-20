@@ -440,16 +440,47 @@ impl Controls {
     }
 
     /// Puts up lights at `node`, starting their first phase at `time`, or
-    /// takes them down. Lights put up again start afresh. Lights taken down
-    /// where a junction has them by default are remembered, so that no road
-    /// work puts them back.
+    /// takes them down. Lights put up again start afresh, but in step with
+    /// a paired crossover's (see `put_up_lights`). Lights taken down where
+    /// a junction has them by default are remembered, so that no road work
+    /// puts them back.
     pub fn set_lights(&mut self, graph: &Graph, node: NodeId, on: bool, time: f32) {
         if on {
             self.lights_taken_down.retain(|(at, _)| *at != node);
-        } else if self.lights.contains_key(&node) && lit_by_default(graph, node) {
-            (self.lights_taken_down).insert((node, graph.segments_at(node)));
+            self.put_up_lights(graph, node, time);
+        } else {
+            if self.lights.contains_key(&node) && lit_by_default(graph, node) {
+                (self.lights_taken_down).insert((node, graph.segments_at(node)));
+            }
+            self.post_lights(node, false, time);
         }
-        self.post_lights(node, on, time);
+    }
+
+    /// Puts up lights at `node`, starting their first phase at `time`, but
+    /// at a crossover paired with another that has lights, when those
+    /// started, so that the two give a green wave (see `plan`).
+    pub(crate) fn put_up_lights(&mut self, graph: &Graph, node: NodeId, time: f32) {
+        let since = self.paired_since(graph, node).unwrap_or(time);
+        self.post_lights(node, true, since);
+    }
+
+    /// When the lights started at the crossover that `node`, a crossover,
+    /// is paired with, as in a diverging diamond, if that one has lights.
+    fn paired_since(&self, graph: &Graph, node: NodeId) -> Option<f32> {
+        if !junction::is_crossover(graph, node) {
+            return None;
+        }
+        (graph.in_edges(node).iter())
+            .map(|&lane| graph.edge(lane).segment)
+            .filter_map(|road| junction::over_another_crossover(graph, node, road))
+            .find(|&other| self.has_lights(graph, other))
+            .and_then(|other| self.lights_since(other))
+    }
+
+    /// Whether the lights at `node` keep in step with those of the
+    /// crossover it is paired with, or it has no such pair.
+    pub(crate) fn lights_in_step(&self, graph: &Graph, node: NodeId) -> bool {
+        (self.paired_since(graph, node)).is_none_or(|since| self.lights_since(node) == Some(since))
     }
 
     /// Puts up lights at `node` or takes them down, as the road authority

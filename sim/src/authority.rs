@@ -51,22 +51,18 @@ pub(crate) enum Post {
 
 impl Post {
     /// Puts this up again, or takes it down. Lights put up start their
-    /// first phase at `time`, as the player's do, but at a crossover paired
-    /// with another that has lights they start with those, so that the two
-    /// give a green wave (see `controls::plan`).
+    /// first phase at `time`, as the player's do, in step with a paired
+    /// crossover's (see `Controls::put_up_lights`).
     pub(crate) fn apply(self, graph: &Graph, controls: &mut Controls, up: bool, time: f32) {
         match self {
             Post::Priority(road) => controls.set_priority(road, up.then_some(true)),
             Post::Sign(node, road, post) => controls.set_post(node, road, up.then_some(post)),
             // Never back up where the player took them down since.
             Post::Lights(node) => {
-                if !(up && controls.lights_taken_down(graph, node)) {
-                    let paired = (graph.in_edges(node).iter())
-                        .map(|&lane| graph.edge(lane).segment)
-                        .filter_map(|road| junction::over_another_crossover(graph, node, road))
-                        .find(|&other| controls.has_lights(graph, other));
-                    let since = paired.and_then(|other| controls.lights_since(other));
-                    controls.post_lights(node, up, since.unwrap_or(time));
+                if !up {
+                    controls.post_lights(node, false, time);
+                } else if !controls.lights_taken_down(graph, node) {
+                    controls.put_up_lights(graph, node, time);
                 }
             }
         }

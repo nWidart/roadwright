@@ -517,11 +517,8 @@ fn a_diverging_diamond_gives_its_street_a_green_wave_both_ways() {
     assert_eq!(ways, 2);
 }
 
-/// The wave needs both crossovers to start their cycles together. Lights
-/// put up again at one of them later, as by a reset, keep in step with the
-/// other's.
-#[test]
-fn lights_put_up_again_at_one_crossover_keep_in_step_with_the_other() {
+/// A diverging diamond with its junctions signed, and its two crossovers.
+fn diamond_with_lights() -> (World, NodeId, NodeId) {
     let mut graph = Graph::new();
     plan(&graph, Vec2::ZERO, 10., Shape::DivergingDiamond, 0.).build(&mut graph);
     let mut world = World::new(graph);
@@ -532,16 +529,57 @@ fn lights_put_up_again_at_one_crossover_keep_in_step_with_the_other() {
     let [first, second] = crossovers[..] else {
         panic!("{crossovers:?}");
     };
-    world.set_lights(second, false, 0.0);
-    while world.time() < 37.0 {
-        world.step();
-    }
-    world.reset_junction(second);
+    (world, first, second)
+}
+
+/// Whether the lights at `a` and `b` are at the same point of their cycles.
+fn in_step(world: &World, a: NodeId, b: NodeId) -> bool {
     let now = |node| {
         let lights = (world.controls())
             .lights_now(world.graph(), node, world.time())
             .expect("lights");
         (lights.phase, lights.stage, lights.left)
     };
-    assert_eq!(now(first), now(second));
+    now(a) == now(b)
+}
+
+/// The wave needs both crossovers to start their cycles together. Lights
+/// put up again at one of them later, as by a reset, keep in step with the
+/// other's.
+#[test]
+fn lights_put_up_again_at_one_crossover_keep_in_step_with_the_other() {
+    let (mut world, first, second) = diamond_with_lights();
+    world.set_lights(second, false, 0.0);
+    while world.time() < 37.0 {
+        world.step();
+    }
+    world.reset_junction(second);
+    assert!(in_step(&world, first, second));
+}
+
+/// So do lights the player puts back up by hand, which leaves the
+/// junction as the game makes it.
+#[test]
+fn lights_put_back_by_hand_at_one_crossover_keep_in_step_with_the_other() {
+    let (mut world, first, second) = diamond_with_lights();
+    world.set_lights(second, false, 0.0);
+    while world.time() < 37.0 {
+        world.step();
+    }
+    world.set_lights(second, true, world.time());
+    assert!(in_step(&world, first, second));
+    assert!(world.junction_is_default(second));
+}
+
+/// A crossover whose lights are out of step with its pair's is not as the
+/// game makes it, so that a reset can put the wave back.
+#[test]
+fn a_crossover_out_of_step_with_its_pair_is_not_as_the_game_makes_it() {
+    let (mut world, first, second) = diamond_with_lights();
+    world.controls_mut().post_lights(second, false, 0.0);
+    world.controls_mut().post_lights(second, true, 37.0);
+    assert!(!world.junction_is_default(second));
+    world.reset_junction(second);
+    assert!(in_step(&world, first, second));
+    assert!(world.junction_is_default(second));
 }

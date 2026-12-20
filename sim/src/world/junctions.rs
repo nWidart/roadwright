@@ -133,13 +133,14 @@ impl World {
 
     /// Whether a junction is as the game makes it: the lanes joined by the
     /// rule, with none of what `reset_junction` takes away but the lights
-    /// of a crossover as the game times them.
+    /// of a crossover as the game times them, in step with its pair's.
     pub fn junction_is_default(&self, node: NodeId) -> bool {
         let graph = &self.graph;
         let lit = lit_by_default(graph, node);
         graph.connections_set(node).is_none()
             && self.controls.has_lights(graph, node) == lit
-            && (!lit || self.controls.lights_as_timed(node))
+            && (!lit
+                || self.controls.lights_as_timed(node) && self.controls.lights_in_step(graph, node))
             && (graph.in_edges(node).iter()).all(|&lane| graph.arrows_set(lane).is_none())
             && (graph.motorway_at(node)
                 || graph
