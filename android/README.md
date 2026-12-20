@@ -139,9 +139,9 @@ scripts/android-replay.sh emulator-5554
 
 [The script](../scripts/android-replay.sh) builds the WebAssembly, reads
 the device's ABI, builds the replay for it with `cargo ndk` in release,
-as the app's library is built, and plays the towns on the device. It then pulls the saves back,
-checks them with `node scripts/replay.mjs <folder>` and cleans up on the
-device. It stops at the first save that differs. The app ships for
+as the app's library is built, and plays the towns on the device. It then
+pulls the saves back, checks them with `node scripts/replay.mjs <folder>`
+and cleans up on the device. It stops at the first save that differs. The app ships for
 arm64-v8a and x86_64: a phone or an emulator on this Mac checks arm64.
 
 An emulator on a Mac with Apple silicon is arm64 only, so
