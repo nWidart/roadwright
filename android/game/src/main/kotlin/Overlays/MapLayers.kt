@@ -13,13 +13,8 @@ import uniffi.roadwright_native.Status
 // The map layer over the town, beside the tools. Ported from the layer
 // parts of the iOS Session. Make one with the session and use it from the
 // session's thread. Layers and filters stay out of saves, and the layer
-// stays on in another town. `reading` reads a layer from the town; checks
-// pass one that fails.
-class MapLayers(
-    val session: Session,
-    private val reading: (Game, MapLayer, MapPaths, TrafficOverlay?, Int?, Double) -> TrafficOverlay =
-        TrafficOverlay.Companion::read,
-) : Session.Watcher {
+// stays on in another town.
+class MapLayers(val session: Session) : Session.Watcher {
     // The layer the map shows, or null with none. A new reading is always
     // a change: never compare their long lists.
     var overlay by mutableStateOf<TrafficOverlay?>(null, referentialEqualityPolicy())
@@ -31,22 +26,30 @@ class MapLayers(
     // The zoom the map shows, which sets how close marks of bus demand join.
     private var overlayZoom = 1.0
 
+    // Reads a layer from the town. Checks swap in one that fails.
+    internal var reading: (Game, MapLayer, MapPaths, TrafficOverlay?, Int?, Double) -> TrafficOverlay =
+        TrafficOverlay.Companion::read
+
     init {
         session.watch(this)
     }
 
-    // A reading that fails drops the layer, as on iOS, so the old reading
-    // never stays on the map as if it were current. The failure still
-    // goes on to the session, which tells the player.
     private suspend fun read(
         layer: MapLayer, map: MapPaths, size: Double, filter: Int? = null, previous: TrafficOverlay? = null,
-    ): TrafficOverlay? = try {
-        session.ask { reading(it, layer, map, previous, filter, size) }
-    } catch (failure: Exception) {
-        // A session that is closing keeps what it shows.
-        currentCoroutineContext().ensureActive()
-        overlay = null
-        throw failure
+    ): TrafficOverlay? = session.ask { reading(it, layer, map, previous, filter, size) }
+
+    // Show what `next` reads. A reading that fails drops the layer, as on
+    // iOS, so the old reading never stays on the map as if it were
+    // current. The failure still goes on to the session, which tells the
+    // player. A session that is closing keeps what it shows.
+    private suspend fun replace(next: suspend () -> TrafficOverlay?) {
+        overlay = try {
+            next()
+        } catch (failure: Exception) {
+            currentCoroutineContext().ensureActive()
+            overlay = null
+            throw failure
+        }
     }
 
     // Read the shown layer again with its filter, keeping what it can.
@@ -65,7 +68,7 @@ class MapLayers(
             val map = session.map ?: return@enqueue
             val size = current.surveySize(overlayZoom)
             if (size == survey.size) return@enqueue
-            overlay = reread(current, map, size)
+            replace { reread(current, map, size) }
         }
     }
 
@@ -76,9 +79,11 @@ class MapLayers(
             val current = overlay ?: return@enqueue
             val map = session.map ?: return@enqueue
             if (band != null && band !in current.counts.indices) return@enqueue
-            overlay = read(
-                current.layer, map, DemandSurvey.districtSize(overlayZoom), if (current.filter == band) null else band,
-                current)
+            replace {
+                read(
+                    current.layer, map, DemandSurvey.districtSize(overlayZoom),
+                    if (current.filter == band) null else band, current)
+            }
         }
     }
 
@@ -97,7 +102,7 @@ class MapLayers(
         session.enqueue {
             session.cue(Cue.CHOOSE)
             val map = session.map
-            overlay = if (layer == null || map == null) null else read(layer, map, DemandSurvey.districtSize(overlayZoom))
+            replace { if (layer == null || map == null) null else read(layer, map, DemandSurvey.districtSize(overlayZoom)) }
         }
     }
 
@@ -110,7 +115,7 @@ class MapLayers(
             val current = overlay ?: return@enqueue
             val map = session.map ?: return@enqueue
             if (session.playing) return@enqueue
-            overlay = reread(current, map)
+            replace { reread(current, map) }
         }
     }
 
@@ -121,7 +126,8 @@ class MapLayers(
     private var answered = false
 
     // Never reuse a survey across an edit or a change of town. A new town
-    // drops the filter.
+    // drops the filter. A reading that fails drops the layer when the new
+    // status shows, as with `replace`.
     override suspend fun showing(previous: Status?, status: Status, map: MapPaths?) {
         answer = null
         answered = false
@@ -131,10 +137,16 @@ class MapLayers(
         val step = previous != null && previous.tick != status.tick && map === session.map
         // While the town plays, most layers read again only now and then.
         if (step && session.playing && !current.layer.needsRefresh(previous.tick, status.tick)) return
-        answer = when {
-            previous == null -> read(current.layer, map, size)
-            step -> reread(current, map)
-            else -> read(current.layer, map, size, current.filter)
+        answer = try {
+            when {
+                previous == null -> read(current.layer, map, size)
+                step -> reread(current, map)
+                else -> read(current.layer, map, size, current.filter)
+            }
+        } catch (failure: Exception) {
+            currentCoroutineContext().ensureActive()
+            answered = true
+            throw failure
         }
         answered = true
     }

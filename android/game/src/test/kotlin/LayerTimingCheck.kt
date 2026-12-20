@@ -71,13 +71,23 @@ class LayerTimingCheck {
         store.add(river)
         val session = session(store)
         var failNext = false
-        val layers = MapLayers(session) { game, layer, map, previous, filter, size ->
+        val layers = MapLayers(session)
+        layers.reading = { game, layer, map, previous, filter, size ->
             if (failNext) {
                 failNext = false
                 error("The layer could not be read")
             }
             TrafficOverlay.read(game, layer, map, previous, filter, size)
         }
+        // Watched after the layers, so this sees what the map shows while
+        // the next status waits to show.
+        var watching = false
+        val early = mutableListOf<String>()
+        session.watch(object : Session.Watcher {
+            override suspend fun showing(previous: Status?, status: Status, map: MapPaths?) {
+                if (watching && layers.overlay == null) early += "${status.tick}"
+            }
+        })
         session.load(Source.Resume)
         session.settle()
         val ways = listOf<Pair<String, () -> Unit>>(
@@ -85,7 +95,11 @@ class LayerTimingCheck {
             "filterLayer" to { layers.filterLayer(0) },
             "clockStopped" to { layers.clockStopped() },
             "updateOverlayZoom" to { layers.updateOverlayZoom(0.3) },
-            "showing" to { session.enqueue { session.commit { it.buildBridge() } } },
+            // The new status of an edit, of a paused step and of a new
+            // town: each drops the layer as it shows, not before.
+            "showing after an edit" to { session.enqueue { session.commit { it.buildBridge() } } },
+            "showing after a step" to { session.step(1) },
+            "showing a new town" to { session.load(Source.New(StartMap.Classic(ClassicMap.HAMLET), "Empty")) },
         )
         for ((name, ask) in ways) {
             layers.updateOverlayZoom(1.0)
@@ -93,8 +107,11 @@ class LayerTimingCheck {
             session.settle()
             assertNotNull(layers.overlay, name)
             failNext = true
+            watching = true
             ask()
             session.waitForInput()
+            watching = false
+            assertTrue(early.isEmpty(), "$name dropped the layer before its status showed")
             assertNull(layers.overlay, name)
             assertEquals("The layer could not be read", session.error, name)
             session.error = null
