@@ -28,8 +28,8 @@ jobs:
     outputs:
       rust: ${{ steps.filter.outputs.rust == 'true' || steps.filter.outputs.types == 'true' }}
       app: ${{ steps.filter.outputs.app }}
-      ios: ${{ steps.filter.outputs.ios }}
-      android: ${{ steps.filter.outputs.android }}
+      ios: ${{ steps.filter.outputs.ios == 'true' || steps.filter.outputs.mobile_web == 'true' }}
+      android: ${{ steps.filter.outputs.android == 'true' || steps.filter.outputs.mobile_web == 'true' }}
       mac: ${{ steps.mac.outputs.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -58,8 +58,8 @@ jobs:
       - uses: dorny/paths-filter@v4
         id: filter
         with:
-          # A file counts only when it matches every pattern of a filter.
-          predicate-quantifier: every
+          # Match any included path unless an exclusion also matches it.
+          predicate-quantifier: some-with-excludes
           filters: |
             # The Rust tests check this file against the serialized reports.
             types:
@@ -74,23 +74,31 @@ jobs:
               - '!**/*.md'
               - '!{docs,.claude,.agents,ios,android}/**'
               - '!scripts/{ios,build-ios,android,build-android,android-shots}.sh'
-            # The iOS exporters use web sources, sounds and saved towns.
+            # Both mobile builds run npm run wasm and the audio, buildings
+            # and roundtrip exporters in ios/. Include their web imports,
+            # including indirect imports, and the files they read from disk.
+            mobile_web:
+              - 'app/package{,-lock}.json'
+              - 'app/public/sounds/**'
+              - 'app/browser/letter-towns.mjs'
+              - 'app/src/audio/{effects,environment-sounds,score-pieces,score-sound}.ts'
+              - 'app/src/map/{architecture,buildings,demand-survey,draw,lots,overlay-bands}.ts'
+              - 'app/src/progress/history.ts'
+              - 'app/src/theme.ts'
+              - 'app/src/towns/file.ts'
+              - 'app/src/towns/playtests/**'
+              - 'app/src/transit/timetable.ts'
             ios:
               - '**'
               - '!**/*.md'
-              - '!{docs,.claude,.agents,tools,android}/**'
-              - '!app/test/**'
-              # ios/roundtrip.mjs imports the one browser helper kept here.
-              - '!app/browser/!(letter-towns.mjs)'
+              - '!{docs,.claude,.agents,tools,app,android}/**'
               - '!scripts/{check-cloud,android,build-android,android-shots}.sh'
             # The Android build calls the exporters in ios/*.mjs, which use
             # web sources. The rest of the ios folder is for Xcode only.
             android:
               - '**'
               - '!**/*.md'
-              - '!{docs,.claude,.agents,tools}/**'
-              - '!app/test/**'
-              - '!app/browser/!(letter-towns.mjs)'
+              - '!{docs,.claude,.agents,tools,app}/**'
               - '!ios/{Roadwright,Roadwright.xcodeproj,Benchmark}/**'
               - '!ios/{Roadwright-Info.plist,Roadwright.xcconfig}'
               - '!**/*.swift'
