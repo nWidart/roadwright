@@ -742,6 +742,9 @@ class LargeFontPictures : Pictures() {
         val town = activity.assets.open("River.json").use { it.readBytes() }
         val server = CloudPictureServer(backups, town)
         (activity.application as CloudTestApp).server = server::respond
+        // The cloud stays busy, and ignores a sign-in, while it waits for a
+        // refresh an earlier test left on its way.
+        Picture.run("the cloud to start") { !model.cloud.busy }
         model.cloud.signIn(session) { "example" }
         Picture.run("the cloud") { !model.cloud.busy }
         settle()
