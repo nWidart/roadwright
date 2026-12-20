@@ -28,10 +28,11 @@ import com.playroadwright.game.attendance
 import com.playroadwright.game.dollars
 import com.playroadwright.game.landSummary
 import com.playroadwright.game.payment
+import com.playroadwright.game.percent
 import com.playroadwright.game.step
 import com.playroadwright.game.summary
 import com.playroadwright.game.trafficBlocked
-import java.text.NumberFormat
+import com.playroadwright.game.wholeNumber
 import kotlinx.coroutines.launch
 import uniffi.roadwright_native.DayResult
 import uniffi.roadwright_native.LevelReward
@@ -60,7 +61,6 @@ private fun TownOverview(progress: Progress, sheets: Sheets, goalsOnly: Boolean 
     var survey by remember { mutableStateOf<MapPaths?>(null) }
     LaunchedEffect(session.map) {
         val map = session.map
-        session.waitForInput()
         // Sample once when a blocker appears, never on every clock refresh.
         var sampled = false
         progress.refreshReport {
@@ -85,8 +85,10 @@ private fun TownOverview(progress: Progress, sheets: Sheets, goalsOnly: Boolean 
         sheets.close()
     }
     val current = town
+    // The level alone, so the sheet does not redraw with every step.
+    val level by remember(session) { derivedStateOf { session.status?.level ?: 1u } }
     ReportSheet(
-        if (goalsOnly) "Level ${session.status?.level ?: 1u}" else "Town overview", "Done", sheets::close,
+        if (goalsOnly) "Level $level" else "Town overview", "Done", sheets::close,
         subtitle = current?.clock,
     ) {
         if (current == null) {
@@ -129,7 +131,7 @@ private fun Summary(progress: Progress, town: TownProgress, sheets: Sheets, back
             }
         }
         Divider()
-        ReportRow("Population", NumberFormat.getIntegerInstance().format(town.people.toLong()))
+        ReportRow("Population", wholeNumber(town.people.toLong()))
         ReportRow("Happiness", town.happiness?.let { percent(it, digits = 0) } ?: "No residents")
         ReportRow("Budget", if (town.freeBuild) "Free build" else dollars(town.budget, signed = false))
         // The switch follows the town as it plays, not only this reading.
@@ -190,28 +192,24 @@ private fun Results(day: DayResult?) {
 private fun LandButton(progress: Progress, sheets: Sheets, missions: Boolean, back: () -> Unit) {
     val map = progress.session.map ?: return
     if (!map.locked) return
-    Row(
-        Modifier.clickable(role = Role.Button) { sheets.show { LandExpansion(progress, missions, back) } }.reportCard(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        GlyphImage(ProgressGlyphs.TILES, size = 18.dp)
-        BasicText("Map tiles", Modifier.weight(1f), style = heading)
-        BasicText(map.landSummary, style = reportBody)
-        GlyphImage(ProgressGlyphs.FORWARD, size = 12.dp)
+    Link("Map tiles", ProgressGlyphs.TILES, Modifier.reportCard(), map.landSummary) {
+        sheets.show { LandExpansion(progress, missions, back) }
     }
 }
 
-// A row that opens another page of the sheet.
+// A row that opens another page of the sheet, with what is there on the
+// right.
 @Composable
-internal fun Link(title: String, glyph: Glyph, open: () -> Unit) {
+private fun Link(title: String, glyph: Glyph, modifier: Modifier = Modifier, value: String? = null, open: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp).clickable(role = Role.Button, onClick = open),
+        Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp).clickable(role = Role.Button, onClick = open)
+            .then(modifier),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         GlyphImage(glyph, size = 18.dp)
         BasicText(title, Modifier.weight(1f), style = heading)
+        value?.let { BasicText(it, style = reportBody) }
         GlyphImage(ProgressGlyphs.FORWARD, Modifier.padding(end = 2.dp), size = 12.dp)
     }
 }

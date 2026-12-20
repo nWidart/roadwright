@@ -28,6 +28,7 @@ import com.playroadwright.game.LandTile
 import com.playroadwright.game.MapPaths
 import com.playroadwright.game.Progress
 import com.playroadwright.game.landSummary
+import com.playroadwright.game.tileRadius
 import com.playroadwright.game.tileTokens
 import kotlinx.coroutines.launch
 
@@ -92,7 +93,7 @@ private fun Details(
     unlock: (LandTile) -> Unit,
     modifier: Modifier,
 ) {
-    val radius = map.snapshot.tiles[4].toInt()
+    val radius = map.tileRadius
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             GlyphImage(ProgressGlyphs.TILES, size = 18.dp)

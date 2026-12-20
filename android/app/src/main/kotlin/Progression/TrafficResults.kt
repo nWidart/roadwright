@@ -27,8 +27,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.playroadwright.game.Progress
+import com.playroadwright.game.tenths
 import com.playroadwright.game.words
-import java.text.NumberFormat
 import kotlin.math.roundToInt
 import uniffi.roadwright_native.NextStep
 import uniffi.roadwright_native.Objective
@@ -91,10 +91,7 @@ internal fun TrafficResults(town: TownProgress, queue: QueueAdvice?, guide: (Nex
     }
 }
 
-private fun multiple(number: Float): String = NumberFormat.getNumberInstance().apply {
-    minimumFractionDigits = 1
-    maximumFractionDigits = 1
-}.format(number) + "×"
+private fun multiple(number: Float): String = tenths(number) + "×"
 
 // Ten cars held up for a full minute fill the web game's ring.
 @Composable

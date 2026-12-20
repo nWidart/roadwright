@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,7 +22,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -32,7 +30,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.playroadwright.game.CommuteFeedback
 import com.playroadwright.game.DailyNotice
@@ -54,24 +51,19 @@ import uniffi.roadwright_native.LevelReward
 @Composable
 fun ProgressBanner(progress: Progress, sheets: Sheets, modifier: Modifier = Modifier) {
     if (sheets.shown != null) return
-    // iOS stops its banners at the same size as its bars.
-    val density = LocalDensity.current
-    val capped = Density(density.density, minOf(density.fontScale, 1.35f))
     val reward = progress.visibleReward
     val day = progress.visibleDay
     val sample = progress.visibleCommutes
-    CompositionLocalProvider(LocalDensity provides capped) {
-        when {
-            reward != null -> RewardBanner(progress, reward, sheets, modifier)
-            day != null -> DailyBanner(progress, day, modifier)
-            sample != null -> CommuteBanner(
-                sample, modifier,
-                details = {
-                    progress.commutes = CommuteFeedback.Dismissed
-                    showOverview(progress, sheets, trafficFirst = true)
-                },
-                dismiss = { progress.commutes = CommuteFeedback.Dismissed })
-        }
+    when {
+        reward != null -> RewardBanner(progress, reward, sheets, modifier)
+        day != null -> DailyBanner(progress, day, modifier)
+        sample != null -> CommuteBanner(
+            sample, modifier,
+            details = {
+                progress.commutes = CommuteFeedback.Dismissed
+                showOverview(progress, sheets, trafficFirst = true)
+            },
+            dismiss = { progress.commutes = CommuteFeedback.Dismissed })
     }
 }
 

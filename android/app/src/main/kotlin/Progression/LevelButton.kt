@@ -16,7 +16,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,9 +38,7 @@ import uniffi.roadwright_native.TownProgress
 fun LevelButton(progress: Progress, open: () -> Unit, modifier: Modifier = Modifier) {
     // The level comes with the status, which changes with every step.
     val level by remember(progress) { derivedStateOf { progress.visibleLevel } }
-    val shown = level ?: return
-    // A new map is a new town or an edit. Read its progress afresh.
-    key(progress.session.map) { LevelCapsule(progress, shown, open, modifier) }
+    LevelCapsule(progress, level ?: return, open, modifier)
 }
 
 @Composable
@@ -59,7 +56,8 @@ private fun LevelCapsule(progress: Progress, level: UInt, open: () -> Unit, modi
         }
     }
     var town by remember { mutableStateOf<TownProgress?>(null) }
-    LaunchedEffect(sample) {
+    // A new map is a new town or an edit. Read its progress afresh.
+    LaunchedEffect(sample, session.map) {
         if (sample == null) return@LaunchedEffect
         val map = session.map
         val next = progress.townProgress()

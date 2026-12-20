@@ -68,7 +68,7 @@ private fun Budget(report: Accounts) {
             ReportHeader("Free build")
             BasicText("Roads and buses are free. There’s no midnight payment while free build is on.", style = reportBody)
         } else {
-            ReportRow("Budget", dollars(report.cash, signed = false), heading.copy(fontSize = 20.sp))
+            ReportRow("Budget", dollars(report.cash, signed = false), style = heading.copy(fontSize = 20.sp))
             ReportRow("Forecast per day", dollars(report.forecast.operating))
             ReportRow(
                 if (report.week < 0) "7-day shortfall" else "Cash in 7 days", dollars(report.week, signed = false))
@@ -104,7 +104,7 @@ private fun Today(report: Accounts) {
 @Composable
 private fun Forecast(f: Accounts.Forecast) {
     Column(Modifier.reportCard(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ReportDisclosure({ ReportRow("Daily forecast", dollars(f.operating), reportHeadline, this) }) {
+        ReportDisclosure({ ReportRow("Daily forecast", dollars(f.operating), this, reportHeadline) }) {
             ReportRow("Daily grant", dollars(f.base))
             ReportRow("On-time workers", f.variable(f.workers))
             ReportRow("Residential tax", dollars(f.assessment.residential))
@@ -134,7 +134,7 @@ internal fun AccountBreakdown(entries: List<AccountEntry>, net: Int) {
         ReportRow("Income", dollars(entries.income))
         ReportRow("Expenses", dollars(-entries.expenses))
         Divider()
-        ReportDisclosure({ ReportRow("Cash change", dollars(net), heading, this) }) {
+        ReportDisclosure({ ReportRow("Cash change", dollars(net), this, heading) }) {
             for (entry in entries) ReportRow(entry.title, dollars(entry.amount))
         }
     }

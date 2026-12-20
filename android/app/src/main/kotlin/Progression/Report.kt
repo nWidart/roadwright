@@ -79,19 +79,13 @@ internal fun ReportSheet(
 
 // A yellow capsule with bold words, such as Done.
 @Composable
-internal fun ReportButton(
-    text: String,
-    modifier: Modifier = Modifier,
-    fill: Color = sun,
-    enabled: Boolean = true,
-    action: () -> Unit,
-) {
+internal fun ReportButton(text: String, fill: Color = sun, action: () -> Unit) {
     BasicText(
         text,
-        modifier.defaultMinSize(minHeight = 44.dp).background(fill, CircleShape)
-            .clickable(enabled, role = Role.Button, onClick = action)
+        Modifier.defaultMinSize(minHeight = 44.dp).background(fill, CircleShape)
+            .clickable(role = Role.Button, onClick = action)
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        style = heading.copy(fontSize = 14.sp, color = if (enabled) ink else ink.copy(alpha = 0.4f)))
+        style = heading.copy(fontSize = 14.sp, color = ink))
 }
 
 // A white card with a thin edge, as the catalogue cards.
@@ -105,13 +99,13 @@ internal fun Modifier.sunCard(): Modifier =
     fillMaxWidth().background(sun.copy(alpha = 0.28f), RoundedCornerShape(16.dp)).padding(14.dp)
 
 @Composable
-internal fun ReportHeader(text: String, style: TextStyle = reportHeadline) {
-    BasicText(text, Modifier.semantics { heading() }, style = style)
+internal fun ReportHeader(text: String) {
+    BasicText(text, Modifier.semantics { heading() }, style = reportHeadline)
 }
 
 // A title on the left and its value on the right.
 @Composable
-internal fun ReportRow(title: String, value: String, style: TextStyle = reportBody, modifier: Modifier = Modifier) {
+internal fun ReportRow(title: String, value: String, modifier: Modifier = Modifier, style: TextStyle = reportBody) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         BasicText(title, Modifier.weight(1f).padding(end = 8.dp), style = style)
         BasicText(value, style = style)

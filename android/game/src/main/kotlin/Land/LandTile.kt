@@ -13,6 +13,9 @@ data class LandTile(val x: Int, val y: Int) {
     }
 }
 
+// How many tiles lie on each side of the middle one.
+val MapPaths.tileRadius: Int get() = snapshot.tiles[4].toInt()
+
 val MapPaths.tileTokens: Int get() = snapshot.tiles[5].toInt()
 
 val MapPaths.landSummary: String

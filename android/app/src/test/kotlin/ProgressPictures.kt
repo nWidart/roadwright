@@ -39,6 +39,8 @@ class ProgressPictures : Pictures() {
     }
 
     // Build the street across the river, as a player would with two taps.
+    private val commuters = CommuteFeedback.Showing(CommuteSample(count = 4u, before = 42f, after = 31f, faster = 3u))
+
     private fun Picture.bridge() {
         session.street()
         settle()
@@ -103,7 +105,7 @@ class ProgressPictures : Pictures() {
     }
 
     // A week of days, then the accounts and the history of the last one.
-    @Test fun accounts() = picture("progress-accounts") {
+    private fun Picture.accounts() {
         bridge()
         step(7 * 2400 + 1801)
         model.progress.daily = null
@@ -113,15 +115,11 @@ class ProgressPictures : Pictures() {
         waitFor("History")
     }
 
+    @Test fun accounts() = picture("progress-accounts") { accounts() }
+
     // The same accounts, scrolled to the bars of the last seven days.
     @Test fun accountsHistory() = picture("progress-accounts-history") {
-        bridge()
-        step(7 * 2400 + 1801)
-        model.progress.daily = null
-        showOverview(model.progress, model.sheets)
-        waitFor("Town accounts")
-        click("Town accounts")
-        waitFor("History")
+        accounts()
         drag(200f, 820f, 200f, 470f)
     }
 
@@ -129,15 +127,13 @@ class ProgressPictures : Pictures() {
         bridge()
         step(1801)
         model.progress.daily = null
-        model.progress.commutes = CommuteFeedback.Showing(CommuteSample(count = 4u, before = 42f, after = 31f, faster = 3u))
+        model.progress.commutes = commuters
         settle()
         click("Road edit · 4 repeat commuters")
         waitFor("Commutes and deliveries")
     }
 
-    @Test fun commutes() = picture("progress-commutes") {
-        model.progress.commutes = CommuteFeedback.Showing(CommuteSample(count = 4u, before = 42f, after = 31f, faster = 3u))
-    }
+    @Test fun commutes() = picture("progress-commutes") { model.progress.commutes = commuters }
 
     @Test fun freeBuild() = picture("progress-free-build") {
         showOverview(model.progress, model.sheets)

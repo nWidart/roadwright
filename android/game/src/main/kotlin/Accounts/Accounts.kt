@@ -3,6 +3,7 @@ package com.playroadwright.game
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.sign
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import uniffi.roadwright_native.Game
@@ -10,26 +11,41 @@ import uniffi.roadwright_native.Status
 
 // An amount of money, as every screen writes it. A gain only gets its plus
 // sign where a loss could stand beside it.
-fun dollars(value: Int, signed: Boolean = true): String {
-    val sign = if (value < 0) "−" else if (signed && value > 0) "+" else ""
-    return sign + "$" + grouping().format(abs(value.toLong()))
-}
+fun dollars(value: Int, signed: Boolean = true): String =
+    sign(value.sign, signed) + "$" + grouping().format(abs(value.toLong()))
 
 // The same for an amount that need not be whole, such as a forecast.
-fun dollars(value: Double, signed: Boolean = true): String {
-    val sign = if (value < 0) "−" else if (signed && value > 0) "+" else ""
-    return sign + "$" + NumberFormat.getNumberInstance().format(abs(value))
-}
+fun dollars(value: Double, signed: Boolean = true): String =
+    sign(value.sign.toInt(), signed) + "$" + format("amount") { NumberFormat.getNumberInstance(it) }.format(abs(value))
+
+private fun sign(sign: Int, signed: Boolean) = if (sign < 0) "−" else if (signed && sign > 0) "+" else ""
+
+// A count with the separators of the phone's language.
+fun wholeNumber(value: Long): String = grouping().format(value)
+
+// A number with one decimal, such as seconds or a factor.
+fun tenths(value: Float): String = format("tenths") { decimals(NumberFormat.getNumberInstance(it), 1) }.format(value)
+
+// A share from 0 to 1, as a percentage.
+fun percent(value: Float, digits: Int = 1): String =
+    format("percent $digits") { decimals(NumberFormat.getPercentInstance(it), digits) }.format(value)
+
+private fun decimals(format: NumberFormat, digits: Int) =
+    format.apply { minimumFractionDigits = digits; maximumFractionDigits = digits }
 
 // Making a formatter is slow, and the bar asks for one with every step.
-// Keep one for each thread, and make a new one when the language changes.
-private val formats = ThreadLocal<Pair<Locale, NumberFormat>>()
+// Keep each kind for each thread, and make new ones when the language
+// changes.
+private val formats = ThreadLocal<Pair<Locale, MutableMap<String, NumberFormat>>>()
 
-private fun grouping(): NumberFormat {
+private fun format(kind: String, make: (Locale) -> NumberFormat): NumberFormat {
     val locale = Locale.getDefault()
-    formats.get()?.let { (made, format) -> if (made == locale) return format }
-    return NumberFormat.getIntegerInstance(locale).also { formats.set(locale to it) }
+    val made = formats.get()?.takeIf { it.first == locale }?.second
+        ?: mutableMapOf<String, NumberFormat>().also { formats.set(locale to it) }
+    return made.getOrPut(kind) { make(locale) }
 }
+
+private fun grouping(): NumberFormat = format("whole") { NumberFormat.getIntegerInstance(it) }
 
 // What the bar at the top shows for the town's money.
 val Status.budgetLabel: String get() = if (freeBuild) "Free build" else dollars(budget, signed = false)

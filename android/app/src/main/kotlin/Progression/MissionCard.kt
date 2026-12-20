@@ -21,7 +21,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.playroadwright.game.MissionGoal
 import com.playroadwright.game.Progress
-import java.text.NumberFormat
+import com.playroadwright.game.percent
+import com.playroadwright.game.wholeNumber
 import uniffi.roadwright_native.MissionProgress
 import uniffi.roadwright_native.NextStep
 
@@ -78,7 +79,7 @@ private fun Requirements(mission: MissionProgress, target: (MissionGoal) -> Next
             target, resolve, MissionGoal.Trips, "New buildings with a trip", "${mission.completed}/${mission.total}",
             mission.total > 0u && mission.completed == mission.total)
         for (item in mission.waiting) {
-            Detail(target, resolve, MissionGoal.Waiting(item.reason), item.reason, NumberFormat.getIntegerInstance().format(item.count.toLong()))
+            Detail(target, resolve, MissionGoal.Waiting(item.reason), item.reason, wholeNumber(item.count.toLong()))
         }
         Divider()
         Measurement(mission, target, resolve, MissionGoal.Flow, "traffic flow", mission.flow, mission.targetFlow)
@@ -100,11 +101,6 @@ private fun Requirements(mission: MissionProgress, target: (MissionGoal) -> Next
         }
     }
 }
-
-internal fun percent(value: Float, digits: Int = 1): String = NumberFormat.getPercentInstance().apply {
-    minimumFractionDigits = digits
-    maximumFractionDigits = digits
-}.format(value)
 
 @Composable
 private fun Measurement(
@@ -136,7 +132,7 @@ private fun Goal(
         GlyphImage(
             if (done) ProgressGlyphs.DONE else ProgressGlyphs.RING,
             Modifier.semantics { contentDescription = if (done) "Complete" else "In progress" }, size = 18.dp)
-        ReportRow(title, value, modifier = Modifier.weight(1f), style = reportBody)
+        ReportRow(title, value, modifier = Modifier.weight(1f))
     }
 }
 

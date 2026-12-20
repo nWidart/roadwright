@@ -1,6 +1,5 @@
 package com.playroadwright.game
 
-import java.text.NumberFormat
 import java.util.UUID
 import kotlin.math.roundToInt
 import kotlin.time.Duration
@@ -93,10 +92,4 @@ sealed interface CommuteFeedback {
 }
 
 val CommuteSample.averages: String
-    get() {
-        val seconds = NumberFormat.getNumberInstance().apply {
-            minimumFractionDigits = 1
-            maximumFractionDigits = 1
-        }
-        return "Average ${seconds.format(before)} s before · ${seconds.format(after)} s after"
-    }
+    get() = "Average ${tenths(before)} s before · ${tenths(after)} s after"

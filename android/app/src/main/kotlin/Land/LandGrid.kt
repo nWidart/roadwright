@@ -21,7 +21,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.playroadwright.game.LandTile
 import com.playroadwright.game.MapPaths
+import com.playroadwright.game.tileRadius
 import com.playroadwright.game.tileTokens
 
 // The land around the town, tile by tile, over its terrain and roads.
@@ -42,12 +43,12 @@ import com.playroadwright.game.tileTokens
 // tile wide, even when its plus is small. Ported from the iOS LandGrid.
 @Composable
 internal fun LandGrid(map: MapPaths, selection: LandTile?, enabled: Boolean, choose: (LandTile?) -> Unit, modifier: Modifier) {
-    val radius = map.snapshot.tiles[4].toInt()
+    val radius = map.tileRadius
     val owned = remember(map) { LandTile.tiles(map.snapshot.unlocked) }
     val neighbours = remember(map) { LandTile.tiles(map.snapshot.unlockable) }
     val shape = RoundedCornerShape(16.dp)
     Box(
-        modifier.aspectRatio(1f).clip(shape).background(Color(paint(0xa8d672)))
+        modifier.aspectRatio(1f).clip(shape).background(Color(MapArtwork.GRASS))
             .border(1.dp, ink.copy(alpha = 0.35f), shape),
     ) {
         Terrain(map, Modifier.matchParentSize())
@@ -98,36 +99,27 @@ internal fun LandGrid(map: MapPaths, selection: LandTile?, enabled: Boolean, cho
 // Water, rock, fertile soil and roads, scaled so the grid fits the box.
 @Composable
 private fun Terrain(map: MapPaths, modifier: Modifier) {
-    val shapes = remember(map) {
-        map.terrain.map { it.kind to path(it.line, closed = it.kind != 2) } to map.roads.map { path(it.line, false) }
-    }
+    val terrain = remember(map) { map.terrain.map { it to it.line.path().asComposePath() } }
+    val roads = remember(map) { map.roads.map { it to it.line.path().asComposePath() } }
     Canvas(modifier) {
         val info = map.snapshot.tiles
         val scale = size.width / (info[3] * (2 * info[4] + 1))
         val water = Color(paint(0x74c7ec))
         translate(size.width / 2 - info[1] * scale, size.height / 2 - info[2] * scale) {
             scale(scale, scale, Offset.Zero) {
-                for ((index, piece) in shapes.first.withIndex()) {
-                    val (kind, path) = piece
-                    if (kind == 2) {
-                        drawPath(path, water, style = Stroke(maxOf(map.terrain[index].width, 2 / scale), join = StrokeJoin.Round))
+                for ((piece, path) in terrain) {
+                    if (piece.kind == 2) {
+                        drawPath(path, water, style = Stroke(maxOf(piece.width, 2 / scale), join = StrokeJoin.Round))
                     } else {
-                        drawPath(path, if (kind == 3) Color(0xFF34C759) else if (kind == 1) Color(0xFF8E8E93) else water)
+                        drawPath(path, if (piece.kind == 3) Color(0xFF34C759) else if (piece.kind == 1) Color(0xFF8E8E93) else water)
                     }
                 }
-                for ((index, road) in shapes.second.withIndex()) {
+                for ((road, path) in roads) {
                     drawPath(
-                        road, ink,
-                        style = Stroke(maxOf(map.roads[index].width, 1.5f / scale), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                        path, ink,
+                        style = Stroke(maxOf(road.width, 1.5f / scale), cap = StrokeCap.Round, join = StrokeJoin.Round))
                 }
             }
         }
     }
-}
-
-private fun path(line: FloatArray, closed: Boolean): Path = Path().apply {
-    if (line.size < 2) return@apply
-    moveTo(line[0], line[1])
-    for (k in 2 until line.size step 2) lineTo(line[k], line[k + 1])
-    if (closed) close()
 }
