@@ -2,7 +2,13 @@ package com.playroadwright.game
 
 import com.playroadwright.game.TownError.Reason
 import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import uniffi.roadwright_native.Game
 import uniffi.roadwright_native.Status
@@ -11,17 +17,27 @@ internal class EditError : Exception("The town changed. Try the edit again.")
 
 // One worker owns the game and all disk access. Its calls run one at a
 // time, off the main thread, in the order the session makes them. It also
-// decodes each new map, so the screen never waits for that.
+// decodes each new map, so the screen never waits for that. Only an
+// autosave writes its file on another thread, so the next step need not
+// wait for the disk.
 internal class Worker(private val store: TownStore, private val example: () -> ByteArray?) {
     private val thread = Dispatchers.Default.limitedParallelism(1)
     private var town: Town? = null
     // The town a sandbox replaced, while the sandbox is open.
     private var original: Town? = null
+    // Held by every call that reads or writes the town files, and by an
+    // autosave until its file is written. It lets callers in the order
+    // they came, so the files change in the order the session asked.
+    private val files = Mutex()
+    // Where autosaves write. Closing the session does not stop a write.
+    private val writes = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private suspend fun <T> work(block: () -> T): T = withContext(thread) { block() }
 
+    private suspend fun <T> disk(block: () -> T): T = files.withLock { work(block) }
+
     // A new game or an import backs up to `owner`, when there is one.
-    suspend fun load(source: Source, owner: UUID?): Triple<MapPaths, Status, Camera?> = work { open(source, owner) }
+    suspend fun load(source: Source, owner: UUID?): Triple<MapPaths, Status, Camera?> = disk { open(source, owner) }
 
     private fun open(source: Source, owner: UUID?): Triple<MapPaths, Status, Camera?> {
         val next = when (source) {
@@ -53,44 +69,72 @@ internal class Worker(private val store: TownStore, private val example: () -> B
         return Triple(MapPaths(next.game.map()), next.game.advance(0u), next.camera)
     }
 
-    suspend fun saveCopy(name: String, camera: Camera?, owner: UUID?): List<Slot> = work {
+    suspend fun saveCopy(name: String, camera: Camera?, owner: UUID?): List<Slot> = disk {
         val current = town?.takeIf { original == null } ?: throw TownError(Reason.CHANGED)
         store.saveCopy(current.copy(camera = camera), name, owner)
         store.slots()
     }
 
-    suspend fun deleteLocal(slot: Slot): List<Slot> = work {
+    suspend fun deleteLocal(slot: Slot): List<Slot> = disk {
         if (slot.id == town?.id || original != null) throw TownError(Reason.CHANGED)
         store.deleteLocal(slot)
         store.slots()
     }
 
-    suspend fun rename(name: String): List<Slot> = work {
+    suspend fun rename(name: String): List<Slot> = disk {
         town = store.rename(town ?: throw TownError(Reason.DAMAGED), name)
         store.slots()
     }
 
-    suspend fun slots(): List<Slot> = work { store.slots() }
+    suspend fun slots(): List<Slot> = disk { store.slots() }
 
-    suspend fun raw(id: UUID): ByteArray = work { store.raw(id) }
+    suspend fun raw(id: UUID): ByteArray = disk { store.raw(id) }
 
-    suspend fun setBackup(id: UUID, owner: UUID, enabled: Boolean): List<Slot> = work {
+    suspend fun setBackup(id: UUID, owner: UUID, enabled: Boolean): List<Slot> = disk {
         store.setBackup(id, owner, enabled)
         store.slots()
     }
 
-    suspend fun confirm(slot: Slot): List<Slot> = work {
+    suspend fun confirm(slot: Slot): List<Slot> = disk {
         store.confirm(slot)
         store.slots()
     }
 
-    suspend fun upload(slot: Slot, owner: UUID, build: String): TownUpload? = work { store.upload(slot, owner, build) }
+    suspend fun upload(slot: Slot, owner: UUID, build: String): TownUpload? = disk { store.upload(slot, owner, build) }
 
-    suspend fun save(camera: Camera?) = work {
-        if (original != null) return@work
-        val current = town?.copy(camera = camera) ?: return@work
+    suspend fun save(camera: Camera?) = disk {
+        if (original != null) return@disk
+        val current = town?.copy(camera = camera) ?: return@disk
         store.save(current)
         town = current
+    }
+
+    // An autosave while the town plays. Read the town here, then write its
+    // file on another thread and answer at once with that write. It ends
+    // with the failure, or null once the bytes are on the disk. `people`
+    // comes from the status the session shows of this town, so Rust need
+    // not build a whole status again. Null when nothing is saved, as in a
+    // sandbox.
+    suspend fun autosave(camera: Camera?, people: UInt): Deferred<Exception?>? {
+        val snapshot = work {
+            if (original != null) return@work null
+            val current = town?.copy(camera = camera) ?: return@work null
+            town = current
+            current.snapshot(people)
+        } ?: return null
+        // Hold the files before answering, so that every later call that
+        // reads or writes them waits for this write.
+        files.lock()
+        return writes.async {
+            try {
+                store.save(snapshot)
+                null
+            } catch (failure: Exception) {
+                failure
+            } finally {
+                files.unlock()
+            }
+        }
     }
 
     // Make one change to the town and read back what the screen shows.
