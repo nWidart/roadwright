@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -284,15 +285,14 @@ private fun CloudVersion(model: PlayModel, town: CloudTown, earlier: Boolean = f
         Title(title, size = if (earlier) 17 else 20)
         Row(verticalAlignment = Alignment.CenterVertically) {
             GlyphImage(Glyph.CLOUD_PEOPLE, Modifier.semantics { contentDescription = "${town.details.people} people" }, size = 16.dp, colour = ink.copy(alpha = 0.75f))
-            Body("${town.details.people}", Modifier.padding(start = 4.dp).weight(1f), faint = true)
+            Body("${town.details.people}", Modifier.padding(start = 4.dp).weight(1f).clearAndSetSemantics {}, faint = true)
             Body(savedAt(town.savedAt), faint = true)
         }
         CapsuleAction(
             if (downloading) "Downloading…" else "Download & Play",
-            Modifier.fillMaxWidth().semantics {
-                contentDescription = if (downloading) "Downloading $title" else "Download and play $title"
-            },
+            Modifier.fillMaxWidth(),
             if (downloading) null else Glyph.CLOUD_DOWNLOAD, primary = !earlier, enabled = !cloud.busy,
+            name = if (downloading) "Downloading $title" else "Download and play $title",
         ) {
             cloud.restore(town, model.session) {
                 model.sheets.close()
