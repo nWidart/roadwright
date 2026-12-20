@@ -238,17 +238,20 @@ class Session(
     }
 
     // Also waits for what the queued actions queue in turn, such as the
-    // save after an edit, and for an autosave still on its way to the disk.
+    // save after an edit, and for the autosaves they started to reach the
+    // disk. While the town plays, the queue keeps filling, so this can
+    // wait for a step or two more, but not for a later autosave.
     suspend fun waitForInput() {
-        while (true) {
-            waitForQueue()
-            val pending = autosaving?.takeIf { it.isActive } ?: return
-            pending.join()
-        }
+        waitForQueue()
+        // The last autosave waits for every one before it, then notes in
+        // the queue that it landed.
+        autosaving?.join()
+        waitForQueue()
     }
 
     // The same, but an autosave may still be writing. The play loop waits
-    // only for this, so a step never waits for the disk.
+    // only for this, so a step never waits for the disk. Public, as the app
+    // builds the step benchmark, which uses it, in a module of its own.
     suspend fun waitForQueue() {
         while (true) {
             val job = last ?: return
