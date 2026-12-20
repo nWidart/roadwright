@@ -159,6 +159,17 @@ class Picture(val activity: MainActivity) : AutoCloseable {
     // such as "Play" or "Playback speed".
     fun click(label: String) {
         settle()
+        val (view, node) = find(label)
+        // Each node as it is, not merged into its button, so that the
+        // middle is that of what shows the label.
+        val at = IntArray(2).also(view::getLocationOnScreen)
+        val bounds = node.boundsInRoot
+        gesture(listOf(at[0] + bounds.center.x to at[1] + bounds.center.y))
+    }
+
+    // What shows this text or description now, and the view that holds
+    // it, without waiting for the town. A test can read its state.
+    fun find(label: String): Pair<View, SemanticsNode> {
         val (view, nodes) = windows().asReversed().firstNotNullOfOrNull { root ->
             root.all().filterIsInstance<ViewRootForTest>().firstNotNullOfOrNull { compose ->
                 // Compose brings its semantics up to date only when asked.
@@ -168,12 +179,7 @@ class Picture(val activity: MainActivity) : AutoCloseable {
             }
         } ?: error("Nothing on screen shows \"$label\"")
         // Tapping the first of two would hide a wrong label.
-        val node = nodes.singleOrNull() ?: error("${nodes.size} things on screen show \"$label\"")
-        // Each node as it is, not merged into its button, so that the
-        // middle is that of what shows the label.
-        val at = IntArray(2).also(view::getLocationOnScreen)
-        val bounds = node.boundsInRoot
-        gesture(listOf(at[0] + bounds.center.x to at[1] + bounds.center.y))
+        return view to (nodes.singleOrNull() ?: error("${nodes.size} things on screen show \"$label\""))
     }
 
     // Run the app until it shows all that was asked of it: no town loading,
