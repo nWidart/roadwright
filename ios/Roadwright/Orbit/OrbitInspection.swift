@@ -60,7 +60,7 @@ struct OrbitInspection {
     }
 
     var levelOffset: CGVector {
-        let distance = -Double(map.snapshot.orbit?.levelHeight ?? 0) / tan(camera.elevation)
+        let distance = -projection.levelHeight / tan(camera.elevation)
         return CGVector(dx: sin(camera.angle) * distance, dy: cos(camera.angle) * distance)
     }
 
@@ -82,9 +82,12 @@ struct OrbitInspection {
         return detail.position(in: status, blend: blend).map(roof)
     }
 
+    var projection: OrbitRoadProjection {
+        OrbitRoadProjection(camera: camera, center: center, levelHeight: Double(map.snapshot.orbit?.levelHeight ?? 0))
+    }
+
     func roadPoint(_ point: CGPoint, frame: InspectionFrame) -> CGPoint {
-        let view = OrbitRoadProjection(camera: camera, center: center,
-                                       levelHeight: Double(map.snapshot.orbit?.levelHeight ?? 0))
+        let view = projection
         guard let road = view.road(frame.route, from: 0, to: 0, heights: frame.routeLevels) else {
             return camera.project(point, center: center)
         }

@@ -27,10 +27,8 @@ extension InspectionDetail {
 
         func path(_ line: [Float], levels: [Float]) -> CGPath {
             guard let view else { return line.path(0, line.count / 2) }
-            let projection = OrbitRoadProjection(camera: view.camera, center: view.center,
-                levelHeight: Double(view.map.snapshot.orbit?.levelHeight ?? 0))
             let result = CGMutablePath()
-            if let road = projection.road(line, from: 0, to: 0, heights: levels) {
+            if let road = view.projection.road(line, from: 0, to: 0, heights: levels) {
                 result.addLines(between: road.points)
             }
             return result

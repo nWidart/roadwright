@@ -66,15 +66,12 @@ struct Letters {
     // Only called for a completed play-mode tap. Match drawing order and
     // use a finger-sized target in points, independent of map zoom.
     func hit(_ tap: CGPoint, camera: Camera, center: CGPoint) -> LetterMark? {
-        hit(tap) { mark in
-            CGPoint(x: center.x + (mark.x - camera.x) * camera.zoom,
-                    y: center.y + (mark.y - camera.y) * camera.zoom)
-        }
+        hit(tap) { $0.tip(camera: camera, center: center) }
     }
 
-    func hit(_ tap: CGPoint, project: (CGPoint) -> CGPoint) -> LetterMark? {
+    func hit(_ tap: CGPoint, project: (LetterMark) -> CGPoint) -> LetterMark? {
         marks.reversed().first { mark in
-            let tip = project(mark.point)
+            let tip = project(mark)
             return abs(tap.x - tip.x) <= 22 && (tip.y - 44...tip.y + 2).contains(tap.y)
         }
     }

@@ -73,7 +73,7 @@ extension Check {
             let view = OrbitCamera(camera: camera, angle: .pi / 2, elevation: 0.44)
             let pin = view.project(all[1].pin, center: center)
             let rotated = CGPoint(x: pin.x, y: pin.y - 22)
-            precondition(session.letters.hit(rotated) { view.project($0, center: center) } != nil)
+            precondition(session.letters.hit(rotated) { view.project($0.point, center: center) } != nil)
             let tip = LetterMark.envelope(all[1]).tip(camera: camera, center: center)
             precondition(camera.world(tip, center: center) == all[1].pin)
             precondition(session.letters.hit(tap, camera: camera, center: center) != nil)

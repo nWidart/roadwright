@@ -214,8 +214,6 @@ impl Sim {
     }
 }
 
-// Native drawing interpolates this row of vehicle_positions. Look it up
-// again each step: arrivals and departures can change the order.
 impl Sim {
     pub fn pick_road(&mut self, road: u32) -> bool {
         self.selected = self
@@ -317,6 +315,8 @@ impl Sim {
             .unwrap_or_default()
     }
 
+    // Native drawing interpolates this row of vehicle_positions. Look it up
+    // again each step: arrivals and departures can change the order.
     pub fn inspected_vehicle_row(&self) -> Option<usize> {
         let Some(vehicle) = self.inspected_vehicle() else {
             let Selected::Bus(id, index) = self.selected? else {

@@ -393,18 +393,8 @@ final class OrbitView: MTKView {
                 let input = OrbitRoadInput(camera: camera, center: midpoint, map: map,
                                            options: RoadOptions(assisted: false), paired: false)
                 session.touch(input.begin(point), ended: true)
-            } else if session.bar == .play, let map = session.map, renderedMap === map, let displayed {
-                let view = OrbitInspection(camera: displayed.camera, center: midpoint, map: map)
-                if let mark = session.letters.hit(point, project: view.roof) {
-                    session.readMark(mark)
-                } else {
-                    let pick = view.pick(point, status: displayed.status, blend: displayed.blend)
-                    if pick == .clear {
-                        session.dismissInspection()
-                    } else {
-                        session.inspect(pick)
-                    }
-                }
+            } else if session.bar == .play {
+                inspect(at: point)
             }
         }
         if planner == nil, !drawing, single, let live, buffers != nil, touch.timestamp - lastMove < 0.08,
@@ -413,6 +403,21 @@ final class OrbitView: MTKView {
             updateDrawing()
         } else {
             finishNavigation()
+        }
+    }
+
+    private func inspect(at point: CGPoint) {
+        guard let map = session.map, renderedMap === map, let displayed else { return }
+        let view = OrbitInspection(camera: displayed.camera, center: midpoint, map: map)
+        if let mark = session.letters.hit(point, project: { view.roof($0.point) }) {
+            session.readMark(mark)
+            return
+        }
+        let pick = view.pick(point, status: displayed.status, blend: displayed.blend)
+        if pick == .clear {
+            session.dismissInspection()
+        } else {
+            session.inspect(pick)
         }
     }
 
