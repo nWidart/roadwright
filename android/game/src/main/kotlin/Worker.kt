@@ -102,9 +102,12 @@ internal class Worker(private val store: TownStore, private val example: () -> B
 
     suspend fun upload(slot: Slot, owner: UUID, build: String): TownUpload? = disk { store.upload(slot, owner, build) }
 
+    // The open town with this view, to save. Null in a sandbox or with no
+    // town, where nothing is saved.
+    private fun viewed(camera: Camera?): Town? = if (original != null) null else town?.copy(camera = camera)
+
     suspend fun save(camera: Camera?) = disk {
-        if (original != null) return@disk
-        val current = town?.copy(camera = camera) ?: return@disk
+        val current = viewed(camera) ?: return@disk
         store.save(current)
         town = current
     }
@@ -117,8 +120,7 @@ internal class Worker(private val store: TownStore, private val example: () -> B
     // sandbox.
     suspend fun autosave(camera: Camera?, people: UInt): Deferred<Exception?>? {
         val snapshot = work {
-            if (original != null) return@work null
-            val current = town?.copy(camera = camera) ?: return@work null
+            val current = viewed(camera) ?: return@work null
             town = current
             current.snapshot(people)
         } ?: return null
