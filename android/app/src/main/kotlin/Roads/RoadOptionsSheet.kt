@@ -46,13 +46,12 @@ import kotlinx.coroutines.launch
 import uniffi.roadwright_native.elevationLevel
 import uniffi.roadwright_native.stepStreetRadius
 
-// The sliders beside Done. They open the road options. A raised level or
-// a reversed one-way road shows under them.
+// The sliders beside Done. They open the road options. A reversed
+// one-way road shows under them. The height has its own bar by the map.
 @Composable
 fun RoadOptionsButton(session: Session, sheets: Sheets, tool: StreetTool) {
     val scope = rememberCoroutineScope()
     val options = tool.options
-    val marks = (if (options.flipped) "← " else "") + (if (options.level > 0) "L${options.level}" else "")
     Column(
         Modifier.size(44.dp).background(ink.copy(alpha = 0.07f), CircleShape)
             .clickable(role = Role.Button) {
@@ -65,17 +64,17 @@ fun RoadOptionsButton(session: Session, sheets: Sheets, tool: StreetTool) {
             }
             .semantics(mergeDescendants = true) {
                 contentDescription = "Road options"
-                stateDescription = RoadOptions.name(options.level) + if (options.flipped) ", reversed" else ""
+                if (options.flipped) stateDescription = "Reversed"
             },
         verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         GlyphImage(Glyph.SLIDERS, size = 16.dp)
-        if (marks.isNotEmpty()) BasicText(marks, style = caption.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+        if (options.flipped) BasicText("←", style = caption.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold), maxLines = 1)
     }
 }
 
-// How the street tool draws: height, snapping, curves, bus lanes and the
+// How the street tool draws: snapping, curves, bus lanes and the
 // direction of a one-way road. It changes the open tool's options as the
 // player taps, so closing it keeps drawing from the same pin.
 @Composable
@@ -85,7 +84,6 @@ private fun RoadOptionsSheet(session: Session, tool: StreetTool, close: () -> Un
         tool.options = next
     }
     val held = options.holds
-    val elevates = session.canElevate
     Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp)) {
         Capped {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -98,18 +96,12 @@ private fun RoadOptionsSheet(session: Session, tool: StreetTool, close: () -> Un
             Modifier.padding(top = 10.dp).verticalScroll(rememberScrollState()).padding(bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            BasicText(
-                if (tool.start == null) "Start height" else "Next point from ${RoadOptions.name(options.startLevel)}",
-                style = heading.copy(fontSize = 14.sp))
-            RoadSegments(
-                (0..2).map(RoadOptions::name), options.level, "Road height", enabled = elevates,
-            ) { change(options.copy(level = it)) }
-            if (elevates) {
-                OptionHint("Change height after placing the pin to draw a ramp. Roads meet at the same height.")
-            } else {
-                OptionHint("Raised roads unlock at city level ${elevationLevel()}.")
+            if (!session.canElevate) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GlyphImage(Glyph.LOCK, size = 11.dp)
+                    BasicText("Raised roads unlock at city level ${elevationLevel()}.", style = caption)
+                }
             }
-            Divider()
             RoadToggle("Snapping", options.assisted) { change(options.copy(assisted = it)) }
             RoadSegments(
                 listOf("Short turn", "Wide curve"), if (options.shortTurn) 0 else 1, "Curve from a road end",
