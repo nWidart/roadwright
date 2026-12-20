@@ -64,16 +64,16 @@ class PlaybackCheck {
                     val previous = reference.game.advance(1u)
                     val frame = reference.game.advance(1u)
                     assertTrue(frame.vehicles > 0u)
-                    assertEquals(frame.positions, session.status?.positions)
+                    assertContentEquals(frame.positions, session.status?.positions)
                     assertEquals(frame.clock, session.status?.clock)
                     assertEquals(deadline, session.trafficDeadline)
-                    assertEquals(frame.motion, session.status?.motion)
+                    assertContentEquals(frame.motion, session.status?.motion)
                     assertEquals(frame.positions.size, frame.motion.size)
                     assertEquals(previous.positions.take(2), frame.motion.take(2))
                     // At 60 Hz the display samples the last 50 ms step three times.
                     // The two in-between positions must advance toward the current one.
-                    val positions = frame.positions.toFloatArray()
-                    val motion = frame.motion.toFloatArray()
+                    val positions = frame.positions
+                    val motion = frame.motion
                     var remaining = hypot(positions[0] - motion[0], positions[1] - motion[1])
                     for (ms in listOf(33, 17)) {
                         val blend = Playback.blend(deadline - ms.milliseconds, session.trafficDeadline)
