@@ -137,14 +137,11 @@ fun CloudAccount(model: PlayModel, openCloud: (() -> Unit)? = null) {
             val large = largeFont()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 GlyphImage(Glyph.CLOUD_ACCOUNT, size = 18.dp)
-                if (large) {
-                    BasicText(user.email ?: "Signed in", Modifier.padding(start = 6.dp).weight(1f), style = heading)
-                } else {
-                    BasicText(
-                        user.email ?: "Signed in", Modifier.padding(start = 6.dp).weight(1f),
-                        style = heading, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-                    SignOut()
-                }
+                BasicText(
+                    user.email ?: "Signed in", Modifier.padding(start = 6.dp).weight(1f),
+                    style = heading, maxLines = if (large) Int.MAX_VALUE else 1,
+                    overflow = if (large) TextOverflow.Clip else TextOverflow.MiddleEllipsis)
+                if (!large) SignOut()
             }
             if (large) SignOut()
             openCloud?.let {

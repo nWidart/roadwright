@@ -222,12 +222,8 @@ private fun RowScope.CardAction(title: String, colour: Color, name: String, acti
 // on iOS. Past the normal font it wraps instead, so larger fonts still
 // read whole.
 @Composable
-private fun Line(text: String, style: TextStyle) =
-    if (fontAboveNormal()) {
-        BasicText(text, style = style)
-    } else {
-        BasicText(text, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
+private fun Line(text: String, style: TextStyle) = BasicText(
+    text, style = style, maxLines = if (fontAboveNormal()) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
 
 // A paragraph of the card's details.
 @Composable
