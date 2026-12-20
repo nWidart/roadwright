@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Generate both the GitHub release body and a downloadable history.
 set -euo pipefail
+if (( $# )); then
+  exec python3 "$(dirname "$0")/release-notes.py" "$@"
+fi
+
+# The original web workflow reads a v-prefixed version and creates a legacy tag.
 mkdir -p target
 previous=$(git tag --merged HEAD --sort=-version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
 if [[ -n "$previous" && "$(git rev-parse "$previous^{commit}")" == "$(git rev-parse HEAD)" ]]; then

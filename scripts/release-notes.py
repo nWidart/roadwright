@@ -1,0 +1,186 @@
+"""Generate one platform's release files from the local main history."""
+
+import argparse
+import json
+import re
+import subprocess
+import time
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+# Approximate source boundary for build 2. See docs/release-notes.md.
+IOS_NOTES_BASE = "375171b9e159e2c6c932896f1df36fe56e665af3"
+PLATFORMS = {"web", "ios", "android"}
+# Keep these in sync with mobile_web in ci.yml.
+MOBILE_WEB = {
+    "app/package.json", "app/package-lock.json", "app/browser/letter-towns.mjs",
+    "app/src/audio/effects.ts", "app/src/audio/environment-sounds.ts",
+    "app/src/audio/score-pieces.ts", "app/src/audio/score-sound.ts",
+    "app/src/map/architecture.ts", "app/src/map/buildings.ts",
+    "app/src/map/demand-survey.ts", "app/src/map/draw.ts", "app/src/map/lots.ts",
+    "app/src/map/overlay-bands.ts", "app/src/progress/history.ts", "app/src/theme.ts",
+    "app/src/towns/file.ts", "app/src/transit/timetable.ts",
+}
+
+
+def run(*args):
+    return subprocess.check_output(args, text=True)
+
+
+def affects(path, platform):
+    if path.endswith(".md"):
+        return False
+    if path in {"Cargo.toml", "Cargo.lock"} or path.startswith(("sim/", "tuning/", "supabase/")):
+        return True
+    if path in MOBILE_WEB or path.startswith(("app/public/sounds/", "app/src/towns/playtests/")):
+        return True
+    if platform == "web":
+        return path.startswith(("app/", "wasm/")) and not path.startswith(("app/site/", "app/browser/", "app/test/"))
+    return path.startswith(("native/", platform + "/")) or path in {
+        "ios/audio.mjs", "ios/buildings.mjs", "ios/roundtrip.mjs",
+    }
+
+
+def included(commit, paths, platform):
+    overrides = re.findall(r"^Release-Platforms:(.*)$", commit["raw_message"], re.M | re.I)
+    if overrides:
+        selected = {name.strip() for name in overrides[0].split(",")}
+        if len(overrides) != 1 or not (selected <= PLATFORMS or selected == {"none"}):
+            raise SystemExit(f"Invalid Release-Platforms in {commit['id']}")
+        return platform in selected
+    if commit["scope"] in {"site", "tools"}:
+        return False
+    return commit["group"] in {"Features", "Fixes", "Performance"} and any(
+        affects(path, platform) for path in paths
+    )
+
+
+def tags_for(platform):
+    prefix = r"(?:web-)?v" if platform == "web" else platform + "-v"
+    suffix = "" if platform == "web" else r"-b([1-9][0-9]*)"
+    pattern = prefix + r"([0-9]+\.[0-9]+\.[0-9]+)" + suffix
+    tags = {}
+    for tag in run("git", "tag", "--merged", "HEAD").splitlines():
+        if match := re.fullmatch(pattern, tag):
+            sha = run("git", "rev-parse", tag + "^{commit}").strip()
+            if sha in tags:
+                raise SystemExit(f"Two {platform} releases on {sha}")
+            tags[sha] = (tag, match[1], int(match[2]) if suffix else 0)
+    return tags
+
+
+def history(platform, ios_base=IOS_NOTES_BASE):
+    # Git-cliff normally picks one tag per commit. Several platforms can ship
+    # the same commit, so use its parser and template but group releases here.
+    tags = tags_for(platform)
+    context = json.loads(run("git-cliff", "--context", "--tag-pattern", "^$"))
+    commits = {c["id"]: c for entry in context for c in entry["commits"]}
+    log = run("git", "log", "--first-parent", "--no-renames", "--name-only",
+              "--format=%x00%H %ct")
+    # Preserve the original unfiltered notes through the final legacy web tag.
+    legacy = {sha for sha, tag in tags.items() if tag[0].startswith("v")}
+    releases = []
+    pending = []
+    previous = None
+    for record in reversed(log.split("\0")[1:]):
+        header, *paths = record.splitlines()
+        sha, timestamp = header.split()
+        if platform == "ios" and not previous and sha == ios_base and sha not in tags:
+            pending = []
+            continue
+        commit = commits.get(sha)
+        if commit and (legacy or included(commit, paths, platform)):
+            pending.append(commit)
+        if sha in tags:
+            legacy.discard(sha)
+            previous = tags.pop(sha)
+            releases.append({"version": previous[0], "timestamp": int(timestamp), "commits": pending})
+            pending = []
+    if tags:
+        raise SystemExit("Platform tag outside first-parent history")
+    if not pending:
+        raise SystemExit(f"No changes to release for {platform}")
+    return previous, pending, releases, context[0]
+
+
+def next_version(platform, previous, bump, commits):
+    if not previous and platform != "ios":
+        return "0.1.0"
+    major, minor, patch = map(int, previous[1].split(".")) if previous else (0, 1, 0)
+    if bump == "auto":
+        if any(c["breaking"] for c in commits):
+            bump = "major"
+        elif any(c["group"] == "Features" for c in commits):
+            bump = "minor"
+        else:
+            bump = "patch"
+    if bump == "major":
+        return f"{major + 1}.0.0"
+    if bump == "minor":
+        return f"{major}.{minor + 1}.0"
+    return f"{major}.{minor}.{patch + (bump == 'patch')}"
+
+
+def player_notes(platform, commits):
+    lines = []
+    for commit in reversed(commits):
+        if commit["group"] not in {"Features", "Fixes", "Performance"}:
+            continue
+        # A platform feature can touch shared code without shipping its UI elsewhere.
+        scope = commit["scope"]
+        if scope in PLATFORMS and scope != platform:
+            continue
+        if scope == "native" and platform == "web":
+            continue
+        message = re.sub(r" \(#[0-9]+\)$", "", commit["message"])
+        line = "- " + message[:1].upper() + message[1:]
+        if line not in lines and len("\n".join(lines + [line])) < 500:
+            lines.append(line)
+    return "\n".join(lines) or "Maintenance update."
+
+
+def render(template, releases, *options):
+    with TemporaryDirectory() as directory:
+        path = Path(directory) / "context.json"
+        path.write_text(json.dumps([{**template, **entry} for entry in releases]))
+        return run("git-cliff", "--from-context", path, *options)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("platform", choices=sorted(PLATFORMS))
+    parser.add_argument("bump", choices=["auto", "patch", "minor", "major", "build"])
+    parser.add_argument("build", nargs="?")
+    args = parser.parse_args()
+    if args.platform == "web" and (args.build is not None or args.bump == "build"):
+        parser.error("Build numbers apply only to mobile releases")
+    if args.build is not None and not re.fullmatch("[1-9][0-9]*", args.build):
+        parser.error("Expected a positive build number")
+    if run("git", "rev-parse", "--is-shallow-repository").strip() == "true":
+        parser.error("Fetch the full history and tags before generating notes")
+
+    previous, pending, releases, template = history(args.platform)
+    version = next_version(args.platform, previous, args.bump, pending)
+    tag = f"{args.platform}-v{version}"
+    if args.platform != "web":
+        last = previous[2] if previous else (2 if args.platform == "ios" else 0)
+        build = int(args.build) if args.build else last + 1
+        if build <= last:
+            parser.error(f"Build must be greater than {last}")
+        tag += f"-b{build}"
+    if run("git", "tag", "--list", tag):
+        parser.error(f"Already released {tag}")
+
+    current = {"version": tag, "timestamp": int(time.time()), "commits": pending}
+    notes = render(template, [current], "--strip", "header")
+    changelog = render(template, [current, *reversed(releases)])
+    target = Path("target")
+    target.mkdir(exist_ok=True)
+    for name, value in [("tag", tag), ("version", version), ("notes.md", notes),
+                        ("CHANGELOG.md", changelog), ("player-notes.txt", player_notes(args.platform, pending))]:
+        (target / name).write_text(value.rstrip() + "\n")
+    print(notes)
+
+
+if __name__ == "__main__":
+    main()

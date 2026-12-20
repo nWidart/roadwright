@@ -12,6 +12,7 @@ body = """
 trim = true
 
 [git]
+# Legacy web workflow only. Platform releases group commits by their own tags.
 tag_pattern = '^v[0-9]+\.[0-9]+\.[0-9]+$'
 conventional_commits = true
 filter_unconventional = true
