@@ -5,9 +5,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -41,6 +40,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -70,7 +70,8 @@ fun FeedbackSettings(feedback: GameFeedback, modifier: Modifier = Modifier) {
         return
     }
     val mix = feedback.mix
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    // At the largest font the page is taller than the sheet.
+    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.fillMaxWidth().catalogueCard(false).padding(horizontal = 16.dp, vertical = 4.dp)) {
             Switch("Mute audio", Glyph.SPEAKER_OFF, mix.muted) { feedback.change { copy(muted = it) } }
             Divider()
@@ -207,17 +208,13 @@ private fun Level(name: String, value: Float, change: (Float) -> Unit) {
                     progressBarRangeInfo = ProgressBarRangeInfo(value, 0f..1f, steps = 19)
                     setProgress { update(step(it)); true }
                 }
+                // A tap sets the level. A drag sets it once the finger moves
+                // sideways, so a scroll that starts on the slider leaves it.
+                .pointerInput(Unit) { detectTapGestures { update(level(it.x)) } }
                 .pointerInput(Unit) {
-                    // The middle of the knob follows the finger.
-                    val knob = 24.dp.toPx()
-                    fun at(x: Float) = update(step((x - knob / 2) / (size.width - knob)))
-                    awaitEachGesture {
-                        val down = awaitFirstDown()
-                        at(down.position.x)
-                        horizontalDrag(down.id) {
-                            at(it.position.x)
-                            it.consume()
-                        }
+                    detectHorizontalDragGestures(onDragStart = { update(level(it.x)) }) { change, _ ->
+                        change.consume()
+                        update(level(change.position.x))
                     }
                 },
             contentAlignment = Alignment.CenterStart,
@@ -238,6 +235,12 @@ private fun Level(name: String, value: Float, change: (Float) -> Unit) {
 
 private fun GameFeedback.change(update: SoundMix.() -> SoundMix) {
     mix = mix.update()
+}
+
+// The level under a finger on a slider. The middle of the knob follows it.
+private fun PointerInputScope.level(x: Float): Float {
+    val knob = 24.dp.toPx()
+    return step((x - knob / 2) / (size.width - knob))
 }
 
 private val setting = heading.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium)

@@ -27,6 +27,16 @@ class FeedbackPictures : Pictures() {
         assertEquals(SoundMix(muted = true, haptics = false), model.feedback.mix)
     }
 
+    // The largest font makes the page taller than the sheet. It scrolls to
+    // the button.
+    @Test
+    @Config(fontScale = 2f)
+    fun soundLargestFont() = picture("sound-settings-largest-font") {
+        settings()
+        drag(200f, 860f, 200f, 460f)
+        click("Try road feedback")
+    }
+
     @Test fun volumes() = picture("sound-volumes") {
         settings()
         click("Volume & music")
