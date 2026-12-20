@@ -14,12 +14,20 @@ import uniffi.roadwright_native.StreetShape
 class ToolTest {
     private class Fake(val session: Session) : Tool {
         val replays = mutableListOf<Pair<Boolean, Any?>>()
+        val taps = mutableListOf<Stroke>()
         override var draws = true
         override var stopsClock = true
         override var busy = false
 
         // One edit that Undo can take back.
         fun edit(note: Any?, change: (Game) -> Boolean) = session.enqueue { session.commit(note, change) }
+
+        // One edit that Undo cannot take back, such as a bus stop.
+        fun alter(change: (Game) -> Boolean) = session.enqueue { session.change(change) }
+
+        override fun tap(stroke: Stroke) {
+            taps += stroke
+        }
 
         override fun touch(stroke: Stroke, ended: Boolean) {}
         override fun cancelTouch() {}
@@ -106,6 +114,7 @@ class ToolTest {
         tool.edit(null) { it.buildBridge() }
         session.settle()
         tool.busy = true
+        assertFalse(session.canUndo)
         session.undo()
         session.settle()
         assertTrue(session.status?.budget == 2760 && tool.replays.isEmpty())
@@ -210,5 +219,78 @@ class ToolTest {
         assertNull(tool.preview)
         assertNull(tool.corner)
         assertFalse(session.drawing)
+    }
+
+    // A bus stop changes the town but not Rust's Undo history, so Redo
+    // and Undo still bring back the street and hand over its note.
+    @Test
+    fun `an edit that Undo cannot take back leaves the notes alone`() = checking {
+        val session = river("Outside")
+        val tool = Fake(session)
+        session.open(tool)
+        tool.edit("A") { it.buildWest() }
+        session.settle()
+        session.undo()
+        session.settle()
+        tool.alter { true }
+        session.settle()
+        assertTrue(session.canRedo)
+        session.redo()
+        session.settle()
+        assertEquals(true to "A", tool.replays.last())
+        session.undo()
+        session.settle()
+        assertEquals(false to "A", tool.replays.last())
+        // The status shows that an edit which leaves Redo standing made no
+        // entry, whatever the tool said.
+        tool.edit("stop") { true }
+        session.settle()
+        assertTrue(session.canRedo)
+        assertTrue(session.notes.isEmpty())
+        session.redo()
+        session.settle()
+        assertEquals(true to "A", tool.replays.last())
+    }
+
+    // The tool moves its pin and plays its sound before the town is saved.
+    @Test
+    fun `a tool finishes its edit before the save`() = checking {
+        val session = river("Order")
+        val tool = Fake(session)
+        session.open(tool)
+        var savedAtReturn: Boolean? = null
+        session.enqueue {
+            session.commit("A") { it.buildWest() }
+            savedAtReturn = session.saved
+        }
+        session.settle()
+        assertEquals(false, savedAtReturn)
+        assertTrue(session.saved)
+    }
+
+    @Test
+    fun `a tap on the map goes to a tool that does not draw`() = checking {
+        val session = river("Tap")
+        val tool = Fake(session)
+        session.open(tool)
+        val tap = Stroke(Point(137.0, 400.0), 1.05)
+        session.tap(tap)
+        assertTrue(tool.taps.isEmpty())
+        tool.draws = false
+        session.toolChanged()
+        session.tap(tap)
+        assertEquals(listOf(tap), tool.taps)
+    }
+
+    // As on iOS, the choose sound is for a tool that draws.
+    @Test
+    fun `only a tool that draws plays the choose sound`() = checking {
+        val session = river("Choose")
+        val cues = mutableListOf<Cue>()
+        session.cue = { cues += it }
+        session.open(Fake(session).apply { draws = false })
+        assertTrue(cues.isEmpty())
+        session.open(Fake(session))
+        assertEquals(listOf(Cue.CHOOSE), cues)
     }
 }

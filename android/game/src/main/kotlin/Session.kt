@@ -93,7 +93,7 @@ class Session(
         private set(value) {
             openTool = value
             updatePlayback()
-            if (value != null && !loading) cue(Cue.CHOOSE)
+            if (drawing && !loading) cue(Cue.CHOOSE)
         }
 
     // A tool is open and one finger on the map draws with it.
@@ -102,15 +102,17 @@ class Session(
     // The open tool changed `draws` or `stopsClock`.
     fun toolChanged() = updatePlayback()
 
-    // One entry for each edit in Rust's history, so Undo and Redo can hand
-    // a tool back what it noted about an edit, such as where a street
-    // began. Most edits note nothing.
+    // One entry for each edit in Rust's Undo history, so Undo and Redo can
+    // hand a tool back what it noted about an edit, such as where a street
+    // began. Most edits note nothing. An edit Rust cannot undo, such as a
+    // bus stop, has no entry.
     private class Edit(val kind: Class<out Tool>?, val note: Any?)
     private val done = mutableListOf<Edit>()
     private val undone = mutableListOf<Edit>()
 
-    val canUndo: Boolean get() = status?.canUndo == true && !loading
-    val canRedo: Boolean get() = status?.canRedo == true && !loading
+    // A busy tool holds Undo and Redo, so the buttons show them off.
+    val canUndo: Boolean get() = status?.canUndo == true && !loading && tool?.busy != true
+    val canRedo: Boolean get() = status?.canRedo == true && !loading && tool?.busy != true
 
     private val worker = Worker(store, example)
     // One queued action. `done` ends when the action has run, or when the
@@ -148,8 +150,14 @@ class Session(
         reader.invokeOnCompletion { queue.cancel() }
     }
 
+    // Also waits for what the queued actions queue in turn, such as the
+    // save after an edit.
     suspend fun waitForInput() {
-        last?.join()
+        while (true) {
+            val job = last ?: return
+            job.join()
+            if (last === job) return
+        }
     }
 
     // Run what is queued and save the town. Await this before cancelling the
@@ -361,6 +369,15 @@ class Session(
         open.touch(stroke, ended)
     }
 
+    // A tap on the map while the open tool does not draw, such as the iOS
+    // bus tool choosing a stop.
+    fun tap(stroke: Stroke) {
+        val open = tool ?: return
+        if (loading || open.draws) return
+        if (notice != null) notice = null
+        open.tap(stroke)
+    }
+
     // Drop the previews of a finger that has left the map.
     fun cancelTouch() {
         generation += 1
@@ -369,22 +386,48 @@ class Session(
         tool?.cancelTouch()
     }
 
-    // Ask the town something that leaves it as it is, such as where a
-    // street would go. Call it in the queue. Null when no town is open.
+    // Ask the town something, such as where a street would go. Call it in
+    // the queue. Null when no town is open. It may change what Rust holds
+    // for a preview or a selection, as `selectRoad` and `cancelStreet` do,
+    // but never the town: change that with `commit` or `change`.
     internal suspend fun <T> ask(question: (Game) -> T): T? = worker.ask(question)
 
-    // The one way a tool changes the town. Call it in the queue. `change`
-    // makes one edit that Undo can take back and answers whether it took.
-    // The new town shows, the edit is noted for Undo and the town is
-    // saved. `note` comes back to the open tool on Undo or Redo. When
-    // `change` answers false nothing changes, and the queue reports that
-    // the town changed.
-    internal suspend fun commit(note: Any? = null, change: (Game) -> Boolean) {
+    // Change the town with an edit that Rust's Undo can take back, such as
+    // a street. Call it in the queue. `change` makes the edit and answers
+    // whether it took. The new town shows, and `note` comes back to the
+    // open tool on Undo or Redo. The town is saved after the action that
+    // called this, so the tool can move its pin first. When `change`
+    // answers false nothing changes, and the queue reports that the town
+    // changed.
+    internal suspend fun commit(note: Any? = null, change: (Game) -> Boolean) =
+        write(change, Edit(tool?.javaClass, note))
+
+    // Change the town with an edit that Rust's Undo cannot take back, such
+    // as a bus stop. It shows and is saved as with `commit`, and Undo and
+    // Redo go on as before it.
+    internal suspend fun change(change: (Game) -> Boolean) = write(change, null)
+
+    private suspend fun write(change: (Game) -> Boolean, edit: Edit?) {
+        val before = status
         val (changed, frame) = worker.edit(change)
         display(changed, frame)
-        done += Edit(tool?.javaClass, note)
-        undone.clear()
-        persist()
+        saved = false
+        // Trust what Rust shows over what the tool said.
+        if (entered(before, frame) ?: (edit != null)) {
+            done += edit ?: Edit(null, null)
+            undone.clear()
+        }
+        enqueue { persist() }
+    }
+
+    // Whether an edit made an entry in Rust's Undo history, when the status
+    // can tell. A new entry turns Undo on and clears what Redo would bring
+    // back. When Undo was on and Redo off before, the status cannot tell.
+    private fun entered(before: Status?, after: Status): Boolean? = when {
+        before == null -> null
+        before.canRedo -> !after.canRedo
+        !before.canUndo -> after.canUndo
+        else -> null
     }
 
     // The notes of the edits Undo can take back, the latest last.
@@ -395,7 +438,7 @@ class Session(
     fun redo() = replay(redo = true)
 
     private fun replay(redo: Boolean) {
-        if (!(if (redo) canRedo else canUndo) || tool?.busy == true) return
+        if (!(if (redo) canRedo else canUndo)) return
         playing = false
         cancelTouch()
         val open = tool

@@ -2,14 +2,28 @@ package com.playroadwright.game
 
 // A tool the player opens from the bar: streets, buildings, junctions and
 // so on. Each keeps its own state and works through the session, which
-// it gets when it is made: `session.ask` to read the town and
-// `session.commit` to change it. A tool lives from the moment it opens
-// until it closes. The session calls these on the main thread.
+// it gets when it is made, from inside `session.enqueue`:
+//
+// - `session.ask` reads the town. It may change what Rust holds for a
+//   preview or a selection, as `selectRoad` and `cancelStreet` do, but
+//   never the town.
+// - `session.commit(note)` changes the town with an edit that Rust's Undo
+//   can take back, such as a street. `note` comes back in `replayed`.
+// - `session.change` changes the town with an edit that Rust's Undo
+//   cannot take back, such as a bus stop. Undo and Redo go on past it.
+//
+// The town is saved after the action that changed it, so the tool can
+// move its pin and play its sound first. A tool lives from the moment it
+// opens until it closes. The session calls these on the main thread.
 interface Tool {
     // A finger on the map, in metres. `ended` is true when it lifted. The
     // session has already counted the touch in `generation` and `gesture`,
     // so a tool notes them here and drops a late answer from Rust.
     fun touch(stroke: Stroke, ended: Boolean)
+
+    // A tap on the map while the tool does not draw. The iOS bus tool
+    // picks a stop or a line with it.
+    fun tap(stroke: Stroke) {}
 
     // The finger left in a way that builds nothing: a second finger, a
     // lift over a bar, a new tool. Drop the preview, keep the rest.
@@ -43,7 +57,8 @@ interface Tool {
     val stopsClock: Boolean get() = draws
 
     // Whether the tool is in the middle of an edit, as the iOS junction
-    // and clipboard tools can be. Undo and Redo wait until it is not.
+    // and clipboard tools can be. Undo and Redo are off until it is not.
+    // Keep it in Compose state, so the buttons follow it.
     val busy: Boolean get() = false
 }
 
