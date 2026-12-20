@@ -26,8 +26,8 @@
 //!
 //! It never takes a sign or a mark down, never puts one where there is one,
 //! never marks a road the player took the mark off, and never puts lights
-//! back where the player took them down, as long as the node stays a
-//! crossover. It leaves alone the
+//! back where the player took them down, as long as the same roads meet
+//! there. It leaves alone the
 //! junctions with lights and roundabouts, whose entries the roundabout
 //! tool signs. At a fork it signs only slip roads that join an existing
 //! lane. The sign applies only while the lanes still merge. What it
@@ -47,26 +47,21 @@ pub(crate) enum Post {
     Sign(NodeId, SegmentId, Posted),
     /// Lights at a crossover.
     Lights(NodeId),
-    /// That the player took the lights down at a node that no longer has
-    /// lights by default, forgotten so that a crossover built there again
-    /// gets them: put up, it forgets; taken down, it remembers again.
-    Forgot(NodeId),
 }
 
 impl Post {
     /// Puts this up again, or takes it down. Lights put up start their
     /// first phase at `time`, as the player's do.
-    pub(crate) fn apply(self, controls: &mut Controls, up: bool, time: f32) {
+    pub(crate) fn apply(self, graph: &Graph, controls: &mut Controls, up: bool, time: f32) {
         match self {
             Post::Priority(road) => controls.set_priority(road, up.then_some(true)),
             Post::Sign(node, road, post) => controls.set_post(node, road, up.then_some(post)),
             // Never back up where the player took them down since.
             Post::Lights(node) => {
-                if !(up && controls.lights_taken_down(node)) {
+                if !(up && controls.lights_taken_down(graph, node)) {
                     controls.post_lights(node, up, time);
                 }
             }
-            Post::Forgot(node) => controls.remember_taken_down(node, !up),
         }
     }
 }
@@ -80,13 +75,7 @@ pub(crate) fn sign(
     nodes: impl IntoIterator<Item = NodeId>,
     time: f32,
 ) -> Vec<Post> {
-    let mut posts: Vec<Post> = (controls.taken_down())
-        .filter(|&node| !lit_by_default(graph, node))
-        .map(Post::Forgot)
-        .collect();
-    for post in &posts {
-        post.apply(controls, true, time);
-    }
+    let mut posts = Vec::new();
     let mut queue: Vec<NodeId> = nodes.into_iter().collect();
     queue.sort_by_key(|node| std::cmp::Reverse(node.0));
     queue.dedup();
@@ -165,10 +154,10 @@ pub(crate) fn light_crossover(
 ) -> Option<Post> {
     let lit = lit_by_default(graph, node)
         && !controls.has_lights(graph, node)
-        && !controls.lights_taken_down(node);
+        && !controls.lights_taken_down(graph, node);
     lit.then(|| {
         let post = Post::Lights(node);
-        post.apply(controls, true, time);
+        post.apply(graph, controls, true, time);
         post
     })
 }
@@ -205,7 +194,7 @@ fn sign_junction(
                 merge = true;
                 if controls.unposted(node, road) {
                     let post = Post::Sign(node, road, Posted::Merge);
-                    post.apply(controls, true, time);
+                    post.apply(graph, controls, true, time);
                     posts.push(post);
                 }
             }
@@ -246,7 +235,7 @@ fn sign_junction(
             && controls.sign_kept(graph, node, road).is_none()
         {
             let post = Post::Sign(node, road, Posted::Fixed(Sign::Yield));
-            post.apply(controls, true, time);
+            post.apply(graph, controls, true, time);
             posts.push(post);
         }
     }
@@ -436,6 +425,40 @@ mod tests {
         // Nor does undoing the road and building it again bring them back.
         assert!(world.undo());
         assert!(world.redo());
+        assert!(!world.controls().has_lights(world.graph(), node));
+    }
+
+    #[test]
+    fn lights_taken_down_stay_down_when_a_road_there_is_cut_in_two() {
+        let mut world = World::new(Graph::new());
+        let one_way = Lanes::one_way(1);
+        road_with(
+            &mut world,
+            heading(200.0, 150.0),
+            heading(20.0, 150.0),
+            STREET,
+            one_way,
+        );
+        road_with(
+            &mut world,
+            heading(-20.0, 150.0),
+            heading(160.0, 150.0),
+            STREET,
+            one_way,
+        );
+        let node = node_at(&world, (0.0, 0.0));
+        let arm = road_toward(&world, node, heading(20.0, 150.0));
+        world.set_lights(node, false, 0.0);
+        // A street that joins one arm halfway cuts it in two.
+        let (side, joint) = (
+            Vec2::from(heading(110.0, 60.0)),
+            Vec2::from(heading(20.0, 75.0)),
+        );
+        road(&mut world, (joint + side).into(), joint.into(), STREET);
+        assert!(!world.graph().segment_is_live(arm));
+        assert!(junction::is_crossover(world.graph(), node));
+        assert!(!world.controls().has_lights(world.graph(), node));
+        world.sign_every_junction();
         assert!(!world.controls().has_lights(world.graph(), node));
     }
 

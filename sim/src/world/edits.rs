@@ -76,7 +76,7 @@ impl World {
         self.graph.revert(&change.edit);
         let time = self.time();
         for post in change.posts.iter().rev() {
-            post.apply(&mut self.controls, false, time);
+            post.apply(&self.graph, &mut self.controls, false, time);
         }
         self.settle(&change.edit.added_segments, &change.edit.removed_segments);
         self.undone.push(change);
@@ -96,7 +96,7 @@ impl World {
         self.graph.apply(&change.edit);
         let time = self.time();
         for &post in &change.posts {
-            post.apply(&mut self.controls, true, time);
+            post.apply(&self.graph, &mut self.controls, true, time);
         }
         self.settle(&change.edit.removed_segments, &change.edit.added_segments);
         self.done.push(change);

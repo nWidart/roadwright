@@ -240,7 +240,7 @@ pub fn movements_at(graph: &Graph, node: NodeId) -> Vec<Movement> {
 pub struct Kept {
     signs: Vec<(SegmentId, Posted)>,
     lights: Option<Lights>,
-    lights_taken_down: bool,
+    lights_taken_down: Vec<Vec<SegmentId>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -251,9 +251,12 @@ pub struct Controls {
     /// player took the mark off, with `false`, so that no road tool puts it
     /// back. A road with neither has never been marked.
     priority: HashMap<SegmentId, bool>,
-    /// The nodes where the player took lights down, so that the road
-    /// authority does not put them up again.
-    lights_taken_down: HashSet<NodeId>,
+    /// The nodes where the player took lights down, each with the roads
+    /// that met there then, in order, so that the road authority does not
+    /// put them up again while the same roads meet there. A road built
+    /// there again is a new road, so the junction gets its lights back;
+    /// undo brings back the old road, and the lights stay down.
+    lights_taken_down: HashSet<(NodeId, Vec<SegmentId>)>,
 }
 
 impl Kept {
@@ -305,10 +308,19 @@ impl Kept {
                 by_hand,
             }
         });
+        let lights_taken_down = (self.lights_taken_down.iter())
+            .filter_map(|old| {
+                let mut new: Vec<SegmentId> = (old.iter())
+                    .map(|id| roads.get(id).copied())
+                    .collect::<Option<_>>()?;
+                new.sort();
+                Some(new)
+            })
+            .collect();
         Self {
             signs,
             lights,
-            lights_taken_down: self.lights_taken_down,
+            lights_taken_down,
         }
     }
 }
@@ -433,21 +445,11 @@ impl Controls {
     /// work puts them back.
     pub fn set_lights(&mut self, graph: &Graph, node: NodeId, on: bool, time: f32) {
         if on {
-            self.lights_taken_down.remove(&node);
+            self.lights_taken_down.retain(|(at, _)| *at != node);
         } else if self.lights.contains_key(&node) && lit_by_default(graph, node) {
-            self.lights_taken_down.insert(node);
+            (self.lights_taken_down).insert((node, graph.segments_at(node)));
         }
         self.post_lights(node, on, time);
-    }
-
-    /// Remembers that the player took the lights at `node` down, or
-    /// forgets it.
-    pub(crate) fn remember_taken_down(&mut self, node: NodeId, down: bool) {
-        if down {
-            self.lights_taken_down.insert(node);
-        } else {
-            self.lights_taken_down.remove(&node);
-        }
     }
 
     /// Puts up lights at `node` or takes them down, as the road authority
@@ -470,14 +472,10 @@ impl Controls {
             .is_some_and(|lights| lights.greens.is_empty() && lights.by_hand.is_none())
     }
 
-    /// Whether the player took the lights at `node` down.
-    pub(crate) fn lights_taken_down(&self, node: NodeId) -> bool {
-        self.lights_taken_down.contains(&node)
-    }
-
-    /// Every node where the player took the lights down.
-    pub(crate) fn taken_down(&self) -> impl Iterator<Item = NodeId> + '_ {
-        self.lights_taken_down.iter().copied()
+    /// Whether the player took the lights at `node` down while the roads
+    /// that meet there now met there.
+    pub(crate) fn lights_taken_down(&self, graph: &Graph, node: NodeId) -> bool {
+        (self.lights_taken_down).contains(&(node, graph.segments_at(node)))
     }
 
     /// Sets how long the green of a phase at `node` lasts, within limits.
@@ -609,10 +607,15 @@ impl Controls {
             .map(|(&(_, road), &sign)| (road, sign))
             .collect();
         signs.sort_by_key(|(road, _)| road.0);
+        let mut lights_taken_down: Vec<Vec<SegmentId>> = (self.lights_taken_down.iter())
+            .filter(|(at, _)| *at == node)
+            .map(|(_, roads)| roads.clone())
+            .collect();
+        lights_taken_down.sort();
         Kept {
             signs,
             lights: self.lights.get(&node).cloned(),
-            lights_taken_down: self.lights_taken_down(node),
+            lights_taken_down,
         }
     }
 
@@ -626,7 +629,9 @@ impl Controls {
         if let Some(lights) = &kept.lights {
             self.lights.insert(node, lights.clone());
         }
-        self.remember_taken_down(node, kept.lights_taken_down);
+        self.lights_taken_down.retain(|(at, _)| *at != node);
+        (self.lights_taken_down)
+            .extend((kept.lights_taken_down.iter()).map(|roads| (node, roads.clone())));
     }
 
     /// Takes down every control at `node`: its lights, and the signs on the
@@ -635,7 +640,7 @@ impl Controls {
     /// back the lights it has by default.
     pub fn clear(&mut self, node: NodeId) {
         self.lights.remove(&node);
-        self.lights_taken_down.remove(&node);
+        self.lights_taken_down.retain(|(at, _)| *at != node);
         for (&(at, _), post) in &mut self.signs {
             if at == node {
                 *post = Posted::Removed;
@@ -807,8 +812,9 @@ impl Controls {
     /// their place: one that ends at the same node, leaving it the same way,
     /// as where a road is cut in two. The mark of a priority road goes to
     /// the road in its place at each of its ends, so both pieces of a road
-    /// cut in two keep it. Those on the roads that went stay, for when the
-    /// change is undone.
+    /// cut in two keep it. So does the memory of lights the player took
+    /// down. Those on the roads that went stay, for when the change is
+    /// undone.
     pub fn carry(&mut self, graph: &Graph, dead: &[SegmentId], born: &[SegmentId]) {
         let in_place_of = |node: NodeId, old: SegmentId| -> Option<SegmentId> {
             let heading = graph.segment(old).direction_from(node);
@@ -838,6 +844,20 @@ impl Controls {
         for (road, mark) in marks {
             self.priority.entry(road).or_insert(mark);
         }
+        let taken_down: Vec<_> = (self.lights_taken_down.iter())
+            .filter(|(_, roads)| roads.iter().any(|road| dead.contains(road)))
+            .filter_map(|(node, roads)| {
+                let mut new: Vec<SegmentId> = (roads.iter())
+                    .map(|&road| match dead.contains(&road) {
+                        true => in_place_of(*node, road),
+                        false => Some(road),
+                    })
+                    .collect::<Option<_>>()?;
+                new.sort();
+                Some((*node, new))
+            })
+            .collect();
+        self.lights_taken_down.extend(taken_down);
         for (&node, lights) in &mut self.lights {
             let greens: Vec<_> = lights
                 .greens
@@ -1103,17 +1123,17 @@ mod tests {
         let (graph, node, _) = crate::testing::crossover(40.0, Lanes::one_way(1));
         let mut controls = Controls::default();
         controls.set_lights(&graph, node, false, 0.0);
-        assert!(!controls.lights_taken_down(node));
+        assert!(!controls.lights_taken_down(&graph, node));
         controls.set_lights(&graph, node, true, 0.0);
         controls.set_lights(&graph, node, false, 0.0);
-        assert!(controls.lights_taken_down(node));
+        assert!(controls.lights_taken_down(&graph, node));
         assert!(!controls.has_lights(&graph, node));
         // An ordinary junction has no lights by default: nothing to
         // remember.
         let (graph, node) = wide_crossroads(Lanes::two_way(1));
         let mut controls = lit(&graph, node);
         controls.set_lights(&graph, node, false, 0.0);
-        assert!(!controls.lights_taken_down(node));
+        assert!(!controls.lights_taken_down(&graph, node));
     }
 
     #[test]
