@@ -6,8 +6,9 @@ import com.playroadwright.game.fitting
 import org.junit.Test
 
 // Alderhaven in the evening, as the map benchmark plays it, at the zooms
-// where vehicles are drawn in different ways: tiny over the whole town,
-// small at 0.3 and 1, and one by one with brake lights at 4.
+// where vehicles are drawn in different ways: as sprites, tiny over the
+// whole town, small at 0.3 and 1, and at 2, the closest zoom drawn with
+// sprites; then one by one with brake lights at 4.
 class VehiclePictures : Pictures() {
     @Test fun vehiclesWhole() = picture("vehicles-whole") {
         evening()
