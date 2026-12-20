@@ -12,9 +12,6 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.builtins.MapSerializer
-import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 
@@ -75,8 +72,7 @@ class Supabase(var send: suspend (CloudRequest) -> CloudResponse = ::http) {
         return response.body
     }
 
-    private fun fields(vararg pairs: Pair<String, String>) =
-        json.encodeToString(MapSerializer(String.serializer(), String.serializer()), mapOf(*pairs)).encodeToByteArray()
+    private fun fields(vararg pairs: Pair<String, String>) = json.encodeToString(mapOf(*pairs)).encodeToByteArray()
 
     suspend fun exchange(attempt: GoogleLogin, code: String): Login {
         val body = fields("auth_code" to code, "code_verifier" to attempt.verifier)
@@ -113,8 +109,7 @@ class Supabase(var send: suspend (CloudRequest) -> CloudResponse = ::http) {
     }
 
     suspend fun prune(paths: List<String>, login: Login) {
-        val body = json.encodeToString(MapSerializer(String.serializer(), ListSerializer(String.serializer())), mapOf("prefixes" to paths))
-        request("storage/v1/object/towns", login, method = "DELETE", body = body.encodeToByteArray())
+        request("storage/v1/object/towns", login, method = "DELETE", body = json.encodeToString(mapOf("prefixes" to paths)).encodeToByteArray())
     }
 
     companion object {

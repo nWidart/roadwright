@@ -268,7 +268,7 @@ class SandboxCheck {
         cloud.sync(session)
         settle()
         assertTrue(!session.slots[1].pending(server.owner) && cloud.history.size == 2)
-        val history = cloud.history.map { it.id }
+        val history = cloud.history.map { it.path }
         session.load(Source.Sandbox)
         settle()
         session.playing = true
@@ -286,7 +286,7 @@ class SandboxCheck {
         session.deleteLocal(session.slots[1])
         cloud.sync(session)
         settle()
-        assertTrue(session.slots == listOf(original) && cloud.history.map { it.id } == history)
+        assertTrue(session.slots == listOf(original) && cloud.history.map { it.path } == history)
         assertFalse(root.resolve("${pending.file.text}.json").exists())
         cloud.restore(cloud.history[0], session) {}
         settle()

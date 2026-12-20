@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -42,6 +43,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -101,11 +103,11 @@ fun TownPagePicker(page: TownPage, choose: (TownPage) -> Unit) {
             BasicText(
                 title,
                 Modifier.weight(1f).defaultMinSize(minHeight = 40.dp)
-                    .background(if (selected) paper else ink.copy(alpha = 0f), CircleShape)
+                    .background(if (selected) paper else Color.Transparent, CircleShape)
                     .clickable(role = Role.Tab) { choose(value) }
                     .semantics { stateDescription = if (selected) "Selected" else "" }
                     .padding(vertical = 10.dp),
-                style = heading.copy(fontSize = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+                style = heading.copy(fontSize = 15.sp, textAlign = TextAlign.Center),
                 maxLines = 1,
             )
         }
@@ -229,6 +231,7 @@ fun CloudLibrary(model: PlayModel, user: Login.User) {
     val cloud = model.cloud
     // Leaving the page while downloading must not replace a later game.
     DisposableEffect(cloud) { onDispose { cloud.cancelRestore() } }
+    val games = remember(cloud.history) { CloudGame.group(cloud.history) }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             GlyphImage(Glyph.CLOUD, size = 18.dp)
@@ -238,9 +241,9 @@ fun CloudLibrary(model: PlayModel, user: Login.User) {
             }
         }
         cloud.notice?.let { Body(it) }
-        if (cloud.history.isNotEmpty()) {
+        if (games.isNotEmpty()) {
             Body("Each download opens a new local copy. Your other towns stay as they are.", faint = true)
-            for (game in CloudGame.group(cloud.history)) CloudGameCard(model, game)
+            for (game in games) CloudGameCard(model, game)
         } else if (!cloud.busy && cloud.notice == null) {
             Column(
                 Modifier.fillMaxWidth().padding(vertical = 32.dp),
@@ -287,7 +290,7 @@ private fun CloudGameCard(model: PlayModel, game: CloudGame) {
 private fun CloudVersion(model: PlayModel, town: CloudTown, earlier: Boolean = false) {
     val cloud = model.cloud
     val title = town.details.title.ifEmpty { "My town" }
-    val downloading = cloud.downloading == town.id
+    val downloading = cloud.downloading == town.path
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Title(title, size = if (earlier) 17 else 20)
         Row(verticalAlignment = Alignment.CenterVertically) {

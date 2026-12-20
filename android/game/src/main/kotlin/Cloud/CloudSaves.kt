@@ -32,7 +32,7 @@ class CloudSaves(
         private set
     var busy by mutableStateOf(false)
         private set
-    // The backup being downloaded, by its id.
+    // The backup being downloaded, by its path.
     var downloading by mutableStateOf<String?>(null)
         private set
     var notice by mutableStateOf<String?>(null)
@@ -140,12 +140,13 @@ class CloudSaves(
                 try {
                     val town = session.upload(slot, login.user.id, build) ?: continue
                     val details = town.details
-                    if (history.none { it.details.id == details.id && it.details.revision == details.revision }) {
+                    fun held() = history.any { it.details.id == details.id && it.details.revision == details.revision }
+                    if (!held()) {
                         api.upload(town, login)
                         fetchHistory(login)
                     }
                     currentCoroutineContext().ensureActive()
-                    if (history.none { it.details.id == details.id && it.details.revision == details.revision }) {
+                    if (!held()) {
                         throw CloudError(CloudError.Reason.UNAVAILABLE)
                     }
                     session.confirm(slot)
@@ -178,11 +179,11 @@ class CloudSaves(
     // runs once it is on its way, to close the sheets.
     fun restore(town: CloudTown, session: Session, loaded: () -> Unit) {
         if (busy || session.loading || history.none { it.path == town.path }) return
-        downloading = town.id
+        downloading = town.path
         run(session) { login ->
             val data = api.download(town, login)
             currentCoroutineContext().ensureActive()
-            if (downloading != town.id) return@run
+            if (downloading != town.path) return@run
             session.load(Source.Restore(data))
             loaded()
         }

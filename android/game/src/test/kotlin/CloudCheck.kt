@@ -150,12 +150,12 @@ class CloudCheck {
         assertTrue(rows.size == 4 && rows.take(3).map { it.details.title } == listOf("East", "South", "North"))
         assertNotEquals(rows[0].details.id, rows[3].details.id)
         val games = CloudGame.group(rows)
-        assertTrue(games.size == 2 && games[0].latest.id == rows[0].id)
-        assertEquals(listOf(rows[1].id, rows[2].id), games[0].earlier.map { it.id })
+        assertTrue(games.size == 2 && games[0].latest == rows[0])
+        assertEquals(listOf(rows[1], rows[2]), games[0].earlier)
         assertTrue(games[1].earlier.isEmpty())
         val slots = session.slots
         cloud.restore(rows[1], session) { error("Left the library") }
-        assertEquals(rows[1].id, cloud.downloading)
+        assertEquals(rows[1].path, cloud.downloading)
         cloud.cancelRestore()
         settle()
         assertTrue(session.slots == slots && !session.playing && cloud.downloading == null)

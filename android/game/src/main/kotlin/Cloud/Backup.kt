@@ -45,8 +45,6 @@ data class CloudTown(
     @SerialName("saved_at") val savedAt: String,
     val details: BackupDetails,
 ) {
-    val id: String get() = path
-
     // Only a file in the account's own folder, named by a UUID.
     fun belongs(owner: UUID): Boolean {
         val parts = path.split("/")

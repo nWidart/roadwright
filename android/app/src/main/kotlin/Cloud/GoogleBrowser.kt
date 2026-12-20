@@ -112,6 +112,7 @@ class CloudLifecycle(
     saved: Bundle?,
 ) : DefaultLifecycleObserver {
     private val main = Handler(Looper.getMainLooper())
+    private val connectivity = activity.getSystemService(ConnectivityManager::class.java)
     private val network = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             main.post { model.cloud.sync(model.session) }
@@ -136,13 +137,13 @@ class CloudLifecycle(
     // Android tells of the network there is now at once, so this syncs on
     // the way back too.
     override fun onStart(owner: LifecycleOwner) {
-        activity.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
+        connectivity.registerDefaultNetworkCallback(network)
     }
 
     override fun onResume(owner: LifecycleOwner) = model.browser.returned()
 
     override fun onStop(owner: LifecycleOwner) {
-        activity.getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network)
+        connectivity.unregisterNetworkCallback(network)
         if (!activity.isChangingConfigurations) model.cloud.cancelRestore()
     }
 
