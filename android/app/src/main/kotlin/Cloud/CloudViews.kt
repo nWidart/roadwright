@@ -41,6 +41,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -103,7 +104,7 @@ fun TownPagePicker(page: TownPage, choose: (TownPage) -> Unit) {
                 Modifier.weight(1f).defaultMinSize(minHeight = 40.dp)
                     .background(if (selected) paper else Color.Transparent, CircleShape)
                     .clickable(role = Role.Tab) { choose(value) }
-                    .semantics { stateDescription = if (selected) "Selected" else "" }
+                    .semantics { this.selected = selected }
                     .padding(vertical = 10.dp),
                 style = heading.copy(textAlign = TextAlign.Center),
                 maxLines = 1,
