@@ -38,6 +38,9 @@ class RoundaboutSlipsCheck {
 
         session.roundaboutSlips()
         var slips = session.tool as RoundaboutSlipsTool
+        // Streets shown and closed without a pick still reopens on Tools.
+        session.roadMemory.group = 0
+        assertEquals(ROAD_TOOLS_TAB, session.roadEditGroup())
         assertEquals("Tap the centre of a four-way roundabout", slips.hint.text)
         tap(520.0, 600.0)
         session.settle()

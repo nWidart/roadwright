@@ -29,6 +29,9 @@ class LayoutCheck {
         session.street()
         session.touch(dry, ended = true)
         session.chooseLayout(choices[0])
+        // Streets shown and closed without a pick still reopens on Layouts.
+        session.roadMemory.group = 0
+        assertEquals(ROAD_LAYOUTS_TAB, session.roadEditGroup())
         session.touch(wet, ended = true)
         session.settle()
         assertTrue(session.start == null && session.layoutDraft?.allowed == false)

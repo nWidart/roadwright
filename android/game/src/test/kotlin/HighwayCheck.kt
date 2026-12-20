@@ -118,6 +118,9 @@ class HighwayCheck {
         session.settle()
         for ((mode, pin, target) in listOf(Triple(RampMode.EXIT, 400.0, 520.0), Triple(RampMode.ENTRANCE, 820.0, 700.0))) {
             session.beginRamp(mode)
+            // Streets shown and closed without a pick still reopens on Highways.
+            session.roadMemory.group = 0
+            assertEquals(2, session.roadEditGroup())
             tap(pin, 680.0)
             session.settle()
             tap(target, 740.0)
