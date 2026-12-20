@@ -278,13 +278,13 @@ fun SheetTitle(title: String, back: Pair<String, () -> Unit>? = null, done: (() 
             }
         },
         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 8.dp),
-    ) { (backButton, heading, doneButton), constraints ->
+    ) { (backButton, titleText, doneButton), constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val start = backButton.measure(loose)
         val end = doneButton.measure(loose.copy(maxWidth = (loose.maxWidth - start.width).coerceAtLeast(0)))
         val width = constraints.maxWidth
         val room = (width - start.width - end.width).coerceAtLeast(0)
-        val text = heading.measure(loose.copy(maxWidth = minOf(room, 220.dp.roundToPx())))
+        val text = titleText.measure(loose.copy(maxWidth = minOf(room, 220.dp.roundToPx())))
         val height = maxOf(constraints.minHeight, start.height, text.height, end.height)
         layout(width, height) {
             start.place(0, (height - start.height) / 2)
