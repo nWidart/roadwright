@@ -8,8 +8,6 @@ import com.playroadwright.game.Session
 import com.playroadwright.game.Source
 import com.playroadwright.game.Town
 import com.playroadwright.game.TownStore
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.Locale
 import java.util.UUID
 import kotlin.time.Duration.Companion.milliseconds
@@ -26,8 +24,8 @@ import uniffi.roadwright_native.TownMap
 
 // Ports ios/Benchmark/Benchmark.swift: Alderhaven at each speed, at 09:00
 // and at 22:00, through the real Session and Worker. It also measures
-// what the iOS one does not: the cost of the float lists that UniFFI
-// hands Kotlin, against the Rust call that makes them.
+// what the iOS one does not: the cost of reading the answers of the
+// bridge in Kotlin, against the Rust call that makes them.
 
 // What the machine underneath can tell. A JVM and Android answer differently.
 interface Machine {
@@ -71,26 +69,6 @@ interface Layer {
 }
 
 class BenchmarkError(message: String) : Exception(message)
-
-// The lists of the last step as plain floats. Like TrafficView, copy them
-// once per step and draw every frame from the copies.
-class StepFloats {
-    private var status: Status? = null
-    var positions = FloatArray(0)
-        private set
-    var motion = FloatArray(0)
-        private set
-    var lamps = FloatArray(0)
-        private set
-
-    fun update(next: Status) {
-        if (status === next) return
-        status = next
-        positions = next.positions.toFloatArray()
-        motion = next.motion.toFloatArray()
-        lamps = next.lamps.toFloatArray()
-    }
-}
 
 class Phase(val speed: Playback.Speed, val startTick: ULong, val startVehicles: UInt, val load: Double) {
     var endVehicles = 0u
@@ -151,10 +129,8 @@ class Phase(val speed: Playback.Speed, val startTick: ULong, val startVehicles: 
 
 // What turning the bridge's answer into Kotlin costs, for one town. A step
 // is `Game.advance`: Rust steps the town and writes its answer as bytes,
-// then the generated Kotlin reads them into a Status. `lift` measures only
-// that reading, on the same bytes, and `copy` the unboxing that TrafficView
-// does once per step. `packed` reads the same floats from bytes straight
-// into float arrays: what Kotlin would pay with packed lists. The map is
+// then the generated Kotlin reads them into a Status, with its three float
+// arrays. `lift` measures only that reading, on the same bytes. The map is
 // the same, once per change of the town.
 class Lists(val label: String) {
     // For each measured step.
@@ -164,10 +140,6 @@ class Lists(val label: String) {
     val advanceKiB = Samples()
     val liftMs = Samples()
     val liftKiB = Samples()
-    val copyMs = Samples()
-    val copyKiB = Samples()
-    val packedMs = Samples()
-    val packedKiB = Samples()
     var mapFloats = 0
     val mapMs = Samples()
     val mapKiB = Samples()
@@ -179,24 +151,19 @@ class Lists(val label: String) {
     val samples: Map<String, Samples>
         get() = mapOf(
             "vehicles" to vehicles, "floats" to floats, "advanceMs" to advanceMs, "advanceKiB" to advanceKiB, "liftMs" to liftMs, "liftKiB" to liftKiB,
-            "copyMs" to copyMs, "copyKiB" to copyKiB, "packedMs" to packedMs, "packedKiB" to packedKiB,
             "mapMs" to mapMs, "mapKiB" to mapKiB, "mapLiftMs" to mapLiftMs, "mapLiftKiB" to mapLiftKiB,
             "pathsMs" to pathsMs, "pathsKiB" to pathsKiB,
         )
 
     fun report(print: (String) -> Unit) {
         print(
-            "$label, %.0f vehicles and %.0f floats in the three status lists at p50, %d floats in the map"
+            "$label, %.0f vehicles and %.0f floats in the three status arrays at p50, %d floats in the map"
                 .format(Locale.ROOT, vehicles.percentile(50), floats.percentile(50), mapFloats),
         )
         advanceMs.report("Step, whole call", "ms", print)
         advanceKiB.report("Step, whole call", "KiB", print)
         liftMs.report("Step, reading the Status", "ms", print)
         liftKiB.report("Step, reading the Status", "KiB", print)
-        copyMs.report("Step, unboxing three lists", "ms", print)
-        copyKiB.report("Step, unboxing three lists", "KiB", print)
-        packedMs.report("Step, packed lists instead", "ms", print)
-        packedKiB.report("Step, packed lists instead", "KiB", print)
         mapMs.report("Map, whole call", "ms", print)
         mapKiB.report("Map, whole call", "KiB", print)
         mapLiftMs.report("Map, reading the TownMap", "ms", print)
@@ -389,19 +356,13 @@ class Benchmark(
                 repeat(50) {
                     val status = game.advance(1u)
                     sink += FfiConverterTypeStatus.lift(FfiConverterTypeStatus.lower(status)).positions.size
-                    sink += status.lists().sumOf { packed(encode(it)).size }
                 }
                 machine.countAllocations(counting)
                 try {
                     repeat(100) {
                         val status = measure(result.advanceMs, result.advanceKiB) { game.advance(1u) }
                         val answer = FfiConverterTypeStatus.lower(status)
-                        val lifted = measure(result.liftMs, result.liftKiB) { FfiConverterTypeStatus.lift(answer) }
-                        sink += measure(result.copyMs, result.copyKiB) {
-                            lifted.lists().map { it.toFloatArray() }
-                        }.sumOf { it.size }
-                        val encoded = lifted.lists().map(::encode)
-                        sink += measure(result.packedMs, result.packedKiB) { encoded.map(::packed) }.sumOf { it.size }
+                        sink += measure(result.liftMs, result.liftKiB) { FfiConverterTypeStatus.lift(answer) }.positions.size
                         if (!counting) {
                             result.vehicles.values += status.vehicles.toDouble()
                             result.floats.values += status.lists().sumOf { it.size }.toDouble()
@@ -432,20 +393,4 @@ class Benchmark(
     private fun TownMap.floats() =
         listOf(terrain, roads, bridges, markings, buildings, trees, tiles, signs).sumOf { it.size } +
             rampKerbs.sumOf { it.points.size }
-
-    // The floats as Rust would send them packed: little-endian bytes.
-    private fun encode(values: List<Float>): ByteArray {
-        val buffer = ByteBuffer.allocate(values.size * 4).order(ByteOrder.LITTLE_ENDIAN)
-        values.forEach(buffer::putFloat)
-        return buffer.array()
-    }
-
-    // What Kotlin would do with them: copy the bytes out of the answer,
-    // then read them as floats.
-    private fun packed(answer: ByteArray): FloatArray {
-        val floats = FloatArray(answer.size / 4)
-        ByteBuffer.wrap(answer.copyOf()).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(floats)
-        return floats
-    }
-
 }

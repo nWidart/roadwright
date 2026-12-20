@@ -66,23 +66,21 @@ private object Host : Machine {
     private val libc = Native.load("c", C::class.java)
 }
 
-// The part of TrafficView that is plain Kotlin: unbox the lists once per
-// step, then place every vehicle every frame. A JVM has no Android canvas,
-// so nothing is painted. Only a phone can time that.
+// The part of TrafficView that is plain Kotlin: place every vehicle every
+// frame. A JVM has no Android canvas, so nothing is painted. Only a phone
+// can time that.
 private class PoseLayer : Layer {
-    private val floats = StepFloats()
     private val pose = VehiclePose()
     private var visible = 0
 
     override fun draw(status: Status, camera: Camera, blend: Float) {
-        floats.update(status)
-        val positions = floats.positions
+        val positions = status.positions
         // What the screen shows, with the margin VehicleLayer keeps.
         val halfWidth = Benchmark.WIDTH / 2 / camera.zoom + 10
         val halfHeight = Benchmark.HEIGHT / 2 / camera.zoom + 10
         visible = 0
         for (i in 0..positions.size - VehiclePose.STRIDE step VehiclePose.STRIDE) {
-            pose.place(positions, floats.motion, i, blend)
+            pose.place(positions, status.motion, i, blend)
             if (pose.x in camera.x - halfWidth..camera.x + halfWidth &&
                 pose.y in camera.y - halfHeight..camera.y + halfHeight
             ) {

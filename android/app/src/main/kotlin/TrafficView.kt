@@ -27,8 +27,7 @@ class TrafficView(context: Context, private val blend: () -> Float) : View(conte
     private val lamps = JunctionMap()
     private val vehicles = VehicleLayer()
     private var status: Status? = null
-    // The lists of the status as plain floats. Rust hands each number over
-    // as an object of its own, which is slow to read for every frame.
+    // The float arrays of the status, or empty ones before the first step.
     private var positions = FloatArray(0)
     private var motion = FloatArray(0)
     private var lights = FloatArray(0)
@@ -47,9 +46,9 @@ class TrafficView(context: Context, private val blend: () -> Float) : View(conte
         camera = view
         if (status !== next) {
             status = next
-            positions = next?.positions?.toFloatArray() ?: FloatArray(0)
-            motion = next?.motion?.toFloatArray() ?: FloatArray(0)
-            lights = next?.lamps?.toFloatArray() ?: FloatArray(0)
+            positions = next?.positions ?: FloatArray(0)
+            motion = next?.motion ?: FloatArray(0)
+            lights = next?.lamps ?: FloatArray(0)
             stepped = true
         }
         val stopped = animating && !moving

@@ -1,9 +1,12 @@
 package com.playroadwright.game
 
+import java.nio.ByteBuffer
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import uniffi.roadwright_native.FfiConverterTypePackedFloats
 
 // Ports ios/TrafficCheck.swift. The Swift check also compares painted
 // pixels with a reference. That needs a canvas, which a plain JVM lacks.
@@ -25,6 +28,16 @@ class TrafficCheck {
         check(120, 60f, thermal = TrafficRefresh.SEVERE + 1)
         // Not in the Swift check: a warm phone keeps its full rate.
         check(120, 120f, thermal = TrafficRefresh.SEVERE - 1)
+    }
+
+    // Rust sends the float arrays of a Status as a big-endian length, then
+    // four little-endian bytes for each float.
+    @Test
+    fun checkPackedFloats() {
+        val bytes = byteArrayOf(0, 0, 0, 8, 0, 0, 0x80.toByte(), 0x3f, 0, 0, 0x20, 0xc0.toByte())
+        assertContentEquals(floatArrayOf(1f, -2.5f), FfiConverterTypePackedFloats.read(ByteBuffer.wrap(bytes)))
+        val floats = floatArrayOf(7f, -0.5f, Float.MAX_VALUE)
+        assertContentEquals(floats, FfiConverterTypePackedFloats.lift(FfiConverterTypePackedFloats.lower(floats)))
     }
 
     // The rules of the Swift checkVehicleDrawing that need no pixels.

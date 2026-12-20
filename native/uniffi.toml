@@ -1,0 +1,17 @@
+# How each language reads the types in src/packed.rs. The bindings
+# generator finds this file next to Cargo.toml.
+
+# Little-endian bytes to one FloatArray: one copy, with no object for
+# each float. The names are written out in full, because the generated
+# file imports ByteBuffer and ByteOrder already.
+[bindings.kotlin.custom_types.PackedFloats]
+type_name = "FloatArray"
+lift = "java.nio.ByteBuffer.wrap({}).order(java.nio.ByteOrder.LITTLE_ENDIAN).asFloatBuffer().let { floats -> FloatArray(floats.remaining()).also { floats.get(it) } }"
+lower = "java.nio.ByteBuffer.allocate({}.size * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN).also { it.asFloatBuffer().put({}) }.array()"
+
+# Swift keeps [Float]. Every Apple device is little-endian, so the bytes
+# copy straight into the floats.
+[bindings.swift.custom_types.PackedFloats]
+type_name = "[Float]"
+lift = "[Float](unsafeUninitializedCapacity: {}.count / 4) { floats, count in count = {}.copyBytes(to: floats) / 4 }"
+lower = "{}.withUnsafeBufferPointer { Data(buffer: $0) }"

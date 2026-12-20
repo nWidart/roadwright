@@ -14,6 +14,7 @@ mod junctions;
 mod layouts;
 mod letters;
 mod overlays;
+mod packed;
 mod progression;
 mod road_edits;
 mod roads;
@@ -28,6 +29,7 @@ pub use junctions::{
 pub use layouts::{LayoutChoice, LayoutPreview, LayoutRoad, RingPreview, layout_catalogue};
 pub use letters::{LetterThanks, ResidentLetter, ResidentMail};
 pub use overlays::{FreightMap, TrafficLanes, TrafficLayer, park_radius};
+pub use packed::PackedFloats;
 pub use progression::{
     CommuteSample, DayResult, JunctionDelay, LevelReward, Midnight, MissionChallenge,
     MissionProgress, NextStep, Objective, SatisfactionLoss, TownProgress, TripWait,
@@ -102,11 +104,11 @@ pub struct Status {
     pub can_redo: bool,
     pub buildings: u32,
     /// x, y, heading, paint id and class for each vehicle.
-    pub positions: Vec<f32>,
+    pub positions: PackedFloats,
     /// Previous x, y, heading and the x and y curve corrections in positions order.
-    pub motion: Vec<f32>,
+    pub motion: PackedFloats,
     /// Current lights, in junction_controls order.
-    pub lamps: Vec<f32>,
+    pub lamps: PackedFloats,
 }
 
 #[derive(uniffi::Record)]
@@ -230,9 +232,9 @@ impl Game {
             can_undo: sim.can_undo(),
             can_redo: sim.can_redo(),
             buildings: sim.building_changes(),
-            positions: sim.vehicle_positions(),
-            motion: sim.vehicle_motion(),
-            lamps: sim.traffic_lamps(),
+            positions: sim.vehicle_positions().into(),
+            motion: sim.vehicle_motion().into(),
+            lamps: sim.traffic_lamps().into(),
         }
     }
 

@@ -15,7 +15,6 @@ import com.playroadwright.benchmark.BenchmarkError
 import com.playroadwright.benchmark.Garbage
 import com.playroadwright.benchmark.Layer
 import com.playroadwright.benchmark.Machine
-import com.playroadwright.benchmark.StepFloats
 import com.playroadwright.game.Camera
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -98,20 +97,17 @@ private object Phone : Machine {
 }
 
 // The app's own vehicle drawing, into a phone-sized bitmap at 3×, as the
-// iOS benchmark does. Like TrafficView, it unboxes the lists once per step.
-// It leaves out the map, the lamps and the screen itself.
+// iOS benchmark does. It leaves out the map, the lamps and the screen itself.
 private class PhoneLayer : Layer {
     private val bitmap = createBitmap(Benchmark.WIDTH.toInt() * 3, Benchmark.HEIGHT.toInt() * 3)
     private val canvas = Canvas(bitmap)
     private val vehicles = VehicleLayer()
-    private val floats = StepFloats()
 
     override fun draw(status: Status, camera: Camera, blend: Float) {
-        floats.update(status)
         canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
         canvas.withScale(3f, 3f) {
             look(camera, Benchmark.WIDTH, Benchmark.HEIGHT)
-            vehicles.draw(this, floats.positions, floats.motion, camera.zoom, blend)
+            vehicles.draw(this, status.positions, status.motion, camera.zoom, blend)
         }
     }
 

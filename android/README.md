@@ -128,22 +128,18 @@ machine's JVM against optimised Rust.
 Where the Android port differs from iOS:
 
 - **Drawing.** A plain JVM has no Android canvas. Here, "vehicle draw" is
-  the part of `TrafficView` that is plain Kotlin: unboxing the float lists
-  once per step and placing every vehicle with `VehiclePose` every frame.
+  the part of `TrafficView` that is plain Kotlin: placing every vehicle
+  with `VehiclePose` every frame, from the float arrays of the `Status`.
   Only a phone paints.
 - **Input.** Kotlin has no queued cancel yet. The second timing waits for
   whatever the queue holds instead, which is the step being worked on.
-- **The float lists.** The benchmark ends by measuring what the plan's
+- **Reading the bridge.** The benchmark ends by measuring what the plan's
   [bridge problem](../docs/android-plan.md#the-one-known-bridge-problem)
   is about, for 100 steps of each town. "Whole call" is `Game.advance`:
   Rust and the reading together. "Reading the Status" is only the
-  generated Kotlin turning the answer into a `Status` with three
-  `List<Float>`, timed again on the same bytes. "Unboxing" is the copy to
-  `FloatArray` that `TrafficView` makes once per step. "Packed" reads the
-  same floats from bytes instead, as packed lists would. It leaves out the
-  rest of the `Status`, freeing the Rust buffer and reading from native
-  memory, so it flatters packing a little. The map is measured the same
-  way. The KiB are what the thread allocated. One pass is timed and a
+  generated Kotlin turning the answer into a `Status`, with its three
+  float arrays, timed again on the same bytes. The map is measured the
+  same way. The KiB are what the thread allocated. One pass is timed and a
   second, on the same steps of a fresh copy of the town, is counted,
   because counting slows a phone down.
 - **Garbage.** Each phase prints the time spent collecting garbage while
