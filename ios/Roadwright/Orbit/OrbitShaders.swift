@@ -70,6 +70,7 @@ float3 meadow(float2 p, float3 base, float detail, bool field) {
         float furrow = abs(fract(p.y * 0.1) - 0.5);
         color -= smoothstep(0.34f, 0.44f, furrow) * float3(0.068, 0.054, 0.036);
     }
+    color = mix(base, color, 0.6f);
     if (detail > 0) {
         float2 cell = p * float2(0.32, 0.62);
         float seed = hash(floor(cell));
