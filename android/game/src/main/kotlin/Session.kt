@@ -111,7 +111,8 @@ class Session(
         fun interrupted() {}
 
         // The open tool closed, with Done, Back or a load, and no tool is
-        // open now.
+        // open now. This runs in the queue, after what the tool asked of
+        // the town.
         fun closed() {}
     }
 
@@ -433,7 +434,7 @@ class Session(
         if (tool == null) return
         cancelTouch()
         tool = null
-        watchers.forEach { it.closed() }
+        enqueue { watchers.forEach { it.closed() } }
     }
 
     // System Back: the tool goes one step back, or closes. False when no

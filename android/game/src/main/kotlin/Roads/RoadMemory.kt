@@ -9,7 +9,9 @@ import java.util.WeakHashMap
 // What the road tools keep while the player moves between them. The iOS
 // session holds the road options, and the iOS views hold the catalogue's
 // tab and its choice for divided highways.
-class RoadMemory internal constructor(private val session: Session) : Session.Watcher {
+// It holds no session: the weak map below keeps it for its session, and
+// would keep the session for ever if it did.
+class RoadMemory internal constructor() : Session.Watcher {
     var options by mutableStateOf(RoadOptions())
     // The road catalogue's tab.
     var group by mutableIntStateOf(0)
@@ -17,16 +19,15 @@ class RoadMemory internal constructor(private val session: Session) : Session.Wa
     var bothWays by mutableStateOf(true)
 
     // As on iOS, Done forgets the road options, whichever tool was open.
-    // In the queue, after what the tool asked of the town.
     override fun closed() {
-        session.enqueue { options = RoadOptions() }
+        options = RoadOptions()
     }
 }
 
 private val memories = WeakHashMap<Session, RoadMemory>()
 
 val Session.roadMemory: RoadMemory
-    get() = memories.getOrPut(this) { RoadMemory(this).also(::watch) }
+    get() = memories.getOrPut(this) { RoadMemory().also(::watch) }
 
 // The tab the road catalogue opens on: the group of the road being drawn,
 // or the tab it showed last. A tab with no road the town can build yet
