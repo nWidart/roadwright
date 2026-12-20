@@ -155,6 +155,17 @@ class LargeFontPictures : Pictures() {
         for (mode in listOf("Draw", "Upgrade", "Reshape", "Grid", "Parallel")) assertWhole(mode)
     }
 
+    // The play bar on the same narrow phone: the tools share their row,
+    // and every name fits, shrunk.
+    @Test
+    @Config(qualifiers = "w300dp-h703dp-port-xxhdpi")
+    fun barLargestDisplay() = picture("bar-largest-display-largest-font") {
+        for (name in listOf("Roads", "Buildings", "Junctions", "Transport", "Layers")) {
+            assertWhole(name)
+            assertOnScreen(name)
+        }
+    }
+
     // The highway links wrap their words on the same narrow phone.
     @Test
     @Config(qualifiers = "w300dp-h703dp-port-xxhdpi")
