@@ -1025,8 +1025,9 @@ the top: **On device** and **Cloud saves**.
 versions** opens an older one. Each download becomes a new town on this
 phone, which starts at normal speed and stays there offline. Nothing
 else on the phone changes. Leaving the cloud page, or the app, during a
-download keeps the town that is open. Choose **Upload** on the new town
-to start its own backup history.
+download keeps the town that is open, and a download that ends just as
+the app leaves opens paused. Choose **Upload** on the new town to start
+its own backup history.
 
 While signed in, new games, imports and copies back up by themselves.
 Choose **Upload** on an older town, or **Upload file** for a town file
