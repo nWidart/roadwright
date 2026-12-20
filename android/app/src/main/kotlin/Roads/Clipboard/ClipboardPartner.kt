@@ -84,6 +84,14 @@ class ClipboardPartner(private val tool: ClipboardTool) : ToolPartner {
     @Composable
     override fun Feedback(tool: Tool) = ClipboardHint(this.tool)
 
+    // While a cut or paste waits, the whole bar is off, as iOS has it.
+    // Undo, Redo and the actions already wait; Back waits with them.
+    @Composable
+    override fun RowScope.Navigation(session: Session, sheets: Sheets) {
+        BackButton(session, enabled = !tool.busy)
+        LabelledHistoryButtons(session)
+    }
+
     @Composable
     override fun RowScope.Actions(session: Session, sheets: Sheets) = ClipboardActions(tool)
 

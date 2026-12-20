@@ -1,11 +1,22 @@
 package com.playroadwright
 
+import android.os.SystemClock
+import android.view.MotionEvent
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.playroadwright.game.Camera
 import com.playroadwright.game.ClipboardTool
+import com.playroadwright.game.Cue
 import com.playroadwright.game.Point
 import com.playroadwright.game.Source
 import com.playroadwright.game.Stroke
 import com.playroadwright.game.openClipboard
+import java.io.File
+import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.launch
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -75,6 +86,28 @@ class ClipboardPictures : Pictures() {
         click("New selection")
     }
 
+    // While a paste waits, the whole bar is off, as on iOS: Back does
+    // nothing and makes no sound.
+    @Test fun clipboardBusy() = app {
+        copy()
+        lift(Stroke(Point(500.0, 400.0), zoom))
+        val tool = session.tool as ClipboardTool
+        val cues = mutableListOf<Cue>()
+        val play = session.cue
+        session.cue = { cues += it; play(it) }
+        holdingWorker {
+            tool.pasteArea()
+            Picture.frames(Duration.ofMillis(100))
+            check(tool.busy) { "the paste did not wait" }
+            val shot = File(checkNotNull(System.getProperty("roadwright.shots")), "clipboard-busy.png")
+            captureScreenRoboImage(shot.path)
+            press("Back")
+            check(Cue.CLOSE !in cues) { "Back played its sound while the paste waited" }
+        }
+        settle()
+        check(session.tool === tool && !tool.busy && session.canUndo) { "the paste did not happen" }
+    }
+
     @Test
     @Config(qualifiers = "+land")
     fun clipboardLandscape() = picture("clipboard-landscape") { select() }
@@ -82,6 +115,44 @@ class ClipboardPictures : Pictures() {
     @Test
     @Config(fontScale = 2f)
     fun clipboardLargestFont() = picture("clipboard-largest-font") { select() }
+
+    // Keep the town's worker from running, so a queued edit waits, then
+    // let it go. Every thread of the default dispatcher waits here.
+    @OptIn(DelicateCoroutinesApi::class)
+    private fun holdingWorker(body: () -> Unit) {
+        val threads = Runtime.getRuntime().availableProcessors().coerceAtLeast(2)
+        val started = CountDownLatch(threads)
+        val release = CountDownLatch(1)
+        repeat(threads) {
+            GlobalScope.launch(Dispatchers.Default) {
+                started.countDown()
+                release.await()
+            }
+        }
+        started.await()
+        try {
+            body()
+        } finally {
+            release.countDown()
+        }
+    }
+
+    // Tap what shows this label without waiting for the town, as click()
+    // does, since the town waits for the worker.
+    private fun Picture.press(label: String) {
+        val (view, node) = find(label)
+        val at = IntArray(2).also(view::getLocationOnScreen)
+        check(at[0] == 0 && at[1] == 0) { "\"$label\" is not in the main window" }
+        val x = node.boundsInRoot.center.x
+        val y = node.boundsInRoot.center.y
+        val down = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
+            view.rootView.dispatchTouchEvent(event)
+            event.recycle()
+            Picture.frames(Duration.ofMillis(16))
+        }
+    }
 
     private val Picture.zoom: Double get() = session.camera?.zoom ?: 1.0
 
