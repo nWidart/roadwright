@@ -8,6 +8,7 @@ import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import com.playroadwright.game.CommuteFeedback
 import com.playroadwright.game.Point
+import com.playroadwright.game.Source
 import com.playroadwright.game.Stroke
 import com.playroadwright.game.street
 import org.junit.Assert.assertEquals
@@ -77,6 +78,15 @@ class ProgressPictures : Pictures() {
 
     // The level button stays with the menu open, and a goal step taken in
     // the overview closes the menu with the sheet, as on iOS.
+    // A sandbox shows its note in place of free build and the accounts.
+    @Test fun overviewSandbox() = picture("progress-overview-sandbox") {
+        session.load(Source.Sandbox)
+        settle()
+        click("Menu")
+        click("Town overview")
+        waitFor("Sandbox · Free roads and buses. No earnings or saves. Choose Exit sandbox to return.")
+    }
+
     // Run the clock opens no tool, so only the step closes the menu.
     @Test fun overviewStepClosesMenu() = app {
         session.playing = false

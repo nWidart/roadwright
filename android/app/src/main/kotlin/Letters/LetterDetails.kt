@@ -26,15 +26,47 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.playroadwright.game.Inspection
+import com.playroadwright.game.LetterMark
 import com.playroadwright.game.dollars
 import com.playroadwright.game.guidance
 import com.playroadwright.game.nextLetter
+import com.playroadwright.game.readMark
 import com.playroadwright.game.pin
 import com.playroadwright.game.showLetterHome
 import uniffi.roadwright_native.LetterThanks
 import uniffi.roadwright_native.ResidentLetter
 
 private val heartRed = Color(paint(HEART))
+
+// The letters of the town, as links in the town overview: the next open
+// letter, then each thank-you. A tap closes the sheet and shows the pin.
+// Ported from the iOS LettersLink.
+@Composable
+fun LettersLink(inspection: Inspection, close: () -> Unit) {
+    val mail = inspection.letters
+    mail.next?.let { next ->
+        val count = mail.open.size
+        ReportLink(
+            if (count == 1) "1 letter" else "$count letters", Glyph.ENVELOPE, value = "Next · " + writerOf(next.said),
+            hint = "Show the next resident letter on the map",
+        ) {
+            inspection.nextLetter()
+            close()
+        }
+    }
+    for (heart in mail.thanks) {
+        ReportLink(
+            "Thanks from " + writerOf(heart.said), Glyph.HEART,
+            value = if (heart.paid > 0u) dollars(heart.paid.toInt()) else null,
+        ) {
+            inspection.readMark(LetterMark.Heart(heart))
+            close()
+        }
+    }
+}
+
+// A letter starts with the name of its writer: "Name: words".
+private fun writerOf(said: String) = said.substringBefore(":")
 
 // The letter of the resident under inspection: what happened, what would
 // help, and how far the town is from an answer.

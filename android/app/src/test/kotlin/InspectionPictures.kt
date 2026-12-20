@@ -11,7 +11,9 @@ import java.io.File
 import java.nio.file.Files
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -107,6 +109,22 @@ class InspectionPictures : Pictures() {
         inspection.nextLetter()
         settle()
         assertNotNull(inspection.inspector.letterWriter)
+    }
+
+    // The town overview from the menu links to the next letter. A tap on
+    // it shows the letter and closes the sheet and the menu, as on iOS.
+    @Test fun overviewLetters() = app {
+        open(letterTown("full"))
+        click("Menu")
+        click("Town overview")
+        val count = inspection.letters.open.size
+        Picture.run("the letters link") { runCatching { find("$count letters") }.isSuccess }
+        take("overview-letters")
+        click("$count letters")
+        settle()
+        assertNotNull(inspection.inspector.letterWriter)
+        assertNull(model.sheets.shown)
+        assertFalse(model.menu)
     }
 
     // An answered letter leaves a heart at home with the thanks.

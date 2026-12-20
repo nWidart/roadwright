@@ -23,7 +23,7 @@ import uniffi.roadwright_native.TownProgress
 // day report, the commute comparison, free build and the land. Ported
 // from the parts of the iOS Session that hold them. Make one with the
 // session, and use it from the session's thread.
-class Progress(val session: Session, private val inspection: Inspection) : Session.Watcher {
+class Progress(val session: Session, val inspection: Inspection) : Session.Watcher {
     private var shownReward by mutableStateOf<LevelReward?>(null)
 
     // The reward of the level just reached, until the player closes it. It

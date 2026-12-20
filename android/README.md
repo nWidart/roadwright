@@ -453,7 +453,8 @@ Envelopes over the map are letters from residents with a slow drive. Tap
 one to read it. Pin shows the slowest part of the drive, Home shows where
 the writer lives and Next opens the next letter. When a letter is answered,
 a heart shows over the home for a while. Tap it to read the thanks and the
-payment.
+payment. The town overview lists the letters too: the count with the next
+writer, and each thank-you with its payment. A tap shows it on the map.
 
 For developers: [Inspection](game/src/main/kotlin/Inspection/Inspector.kt)
 asks the game what lies under a tap and keeps the card up to date as
@@ -680,8 +681,9 @@ catalogue on Homes. A banner
 hides while a sheet is open. The midnight report stays for 15 seconds of
 play.
 
-The town overview holds the town, its traffic results, free build and
-links to the accounts and the map tiles. The accounts show today, the
+The town overview holds the town, its letters, its traffic results, free
+build and links to the accounts and the map tiles. In a sandbox a note
+takes the place of free build and the accounts. The accounts show today, the
 recent days and the forecast. Map tiles shows the town's land. With a
 token, tap a + next to the town, then **Unlock**. From level 2, a town
 with people is told there is room for a second town.
@@ -701,8 +703,7 @@ Left for other tracks, as the iOS rules have them:
 - The commute banner also hides under a map layer. The Access and
   Logistics steps, Show congestion and the queue's Lane delay open map
   layers.
-- The overview links to the letters, the statistics, the sandbox note and
-  Try all in a copy.
+- The overview links to the statistics.
 
 ## Towns and districts
 

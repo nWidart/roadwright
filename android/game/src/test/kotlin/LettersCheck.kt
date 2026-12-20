@@ -47,7 +47,8 @@ private class Remover(private val session: Session) : Tool {
 }
 
 // Ports ios/LettersCheck.swift. iOS opens the menu before each letter, to
-// show that a letter closes it. The menu is not here yet.
+// show that a letter closes it. The menu belongs to the app, so
+// InspectionPictures.overviewLetters shows that instead.
 class LettersCheck {
     @Test
     fun checkLetters() = checking {
