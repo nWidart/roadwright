@@ -51,6 +51,9 @@ internal fun JunctionLayouts(session: Session, junction: JunctionView) {
             if (locked) BasicText("Unlocks at level ${turns.level}.", Modifier.fillMaxWidth(), style = words)
         }
         ReportHeader("Convert to roundabout")
+        // iOS keeps 98-point cards here at every size. At Android's largest
+        // font they break "roundabout" inside the word, so the panel widens
+        // its cards as the road catalogue does.
         JunctionGrid(catalogueCardWidth(), LayoutTool.choices.filter { it.group == 0 }, spacing = 9.dp) { choice ->
             LayoutChoiceCard(session, choice) { session.previewJunction(choice) }
         }
