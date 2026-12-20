@@ -8,6 +8,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
+import uniffi.roadwright_native.CommuteSample
 import uniffi.roadwright_native.JunctionDelay
 import uniffi.roadwright_native.NextStep
 import uniffi.roadwright_native.StreetShape
@@ -108,9 +109,15 @@ class ProgressionCheck {
         assertTrue(session.map!!.snapshot.tiles[5] == 0f && session.map!!.snapshot.unlocked == listOf(0, 0, -1, 1))
         val expanded = store.resume()!!
         assertEquals(listOf(0, 0, -1, 1), expanded.game.map().unlocked)
+        // A load drops the reward, the day report and the commutes of the
+        // town before.
+        progress.reward = mission.next
+        progress.commutes = CommuteFeedback.Showing(CommuteSample(count = 3u, before = 30f, after = 20f, faster = 2u))
         session.load(Source.Resume)
         session.waitForInput()
-        assertTrue(session.status?.level == 2u && progress.reward == null)
+        assertTrue(session.status?.level == 2u && progress.reward == null && progress.daily == null)
+        assertEquals(CommuteFeedback.Waiting, progress.commutes)
+        assertEquals(2u, progress.visibleLevel)
         assertEquals(listOf(0, 0, -1, 1), session.map!!.snapshot.unlocked)
         checkCommuterGoal(store)
     }

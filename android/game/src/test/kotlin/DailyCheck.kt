@@ -88,10 +88,10 @@ class DailyCheck {
         assertTrue(progress.daily == null && session.camera == null)
         val delay = JunctionDelay(x = 20f, y = 30f, level = 0f, lost = 90f)
         assertEquals("2 cars held up", delay.words)
-        progress.guide(NextStep.Locate(delay.x, delay.y), oldMap)
+        assertFalse(progress.guide(NextStep.Locate(delay.x, delay.y), oldMap))
         assertNull(session.camera)
         val map = session.map!!
-        progress.guide(NextStep.Locate(delay.x, delay.y), map)
+        assertTrue(progress.guide(NextStep.Locate(delay.x, delay.y), map))
         assertTrue(!session.playing && session.camera == Camera(20.0, 30.0, 1.5))
         val report = Midnight(
             revision = map.snapshot.revision,
@@ -113,8 +113,22 @@ class DailyCheck {
         session.camera = null
         progress.locateWorst(card)
         assertTrue(session.camera?.x == 20.0 && progress.daily == null)
+        // The button and the banners hide while a tool is open.
+        progress.commutes = CommuteFeedback.Showing(quicker)
+        assertEquals(quicker, progress.visibleCommutes)
+        progress.reward = town.game.progression().mission!!.next
+        assertNotNull(progress.visibleReward)
+        progress.reward = null
         progress.daily = card
+        assertTrue(progress.visibleLevel != null && progress.visibleDay != null)
         session.street()
+        assertTrue(progress.visibleLevel == null && progress.visibleDay == null)
+        progress.daily = null
+        assertNull(progress.visibleCommutes)
+        progress.reward = town.game.progression().mission!!.next
+        assertNull(progress.visibleReward)
+        progress.reward = null
+        progress.daily = card
         session.touch(Stroke(Point(400.0, 500.0), 1.0), ended = true)
         session.touch(Stroke(Point(560.0, 500.0), 1.0), ended = true)
         session.waitForInput()
@@ -124,7 +138,7 @@ class DailyCheck {
         session.camera = null
         progress.locateWorst(card)
         assertNull(session.camera)
-        progress.guide(NextStep.Locate(40f, 50f), map)
+        assertFalse(progress.guide(NextStep.Locate(40f, 50f), map))
         assertTrue(session.camera == null && session.canUndo)
         assertNull(session.error)
     }
