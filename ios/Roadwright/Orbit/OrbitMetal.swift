@@ -1,98 +1,133 @@
 import Metal
 
-// Compile once per exploration session. Using Metal's runtime library keeps
-// the optional prototype buildable without the separate Metal toolchain.
-private let orbitSource = """
-#include <metal_stdlib>
-using namespace metal;
-struct Vertex { float3 position; float4 color; };
-struct Vehicle { float4 pose, body, tint; };
-struct Pixel { float4 position [[position]]; float4 color; };
-
-vertex Pixel townVertex(uint id [[vertex_id]], const device Vertex *vertices [[buffer(0)]],
-                        constant float4x4 &camera [[buffer(1)]]) {
-    return {camera * float4(vertices[id].position, 1), vertices[id].color};
-}
-
-// Five faces of a unit box. The low bit selects the nose, the next
-// selects the side and the third selects the roof.
-constant ushort corners[] = {
-    0,1,5, 0,5,4, 1,3,7, 1,7,5, 3,2,6, 3,6,7, 2,0,4, 2,4,6, 4,5,7, 4,7,6
-};
-vertex Pixel carVertex(uint id [[vertex_id]], uint row [[instance_id]],
-                       const device Vehicle *cars [[buffer(0)]],
-                       constant float4x4 &camera [[buffer(1)]]) {
-    Vehicle car = cars[row];
-    ushort corner = corners[id];
-    float along = (corner & 1) ? 0 : -car.body.z;
-    float across = (corner & 2 ? 0.5 : -0.5) * car.body.w;
-    float2 xy = car.pose.xy + car.body.xy * along + float2(-car.body.y, car.body.x) * across;
-    float height = max(0.0f, car.pose.z + along * car.pose.w) + 0.18;
-    if (corner & 4) height += car.body.z > 6 ? 2.8 : 1.5;
-    float shade = id >= 24 ? 1.0 : (id / 6) % 2 == 0 ? 0.60 : 0.74;
-    return {camera * float4(xy, height, 1), float4(car.tint.rgb * shade, 1)};
-}
-fragment float4 paint(Pixel in [[stage_in]]) { return in.color; }
-"""
-
-struct OrbitBuffers {
-    let vertices: MTLBuffer
-    let indices: MTLBuffer
+private struct Geometry {
+    let vertices, indices: MTLBuffer
     let count: Int
 
-    init?(_ mesh: OrbitMesh, device: MTLDevice) {
-        count = mesh.indices.count
-        guard count > 0, !mesh.vertices.isEmpty,
-              let vertices = device.makeBuffer(bytes: mesh.vertices,
-                  length: mesh.vertices.count * MemoryLayout<OrbitVertex>.stride),
-              let indices = device.makeBuffer(bytes: mesh.indices,
-                  length: count * MemoryLayout<UInt32>.stride) else { return nil }
+    init?(_ points: [OrbitVertex], _ triangles: [UInt32], device: MTLDevice) {
+        count = triangles.count
+        guard count > 0, !points.isEmpty,
+              let vertices = device.makeBuffer(bytes: points, length: points.count * MemoryLayout<OrbitVertex>.stride),
+              let indices = device.makeBuffer(bytes: triangles, length: count * MemoryLayout<UInt32>.stride)
+        else { return nil }
         self.vertices = vertices
         self.indices = indices
+    }
+
+    func draw(_ encoder: MTLRenderCommandEncoder, instances: Int = 1, range: Range<Int>? = nil) {
+        let span = range ?? 0..<count
+        guard !span.isEmpty else { return }
+        encoder.setVertexBuffer(vertices, offset: 0, index: 0)
+        encoder.drawIndexedPrimitives(type: .triangle, indexCount: span.count, indexType: .uint32,
+            indexBuffer: indices, indexBufferOffset: span.lowerBound * MemoryLayout<UInt32>.stride,
+            instanceCount: instances)
+    }
+}
+
+struct OrbitBuffers {
+    fileprivate let town: Geometry
+    let casters: [Range<Int>]
+    let placements: MTLBuffer?
+    let lots: [(model: Int, offset: Int, count: Int)]
+
+    init?(_ mesh: OrbitMesh, device: MTLDevice) {
+        guard let geometry = Geometry(mesh.vertices, mesh.indices, device: device) else { return nil }
+        town = geometry
+        casters = mesh.casters
+        var rows = [OrbitArt.Placement]()
+        var batches = [(Int, Int, Int)]()
+        for (model, group) in mesh.lots.enumerated() where !group.isEmpty {
+            batches.append((model, rows.count * MemoryLayout<OrbitArt.Placement>.stride, group.count))
+            rows += group
+        }
+        lots = batches
+        placements = rows.isEmpty ? nil : device.makeBuffer(bytes: rows,
+            length: rows.count * MemoryLayout<OrbitArt.Placement>.stride)
+        if !rows.isEmpty && placements == nil { return nil }
     }
 }
 
 final class OrbitMetal {
     let queue: MTLCommandQueue
-    private let town: MTLRenderPipelineState
-    private let traffic: MTLRenderPipelineState
-    private let depth: MTLDepthStencilState
+    private let buildings, vehicles: [Geometry]
 
-    init?(device: MTLDevice) throws {
-        let library = try device.makeLibrary(source: orbitSource, options: nil)
-        func pipeline(_ vertex: String) throws -> MTLRenderPipelineState {
-            let descriptor = MTLRenderPipelineDescriptor()
-            descriptor.vertexFunction = library.makeFunction(name: vertex)
-            descriptor.fragmentFunction = library.makeFunction(name: "paint")
-            descriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
-            descriptor.depthAttachmentPixelFormat = .depth32Float
-            return try device.makeRenderPipelineState(descriptor: descriptor)
-        }
-        let descriptor = MTLDepthStencilDescriptor()
-        descriptor.depthCompareFunction = .lessEqual
-        descriptor.isDepthWriteEnabled = true
-        guard let queue = device.makeCommandQueue(), let depth = device.makeDepthStencilState(descriptor: descriptor)
-        else { return nil }
+    private struct Pass {
+        let town, lots, traffic: MTLRenderPipelineState
+        let depth: MTLDepthStencilState
+    }
+    private let solid, shadow: Pass
+
+    init?(device: MTLDevice, samples: Int = 1) throws {
+        guard let art = OrbitArt.shared, let queue = device.makeCommandQueue() else { return nil }
         self.queue = queue
-        self.depth = depth
-        town = try pipeline("townVertex")
-        traffic = try pipeline("carVertex")
+        let models = art.lots.flatMap(\.variants)
+        buildings = models.compactMap { Geometry($0.vertices, $0.indices, device: device) }
+        vehicles = art.vehicles.compactMap { Geometry($0.vertices, $0.indices, device: device) }
+        guard buildings.count == models.count, vehicles.count == OrbitVehicle.models.count else { return nil }
+
+        let library = try device.makeLibrary(source: orbitSource, options: nil)
+        func pass(shadow: Bool) throws -> Pass? {
+            func pipeline(_ vertex: String) throws -> MTLRenderPipelineState {
+                let descriptor = MTLRenderPipelineDescriptor()
+                descriptor.vertexFunction = library.makeFunction(name: vertex)
+                descriptor.fragmentFunction = library.makeFunction(name: shadow ? "shade" : "paint")
+                let color = descriptor.colorAttachments[0]!
+                color.pixelFormat = .bgra8Unorm
+                if shadow {
+                    color.isBlendingEnabled = true
+                    color.sourceRGBBlendFactor = .sourceAlpha
+                    color.destinationRGBBlendFactor = .oneMinusSourceAlpha
+                    color.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+                }
+                descriptor.rasterSampleCount = samples
+                descriptor.depthAttachmentPixelFormat = .depth32Float
+                return try device.makeRenderPipelineState(descriptor: descriptor)
+            }
+            // All shadows have one depth. Strict comparison shades overlapping
+            // leaves, roofs and bridge decks just once.
+            let descriptor = MTLDepthStencilDescriptor()
+            descriptor.depthCompareFunction = shadow ? .less : .lessEqual
+            descriptor.isDepthWriteEnabled = true
+            guard let depth = device.makeDepthStencilState(descriptor: descriptor) else { return nil }
+            return try Pass(town: pipeline("townVertex"), lots: pipeline("lotVertex"),
+                            traffic: pipeline("carVertex"), depth: depth)
+        }
+        guard let solid = try pass(shadow: false), let shadow = try pass(shadow: true) else { return nil }
+        self.solid = solid
+        self.shadow = shadow
     }
 
     func encode(_ encoder: MTLRenderCommandEncoder, camera: OrbitUniforms,
-                map: OrbitBuffers, cars: MTLBuffer?, count: Int) {
+                map: OrbitBuffers, cars: MTLBuffer?, counts: [Int]) {
         var transform = camera.transform
-        encoder.setDepthStencilState(depth)
         encoder.setVertexBytes(&transform, length: MemoryLayout.size(ofValue: transform), index: 1)
-        encoder.setRenderPipelineState(town)
-        encoder.setVertexBuffer(map.vertices, offset: 0, index: 0)
-        encoder.drawIndexedPrimitives(type: .triangle, indexCount: map.count,
-                                      indexType: .uint32, indexBuffer: map.indices, indexBufferOffset: 0)
-        if let cars, count > 0 {
-            encoder.setRenderPipelineState(traffic)
-            encoder.setVertexBuffer(cars, offset: 0, index: 0)
-            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 30, instanceCount: count)
+        func draw(_ pass: Pass, shadow: Bool) {
+            var flag: UInt32 = shadow ? 1 : 0
+            encoder.setVertexBytes(&flag, length: MemoryLayout<UInt32>.stride, index: 3)
+            encoder.setDepthStencilState(pass.depth)
+            encoder.setRenderPipelineState(pass.town)
+            if shadow {
+                for range in map.casters { map.town.draw(encoder, range: range) }
+            } else {
+                map.town.draw(encoder)
+            }
+            encoder.setRenderPipelineState(pass.lots)
+            for batch in map.lots {
+                encoder.setVertexBuffer(map.placements, offset: batch.offset, index: 2)
+                buildings[batch.model].draw(encoder, instances: batch.count)
+            }
+            if let cars {
+                encoder.setRenderPipelineState(pass.traffic)
+                var offset = 0
+                for (kind, count) in counts.enumerated() where count > 0 {
+                    encoder.setVertexBuffer(cars, offset: offset, index: 2)
+                    vehicles[kind].draw(encoder, instances: count)
+                    offset += count * MemoryLayout<OrbitVehicle>.stride
+                }
+            }
         }
+        draw(solid, shadow: false)
+        draw(shadow, shadow: true)
         encoder.endEncoding()
     }
 }

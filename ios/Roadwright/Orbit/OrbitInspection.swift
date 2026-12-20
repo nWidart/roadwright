@@ -18,34 +18,27 @@ extension OrbitCamera {
 }
 
 extension OrbitVehicle {
-    // Match carVertex, including the rear bumper where a ramp meets level ground.
-    private var rise: Double { body.z > 6 ? 2.8 : 1.5 }
-    private var rear: Double { max(0, Double(pose.z - body.z * pose.w)) }
-    var anchor: (point: CGPoint, height: Double) {
-        let point = CGPoint(x: Double(pose.x - body.x * body.z / 2), y: Double(pose.y - body.y * body.z / 2))
-        return (point, (Double(pose.z) + rear) / 2 + 0.18 + rise)
+    // The anchor sits on the roof above the middle of the vehicle.
+    private static let roofs: [Float] = [1.52, 2.52, 3.02, 3.06]
+
+    private func world(_ p: SIMD3<Float>) -> SIMD3<Double> {
+        let xy = SIMD2(pose.x, pose.y) + heading * p.x + SIMD2(-heading.y, heading.x) * p.y
+        let z = max(0, pose.z + p.x * pose.w) + 0.13 + p.z
+        return SIMD3(Double(xy.x), Double(xy.y), Double(z))
     }
 
-    // Clip the viewing ray to the six planes of the sloping box.
+    var anchor: (point: CGPoint, height: Double) {
+        let top = world(SIMD3(-Self.models[kind].length / 2, 0, Self.roofs[kind]))
+        return (CGPoint(x: top.x, y: top.y), top.z)
+    }
+
     func hit(ground: CGPoint, step: CGVector) -> Double? {
-        let dx = ground.x - Double(pose.x), dy = ground.y - Double(pose.y)
-        let c = Double(body.x), s = Double(body.y)
-        let along = c * dx + s * dy, forward = c * step.dx + s * step.dy
-        let length = Double(body.z), half = Double(body.w) / 2
-        let slope = (Double(pose.z) - rear) / length
-        var low = 0.0, high = Double.infinity
-        func clip(_ start: Double, _ delta: Double, _ from: Double, _ to: Double) -> Bool {
-            if abs(delta) < 1e-9 { return start >= from && start <= to }
-            let a = (from - start) / delta, b = (to - start) / delta
-            low = max(low, min(a, b))
-            high = min(high, max(a, b))
-            return low <= high
+        let touch = SIMD3<Double>(ground.x, ground.y, 0)
+        let rise = SIMD3<Double>(step.dx, step.dy, 0)
+        return OrbitArt.shared?.vehicles[kind].hit(touch) {
+            let p = world($0)
+            return p - rise * p.z
         }
-        guard clip(along, forward, -length, 0),
-              clip(c * dy - s * dx, c * step.dy - s * step.dx, -half, half),
-              clip(-Double(pose.z) - 0.18 - along * slope, 1 - forward * slope, 0, rise)
-        else { return nil }
-        return high
     }
 }
 
@@ -67,8 +60,8 @@ struct OrbitInspection {
     func roof(_ point: CGPoint) -> CGPoint {
         for (plot, bounds) in map.lots where bounds.contains(point) &&
             plot.x == Float(point.x) && plot.y == Float(point.y) {
-            guard let building = OrbitMesh.Building(plot) else { break }
-            let top = building.peak ?? (building.center + SIMD3(0, 0, building.height))
+            guard let building = OrbitArt.Building(plot) else { break }
+            let top = building.placement.world(building.mesh.roof)
             return camera.project(CGPoint(x: Double(top.x), y: Double(top.y)), height: Double(top.z), center: center)
         }
         return camera.project(point, center: center)

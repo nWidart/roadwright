@@ -34,11 +34,11 @@ func checkOrbitDepth(_ snapshot: TownMap) {
     func pixel(height: Float) -> SIMD4<UInt8> {
         // Move along the same viewing ray to keep the roof under the sample.
         let y = height / Float(tan(camera.elevation))
-        var car = OrbitVehicle(pose: SIMD4(2.5, y, height, 0), body: SIMD4(1, 0, 5, 2), tint: SIMD4(1, 0, 0, 1))
+        var car = OrbitVehicle(pose: SIMD4(2.5, y, height, 0), heading: SIMD2(1, 0), kind: 0, tint: SIMD4(1, 0, 0, 1))
         let cars = device.makeBuffer(bytes: &car, length: MemoryLayout<OrbitVehicle>.stride)!
         let command = renderer.queue.makeCommandBuffer()!
         let encoder = command.makeRenderCommandEncoder(descriptor: pass)!
-        renderer.encode(encoder, camera: uniforms, map: buffers, cars: cars, count: 1)
+        renderer.encode(encoder, camera: uniforms, map: buffers, cars: cars, counts: [1, 0, 0, 0])
         command.commit()
         command.waitUntilCompleted()
         precondition(command.status == .completed)

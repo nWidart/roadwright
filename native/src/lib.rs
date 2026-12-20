@@ -113,6 +113,8 @@ pub struct Status {
     /// Previous and current heights in metres, then grade in metres per metre,
     /// in positions order. Empty until the client enables orbit.
     pub orbit: PackedFloats,
+    /// Plot and paint IDs for people currently inside buildings.
+    pub parked: Vec<u32>,
     pub targets: Vec<VehicleTarget>,
 }
 
@@ -127,6 +129,10 @@ pub struct RampKerb {
 /// are in levels. Multiply by level_height to get metres.
 #[derive(uniffi::Record)]
 pub struct OrbitMap {
+    pub designs: Vec<i32>,
+    pub parking_plots: Vec<u32>,
+    pub sidewalks: Vec<f32>,
+    pub sidewalk_width: f32,
     pub road_ids: Vec<u32>,
     pub road_heights: Vec<f32>,
     pub level_height: f32,
@@ -273,6 +279,11 @@ impl Game {
             positions: sim.vehicle_positions().into(),
             motion: sim.vehicle_motion().into(),
             lamps: sim.traffic_lamps().into(),
+            parked: if orbit_enabled {
+                sim.parked_people()
+            } else {
+                Vec::new()
+            },
             targets: if orbit_enabled {
                 sim.vehicle_targets(
                     |id| VehicleTarget::Moving { id },
@@ -329,6 +340,10 @@ impl Game {
                 .map(|(node, x, y, level)| JunctionPoint { node, x, y, level })
                 .collect(),
             orbit: state.orbit_enabled.then(|| OrbitMap {
+                designs: sim.building_designs(),
+                parking_plots: sim.parking_plots(),
+                sidewalks: sim.sidewalks(),
+                sidewalk_width: sim_wasm::pavement(),
                 road_ids: sim.road_ids(),
                 road_heights: sim.overlay_heights(false),
                 level_height: sim.level_height(),

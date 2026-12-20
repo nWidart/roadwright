@@ -81,7 +81,9 @@ impl Game {
             .as_chunks::<6>()
             .0
             .iter()
-            .map(|&[x, y, facing, model, width, depth]| Plot {
+            .enumerate()
+            .map(|(i, &[x, y, facing, model, width, depth])| Plot {
+                design: sim.plot_designs()[i],
                 x,
                 y,
                 facing,

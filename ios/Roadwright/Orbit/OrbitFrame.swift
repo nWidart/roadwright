@@ -63,18 +63,20 @@ struct OrbitVehicle {
     ]
 
     let pose: SIMD4<Float> // x, y, height, grade
-    let body: SIMD4<Float> // cos, sin, length, width
+    let heading: SIMD2<Float>
+    let kind: Int
     let tint: SIMD4<Float>
 }
 
 extension Status {
-    func orbitVehicles(blend: CGFloat, visible: OrbitUniforms? = nil, into vehicles: inout [OrbitVehicle]) {
-        vehicles.removeAll(keepingCapacity: true)
+    func orbitVehicles(blend: CGFloat, visible: OrbitUniforms? = nil, into vehicles: inout [[OrbitVehicle]]) {
+        for i in vehicles.indices { vehicles[i].removeAll(keepingCapacity: true) }
         let count = positions.count / VehiclePose.stride
         guard orbit.count == count * 3, motion.count == positions.count else { return }
-        vehicles.reserveCapacity(count)
         for row in 0..<count {
-            if let vehicle = orbitVehicle(row: row, blend: blend, visible: visible) { vehicles.append(vehicle) }
+            if let vehicle = orbitVehicle(row: row, blend: blend, visible: visible) {
+                vehicles[vehicle.kind].append(vehicle)
+            }
         }
     }
 
@@ -85,10 +87,11 @@ extension Status {
         let height = orbit[j] + Float(blend) * (orbit[j + 1] - orbit[j])
         let pose = SIMD4(Float(vehicle.point.x), Float(vehicle.point.y), height, orbit[j + 2])
         guard visible?.visible(pose) != false else { return nil }
-        let model = OrbitVehicle.models[Int(positions[i + 4])]
+        let kind = Int(positions[i + 4])
+        let model = OrbitVehicle.models[kind]
         let paint = Int(positions[i + 3]) % model.paint.count
         return OrbitVehicle(pose: pose,
-            body: SIMD4(Float(cos(vehicle.heading)), Float(sin(vehicle.heading)), model.length, model.width),
+            heading: SIMD2(Float(cos(vehicle.heading)), Float(sin(vehicle.heading))), kind: kind,
             tint: model.paint[paint])
     }
 }

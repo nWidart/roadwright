@@ -221,6 +221,7 @@ struct Shown {
     buildings: Vec<f32>,
     /// Models and sidewalks for drawing 3D previews.
     paste_buildings: Vec<f32>,
+    plot_designs: Vec<i32>,
     line_sidewalks: Vec<u8>,
     /// What the change costs, in metres of road: see `Sim::preview_cost`.
     cost: i32,

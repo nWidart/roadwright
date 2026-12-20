@@ -63,6 +63,7 @@ fn mixed_cut_and_repeated_pastes_keep_designs_and_balance() {
     let money = game.advance(0).budget;
     let both = game.preview_clipboard(region(true, true)).unwrap();
     assert!(both.cost < 0);
+    assert_eq!(both.plots[0].design, 123456);
     assert!(game.take_area(both.id, true));
     assert!(game.map().roads.is_empty() && game.designs().is_empty());
     let refunded = money - both.cost;
@@ -75,6 +76,7 @@ fn mixed_cut_and_repeated_pastes_keep_designs_and_balance() {
         let at = game.preview_clipboard(paste(y)).unwrap();
         assert!(at.allowed && at.cost > 0, "{}", at.note);
         assert_eq!((at.roads.len(), at.plots.len()), (1, 1));
+        assert_eq!(at.plots[0].design, 123456);
         let budget = game.advance(0).budget;
         assert!(game.place_area(at.id));
         assert!(!game.place_area(at.id));
