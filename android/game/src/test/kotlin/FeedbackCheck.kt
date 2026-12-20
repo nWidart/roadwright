@@ -160,14 +160,25 @@ class FeedbackCheck {
 
     @Test
     fun `the touch of each cue matches iOS`() {
-        val touches = Cue.entries.associateWith { it.haptic }
-        assertEquals(Haptic.SELECTION, touches[Cue.TICK])
-        assertEquals(Haptic.SELECTION, touches[Cue.SIGN])
-        assertEquals(Haptic.LIGHT_IMPACT, touches[Cue.ROAD_START])
-        assertEquals(Haptic.IMPACT, touches[Cue.DEMOLISH])
-        assertEquals(Haptic.WARNING, touches[Cue.REFUSED])
-        assertEquals(Haptic.SUCCESS, touches[Cue.UNLOCK])
-        assertEquals(listOf(Cue.TOOL, Cue.CLOSE, Cue.PAUSE, Cue.GROW), touches.filterValues { it == null }.keys.toList())
+        val touches = mapOf(
+            Cue.TOOL to null,
+            Cue.CHOOSE to Haptic.SELECTION,
+            Cue.TICK to Haptic.SELECTION,
+            Cue.ROAD_START to Haptic.LIGHT_IMPACT,
+            Cue.ROAD_BUILT to Haptic.IMPACT,
+            Cue.REFUSED to Haptic.WARNING,
+            Cue.UPGRADE to Haptic.IMPACT,
+            Cue.PLACE to Haptic.IMPACT,
+            Cue.DEMOLISH to Haptic.IMPACT,
+            Cue.SIGN to Haptic.SELECTION,
+            Cue.LOOK to Haptic.SELECTION,
+            Cue.CLOSE to null,
+            Cue.PAUSE to null,
+            Cue.UNDO to Haptic.SELECTION,
+            Cue.GROW to null,
+            Cue.UNLOCK to Haptic.SUCCESS,
+        )
+        assertEquals(touches, Cue.entries.associateWith { it.haptic })
     }
 
     @Test
