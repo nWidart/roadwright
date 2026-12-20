@@ -156,6 +156,7 @@ fun TownDialog(
     buttons: @Composable RowScope.() -> Unit,
 ) {
     Dialog(onDismissRequest = dismiss) {
+        DialogClearOfFold()
         Column(
             Modifier.widthIn(max = 420.dp).background(paper, RoundedCornerShape(20.dp)).verticalScroll(rememberScrollState())
                 .padding(20.dp),

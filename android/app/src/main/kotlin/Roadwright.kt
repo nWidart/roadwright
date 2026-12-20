@@ -378,6 +378,7 @@ internal fun Spinner(description: String) {
 @Composable
 private fun Alert(message: String, dismiss: () -> Unit) {
     Dialog(onDismissRequest = dismiss) {
+        DialogClearOfFold()
         Column(
             Modifier.background(paper, RoundedCornerShape(20.dp)).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),

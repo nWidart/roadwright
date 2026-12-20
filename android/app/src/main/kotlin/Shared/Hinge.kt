@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -13,10 +14,12 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 
@@ -98,3 +101,25 @@ fun barRoomWidth(): Dp {
 // the window, as `foldInsets` gives it. It takes no touches of its own.
 fun Modifier.floating(insets: WindowInsets, alignment: Alignment): Modifier =
     fillMaxSize().windowInsetsPadding(insets).wrapContentSize(alignment)
+
+// Moves the dialog it is called in to the middle of the part of the
+// window the bars keep to, off a fold that splits the window. Call it in
+// the dialog's content. With no such fold the dialog stays in the middle.
+@Composable
+fun DialogClearOfFold() {
+    val dialog = (LocalView.current.parent as? DialogWindowProvider)?.window ?: return
+    val decor = LocalActivity.current?.window?.decorView ?: return
+    val window = IntSize(decor.width, decor.height)
+    val room = foldRoom(window, LocalFold.current).bottom
+    // A dialog sits in the middle of the window, moved by x and y.
+    val x = room.center.x - window.width / 2
+    val y = room.center.y - window.height / 2
+    SideEffect {
+        val place = dialog.attributes
+        if (place.x != x || place.y != y) {
+            place.x = x
+            place.y = y
+            dialog.attributes = place
+        }
+    }
+}
