@@ -35,7 +35,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +50,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
@@ -97,6 +100,10 @@ private fun PlayScreen(model: PlayModel) {
     // What floats over the map. A stroke that ends there builds nothing.
     val covers = remember { Covers() }
     val sheets = model.sheets
+    // How far down the level and the balance reach, so the menu can grow
+    // up to them and no further.
+    var pills by remember { mutableStateOf(0.dp) }
+    val density = LocalDensity.current
     val partners = model.partners
     val tool = session.tool
     val inspection = model.inspection
@@ -114,8 +121,10 @@ private fun PlayScreen(model: PlayModel) {
             session, partners, inspection, covers::contains, Modifier.fillMaxSize().underAreaPlanner(session),
             layers = model.progress.layers)
         Box(Modifier.fillMaxSize().safeDrawingPadding().underAreaPlanner(session)) {
-            if (ready && !session.loading) Column(
-                Modifier.align(Alignment.TopCenter), horizontalAlignment = Alignment.CenterHorizontally,
+            val showsPills = ready && !session.loading
+            if (showsPills) Column(
+                Modifier.align(Alignment.TopCenter).onSizeChanged { pills = with(density) { it.height.toDp() } },
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // The level on the left and the balance on the right. The
                 // taller of the two sets the height of both.
@@ -143,7 +152,9 @@ private fun PlayScreen(model: PlayModel) {
                 RoadHeightBar(session, Modifier.align(Alignment.CenterEnd).padding(end = 10.dp).covering(covers))
             }
             Column(
-                Modifier.align(Alignment.BottomCenter).padding(start = 8.dp, end = 8.dp, bottom = 6.dp),
+                Modifier.align(Alignment.BottomCenter).padding(
+                    start = 8.dp, top = if (model.menu && showsPills) pills + 6.dp else 0.dp, end = 8.dp,
+                    bottom = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -163,7 +174,9 @@ private fun PlayScreen(model: PlayModel) {
                         InspectionCards(inspection, Modifier.covering(covers))
                     }
                 }
-                PlayMenu(model, Modifier.covering(covers))
+                // The menu takes the room the bar and the pills leave, and
+                // scrolls what does not fit there.
+                PlayMenu(model, Modifier.weight(1f, fill = false).covering(covers))
                 // With no town open, the bar still offers the menu and saved games.
                 if (ready || (tool == null && !session.loading)) {
                     val shape = RoundedCornerShape(24.dp)
