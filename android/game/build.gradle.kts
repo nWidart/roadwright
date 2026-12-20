@@ -47,6 +47,8 @@ dependencies {
     testImplementation(libs.jna)
     "benchmarkImplementation"(libs.jna)
     testImplementation(kotlin("test"))
+    // So the tests run the map benchmark's fixed-input checks in CI.
+    testImplementation(benchmark.output)
 }
 
 tasks.test {
