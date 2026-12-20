@@ -5,8 +5,13 @@ use super::{Game, Sim, roads::preview_paths, valid_point};
 use sim::{interchange::Shape, roundabout::Size};
 
 const RINGS: [&str; Size::ALL.len()] = ["Small roundabout", "Roundabout", "Two-lane roundabout"];
-const INTERCHANGES: [&str; Shape::ALL.len()] =
-    ["Diamond", "Cloverleaf", "Partial cloverleaf", "Trumpet"];
+const INTERCHANGES: [&str; Shape::ALL.len()] = [
+    "Diamond",
+    "Cloverleaf",
+    "Partial cloverleaf",
+    "Trumpet",
+    "Diverging diamond",
+];
 
 const TURNS: [&str; sim::turn_lanes::Shape::ALL.len()] = ["Crossroads", "T-junction"];
 const TURN_START: usize = RINGS.len() + INTERCHANGES.len();

@@ -457,7 +457,7 @@ The message explains why. Tap another spot to move the preview.
   level 2. Slide over a road, a junction or open ground. Dots show where
   roads will join the ring. Incoming traffic yields.
 - **Interchanges**. Preview a locked card on the map. At level 5, choose Diamond, Cloverleaf, Partial
-  cloverleaf or Trumpet. On open ground, press at the centre and drag
+  cloverleaf, Trumpet or Diverging diamond. On open ground, press at the centre and drag
   to turn in steps of 5°, or use the rotation menu after tapping. A straight
   highway sets the angle itself. Tap away from it to use your last manual
   angle again, even if the previous spot was blocked. Pan or zoom with two
@@ -550,7 +550,8 @@ bridge first to get a junction at each end.
 
 Edits save immediately. **Undo** also works inside the sheet. **Reset
 junction** restores automatic connections and removes local signs and
-lights. It leaves priority roads alone. **Done** returns to the map to
+lights, but puts back the lights a crossover has by default. It leaves
+priority roads alone. **Done** returns to the map to
 choose another junction.
 
 ## Place, move and remove buildings

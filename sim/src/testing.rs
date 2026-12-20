@@ -2,9 +2,30 @@
 
 use glam::Vec2;
 
-use crate::curve::Bezier;
+use std::f32::consts::PI;
+
+use crate::catalogue::Area;
+use crate::curve::{Bezier, unit_vector};
 use crate::graph::{EdgeId, Graph, Lanes, NodeId};
 use crate::junction::Movement;
+
+/// The loose ends of a layout's arms: where traffic comes in, and where it
+/// leaves.
+pub fn arm_ends(graph: &Graph) -> (Vec<NodeId>, Vec<NodeId>) {
+    let ends: Vec<_> = graph
+        .live_nodes()
+        .filter(|&n| graph.segments_at(n).len() == 1)
+        .collect();
+    let entering = ends.iter().filter(|&&n| !graph.out_edges(n).is_empty());
+    let leaving = ends.iter().filter(|&&n| !graph.in_edges(n).is_empty());
+    (entering.copied().collect(), leaving.copied().collect())
+}
+
+/// Whether a lane is on a motorway, to tell the ramps of an interchange
+/// from its street.
+pub fn on_motorway(graph: &Graph) -> impl Fn(&EdgeId) -> bool + Copy + '_ {
+    |&lane| graph.area_of(lane) == Area::Motorway
+}
 
 /// A straight road from `a` to `b` with `lanes` and a 14 m/s limit, and its
 /// lanes each way, from the kerb out.
@@ -159,4 +180,30 @@ impl Crossroads {
     pub fn route(&self, from: usize, to: usize) -> Vec<EdgeId> {
         vec![self.into[from], self.out[to]]
     }
+}
+
+/// The lanes of one carriageway of a crossover: in to the middle, and out.
+pub type Carriageway = (Vec<EdgeId>, Vec<EdgeId>);
+
+/// A crossover at the origin, as in a diverging diamond: two one-way
+/// carriageways with `lanes` cross there at `degrees`, each 100 m out to
+/// each side. One comes in from the south-west and goes on to the
+/// north-east, the other comes in from the south-east and goes on to the
+/// north-west. Returns the node at the origin, and each carriageway.
+pub fn crossover(degrees: f32, lanes: Lanes) -> (Graph, NodeId, [Carriageway; 2]) {
+    let mut graph = Graph::new();
+    let middle = graph.add_node(0.0, 0.0);
+    // y points down, so north is -y.
+    let half = (degrees / 2.0).to_radians();
+    let carriageways = [-half, half - PI].map(|angle| {
+        let heading = unit_vector(angle);
+        let [start, end] = [-100.0, 100.0].map(|far| {
+            let at = heading * far;
+            graph.add_node(at.x, at.y)
+        });
+        let lanes_in = straight(&mut graph, start, middle, lanes).0;
+        let lanes_out = straight(&mut graph, middle, end, lanes).0;
+        (lanes_in, lanes_out)
+    });
+    (graph, middle, carriageways)
 }

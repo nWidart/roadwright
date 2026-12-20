@@ -6,13 +6,7 @@ fn a_solid_line_parts_lanes_with_different_arrows_before_a_junction() {
     // goes on or turns right and the other goes on or turns left. The
     // line between them is dashed, then solid over the last stretch.
     // Between the lanes out, to a dead end, it is dashed to the end.
-    let mut graph = Graph::new();
-    let middle = graph.add_node(0.0, 0.0);
-    let arms = [(200.0, 0.0), (0.0, 200.0), (-200.0, 0.0), (0.0, -200.0)].map(|(x, y)| {
-        let end = graph.add_node(x, y);
-        let curve = Bezier::straight(graph.node(end).pos, Vec2::ZERO);
-        graph.add_segment_with(end, middle, curve, 14.0, Lanes::two_way(2))
-    });
+    let (graph, _, arms) = super::wide_crossroads();
     let world = World::new(graph);
     let mut lines: Vec<(f32, f32)> = Vec::new();
     road_markings(&world, arms[2], &mut |kind, points: &[Vec2]| {

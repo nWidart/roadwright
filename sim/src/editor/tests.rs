@@ -4,6 +4,7 @@ use crate::graph::MOST_LANES;
 use crate::world::World;
 
 mod arcs;
+mod crossovers;
 mod drawing;
 mod flipping;
 mod forks;
@@ -185,10 +186,16 @@ fn a_one_way_street_runs_the_way_it_was_drawn_and_leaves_crossed_roads_two_way()
     assert!(can_drive(graph, south, east) && can_drive(graph, south, west));
 }
 
+/// The node at `at`.
 fn node_at(graph: &Graph, at: Vec2) -> NodeId {
-    graph
-        .live_nodes()
-        .find(|&node| graph.node(node).pos.distance(at) < 1.0)
+    node_near(graph, at, 1.0)
+}
+
+/// The node nearest `at`, no further than `reach` from it.
+fn node_near(graph: &Graph, at: Vec2, reach: f32) -> NodeId {
+    let off = |node: &NodeId| graph.node(*node).pos.distance(at);
+    let node = (graph.live_nodes()).min_by(|a, b| off(a).total_cmp(&off(b)));
+    node.filter(|node| off(node) <= reach)
         .expect("a node is there")
 }
 
@@ -283,6 +290,81 @@ fn guide_lines_carry_on_from_road_ends_and_the_end_sticks_to_them() {
     assert!(on.curve.end().distance(point(300.0, 0.0)) < 1e-3);
     assert!(on.radius.is_infinite());
     assert_eq!(on.problem, None);
+}
+
+#[test]
+fn guide_lines_come_from_where_a_straight_road_was_clicked() {
+    let mut world = World::new(Graph::new());
+    let mut tool = RoadTool::default();
+    for (x, y) in [(0.0, 0.0), (100.0, 0.0), (200.0, 0.0)] {
+        tool.click(&mut world, point(x, y), HELP, SPEED);
+    }
+    tool.stop();
+    // A click 3 m off the line square across the street from where it was
+    // clicked sticks to that line.
+    let Preview::Start(anchor, _) = tool.preview(world.graph(), point(103.0, 60.0), HELP) else {
+        panic!("not a start");
+    };
+    assert_eq!(anchor, Anchor::Free(point(100.0, 60.0)));
+}
+
+#[test]
+fn no_guide_lines_come_from_where_one_road_only_bends() {
+    // A street drawn in two clicks, with a bend where they meet.
+    let mut world = World::new(Graph::new());
+    let mut tool = RoadTool::default();
+    for (x, y) in [(0.0, 0.0), (100.0, 0.0), (200.0, 30.0)] {
+        tool.click(&mut world, point(x, y), HELP, SPEED);
+    }
+    tool.stop();
+    // A click 3 m off the line square across the street from the bend
+    // stays where it is. One as close to the line from its end sticks.
+    let at = |pointer: Vec2| match tool.preview(world.graph(), pointer, HELP) {
+        Preview::Start(anchor, _) => anchor,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(at(point(103.0, 60.0)), Anchor::Free(point(103.0, 60.0)));
+    let graph = world.graph();
+    let node = node_at(graph, point(200.0, 30.0));
+    let (end, road) = (graph.node(node).pos, graph.segments_at(node)[0]);
+    let square = graph.segment(road).direction_from(node).perp();
+    let near_end = end + square * 60.0 + square.perp() * 3.0;
+    let Anchor::Free(stuck) = at(near_end) else {
+        panic!("not in open ground");
+    };
+    assert!(stuck.distance(end + square * 60.0) < 0.5, "{stuck}");
+}
+
+#[test]
+fn a_long_road_drawn_nearly_straight_on_goes_straight_on() {
+    let (graph, _) = street();
+    let east = Anchor::Node(node_at(&graph, point(200.0, 0.0)));
+    // 300 m on and 15 m to the side, under 3 degrees off straight on.
+    let long = plan(&graph, east, Some(Vec2::X), point(500.0, 15.0), HELP);
+    assert_eq!(long.end, Anchor::Free(point(500.0, 0.0)));
+    assert!(long.radius.is_infinite());
+}
+
+#[test]
+fn a_road_end_within_reach_of_the_pointer_wins_over_going_straight_on() {
+    let (mut graph, _) = street();
+    let east = Anchor::Node(node_at(&graph, point(200.0, 0.0)));
+    // A street ends 8 m off the line straight on, and another runs past
+    // 8 m off it further on.
+    let [end, far, top, bottom] = [(500.0, 8.0), (500.0, 200.0), (580.0, 8.0), (700.0, 8.0)]
+        .map(|(x, y)| graph.add_node(x, y));
+    graph.add_road(end, far, SPEED);
+    graph.add_road(top, bottom, SPEED);
+    // The pointer nearer the road end, or the road, than the line: the
+    // road goes there, not straight on.
+    let to_end = plan(&graph, east, Some(Vec2::X), point(500.0, 4.0), HELP);
+    assert_eq!(to_end.end, Anchor::Node(end));
+    let to_road = plan(&graph, east, Some(Vec2::X), point(640.0, 4.0), HELP);
+    assert!(
+        matches!(to_road.end, Anchor::Road { .. }),
+        "{:?}",
+        to_road.end
+    );
 }
 
 fn one_way(lanes: u8) -> Options {

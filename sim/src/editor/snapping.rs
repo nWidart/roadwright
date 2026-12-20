@@ -7,7 +7,8 @@ use super::{
 };
 use crate::curve::unit_vector;
 use crate::elevation;
-use crate::graph::{Graph, LANE_WIDTH, Lanes, NodeId, SegmentId, runs_on};
+use crate::graph::{Graph, LANE_WIDTH, Lanes, NodeId, SegmentId, runs_on, within_slip_angle};
+use crate::junction;
 use glam::Vec2;
 
 /// What a road ending at `point` on the ground would attach to. See
@@ -161,8 +162,12 @@ pub(super) fn slip_anchor(
         }
     }
     // Only off a junction in the middle of a two-way road: the end of a
-    // one-way road splits or joins at the junction itself.
-    let slides = |node: NodeId| road.lanes().backward > 0 && graph.segments_at(node).len() > 1;
+    // one-way road splits or joins at the junction itself, and so does the
+    // other of a pair of one-way roads where a two-way road ends.
+    let slides = |node: NodeId| {
+        let roads = graph.segments_at(node);
+        !road.is_one_way() && roads.len() > 1 && pair_start(graph, &roads).is_none()
+    };
     let off = off_junction(graph, segment);
     let along = if along < off && slides(road.from) {
         off
@@ -267,7 +272,7 @@ pub(super) struct Fork {
 /// at it, would be a branch of.
 fn fork(graph: &Graph, node: NodeId, leaving: bool) -> Option<Fork> {
     let roads = graph.segments_at(node);
-    let one_way = |segment: SegmentId| graph.segment(segment).backward.is_empty();
+    let one_way = |segment: SegmentId| graph.segment(segment).is_one_way();
     // Whether traffic on the road leaves the node.
     let outward = |segment: SegmentId| graph.segment(segment).from == node;
     let flow = |segment: SegmentId| {
@@ -310,7 +315,8 @@ pub(super) fn one_way_fork(
 
 /// The roads that a new road with `lanes` would be in a fork with at
 /// `anchor`, leaving it in `direction` if `leaving`, else arriving there in
-/// `direction`.
+/// `direction`. So it is too with the other of a pair of one-way roads,
+/// where a two-way road ends and splits into the pair (see `pair_branch`).
 pub(super) fn fork_branches(
     graph: &Graph,
     anchor: Anchor,
@@ -318,23 +324,105 @@ pub(super) fn fork_branches(
     leaving: bool,
     lanes: Lanes,
 ) -> Vec<SegmentId> {
-    one_way_fork(graph, anchor, leaving, lanes, Some(direction))
-        .map_or_else(Vec::new, |fork| fork.branches)
+    match one_way_fork(graph, anchor, leaving, lanes, Some(direction)) {
+        Some(fork) => fork.branches,
+        None => (pair_branch(graph, anchor, direction, leaving, lanes).into_iter()).collect(),
+    }
+}
+
+/// Where `roads`, those at a node, are just a two-way road and a one-way
+/// road, as where a street ends and goes on as a pair of one-way roads: the
+/// two-way road and the one-way road.
+fn pair_start(graph: &Graph, roads: &[SegmentId]) -> Option<(SegmentId, SegmentId)> {
+    let one_way = |road: SegmentId| graph.segment(road).is_one_way();
+    match *roads {
+        [a, b] if !one_way(a) && one_way(b) => Some((a, b)),
+        [a, b] if !one_way(b) && one_way(a) => Some((b, a)),
+        _ => None,
+    }
+}
+
+/// Where a two-way road ends at `anchor` and one of a pair of one-way roads
+/// already goes on from it, as where a street splits into two
+/// carriageways: that road, if a new one-way road leaving the node in
+/// `direction` if `leaving`, else arriving there in `direction`, would be
+/// the other of the pair. The two start out side by side, as the branches
+/// of a fork do.
+fn pair_branch(
+    graph: &Graph,
+    anchor: Anchor,
+    direction: Vec2,
+    leaving: bool,
+    lanes: Lanes,
+) -> Option<SegmentId> {
+    let Anchor::Node(node) = anchor else {
+        return None;
+    };
+    let (street, other) = pair_start(graph, &graph.segments_at(node))?;
+    // The pair runs opposite ways, and the new road carries on from the
+    // street.
+    let away = if leaving { direction } else { -direction };
+    let opposite = (graph.segment(other).from == node) != leaving;
+    (lanes.backward == 0 && opposite && runs_on(-graph.segment(street).direction_from(node), away))
+        .then_some(other)
+}
+
+/// Whether a one-way road whose traffic runs `travel` at `anchor`, on a
+/// road there, could only cross that road: the road is one-way too and its
+/// traffic comes at the new road nearly head-on, within
+/// `junction::CROSSOVER` degrees, so that a turn from the one onto the
+/// other would be a turn back. So it is where the carriageways of a
+/// diverging diamond cross over. At a node, the road must run on through
+/// it.
+pub(super) fn only_crosses(graph: &Graph, anchor: Anchor, travel: Vec2, lanes: Lanes) -> bool {
+    lanes.backward == 0
+        && one_way_traffic_at(graph, anchor)
+            .is_some_and(|traffic| junction::head_on(traffic, travel))
+}
+
+/// The direction the traffic runs in at `anchor`, on a one-way road there
+/// or on one that runs on through a node there.
+pub(super) fn one_way_traffic_at(graph: &Graph, anchor: Anchor) -> Option<Vec2> {
+    let at_node = |road: SegmentId, node: NodeId| {
+        let road = graph.segment(road);
+        road.one_way_traffic(f32::from(road.to == node))
+    };
+    match anchor {
+        Anchor::Free(_) => None,
+        Anchor::Road { segment, along } => {
+            let road = graph.segment(segment);
+            road.one_way_traffic(road.centre.param_at(along))
+        }
+        Anchor::Node(node) => {
+            let [a, b] = graph.bend(node)?;
+            let (a, b) = (at_node(a, node)?, at_node(b, node)?);
+            (a.dot(b) > 0.0).then_some(a)
+        }
+    }
 }
 
 /// The direction in which a road is drawn at `anchor` to run with the
 /// traffic of the one-way road it splits from or joins there: out of the
-/// anchor if `out`, else into it.
+/// anchor if `out`, else into it. Only where the road is `drawn` within
+/// `SLIP_ANGLE` of that, as a slip road off the side of a road is: drawn
+/// further round to either side, as an exit to the left, it leaves or
+/// arrives as drawn, so that it does not loop round to run with the
+/// traffic.
 pub(super) fn fork_heading(
     graph: &Graph,
     anchor: Anchor,
+    drawn: Vec2,
     out: bool,
     options: Options,
 ) -> Option<Vec2> {
     // A road drawn from its end joins where one drawn from its start leaves.
     let leaving = out != options.runs_back();
     let fork = one_way_fork(graph, anchor, leaving, options.lanes, None)?;
-    Some(fork.heading * options.sign())
+    let heading = fork.heading * options.sign();
+    let along = drawn
+        .try_normalize()
+        .is_none_or(|drawn| within_slip_angle(heading, drawn));
+    along.then_some(heading)
 }
 
 /// The direction in which a road is drawn at `anchor` to run with the
@@ -443,7 +531,10 @@ impl Guide {
 }
 
 /// The guide lines from every junction and road end near the pointer, but
-/// not from where the road being drawn starts.
+/// not from where the road being drawn starts, nor from where a road only
+/// bends: a curved road drawn with many clicks has a node at each, and
+/// their lines would pull the pointer off where the player aims. A straight
+/// road keeps its lines from every node, to line streets up with.
 pub(super) fn guides(graph: &Graph, start: Option<Vec2>, pointer: Vec2) -> Vec<Guide> {
     let mut found = Vec::new();
     for node in graph.live_nodes() {
@@ -451,7 +542,16 @@ pub(super) fn guides(graph: &Graph, start: Option<Vec2>, pointer: Vec2) -> Vec<G
         if from.distance(pointer) > GUIDE_RANGE || start.is_some_and(|at| from.distance(at) < 1.0) {
             continue;
         }
-        for segment in graph.segments_at(node) {
+        // Cheap checks first: this is asked as the pointer moves.
+        let roads = graph.segments_at(node);
+        let straight = |road: SegmentId| graph.segment(road).curve.is_straight();
+        if let [a, b] = roads[..]
+            && !(straight(a) && straight(b))
+            && graph.carries_on(node, a) == Some(b)
+        {
+            continue;
+        }
+        for segment in roads {
             let arm = graph.segment(segment).direction_from(node);
             for direction in [-arm, arm.perp(), -arm.perp()] {
                 found.push(Guide { from, direction });

@@ -28,10 +28,10 @@ impl Sim {
         }
         let graph = self.world.graph();
         let options = self.road_options(reach, assist, false);
-        let Some((from, heading)) = self.tool.active_start(graph, options) else {
+        let pointer = Vec2::new(x, y);
+        let Some((from, heading)) = self.tool.active_start(graph, pointer, options) else {
             return true;
         };
-        let pointer = Vec2::new(x, y);
         // Beyond 60 degrees a circular continuation turns over 120 degrees.
         // Leave square corners and backwards taps on the straight grid.
         if heading.dot((pointer - from).normalize_or_zero()) < 0.5 {
@@ -442,7 +442,7 @@ impl Sim {
             return None;
         }
         let graph = self.world.graph();
-        let (from, heading) = self.tool.active_start(graph, options)?;
+        let (from, heading) = self.tool.active_start(graph, pointer, options)?;
         if self.road_lanes.backward == 0
             && let Preview::Road(plan) = self.tool.preview_at_speed(graph, pointer, options, speed)
             && (!plan.slips.is_empty()

@@ -44,7 +44,7 @@ function topics(): Topics {
       ['Bulldoze', 'Click a building or road to remove it. Choose a brush and drag to cut away part of a road.', tool('bulldoze')],
       ['Tiles', 'Click Tiles, then a green + to spend a token on a neighbouring map tile.', shortcut('#tiles-button')],
       ['Clear traffic', 'Choose Bulldoze, then Clear traffic. Drag over vehicles. Roads and buildings stay in place.', [binding('bulldoze'), pick[3]].join(' → ')],
-      ['Tool choices', 'Pick an option in the current group. In Road, the first three keys set elevation. Road types start at the fourth key. You can also Tab to the toolbar, move with the arrow keys and press Space to choose.', pick.join('') === '123456789' ? '1–9' : pick.join(' ')],
+      ['Tool choices', 'Pick an option in the current group. In Road, the first three keys set elevation. Road types start at the fourth key. You can also Tab to the toolbar, move with the arrow keys and press Space to choose.', pick.join('') === '1234567890' ? '1–9, 0' : pick.join(' ')],
     ],
     'Map and gestures': [
       ['Pan', `Drag with Look. With any tool, ${pan}. Hold the pan keys to move the map, even while using the keyboard cursor.`, [binding('up'), binding('left'), binding('down'), binding('right')].join(' ')],

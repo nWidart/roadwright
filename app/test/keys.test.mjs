@@ -45,10 +45,21 @@ test('turns have two editable key pairs and E is free of road tools', () => {
   assert.equal(actionFor(defaults, 'Mod+Z'), 'undo');
   assert.equal(defaults.turnLeftAlt, ',');
   assert.equal(defaults.turnRightAlt, '.');
-  const keys = readKeys(JSON.stringify({...defaults, turnLeft: 'F4', pick1: '0', undo: 'Mod+U'}));
+  const keys = readKeys(JSON.stringify({...defaults, turnLeft: 'F4', pick1: 'F9', undo: 'Mod+U'}));
   assert.equal(keys.turnLeft,'F4');
-  assert.equal(keys.pick1,'0');
+  assert.equal(keys.pick1,'F9');
   assert.equal(keys.undo,'Mod+U');
+});
+
+test('adding option 10 on 0 keeps a player who already uses 0', () => {
+  assert.equal(defaults.pick10, '0');
+  const { pick10, ...saved } = defaults;
+  saved.pick1 = pick10;
+  const keys = readKeys(JSON.stringify(saved));
+  assert.equal(keys.pick1, '0');
+  assert.notEqual(keys.pick10, '0');
+  assert.equal(actionFor(keys, keys.pick10), 'pick10');
+  assert.equal(readKeys(JSON.stringify({ road: 'Q' })).pick10, '0');
 });
 
 test('legacy custom keys survive the new camera defaults', () => {

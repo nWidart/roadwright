@@ -1,7 +1,8 @@
 //! Edit lane links, arrows and traffic light phases.
 
 use super::{JunctionSetup, World};
-use crate::controls::{GREEN, PhasePlan};
+use crate::authority;
+use crate::controls::{GREEN, PhasePlan, lit_by_default};
 use crate::graph::{EdgeId, NodeId};
 use crate::junction::{self, Movement};
 use crate::lanes;
@@ -131,11 +132,15 @@ impl World {
     }
 
     /// Whether a junction is as the game makes it: the lanes joined by the
-    /// rule, with none of what `reset_junction` takes away.
+    /// rule, with none of what `reset_junction` takes away but the lights
+    /// of a crossover as the game times them, in step with its pair's.
     pub fn junction_is_default(&self, node: NodeId) -> bool {
         let graph = &self.graph;
+        let lit = lit_by_default(graph, node);
         graph.connections_set(node).is_none()
-            && !self.controls.has_lights(graph, node)
+            && self.controls.has_lights(graph, node) == lit
+            && (!lit
+                || self.controls.lights_as_timed(node) && self.controls.lights_in_step(graph, node))
             && (graph.in_edges(node).iter()).all(|&lane| graph.arrows_set(lane).is_none())
             && (graph.motorway_at(node)
                 || graph
@@ -145,7 +150,8 @@ impl World {
     }
 
     /// Takes a junction back to how it is by default: the lanes joined by
-    /// the rule, with no manual arrows, connections, lights or signs.
+    /// the rule, with no manual arrows, connections, lights or signs, but
+    /// lights at a crossover.
     pub fn reset_junction(&mut self, node: NodeId) {
         for lane in self.graph.in_edges(node).to_vec() {
             if self.graph.arrows_set(lane).is_some() {
@@ -154,6 +160,9 @@ impl World {
         }
         self.graph.set_connections(node, None);
         self.controls.clear(node);
+        // A crossover has lights by default.
+        let time = self.time();
+        authority::light_crossover(&self.graph, &mut self.controls, node, time);
         self.settle(&[], &[]);
     }
 

@@ -3,7 +3,9 @@
 
 use super::{ByHand, Controls, Lights, PhaseKey, Posted, Sign};
 use crate::junction::Movement;
-use crate::save::{LoadError, PRIORITY_ROADS, Reader, Saved, saved, saved_as_choice};
+use crate::save::{
+    LIGHTS_TAKEN_DOWN, LoadError, PRIORITY_ROADS, Reader, Saved, saved, saved_as_choice,
+};
 
 // Keep the first two numbers of old saves for ordinary yield and stop signs.
 saved_as_choice!(Posted: [Posted::Fixed(Sign::Yield), Posted::Fixed(Sign::Stop), Posted::Merge, Posted::Removed]);
@@ -21,22 +23,29 @@ impl Saved for Controls {
             signs,
             lights,
             priority,
+            lights_taken_down,
         } = self;
         signs.write(out);
         lights.write(out);
         priority.write(out);
+        lights_taken_down.write(out);
     }
 
-    /// A save from before priority roads has none.
+    /// A save from before priority roads has none, and one from before
+    /// crossovers had their lights put up remembers no lights taken down.
     fn read(from: &mut Reader) -> Result<Self, LoadError> {
+        fn since<T: Saved + Default>(version: u32, from: &mut Reader) -> Result<T, LoadError> {
+            if from.version < version {
+                Ok(T::default())
+            } else {
+                T::read(from)
+            }
+        }
         Ok(Controls {
             signs: Saved::read(from)?,
             lights: Saved::read(from)?,
-            priority: if from.version < PRIORITY_ROADS {
-                Default::default()
-            } else {
-                Saved::read(from)?
-            },
+            priority: since(PRIORITY_ROADS, from)?,
+            lights_taken_down: since(LIGHTS_TAKEN_DOWN, from)?,
         })
     }
 }
@@ -69,6 +78,32 @@ mod tests {
         let (loaded, _) = load(&save(&world, &Town::new())).expect("a save loads");
         assert_eq!(marks(&loaded), marks(&world));
         assert!(!marks(&world).is_empty());
+    }
+
+    #[test]
+    fn lights_taken_down_at_a_crossover_stay_down_after_a_save() {
+        let (graph, node, _) = crate::testing::crossover(40.0, crate::graph::Lanes::one_way(1));
+        let mut world = World::new(graph);
+        world.sign_every_junction();
+        assert!(world.controls().has_lights(world.graph(), node));
+        world.set_lights(node, false, 0.0);
+        let (mut loaded, _) = load(&save(&world, &Town::new())).expect("a save loads");
+        loaded.sign_every_junction();
+        assert!(!loaded.controls().has_lights(loaded.graph(), node));
+    }
+
+    #[test]
+    fn a_crossover_from_a_save_before_lights_taken_down_gets_its_lights() {
+        // Built by hand before crossovers had lights of their own.
+        let (graph, node, _) = crate::testing::crossover(40.0, crate::graph::Lanes::one_way(1));
+        let world = World::new(graph);
+        assert!(!world.controls().has_lights(world.graph(), node));
+        let mut bytes = save(&world, &Town::new());
+        crate::save::tests::without_lights_taken_down(&world, &mut bytes);
+        let bytes = as_version(&bytes, LIGHTS_TAKEN_DOWN - 1);
+        let (loaded, _) = load(&bytes).expect("a save loads");
+        assert!(loaded.controls().has_lights(loaded.graph(), node));
+        assert!(loaded.junction_is_default(node));
     }
 
     #[test]

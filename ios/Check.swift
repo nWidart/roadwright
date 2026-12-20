@@ -399,6 +399,7 @@ struct Check {
         try await checkRoadOptions(root: root.appendingPathComponent("Ramps"), input: input, output: CommandLine.arguments[2])
         try await checkHighways(input: input, directory: root.appendingPathComponent("Highways"))
         try await checkLayouts(input: input, directory: root.appendingPathComponent("Layouts"))
+        try await checkDivergingDiamond(input: input, directory: root.appendingPathComponent("Diverging"))
         try await checkProgression(store: TownStore(directory: root.appendingPathComponent("Progress")), river: input)
         try await checkDaily(store: TownStore(directory: root.appendingPathComponent("Daily")), river: input)
         try await checkAccounts(store: TownStore(directory: root.appendingPathComponent("Accounts")), river: input)

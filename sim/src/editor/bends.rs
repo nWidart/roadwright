@@ -368,20 +368,26 @@ pub(super) fn shape(
     }
     let (from, to) = (start.point(graph), end.point(graph));
     let straight = |from: Vec2, to: Vec2| Shape::Curve(Bezier::straight(from, to));
+    // The direction the piece would arrive in by itself: round the arc it
+    // starts along, or else straight.
+    let arriving = heading.map_or(to - from, |heading| {
+        heading.reflect((to - from).normalize_or_zero().perp())
+    });
     // The direction to arrive in to run smoothly into a road that ends here.
     let arrival = match end {
         Anchor::Node(node) if Anchor::Node(node) != start => (dead_end_heading(graph, node)
             .map(|out| -out))
-        .or_else(|| fork_heading(graph, end, false, options))
+        .or_else(|| fork_heading(graph, end, arriving, false, options))
         .or_else(|| slip_heading(graph, end, to - from, from, options, false)),
         Anchor::Road { .. } => slip_heading(graph, end, to - from, from, options, false),
         _ => None,
     };
     let aim = (to - from).normalize_or_zero();
 
+    let onto = |direction: Vec2| onto_ray(guides, from, direction, to, options.reach());
     if let (Some(heading), false) = (heading, options.straight) {
         if options.assist && end.is_free() && straight_ahead(from, heading, to) {
-            let ahead = onto_ray(guides, from, heading, to, options.reach());
+            let ahead = onto(heading);
             return (
                 straight(from, ahead),
                 Anchor::Free(ahead),
@@ -405,8 +411,7 @@ pub(super) fn shape(
         let round = round_direction(&arms(graph, start), to - from);
         match end {
             Anchor::Free(_) => {
-                if let Some(direction) = round {
-                    let to = onto_ray(guides, from, direction, to, options.reach());
+                if let Some(to) = round.map(onto) {
                     return (straight(from, to), Anchor::Free(to), Some((from, to)));
                 }
             }

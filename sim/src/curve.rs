@@ -242,7 +242,7 @@ impl Bezier {
         Bezier([d, c, b, a])
     }
 
-    fn is_straight(&self) -> bool {
+    pub fn is_straight(&self) -> bool {
         let [a, b, c, d] = self.0;
         let chord = d - a;
         let tolerance = PARALLEL * chord.length_squared();

@@ -19,16 +19,16 @@ fn car_coming_up_to(signal: Signal) -> (World, Entity, EdgeId) {
     let since = (0..400)
         .map(|tenth| -(tenth as f32) / 10.0)
         .find(|&since| {
-            world.controls_mut().set_lights(middle, false, 0.0);
-            world.controls_mut().set_lights(middle, true, since);
+            world.set_lights(middle, false, 0.0);
+            world.set_lights(middle, true, since);
             [0.0, 2.5].iter().all(|&time| {
                 let now = world.controls().lights_now(&world.graph, middle, time);
                 now.is_some_and(|now| now.signal(movement) == signal)
             })
         })
         .unwrap();
-    world.controls_mut().set_lights(middle, false, 0.0);
-    world.controls_mut().set_lights(middle, true, since);
+    world.set_lights(middle, false, 0.0);
+    world.set_lights(middle, true, since);
     let car = put(&mut world, route, line - 12.0, 10.0);
     (world, car, entry)
 }
@@ -60,7 +60,7 @@ fn a_left_turner_at_lights_gets_through_a_steady_stream_of_oncoming_traffic() {
     let middle = roads.graph.edge(entry).to;
     let oncoming = roads.route(EAST, WEST);
     let mut world = World::new(roads.graph.clone());
-    world.controls_mut().set_lights(middle, true, 0.0);
+    world.set_lights(middle, true, 0.0);
     let left = world.spawn(roads.route(WEST, NORTH)).unwrap();
     while world.time() < 180.0 && edge_of(&world, left) == Some(entry) {
         let _ = world.spawn(oncoming.clone());
@@ -89,7 +89,7 @@ fn a_u_turner_at_lights_gets_through() {
             let back = |m: Movement| junction::turns_back(&graph, m);
             for &u_turn in ways.iter().filter(|&&m| back(m)) {
                 let mut world = World::new(graph.clone());
-                world.controls_mut().set_lights(middle, true, 0.0);
+                world.set_lights(middle, true, 0.0);
                 let driver = world.spawn(vec![u_turn.entry, u_turn.exit]).unwrap();
                 // Steady traffic every other way from the other roads.
                 let others = (ways.iter()).filter(|&&m| road(m) != road(u_turn) && !back(m));
@@ -119,7 +119,7 @@ fn the_time_lost_at_lights_does_not_swing_with_each_change() {
     let middle = roads.graph.edge(roads.into[0]).to;
     let routes = [roads.route(WEST, EAST), roads.route(SOUTH, NORTH)];
     let mut world = World::new(roads.graph);
-    world.controls_mut().set_lights(middle, true, 0.0);
+    world.set_lights(middle, true, 0.0);
     let (mut least, mut most) = (f32::INFINITY, 0.0f32);
     // One car each way every 20 s.
     while world.time() < 600.0 {
@@ -143,7 +143,7 @@ fn the_time_lost_at_lights_does_not_swing_with_each_change() {
 fn a_junction_that_nothing_gets_out_of_stays_the_worst() {
     let (mut world, [busy, _], [busy_routes, _]) = busy_and_quiet_crossroads();
     let side_in = busy_routes[1][0];
-    world.controls_mut().set_lights(busy, true, 0.0);
+    world.set_lights(busy, true, 0.0);
     let traffic = |world: &mut World, until: f32| {
         while world.time() < until {
             if world.tick().is_multiple_of(40) {

@@ -8,7 +8,7 @@ fn signal_history_counts_moving_turns_once_and_only_on_their_green() {
     let roads = crossroads([10.0; 4]);
     let node = roads.graph.edge(roads.into[WEST]).to;
     let mut world = World::new(roads.graph.clone());
-    world.controls_mut().set_lights(node, true, 0.0);
+    world.set_lights(node, true, 0.0);
     // Opposite streams cross together. Three more wait on red.
     for (from, to) in [(WEST, EAST), (EAST, WEST)] {
         let line = roads.graph.edge(roads.into[from]).lane_end();
@@ -47,7 +47,7 @@ fn signal_history_does_not_count_red_amber_or_an_empty_phase_as_green() {
     let roads = crossroads([10.0; 4]);
     let node = roads.graph.edge(roads.into[WEST]).to;
     let mut world = World::new(roads.graph.clone());
-    world.controls_mut().set_lights(node, true, -GREEN);
+    world.set_lights(node, true, -GREEN);
     world.edit_phases(node, |plan| plan[1].0.clear());
     let line = roads.graph.edge(roads.into[WEST]).lane_end();
     put(&mut world, roads.route(WEST, EAST), line + 0.5, 8.0);
@@ -65,7 +65,7 @@ fn a_stopped_car_or_a_turn_clearing_on_red_does_not_use_green() {
     let node = roads.graph.edge(roads.into[WEST]).to;
     for (from, to, speed) in [(WEST, EAST, 0.0), (NORTH, SOUTH, 8.0)] {
         let mut world = World::new(roads.graph.clone());
-        world.controls_mut().set_lights(node, true, 0.0);
+        world.set_lights(node, true, 0.0);
         let line = roads.graph.edge(roads.into[from]).lane_end();
         put(&mut world, roads.route(from, to), line + 0.5, speed);
         world.step();
@@ -81,7 +81,7 @@ fn more_green_does_not_predict_a_shorter_trip_for_matched_traffic() {
         let roads = crossroads([10.0; 4]);
         let node = roads.graph.edge(roads.into[WEST]).to;
         let mut world = World::new(roads.graph.clone());
-        world.controls_mut().set_lights(node, true, 0.0);
+        world.set_lights(node, true, 0.0);
         world.set_phase_green(node, 0, green);
         let mut trips = Vec::new();
         for tick in 0usize..1800 {

@@ -530,9 +530,7 @@ impl Sim {
             return;
         }
         let (node, time) = (NodeId(node), self.world.time());
-        self.changing_junction(node, |sim| {
-            (sim.world.controls_mut()).set_lights(node, on, time)
-        });
+        self.changing_junction(node, |sim| sim.world.set_lights(node, on, time));
     }
 
     /// The lights at a node as JSON: `phase`, the one that has or last had

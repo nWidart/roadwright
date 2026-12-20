@@ -34,6 +34,15 @@ export const interchanges = [
     name: 'Trumpet', stat: 'Three arms and one loop',
     icon: icon('M2 16Q16 17 16 30Q16 17 30 16M14 11A4 4 0 1 0 9 15', 'M16 31V11C16 1 5 1 2 15'),
   },
+  {
+    // The two ways of the street cross in an X each side of the motorway.
+    name: 'Diverging diamond', stat: 'Traffic swaps sides to turn left freely',
+    icon: icon(
+      'M2 16C8 16 10 10 16 10S24 16 30 16C24 16 22 22 16 22S8 16 2 16Z',
+      'M16 1V3C16 5 19.5 5 19.5 6.5L12.5 13.5V18.5L19.5 25.5C19.5 27 16 27 16 29V31' +
+        'M16 3C16 5 12.5 5 12.5 6.5L19.5 13.5V18.5L12.5 25.5C12.5 27 16 27 16 29',
+    ),
+  },
 ];
 
 export function drawConflicts(layer: Graphics, hits: Float32Array, pixel: number) {

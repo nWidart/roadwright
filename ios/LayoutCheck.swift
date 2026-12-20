@@ -119,3 +119,50 @@ func checkLayouts(input: Data, directory: URL) async throws {
     await session.waitForInput()
     precondition(session.layout.preview == nil && !session.drawing)
 }
+
+// The diverging diamond comes after the other interchanges, with the turn
+// lanes still last. On dry land it builds with lights and dashed guides at
+// its two crossovers, and one Undo takes it all back.
+@MainActor
+func checkDivergingDiamond(input: Data, directory: URL) async throws {
+    let store = TownStore(directory: directory)
+    _ = try store.add(input)
+    let session = Session(store: store)
+    session.load(.resume)
+    await session.waitForInput()
+    session.load(.allTools(name: "Diverging diamond", freeBuild: true))
+    await session.waitForInput()
+    let ddi = Session.layouts.last { $0.group == 1 }!
+    precondition(ddi.name == "Diverging diamond" && ddi.level == 5)
+    precondition(Session.layouts.filter { $0.index > ddi.index }.map(\.turn) == [0, 1])
+    let before = session.map!.snapshot.roads
+    let lamps = { session.status!.lamps.count / JunctionControl.stride }
+    // The guides through a crossover are short dashed lines of kind 0, as
+    // every centre line is, so only short ones beside a light count.
+    let guides = {
+        let lights = session.status!.lamps
+        let spots = stride(from: 0, to: lights.count, by: JunctionControl.stride)
+            .map { JunctionControl(lights, at: $0).point }
+        return session.map!.markings.count { mark in
+            mark.kind == 0 && max(mark.bounds.width, mark.bounds.height) < 50
+                && spots.contains { mark.bounds.insetBy(dx: -10, dy: -10).contains($0) }
+        }
+    }
+    let (paint, lit) = (guides(), lamps())
+
+    session.chooseLayout(ddi)
+    var site = Stroke(CGPoint(x: -300, y: 350), zoom: 1)
+    site.move(CGPoint(x: -200, y: 350))
+    session.touch(site, ended: true)
+    await session.waitForInput()
+    let preview = session.layout.preview!
+    precondition(session.layout.canBuild && preview.note == "0°" && !preview.roads.isEmpty, preview.note)
+    session.buildLayout()
+    await session.waitForInput()
+    precondition(session.map!.snapshot.roads != before)
+    // Two crossovers, each with a light on both of its ways in.
+    precondition(lamps() >= lit + 4 && guides() > paint)
+    session.undo()
+    await session.waitForInput()
+    precondition(session.map!.snapshot.roads == before && lamps() == lit && guides() == paint)
+}

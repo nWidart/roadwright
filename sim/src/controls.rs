@@ -38,7 +38,7 @@
 //! the usual rules decide between them. Lights cancel the mark, as they
 //! cancel signs (art. 6.3).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::f32::consts::TAU;
 
 use glam::Vec2;
@@ -58,6 +58,10 @@ pub const ALL_RED: f32 = 2.0;
 pub const GREEN: f32 = 12.0;
 /// The same for a phase that only turns left.
 pub const LEFT_GREEN: f32 = 6.0;
+/// The same at a crossover, where each phase carries one road alone. Half
+/// the cycle there, 20 s, is about the drive from one crossover of a
+/// diverging diamond to the other, so that the two give a green wave.
+pub const CROSSOVER_GREEN: f32 = 15.0;
 /// The shortest and the longest green the player can set, s.
 pub const LEAST_GREEN: f32 = 4.0;
 pub const MOST_GREEN: f32 = 60.0;
@@ -210,6 +214,12 @@ pub fn can_have_lights(graph: &Graph, node: NodeId) -> bool {
         && !graph.motorway_at(node)
 }
 
+/// Whether `node` has lights by default: it is a crossover that can have
+/// them. No other junction does.
+pub fn lit_by_default(graph: &Graph, node: NodeId) -> bool {
+    junction::is_crossover(graph, node) && can_have_lights(graph, node)
+}
+
 /// Every movement through `node`, in order of their lanes.
 pub fn movements_at(graph: &Graph, node: NodeId) -> Vec<Movement> {
     let mut movements: Vec<Movement> = (graph.in_edges(node).iter())
@@ -230,6 +240,7 @@ pub fn movements_at(graph: &Graph, node: NodeId) -> Vec<Movement> {
 pub struct Kept {
     signs: Vec<(SegmentId, Posted)>,
     lights: Option<Lights>,
+    lights_taken_down: Vec<Vec<SegmentId>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -240,6 +251,12 @@ pub struct Controls {
     /// player took the mark off, with `false`, so that no road tool puts it
     /// back. A road with neither has never been marked.
     priority: HashMap<SegmentId, bool>,
+    /// The nodes where the player took lights down, each with the roads
+    /// that met there then, in order, so that the road authority does not
+    /// put them up again while the same roads meet there. A road built
+    /// there again is a new road, so the junction gets its lights back;
+    /// undo brings back the old road, and the lights stay down.
+    lights_taken_down: HashSet<(NodeId, Vec<SegmentId>)>,
 }
 
 impl Kept {
@@ -291,7 +308,20 @@ impl Kept {
                 by_hand,
             }
         });
-        Self { signs, lights }
+        let lights_taken_down = (self.lights_taken_down.iter())
+            .filter_map(|old| {
+                let mut new: Vec<SegmentId> = (old.iter())
+                    .map(|id| roads.get(id).copied())
+                    .collect::<Option<_>>()?;
+                new.sort();
+                Some(new)
+            })
+            .collect();
+        Self {
+            signs,
+            lights,
+            lights_taken_down,
+        }
     }
 }
 
@@ -410,8 +440,52 @@ impl Controls {
     }
 
     /// Puts up lights at `node`, starting their first phase at `time`, or
-    /// takes them down. Lights put up again start afresh.
-    pub fn set_lights(&mut self, node: NodeId, on: bool, time: f32) {
+    /// takes them down. Lights put up again start afresh, but in step with
+    /// a paired crossover's (see `put_up_lights`). Lights taken down where
+    /// a junction has them by default are remembered, so that no road work
+    /// puts them back.
+    pub fn set_lights(&mut self, graph: &Graph, node: NodeId, on: bool, time: f32) {
+        if on {
+            self.lights_taken_down.retain(|(at, _)| *at != node);
+            self.put_up_lights(graph, node, time);
+        } else {
+            if self.lights.contains_key(&node) && lit_by_default(graph, node) {
+                (self.lights_taken_down).insert((node, graph.segments_at(node)));
+            }
+            self.post_lights(node, false, time);
+        }
+    }
+
+    /// Puts up lights at `node`, starting their first phase at `time`, but
+    /// at a crossover paired with another that has lights, when those
+    /// started, so that the two give a green wave (see `plan`).
+    pub(crate) fn put_up_lights(&mut self, graph: &Graph, node: NodeId, time: f32) {
+        let since = self.paired_since(graph, node).unwrap_or(time);
+        self.post_lights(node, true, since);
+    }
+
+    /// When the lights started at the crossover that `node`, a crossover,
+    /// is paired with, as in a diverging diamond, if that one has lights.
+    fn paired_since(&self, graph: &Graph, node: NodeId) -> Option<f32> {
+        if !junction::is_crossover(graph, node) {
+            return None;
+        }
+        (graph.in_edges(node).iter())
+            .map(|&lane| graph.edge(lane).segment)
+            .filter_map(|road| junction::over_another_crossover(graph, node, road))
+            .find(|&other| self.has_lights(graph, other))
+            .and_then(|other| self.lights_since(other))
+    }
+
+    /// Whether the lights at `node` keep in step with those of the
+    /// crossover it is paired with, or it has no such pair.
+    pub(crate) fn lights_in_step(&self, graph: &Graph, node: NodeId) -> bool {
+        (self.paired_since(graph, node)).is_none_or(|since| self.lights_since(node) == Some(since))
+    }
+
+    /// Puts up lights at `node` or takes them down, as the road authority
+    /// does and its undo, leaving no record of it.
+    pub(crate) fn post_lights(&mut self, node: NodeId, on: bool, time: f32) {
         if on {
             self.lights.entry(node).or_insert(Lights {
                 since: time,
@@ -420,6 +494,25 @@ impl Controls {
         } else {
             self.lights.remove(&node);
         }
+    }
+
+    /// When the lights at `node` started their first phase, if it has
+    /// lights.
+    pub(crate) fn lights_since(&self, node: NodeId) -> Option<f32> {
+        self.lights.get(&node).map(|lights| lights.since)
+    }
+
+    /// Whether the lights at `node` run as the game times them, with no
+    /// green or phase set by hand.
+    pub(crate) fn lights_as_timed(&self, node: NodeId) -> bool {
+        (self.lights.get(&node))
+            .is_some_and(|lights| lights.greens.is_empty() && lights.by_hand.is_none())
+    }
+
+    /// Whether the player took the lights at `node` down while the roads
+    /// that meet there now met there.
+    pub(crate) fn lights_taken_down(&self, graph: &Graph, node: NodeId) -> bool {
+        (self.lights_taken_down).contains(&(node, graph.segments_at(node)))
     }
 
     /// Sets how long the green of a phase at `node` lasts, within limits.
@@ -551,9 +644,15 @@ impl Controls {
             .map(|(&(_, road), &sign)| (road, sign))
             .collect();
         signs.sort_by_key(|(road, _)| road.0);
+        let mut lights_taken_down: Vec<Vec<SegmentId>> = (self.lights_taken_down.iter())
+            .filter(|(at, _)| *at == node)
+            .map(|(_, roads)| roads.clone())
+            .collect();
+        lights_taken_down.sort();
         Kept {
             signs,
             lights: self.lights.get(&node).cloned(),
+            lights_taken_down,
         }
     }
 
@@ -567,12 +666,18 @@ impl Controls {
         if let Some(lights) = &kept.lights {
             self.lights.insert(node, lights.clone());
         }
+        self.lights_taken_down.retain(|(at, _)| *at != node);
+        (self.lights_taken_down)
+            .extend((kept.lights_taken_down.iter()).map(|roads| (node, roads.clone())));
     }
 
     /// Takes down every control at `node`: its lights, and the signs on the
-    /// roads into it. Remember removals just as for individual signs.
+    /// roads into it. Remember removals just as for individual signs, but
+    /// forget that the player took lights down, so that the junction gets
+    /// back the lights it has by default.
     pub fn clear(&mut self, node: NodeId) {
         self.lights.remove(&node);
+        self.lights_taken_down.retain(|(at, _)| *at != node);
         for (&(at, _), post) in &mut self.signs {
             if at == node {
                 *post = Posted::Removed;
@@ -610,8 +715,7 @@ impl Controls {
                 None => {
                     let greens = &self.lights[&node].greens;
                     (plan(graph, node).into_iter())
-                        .map(|(key, roads, movements)| {
-                            let default = if key.left_turns { LEFT_GREEN } else { GREEN };
+                        .map(|(key, roads, movements, default)| {
                             let green = greens.get(&key).copied().unwrap_or(default);
                             (key, roads, movements, green)
                         })
@@ -745,8 +849,9 @@ impl Controls {
     /// their place: one that ends at the same node, leaving it the same way,
     /// as where a road is cut in two. The mark of a priority road goes to
     /// the road in its place at each of its ends, so both pieces of a road
-    /// cut in two keep it. Those on the roads that went stay, for when the
-    /// change is undone.
+    /// cut in two keep it. So does the memory of lights the player took
+    /// down. Those on the roads that went stay, for when the change is
+    /// undone.
     pub fn carry(&mut self, graph: &Graph, dead: &[SegmentId], born: &[SegmentId]) {
         let in_place_of = |node: NodeId, old: SegmentId| -> Option<SegmentId> {
             let heading = graph.segment(old).direction_from(node);
@@ -776,6 +881,20 @@ impl Controls {
         for (road, mark) in marks {
             self.priority.entry(road).or_insert(mark);
         }
+        let taken_down: Vec<_> = (self.lights_taken_down.iter())
+            .filter(|(_, roads)| roads.iter().any(|road| dead.contains(road)))
+            .filter_map(|(node, roads)| {
+                let mut new: Vec<SegmentId> = (roads.iter())
+                    .map(|&road| match dead.contains(&road) {
+                        true => in_place_of(*node, road),
+                        false => Some(road),
+                    })
+                    .collect::<Option<_>>()?;
+                new.sort();
+                Some((*node, new))
+            })
+            .collect();
+        self.lights_taken_down.extend(taken_down);
         for (&node, lights) in &mut self.lights {
             let greens: Vec<_> = lights
                 .greens
@@ -793,12 +912,21 @@ impl Controls {
     }
 }
 
-/// The phases of lights at `node`: for each, its key, its roads, and the
-/// movements that have green. Roads that come in from opposite sides share
-/// a phase; a road with no road opposite has one of its own. Where one of
+/// The phases of lights at `node`: for each, its key, its roads, the
+/// movements that have green, and how long the green lasts until the
+/// player changes it. Roads that come in from opposite sides share a
+/// phase, unless their traffic straight on crosses, as at a crossover; a
+/// road with no road opposite has one of its own. Where one of
 /// two opposite roads has more than one lane in, their left turns and
 /// U-turns get a phase of their own first.
-fn plan(graph: &Graph, node: NodeId) -> Vec<(PhaseKey, Vec<SegmentId>, Vec<Movement>)> {
+///
+/// At a crossover the road whose traffic has just come over another
+/// crossover goes second, half a cycle after the other road, and each
+/// green is `CROSSOVER_GREEN`. So two crossovers lit together, as those of
+/// a diverging diamond, give the road between them a green wave both
+/// ways: the cars let through at one get to the other as it turns green
+/// for them.
+fn plan(graph: &Graph, node: NodeId) -> Vec<(PhaseKey, Vec<SegmentId>, Vec<Movement>, f32)> {
     // The lane by the kerb of each road in, in order round the node from
     // the east.
     let mut ways: Vec<EdgeId> = graph
@@ -828,6 +956,7 @@ fn plan(graph: &Graph, node: NodeId) -> Vec<(PhaseKey, Vec<SegmentId>, Vec<Movem
             .filter(|&other| !grouped[other])
             .map(|other| (other, heading(ways[at]).dot(heading(ways[other]))))
             .filter(|&(_, cosine)| cosine < OPPOSITE)
+            .filter(|&(other, _)| !junction::ahead_crosses(graph, ways[at], ways[other]))
             .min_by(|a, b| a.1.total_cmp(&b.1));
         let mut group = vec![ways[at]];
         if let Some((other, _)) = opposite {
@@ -836,6 +965,14 @@ fn plan(graph: &Graph, node: NodeId) -> Vec<(PhaseKey, Vec<SegmentId>, Vec<Movem
         }
         groups.push(group);
     }
+    let crossover = junction::is_crossover(graph, node);
+    let over = |group: &[EdgeId]| {
+        junction::over_another_crossover(graph, node, graph.edge(group[0]).segment).is_some()
+    };
+    if crossover && groups.len() == 2 && over(&groups[0]) && !over(&groups[1]) {
+        groups.swap(0, 1);
+    }
+    let green = if crossover { CROSSOVER_GREEN } else { GREEN };
 
     let mut phases = Vec::new();
     for group in groups {
@@ -864,9 +1001,9 @@ fn plan(graph: &Graph, node: NodeId) -> Vec<(PhaseKey, Vec<SegmentId>, Vec<Movem
             left_turns,
         };
         if group.len() == 2 && wide && turns_left {
-            phases.push((key(true), roads.clone(), lefts));
+            phases.push((key(true), roads.clone(), lefts, LEFT_GREEN));
         }
-        phases.push((key(false), roads, movements));
+        phases.push((key(false), roads, movements, green));
     }
     phases
 }
@@ -903,7 +1040,7 @@ mod tests {
 
     fn lit(graph: &Graph, node: NodeId) -> Controls {
         let mut controls = Controls::default();
-        controls.set_lights(node, true, 0.0);
+        controls.set_lights(graph, node, true, 0.0);
         assert!(controls.has_lights(graph, node));
         controls
     }
@@ -986,6 +1123,73 @@ mod tests {
                 (phase.movements.iter())
                     .all(|&(m, protected)| protected && junction::turns_left_or_back(&graph, m))
             );
+        }
+    }
+
+    #[test]
+    fn a_main_road_keeps_one_phase_where_a_side_road_leaves_at_a_shallow_angle() {
+        // A two-way main road from west to east, and a two-way side road
+        // that leaves the middle at 22 degrees, to the right or the left.
+        for side in [1.0, -1.0] {
+            let mut graph = Graph::new();
+            let [middle, west, east, branch] = [
+                (0.0, 0.0),
+                (-200.0, 0.0),
+                (200.0, 0.0),
+                (185.4, side * 74.9),
+            ]
+            .map(|(x, y)| graph.add_node(x, y));
+            let street = Lanes::two_way(1);
+            let main = [west, east].map(|end| straight(&mut graph, end, middle, street));
+            straight(&mut graph, middle, branch, street);
+            let road = |lanes: &(Vec<EdgeId>, Vec<EdgeId>)| graph.edge(lanes.0[0]).segment;
+            let phases = lit(&graph, middle).phases(&graph, middle);
+            let sorted = |mut roads: Vec<SegmentId>| {
+                roads.sort();
+                roads
+            };
+            let roads: Vec<_> = phases.iter().map(|p| sorted(p.roads.clone())).collect();
+            let both = sorted(main.each_ref().map(road).to_vec());
+            assert!(roads.contains(&both), "side {side}: {roads:?}");
+            assert_eq!(roads.len(), 2, "side {side}");
+        }
+    }
+
+    #[test]
+    fn only_lights_that_were_up_at_a_crossover_are_remembered_as_taken_down() {
+        let (graph, node, _) = crate::testing::crossover(40.0, Lanes::one_way(1));
+        let mut controls = Controls::default();
+        controls.set_lights(&graph, node, false, 0.0);
+        assert!(!controls.lights_taken_down(&graph, node));
+        controls.set_lights(&graph, node, true, 0.0);
+        controls.set_lights(&graph, node, false, 0.0);
+        assert!(controls.lights_taken_down(&graph, node));
+        assert!(!controls.has_lights(&graph, node));
+        // An ordinary junction has no lights by default: nothing to
+        // remember.
+        let (graph, node) = wide_crossroads(Lanes::two_way(1));
+        let mut controls = lit(&graph, node);
+        controls.set_lights(&graph, node, false, 0.0);
+        assert!(!controls.lights_taken_down(&graph, node));
+    }
+
+    #[test]
+    fn each_carriageway_of_a_crossover_has_a_phase_of_its_own() {
+        // The ways straight on cross, so the two never share a green,
+        // however nearly head-on they meet.
+        for lanes in [Lanes::one_way(1), Lanes::one_way(2)] {
+            for degrees in [20.0, 30.0, 36.0, 45.0, 58.0] {
+                let (graph, node, _) = crate::testing::crossover(degrees, lanes);
+                let controls = lit(&graph, node);
+                assert_phases_safe(&graph, &controls, node);
+                let phases = controls.phases(&graph, node);
+                let case = format!("{degrees} degrees, {lanes:?}");
+                assert_eq!(phases.len(), 2, "{case}");
+                for phase in &phases {
+                    assert_eq!(phase.roads.len(), 1, "{case}");
+                    assert!(phase.movements.iter().all(|&(_, protected)| protected));
+                }
+            }
         }
     }
 
@@ -1158,7 +1362,7 @@ mod tests {
     fn lights_and_a_sign_on_the_priority_road_cancel_its_mark() {
         // Art. 6.3: working lights cancel priority signs.
         let (c, middle, mut controls) = priority_crossroads();
-        controls.set_lights(middle, true, 0.0);
+        controls.set_lights(&c.graph, middle, true, 0.0);
         assert_eq!(controls.standing(&c.graph, c.into[SOUTH]), 2);
         // A sign on the priority road itself: it has no priority there.
         let (c, middle, mut controls) = priority_crossroads();

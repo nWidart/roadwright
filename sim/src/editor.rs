@@ -15,16 +15,26 @@
 //!   so that it stays round, all with one click. Asking for a straight
 //!   road, or pointing nearly all the way round, gives a straight one
 //!   instead of a refusal.
-//! - A road drawn across others makes a junction with each.
+//! - A road drawn across others makes a junction with each. A one-way road
+//!   clicked onto a one-way road that comes at it nearly head-on, which it
+//!   could only cross, goes on across with no new click, as it would if
+//!   drawn past it: so the two carriageways of a diverging diamond cross
+//!   over.
 //! - A plan that cannot be built says exactly why and where.
-//! - Faint guide lines carry on from the roads that are there, straight on
-//!   and at right angles, and the end of a road sticks to them.
+//! - Faint guide lines carry on from the junctions and road ends that are
+//!   there, straight on and at right angles, and the end of a road sticks
+//!   to them, but a junction or road within reach of the pointer comes
+//!   first. None come from where a road only bends.
 //! - A one-way road drawn from the end of another one-way road carries on
 //!   from it, and one drawn onto the start of one runs into it, even where
 //!   another road already does: that splits a wide road into narrower ones,
 //!   or joins narrow ones into a wide one, lane by lane. Roads in a fork may
 //!   leave each other at any angle, as long as they come apart. The preview
-//!   shows which lanes lead into which.
+//!   shows which lanes lead into which. A road drawn off a one-way road at a
+//!   node, or onto it, runs with its traffic only where it is drawn within
+//!   `SLIP_ANGLE` of it; further round to either side, as an exit to the
+//!   left, it leaves or arrives as drawn rather than loop round. A piece
+//!   that arrives is judged by the way it would arrive round its bend.
 //! - A one-way road drawn off the side of a road, out to the right of its
 //!   traffic and along it, is a slip road: it leaves along the road, and the
 //!   road gains a lane by the kerb before it, long enough to slow down in
@@ -70,6 +80,7 @@ use glam::Vec2;
 use crate::curve::{Arc, Bezier, Path};
 use crate::elevation;
 use crate::graph::{Graph, LANE_WIDTH, LEAST_LANE, Lanes, NodeId, SegmentId, runs_on, square_room};
+use crate::junction;
 use crate::terrain::LONGEST_BRIDGE;
 
 mod bends;
@@ -107,10 +118,15 @@ pub use snapping::{
     anchor_at, anchor_at_level, anchor_level, kerb_toward, roomy_anchor, segment_at,
 };
 use snapping::{
-    arms_but, fork_branches, guides, guides_through, narrowest, one_way_fork, slip_anchor,
-    slip_heading, snap_to_guides,
+    arms_but, fork_branches, guides, guides_through, narrowest, one_way_fork, one_way_traffic_at,
+    slip_anchor, slip_heading, snap_to_guides,
 };
 pub use tool::{Preview, RoadTool};
+
+/// How far a one-way road may cross a one-way road coming the other way
+/// from head-on, in degrees, and still look meant as a crossover. Past
+/// `junction::CROSSOVER` and up to this, the preview says how to make one.
+const NEAR_CROSSOVER: f32 = 80.0;
 
 /// Shortest road, m. A piece of road between junctions needs room for
 /// them as well (see `short_between_junctions`).
@@ -582,6 +598,10 @@ pub struct Plan {
     pub links: Vec<(Vec<Vec2>, bool)>,
     /// Where the road leaves or joins another as a slip road.
     pub slips: Vec<Slip>,
+    /// Where a one-way road crosses a one-way road coming the other way
+    /// nearly head-on, but too steeply to cross over (see
+    /// `NEAR_CROSSOVER`), and the angle there in degrees.
+    pub near_crossover: Option<(Vec2, f32)>,
     pub problem: Option<Problem>,
 }
 
@@ -622,6 +642,12 @@ impl Plan {
         let over_water = self.over_water();
         if over_water > 0.0 {
             summary += &format!(" · bridge {over_water:.0} m");
+        }
+        if let Some((_, degrees)) = self.near_crossover {
+            summary += &format!(
+                " · crosses at {degrees:.0}°: cross at less than {:.0}° to make a crossover",
+                junction::CROSSOVER
+            );
         }
         summary
     }
@@ -968,10 +994,32 @@ fn finish_with(
         bridges,
         links: Vec::new(),
         slips,
+        near_crossover: None,
         problem: None,
     };
+    if lanes.backward == 0 {
+        plan.near_crossover = near_crossover(graph, &plan);
+    }
     plan.problem = problem(graph, &plan, lanes, [&skip_start, &skip_end]);
     plan
+}
+
+/// Where the one-way road of `plan` crosses a one-way road coming the other
+/// way too steeply to cross over, but not by much: the place and the angle,
+/// in degrees. See `Plan::near_crossover`. Only where it runs on through,
+/// making a node of four one-way roads that each carry on through it, as
+/// a crossover has. Not where it starts or ends: there it leaves or meets
+/// the road, as one street meets another in a grid of one-way streets.
+fn near_crossover(graph: &Graph, plan: &Plan) -> Option<(Vec2, f32)> {
+    plan.crossings.iter().find_map(|crossing| {
+        let traffic = one_way_traffic_at(graph, crossing.on)?;
+        let degrees = traffic
+            .angle_to(-plan.line.direction_at(crossing.along))
+            .abs()
+            .to_degrees();
+        (junction::CROSSOVER < degrees && degrees <= NEAR_CROSSOVER)
+            .then(|| (plan.line.point_at(crossing.along), degrees))
+    })
 }
 
 /// Try the joins on a copy to check motorway turns and show which lanes

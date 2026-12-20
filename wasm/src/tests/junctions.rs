@@ -119,7 +119,7 @@ fn the_country_round_the_town_is_laid_out_for_drawing() {
 
 #[test]
 fn interchanges_unlock_with_motorways_and_build_as_one_purchase() {
-    for shape in 0..4 {
+    for shape in 0..sim::interchange::Shape::ALL.len() {
         let mut sim = Sim::game(World::new(Graph::new()), Town::new());
         assert_eq!(sim.interchange_unlocks_at(), 5);
         let build = |sim: &mut Sim| sim.interchange_build(0., 0., 12., shape, 0.3);
@@ -247,4 +247,20 @@ fn standalone_diamond_marks_only_blocked_ends_and_rechecks_after_rotation() {
         assert!(sim.undo());
         assert_eq!(sim.world.graph().live_segments().count(), before);
     }
+}
+
+#[test]
+fn a_lane_comes_off_a_road_at_a_junction_whose_lights_came_down_again() {
+    let (graph, middle, _) = super::wide_crossroads();
+    let mut sim = Sim::with(World::new(graph), Town::new());
+    sim.unlock_everything();
+    // The outer lane on one side of the road to the east.
+    let tap = Vec2::new(100.0, 1.5 * LANE_WIDTH);
+    let check = "Check signs, lights and lane rules at both ends first.";
+    sim.set_lights(middle.0, true);
+    let refused = sim.remove_kerb_lane(tap.x, tap.y, 2.0, false);
+    assert_eq!(refused.err().as_deref(), Some(check));
+    sim.set_lights(middle.0, false);
+    let allowed = sim.remove_kerb_lane(tap.x, tap.y, 2.0, false);
+    assert!(allowed.is_ok(), "{allowed:?}");
 }

@@ -129,4 +129,52 @@ class LayoutCheck {
         assertTrue(session.layoutDraft == null && !session.drawing)
         assertNull(session.tool)
     }
+
+    // Ports checkDivergingDiamond in ios/LayoutCheck.swift. The diverging
+    // diamond comes after the other interchanges, with the turn lanes still
+    // last. On dry land it builds with lights and dashed guides at its two
+    // crossovers, and one Undo takes it all back.
+    @Test
+    fun checkDivergingDiamond() = checking {
+        val store = store("Diverging")
+        store.add(river)
+        val session = session(store)
+        session.load(Source.Resume)
+        session.settle()
+        session.load(Source.AllTools("Diverging diamond", freeBuild = true))
+        session.settle()
+        val ddi = LayoutTool.choices.last { it.group == 1 }
+        assertEquals("Diverging diamond", ddi.name)
+        assertEquals(5u, ddi.level)
+        assertEquals(listOf(0u, 1u), LayoutTool.choices.filter { it.index > ddi.index }.map { it.turn })
+        val before = session.map!!.snapshot.roads
+        val lamps = { session.status!!.lamps.size / JunctionControl.STRIDE }
+        // The guides through a crossover are short dashed lines of kind 0,
+        // as every centre line is, so only short ones beside a light count.
+        val guides = {
+            val lights = session.status!!.lamps
+            val spots = (lights.indices step JunctionControl.STRIDE).map { JunctionControl(lights, it).point }
+            session.map!!.markings.count { mark ->
+                mark.kind == 0 && maxOf(mark.bounds.width, mark.bounds.height) < 50 &&
+                    spots.any { mark.bounds.inset(-10.0, -10.0).contains(it) }
+            }
+        }
+        val paint = guides()
+        val lit = lamps()
+
+        session.chooseLayout(ddi)
+        session.touch(Stroke(Point(-300.0, 350.0), 1.0).moved(Point(-200.0, 350.0)), ended = true)
+        session.settle()
+        val preview = session.layoutDraft!!
+        assertTrue(session.layoutCanBuild && preview.note == "0°" && preview.roads.isNotEmpty(), preview.note)
+        session.buildLayout()
+        session.settle()
+        assertTrue(session.map!!.snapshot.roads != before)
+        // Two crossovers, each with a light on both of its ways in.
+        assertTrue(lamps() >= lit + 4, "${lamps()} lamps, $lit before")
+        assertTrue(guides() > paint, "${guides()} guides, $paint before")
+        session.undo()
+        session.settle()
+        assertTrue(session.map!!.snapshot.roads == before && lamps() == lit && guides() == paint)
+    }
 }

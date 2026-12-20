@@ -644,6 +644,7 @@ impl Saved for Town {
 impl Town {
     // Older test fixtures start the line list immediately after the scenario.
     pub(crate) fn strip_fleet(&self, world: &World, bytes: &mut Vec<u8>, remove_stations: bool) {
+        crate::save::tests::without_lights_taken_down(world, bytes);
         let start = crate::save::tests::legacy_world(world).len();
         let mut accounts = Vec::new();
         world.budget().accounts.write(&mut accounts);

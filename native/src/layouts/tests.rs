@@ -1,6 +1,9 @@
 use super::*;
 use sim::{graph::Graph, town::Town, world::World};
 
+/// The index of the first turn-lane layout: the crossroads, then the T.
+const TURN: u32 = TURN_START as u32;
+
 fn street(junction: bool) -> std::sync::Arc<Game> {
     let mut graph = Graph::new();
     let centre = graph.add_node(0., 0.);
@@ -81,11 +84,12 @@ fn parallel_uses_the_selected_road_and_the_side_of_the_touch() {
 
 #[test]
 fn turn_lanes_snap_to_a_road_or_existing_junction_and_keep_the_t_side() {
+    let (cross, tee) = (TURN, TURN + 1);
     for (index, side, junction) in [
-        (7, 2., false),
-        (8, -2., false),
-        (8, 2., false),
-        (8, 2., true),
+        (cross, 2., false),
+        (tee, -2., false),
+        (tee, 2., false),
+        (tee, 2., true),
     ] {
         let game = street(junction);
         let x = if junction { 1. } else { 150.1 };
@@ -101,15 +105,15 @@ fn turn_lanes_snap_to_a_road_or_existing_junction_and_keep_the_t_side() {
         );
         assert_eq!(
             draft.lanes.len(),
-            if junction || index == 7 { 4 } else { 2 }
+            if junction || index == cross { 4 } else { 2 }
         );
-        if index == 8 && !junction {
+        if index == tee && !junction {
             let points = draft.roads.iter().flat_map(|r| r.points.as_chunks::<2>().0);
             assert!(points.clone().any(|&p| p == [150., side.signum() * 60.]));
             assert!(points.filter(|p| p[1].abs() > 5.).all(|p| side * p[1] > 0.));
         }
         let mut web = Sim::from_bytes(&before).unwrap();
-        assert!(web.turn_lanes_build(x, side, 6., index as usize - 7));
+        assert!(web.turn_lanes_build(x, side, 6., (index - cross) as usize));
         confirm(&game, draft, web);
     }
 }
@@ -118,7 +122,7 @@ fn turn_lanes_snap_to_a_road_or_existing_junction_and_keep_the_t_side() {
 fn changing_the_preview_or_having_too_little_money_prevents_building() {
     let game = street(false);
     let first = game.preview_parallel(150., 3., 60.).unwrap();
-    let next = game.preview_layout(7, 150., 0., 6., 0.).unwrap();
+    let next = game.preview_layout(TURN, 150., 0., 6., 0.).unwrap();
     assert!(first.allowed && next.allowed && !game.build_layout(first.id));
     assert!(game.preview_parallel(150., 2., 41.).is_none());
     assert!(!game.build_layout(next.id));
@@ -127,7 +131,7 @@ fn changing_the_preview_or_having_too_little_money_prevents_building() {
     let before = game.save();
     for draft in [
         game.preview_parallel(150., 3., 60.).unwrap(),
-        game.preview_layout(7, 150., 0., 6., 0.).unwrap(),
+        game.preview_layout(TURN, 150., 0., 6., 0.).unwrap(),
     ] {
         assert!(
             !draft.allowed && draft.cost > 0 && draft.note.contains('$'),
@@ -148,7 +152,7 @@ fn turn_lanes_cannot_tear_down_a_home() {
         assert!(state.sim.build_end());
     }
     let before = game.save();
-    let draft = game.preview_layout(7, 150., 0., 6., 0.).unwrap();
+    let draft = game.preview_layout(TURN, 150., 0., 6., 0.).unwrap();
     assert!(
         !draft.allowed && draft.note.contains("building"),
         "{}",

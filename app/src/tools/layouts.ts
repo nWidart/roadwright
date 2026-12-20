@@ -7,6 +7,7 @@ import type { Drawing } from './context';
 import { eachLine, polyline } from '../map/draw';
 import { shapeIcon } from '../icons';
 import { priced } from '../progress/pay';
+import { pickKey } from '../keys';
 import type { Sim } from '../pkg/sim_wasm.js';
 import type { SoundName } from '../sound';
 import type { Item } from './strip';
@@ -69,7 +70,7 @@ export const layouts: Layout[] = [
 ];
 
 export const LAYOUT_ITEMS: Item[] = layouts.map((item, i) => ({
-  ...item, value: String(i), key: i < 9 ? String(i + 1) : undefined,
+  ...item, value: String(i), key: pickKey(i),
 }));
 
 export function isInterchange(value: number) {

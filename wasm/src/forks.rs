@@ -23,6 +23,7 @@ use glam::Vec2;
 use sim::curve::{Bezier, Path};
 use sim::graph::{EdgeId, Graph, LANE_WIDTH, NodeId, SegmentId};
 use sim::junction::{self, Movement};
+use sim::lanes::{self, Turning};
 
 use crate::{MARKING_CENTRE, MARKING_EDGE, MARKING_LANE, MARKING_SOLID, SEAM, tapers};
 
@@ -310,14 +311,18 @@ fn either_side_of_the_middle(graph: &Graph, a: Movement, b: Movement) -> bool {
 }
 
 /// The lines painted through `node`, each with its kind as in
-/// `Sim::markings`. None at a junction where traffic waits, nor where ways
-/// cross. Elsewhere, the line between two lanes that run on side by side,
-/// and the line down the middle of a road that carries on, go on through
-/// the node where there is room to show them, and no way leads across. At
-/// a fork, a solid line is painted between two lanes that part or come
-/// together, as far as the nose of the ground between them: but none where
-/// one of the two lanes goes both ways, as it would lie across that lane.
+/// `Sim::markings`. At a crossover, the guides through it. Else none at a
+/// junction where traffic waits, nor where ways cross. Elsewhere, the line
+/// between two lanes that run on side by side, and the line down the
+/// middle of a road that carries on, go on through the node where there is
+/// room to show them, and no way leads across. At a fork, a solid line is
+/// painted between two lanes that part or come together, as far as the nose
+/// of the ground between them: but none where one of the two lanes goes
+/// both ways, as it would lie across that lane.
 pub(crate) fn paint(graph: &Graph, node: NodeId) -> Vec<(f32, Line)> {
+    if junction::is_crossover(graph, node) {
+        return crossover_guides(graph, node);
+    }
     let fork = junction::is_fork(graph, node);
     if !fork && (graph.is_junction(node) || junction::ways_cross(graph, node)) {
         return Vec::new();
@@ -366,6 +371,38 @@ pub(crate) fn paint(graph: &Graph, node: NodeId) -> Vec<(f32, Line)> {
                 parted.extend(line.is_some().then_some(lanes));
                 lines.extend(line.map(|line| (MARKING_SOLID, line)));
             }
+        }
+    }
+    lines
+}
+
+/// The dashed lines that guide drivers through a crossover (see
+/// `junction::is_crossover`): along both edges of each lane's way straight
+/// on through the node, so that the lanes of the two roads show as an X.
+/// Lanes side by side share the line between them. They are painted with
+/// the long, bold dashes of a line down the middle of a road, not the fine
+/// ones between lanes, so that the X reads at a glance.
+fn crossover_guides(graph: &Graph, node: NodeId) -> Vec<(f32, Line)> {
+    let mut lines = Vec::new();
+    let ahead = |way: &Movement| lanes::turning(graph, way.entry, way.exit) == Turning::Ahead;
+    for way in junction::ways(graph, node).into_iter().filter(ahead) {
+        let Some(turn) = graph.turn(way.entry, way.exit) else {
+            continue;
+        };
+        let (path, length) = (&turn.path, turn.length);
+        let steps = (length / PAINT_STEP).ceil().max(1.0) as usize;
+        let speed = graph.edge(way.entry).speed_limit;
+        // With y pointing down, `perp` is the right-hand side. The lane
+        // next to the middle has a line on its left too.
+        let by_middle = graph.lanes_beside(way.entry).last() == Some(&way.entry);
+        let sides: &[f32] = if by_middle { &[1.0, -1.0] } else { &[1.0] };
+        for &side in sides {
+            let points = (0..=steps).map(|step| {
+                let at = length * step as f32 / steps as f32;
+                path.point_at(at) + path.direction_at(at).perp() * side * LANE_WIDTH / 2.0
+            });
+            let line = Line::through(graph, way, points.collect(), speed);
+            lines.push((MARKING_CENTRE, line));
         }
     }
     lines
@@ -534,12 +571,13 @@ fn paint_gore(line: &Line, through: &Path, side: f32, lines: &mut Vec<(f32, Line
     }
 }
 
-/// The roads that carry on through the fork at `node`, as pairs: each road
-/// and the road it carries on into. They meet in a patch of their own, as
-/// at any node; the lanes of the other roads there are laid as sweeps.
-/// `None` where the node is no fork.
+/// The roads that carry on through the fork or the crossover at `node`, as
+/// pairs: each road and the road it carries on into. They meet in a patch
+/// of their own, as at any node; the lanes of the other roads at a fork are
+/// laid as sweeps. At a crossover the two roads each carry on, so their
+/// patches cross in an X. `None` where the node is neither.
 pub(crate) fn roads_through(graph: &Graph, node: NodeId) -> Option<Vec<[SegmentId; 2]>> {
-    if !junction::is_fork(graph, node) {
+    if !junction::is_crossover(graph, node) && !junction::is_fork(graph, node) {
         return None;
     }
     let roads = graph.segments_at(node).into_iter();
@@ -830,6 +868,92 @@ pub(crate) mod tests {
             .filter(|(head, _)| head[1] == kind)
             .map(|(_, points)| points.iter().map(|point| point.truncate()).collect())
             .collect()
+    }
+
+    /// Two one-way carriageways with `lanes` that cross over at the
+    /// origin at `degrees`, as in a diverging diamond, 100 m out each way,
+    /// and the direction of each.
+    fn crossover(degrees: f32, lanes: u8) -> (Graph, NodeId, [Vec2; 2]) {
+        let mut graph = Graph::new();
+        let middle = graph.add_node(0.0, 0.0);
+        let half = (degrees / 2.0).to_radians();
+        let headings = [
+            Vec2::new(half.cos(), -half.sin()),
+            Vec2::new(-half.cos(), -half.sin()),
+        ];
+        for heading in headings {
+            let [start, end] = [-100.0, 100.0].map(|far| {
+                let at = heading * far;
+                graph.add_node(at.x, at.y)
+            });
+            for (a, b) in [(start, middle), (middle, end)] {
+                let curve = Bezier::straight(graph.node(a).pos, graph.node(b).pos);
+                graph.add_segment_with(a, b, curve, 14.0, Lanes::one_way(lanes));
+            }
+        }
+        (graph, middle, headings)
+    }
+
+    #[test]
+    fn the_two_roads_of_a_crossover_cross_in_an_x_with_no_patch_round_it() {
+        let (graph, node, roads) = crossover(44.0, 1);
+        let patches = crate::surfaces::junction_patches(&graph, node);
+        // A patch for each road, along it and no wider than it.
+        assert_eq!(patches.len(), 2);
+        let half_width = Lanes::one_way(1).half_width();
+        for (corners, ..) in &patches {
+            let wide = |along: Vec2| {
+                (corners.iter())
+                    .map(|&corner| along.perp_dot(corner).abs())
+                    .fold(0.0, f32::max)
+            };
+            let wide = wide(roads[0]).min(wide(roads[1]));
+            assert!(wide < half_width + 0.05, "{wide} m out");
+        }
+    }
+
+    #[test]
+    fn dashed_lane_guides_run_through_a_crossover() {
+        for lanes in [1, 2] {
+            let (graph, node, _) = crossover(40.0, lanes);
+            let ahead =
+                |way: &Movement| lanes::turning(&graph, way.entry, way.exit) == Turning::Ahead;
+            let paths: Vec<&Path> = (junction::ways(&graph, node).into_iter())
+                .filter(ahead)
+                .map(|way| &graph.turn(way.entry, way.exit).unwrap().path)
+                .collect();
+            let guides = paint(&graph, node);
+            // A line by each lane, and one more by the middle lane of each
+            // carriageway.
+            assert_eq!(guides.len(), 2 * (lanes as usize + 1), "{lanes} lanes");
+            for (kind, line) in &guides {
+                assert_eq!(*kind, MARKING_CENTRE);
+                assert!(line.points.len() > 5);
+                // Along the edge of a lane through the node.
+                let edge_of = |path: &&Path| {
+                    (line.points.iter())
+                        .all(|&point| (path.nearest(point).1 - LANE_WIDTH / 2.0).abs() < 0.05)
+                };
+                assert!(paths.iter().any(edge_of), "{lanes} lanes");
+            }
+            // The guides of the two carriageways cross in an X.
+            let heading = |line: &Line| {
+                let points = &line.points;
+                (points[points.len() - 1] - points[0]).normalize()
+            };
+            let first = heading(&guides[0].1);
+            assert!(
+                guides
+                    .iter()
+                    .any(|(_, line)| heading(line).dot(first) < 0.0)
+            );
+            // And they are among the markings that the map draws.
+            let sim = sim_of(graph);
+            let drawn = painted(&sim, MARKING_CENTRE);
+            for (_, guide) in &guides {
+                assert!(drawn.contains(&guide.points));
+            }
+        }
     }
 
     #[test]

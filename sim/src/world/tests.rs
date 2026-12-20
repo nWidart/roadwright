@@ -7,6 +7,7 @@ use crate::vehicle::VehicleClass;
 
 mod benchmarks;
 mod bus_lanes;
+mod crossovers;
 mod delays;
 mod driveways;
 mod lane_choice;
@@ -21,6 +22,27 @@ use crate::graph::Lanes;
 use crate::maps;
 use crate::route::shortest_route;
 use crate::testing::{self, Arm, Crossroads, EAST, NORTH, SOUTH, WEST, crossroads, straight};
+
+/// A ready-made interchange of `shape` on its own, and the shortest route
+/// from each arm in to each arm out that is not beside it, by the arm in.
+pub(super) fn interchange_routes(
+    shape: crate::interchange::Shape,
+) -> (Graph, Vec<Vec<Vec<EdgeId>>>) {
+    let mut graph = Graph::new();
+    let plan = crate::interchange::plan(&graph, Vec2::ZERO, 10., shape, 0.);
+    assert_eq!(plan.problem, None);
+    plan.build(&mut graph);
+    let (entering, leaving) = testing::arm_ends(&graph);
+    let arms = (entering.iter())
+        .map(|&from| {
+            (leaving.iter())
+                .filter(|&&to| graph.node(from).pos.distance(graph.node(to).pos) >= 40.)
+                .map(|&to| shortest_route(&graph, from, to, |e| graph.free_flow_time(e)).unwrap())
+                .collect()
+        })
+        .collect();
+    (graph, arms)
+}
 
 /// A one-way street through `points`, and the route along all of it.
 fn street(graph: &mut Graph, points: &[(f32, f32)], speed: f32) -> (Vec<NodeId>, Vec<EdgeId>) {
