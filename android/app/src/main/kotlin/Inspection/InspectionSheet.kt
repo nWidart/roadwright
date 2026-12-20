@@ -94,13 +94,14 @@ private fun InspectionSheet(
     val expanded = inspector.expanded
     val density = LocalDensity.current.density.toDouble()
     val road = detail.frame.road
+    val large = LocalDensity.current.fontScale > BAR_FONT_SCALE
     Column(
         modifier.padding(horizontal = 8.dp).onGloballyPositioned { coordinates ->
             val box = coordinates.boundsInWindow()
             val sheet = Bounds(
                 box.left / density, box.top / density, box.right / density, box.bottom / density)
             if (inspection.inspector.sheet != sheet) inspection.inspector = inspection.inspector.copy(sheet = sheet)
-        }.card().padding(6.dp),
+        }.card().verticalScroll(rememberScrollState()).padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -126,17 +127,15 @@ private fun InspectionSheet(
                     detail.summary?.let { Line(it, caption) }
                 }
             }
-            if (detail.canFollow) {
-                val following = inspector.following
-                BasicText(
-                    if (following) "Stop" else "Follow",
-                    Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp).background(sun, CircleShape)
-                        .clickable(role = Role.Button, onClick = inspection::toggleFollowing)
-                        .semantics { contentDescription = if (following) "Stop following" else "Follow" }
-                        .padding(horizontal = 12.dp, vertical = 14.dp),
-                    style = caption.copy(fontWeight = FontWeight.Bold))
-            }
+            if (detail.canFollow && !large) FollowButton(inspection)
             CardButton(Glyph.CLOSE, "Close inspection", inspection::dismiss)
+        }
+        // Past the font size the bars stop at, Follow goes below the title,
+        // which keeps the width of the card to wrap in.
+        if (detail.canFollow && large) {
+            Row(Modifier.fillMaxWidth().padding(end = 6.dp), horizontalArrangement = Arrangement.End) {
+                FollowButton(inspection)
+            }
         }
         if (detail.building != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -178,6 +177,19 @@ private fun InspectionSheet(
     }
 }
 
+// Follow a vehicle or a resident on the map, or Stop.
+@Composable
+private fun FollowButton(inspection: Inspection) {
+    val following = inspection.inspector.following
+    BasicText(
+        if (following) "Stop" else "Follow",
+        Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp).background(sun, CircleShape)
+            .clickable(role = Role.Button, onClick = inspection::toggleFollowing)
+            .semantics { contentDescription = if (following) "Stop following" else "Follow" }
+            .padding(horizontal = 12.dp, vertical = 14.dp),
+        style = caption.copy(fontWeight = FontWeight.Bold))
+}
+
 // Move or Demolish, under the title of a building's card, as on iOS.
 @Composable
 private fun RowScope.CardAction(title: String, colour: Color, name: String, action: () -> Unit) {
@@ -190,10 +202,16 @@ private fun RowScope.CardAction(title: String, colour: Color, name: String, acti
     }
 }
 
-// One line of the card's title that ends in dots when it is too long.
+// One line of the card's title that ends in dots when it is too long, as
+// on iOS. Past the font size the bars stop at, it wraps instead, so the
+// largest fonts still read whole.
 @Composable
 private fun Line(text: String, style: TextStyle) =
-    BasicText(text, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (LocalDensity.current.fontScale > BAR_FONT_SCALE) {
+        BasicText(text, style = style)
+    } else {
+        BasicText(text, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 
 // A paragraph of the card's details.
 @Composable

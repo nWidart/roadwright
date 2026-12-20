@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -52,8 +53,11 @@ fun RoadActions(inspection: Inspection) {
         Triple("Reshape", Glyph.RESHAPE_ROAD) { inspection.editRoad(InspectedRoadAction.Reshape) },
         Triple("Remove road", Glyph.TRASH) { inspection.editRoad(InspectedRoadAction.Remove) },
     )
+    // Two to a row, or one past the font size the bars stop at, so each
+    // name reads whole.
+    val perRow = if (LocalDensity.current.fontScale > BAR_FONT_SCALE) 1 else 2
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (row in actions.chunked(2)) {
+        for (row in actions.chunked(perRow)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for ((title, glyph, action) in row) {
                     val colour = if (glyph == Glyph.TRASH) danger else ink
@@ -66,10 +70,10 @@ fun RoadActions(inspection: Inspection) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         GlyphImage(glyph, size = 18.dp, colour = colour)
-                        BasicText(title, style = cardBold.copy(color = colour), maxLines = 1)
+                        BasicText(title, style = cardBold.copy(color = colour))
                     }
                 }
-                if (row.size == 1) Box(Modifier.weight(1f))
+                if (row.size < perRow) Box(Modifier.weight(1f))
             }
         }
     }

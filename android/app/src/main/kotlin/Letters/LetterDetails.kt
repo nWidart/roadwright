@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -135,7 +137,11 @@ fun ThanksCard(inspection: Inspection, heart: LetterThanks, modifier: Modifier) 
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         GlyphImage(Glyph.HEART, Modifier.padding(top = 2.dp), size = 18.dp, colour = heartRed)
-        Column(Modifier.weight(1f).padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // The words scroll when the bars leave the card too little room.
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             CardWords(heart.said, cardQuote)
             if (heart.paid > 0u) CardWords("${dollars(heart.paid.toInt())} paid", cardBold)
         }
