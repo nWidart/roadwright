@@ -48,8 +48,9 @@ import uniffi.roadwright_native.InspectionRequest
 import uniffi.roadwright_native.StreetShape
 
 // Every sheet, panel, card and bar at the largest font Android offers,
-// 200%, on the default phone, and some on a narrow phone at the largest
-// display size. Text must never be cut off or overlap, and every control
+// 200%, on the default phone, some on a narrow phone at the largest
+// display size, and the inspection cards at 130%, just under the size
+// the bars stop at. Text must never be cut off or overlap, and every control
 // must stay in reach. The pictures show that; assertWhole and
 // assertOnScreen check it without eyes for the texts and controls most
 // likely to break. Points on the map are in metres.
