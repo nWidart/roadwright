@@ -1,0 +1,223 @@
+// Take three towns across the three games and prove each arrives the same.
+// scripts/interop.sh runs it. See android/README.md, "Round trip between
+// the three games".
+//
+//   node scripts/interop.mjs towns <folder>
+//     The web game makes the towns and writes them, as Export does.
+//   node scripts/interop.mjs check <ticks> <web folder> <hop folder>...
+//     The web game reads the files and summaries that each hop wrote,
+//     where each hop read the files of the folder before it and played
+//     <ticks> more ticks before it saved.
+import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { initSync, Sim } from '../app/src/pkg/sim_wasm.js';
+import { readFile, townFile } from '../app/src/towns/file.ts';
+
+initSync({ module: readFileSync(new URL('../app/src/pkg/sim_wasm_bg.wasm', import.meta.url)) });
+
+export const towns = ['named', 'scenario', 'alderhaven'];
+const kmh = (speed) => speed / 3.6;
+
+function write(folder, town, sim, name, camera, map = 'hamlet') {
+  const file = townFile({
+    map, camera, people: sim.glance()[0], game: sim.save(),
+    designs: Array.from(sim.building_designs()), boarding: Array.from(sim.boarding_ids()),
+  }, name);
+  writeFileSync(join(folder, town + '.json'), file);
+}
+
+// River crossing with every kind of road, a roundabout, a bus line and
+// districts, under a name the phones must keep letter for letter.
+function named() {
+  const sim = Sim.scenario('river');
+  sim.unlock_everything();
+  // Lay the roads for free. The bus line is paid for.
+  sim.set_free_build(true);
+  function road(points, speed, [forward, backward] = [1, 1], { pair = false, bus = 0 } = {}) {
+    sim.set_road_lanes(forward, backward);
+    sim.set_road_bus_lanes(bus);
+    sim.set_highway_pair(pair);
+    sim.road_click(...points[0], 8, true, true, kmh(speed));
+    assert(sim.road_click(...points[1], 8, true, true, kmh(speed)), sim.preview_note());
+    sim.road_stop();
+    sim.set_highway_pair(false);
+    sim.set_road_bus_lanes(0);
+    sim.set_road_lanes(1, 1);
+  }
+  // A plain street with a parallel street and turn lanes, as in the
+  // `parallel` part of ios/roundtrip.mjs.
+  road([[470, 680], [750, 680]], 30);
+  assert(sim.parallel_build(590, 675, 80, kmh(30)));
+  assert(sim.turn_lanes_build(560, 681, 8, 0));
+  assert(sim.turn_lanes_build(680, 684, 8, 1));
+  // A one-way road that climbs on ramps to the second level, as in the
+  // `ramps` part.
+  sim.set_road_lanes(1, 0);
+  for (const [from, to, start, end] of [[470, 550, 0, 1], [550, 630, 1, 2]]) {
+    sim.set_road_level(start);
+    sim.set_road_flipped(true);
+    sim.road_click(from, 770, 0.5, true, true, kmh(30));
+    sim.set_road_level(end);
+    assert(sim.road_click(to, 770, 8, true, true, kmh(30)));
+    sim.road_stop();
+  }
+  sim.set_road_level(0);
+  sim.set_road_flipped(false);
+  road([[300, 850], [640, 850]], 90, [2, 0], { pair: true });
+  road([[300, 930], [640, 930]], 50, [2, 2], { bus: 2 });
+  road([[-250, 300], [-250, 600]], 30, [1, 0]);
+  road([[0, 300], [0, 600]], 30);
+  road([[-300, 415], [130, 415]], 30);
+  assert(sim.roundabout_build(0, 415, 12, 0));
+  sim.set_free_build(false);
+  const stops = new Float32Array([...sim.bus_stop(130, 330, 35), ...sim.bus_stop(0, 550, 35),
+    ...sim.bus_stop(-200, 415, 35)]);
+  const line = sim.set_bus_line(0, stops, 2, 10);
+  assert(sim.label_bus_line(line, 'Ligne Île', 4));
+  sim.set_bus_service(line, stops, new Uint8Array([0, 0, 6, 2, 19, 1]), 10);
+  assert.equal(sim.set_areas(JSON.stringify([
+    { id: 1, name: 'Île-aux-Ponts Nord', parent: 0, market: 1, cells: [[0, 0], [0, 1], [1, 0], [1, 1]] },
+    { id: 2, name: 'Quai Saint-Éloi', parent: 1, market: 3, cells: [[1, 1]] },
+  ])), '');
+  // Stop while a bus boards, so the file has boarding to restore.
+  for (let i = 0; i < 300 || !sim.boarding_ids().length; i++) {
+    assert(i < 20000, 'No bus ever boarded');
+    sim.step();
+  }
+  // A whole x, so iOS writes 250 where Kotlin writes 250.0.
+  return [sim, 'Île-aux-Ponts', { x: 250, y: 612.5, zoom: 0.75 }];
+}
+
+// River crossing with its bridge, played until some of the six workers
+// have crossed: the goal is partway and the money has moved.
+function scenario() {
+  const sim = Sim.scenario('river');
+  sim.road_click(130, 270, 12, true, true, kmh(30));
+  assert(sim.road_click(370, 270, 12, true, true, kmh(30)));
+  sim.road_stop();
+  for (let i = 0; JSON.parse(sim.mission_card()).challenge.tally !== '2/6'; i++) {
+    assert(i < 20000, 'Two workers never crossed');
+    sim.step();
+  }
+  return [sim, 'River crossing', { x: 250, y: 400, zoom: 1.05 }];
+}
+
+// Alderhaven, the benchmark town, with bus lines and timetables added
+// between stops along its town roads.
+function alderhaven() {
+  const { town, name } = readFile(readFileSync('app/src/towns/playtests/level-100.json', 'utf8'));
+  const sim = Sim.load(town.game);
+  // A stop at the middle of each long town road.
+  const roads = sim.roads();
+  const stops = [];
+  for (let i = 0; i < roads.length; i += 3 + 2 * roads[i]) {
+    const last = i + 1 + 2 * roads[i];
+    const [ax, ay, bx, by] = [roads[i + 3], roads[i + 4], roads[last], roads[last + 1]];
+    if (Math.round(roads[i + 1] * 3.6) > 50 || Math.hypot(bx - ax, by - ay) < 150) continue;
+    const stop = sim.bus_stop((ax + bx) / 2, (ay + by) / 2, 35);
+    if (stop.length) stops.push(stop);
+  }
+  // Each line links three stops far apart in that list. Some have no
+  // route between them: those are skipped.
+  let made = 0;
+  for (let k = 0; k < stops.length - 40 && made < 6; k += 7) {
+    const line = [stops[k], stops[k + 20], stops[k + 40]].flatMap((stop) => Array.from(stop));
+    try {
+      const id = sim.set_bus_line(0, new Float32Array(line), 3, 10);
+      sim.set_bus_service(id, new Float32Array(line), new Uint8Array([0, 0, 6, 3, 9, 1, 16, 3, 20, 1]), 10);
+      assert(sim.label_bus_line(id, 'Line ' + (made + 1), made % 8));
+      made++;
+    } catch {
+      // No route between these stops.
+    }
+  }
+  assert(made >= 4, 'Only ' + made + ' bus lines fit in Alderhaven');
+  for (let i = 0; i < 200; i++) sim.step();
+  return [sim, name, town.camera, town.map];
+}
+
+// What each phone reads through its own app code right after Import.
+// The phones write the same fields: see ios/Interop and InteropCheck.kt.
+export function summary(text) {
+  const { town, name } = readFile(text);
+  const sim = Sim.load(town.game);
+  const numbers = JSON.parse(sim.mission_card()).numbers;
+  const challenge = JSON.parse(sim.mission_card()).challenge;
+  const level = sim.city_level();
+  // The phones hold the tally back until the town has been measured,
+  // except on the first level. Rust's native crate does it.
+  const measured = numbers[15] === 1 || level === 1;
+  const scenario = sim.scenario_name();
+  // The map titles of ios/Roadwright/Towns/StartMap.swift.
+  const classic = { '': 'Hamlet', river: 'River crossing', freight: 'Freight district', peak: 'Morning peak' };
+  return {
+    name: name ?? null,
+    map: town.map === 'hamlet' ? classic[scenario] ?? 'Hamlet' : 'Map ' + town.map,
+    level,
+    budget: sim.budget(),
+    clock: sim.clock(),
+    people: sim.glance()[0],
+    roads: sim.road_levels().length,
+    buildings: sim.buildings().length / 6,
+    lines: JSON.parse(sim.bus_lines()).length,
+    stops: JSON.parse(sim.bus_stops()).length,
+    goal: sim.deck_enabled() ? {
+      completed: numbers[13], total: numbers[14],
+      tally: challenge ? (measured ? challenge.tally : 'Pending') : null,
+    } : null,
+  };
+}
+
+// The web game's own copy of a town, opened as the web session opens one.
+function open(text) {
+  const { town } = readFile(text);
+  const sim = Sim.load(town.game);
+  if (town.designs) sim.restore_designs(Int32Array.from(town.designs));
+  if (town.boarding?.length) sim.restore_boarding(Uint32Array.from(town.boarding));
+  return sim;
+}
+
+const [command, ...args] = process.argv.slice(2);
+if (command === 'towns') {
+  const [folder] = args;
+  mkdirSync(folder, { recursive: true });
+  for (const [town, make] of [['named', named], ['scenario', scenario], ['alderhaven', alderhaven]]) {
+    write(folder, town, ...make());
+    const made = summary(readFileSync(join(folder, town + '.json'), 'utf8'));
+    console.log(`${town}: ${made.name}, ${made.roads} roads, ${made.buildings} buildings, ${made.lines} lines, ` +
+      `$${made.budget}, ${made.clock}, goal ${JSON.stringify(made.goal)}`);
+  }
+  assert.notEqual(summary(readFileSync(join(folder, 'scenario.json'), 'utf8')).budget, Sim.scenario('river').budget());
+} else if (command === 'check') {
+  const [ticks, web, ...hops] = args;
+  assert(hops.length > 0 && Number(ticks) > 0, 'Usage: check <ticks> <web folder> <hop folder>...');
+  for (const town of towns) {
+    const start = readFileSync(join(web, town + '.json'), 'utf8');
+    const first = readFile(start);
+    const copy = open(start);
+    let input = start;
+    for (const [i, hop] of hops.entries()) {
+      const where = `${town} after ${hop}`;
+      // The summary the hop read from the file it was given.
+      const read = JSON.parse(readFileSync(join(hop, town + '.summary.json'), 'utf8'));
+      assert.deepEqual(read, summary(input), where + ': the summary on import');
+      // The file it wrote after playing.
+      const output = readFileSync(join(hop, town + '.json'), 'utf8');
+      const { town: result, name } = readFile(output);
+      for (let t = 0; t < Number(ticks); t++) copy.step();
+      assert.equal(name, first.name, where + ': name');
+      assert.deepEqual(result.camera, first.town.camera, where + ': camera');
+      assert.equal(result.map, first.town.map, where + ': map');
+      assert.equal(result.people, copy.glance()[0], where + ': people');
+      assert.deepEqual(result.designs, Array.from(copy.building_designs()), where + ': designs');
+      assert.deepEqual(result.boarding, Array.from(copy.boarding_ids()), where + ': boarding');
+      assert(Buffer.from(result.game).equals(Buffer.from(copy.save())), where + `: the game after ${(i + 1) * ticks} ticks`);
+      input = output;
+    }
+    copy.free();
+  }
+  console.log(`Web → ${hops.join(' → ')} → web: three towns arrive the same, ${ticks} ticks a hop.`);
+} else {
+  throw new Error('Usage: interop.mjs towns <folder> | check <ticks> <web folder> <hop folder>...');
+}

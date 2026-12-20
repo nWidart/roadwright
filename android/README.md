@@ -650,6 +650,49 @@ files from every way in: Import, a file sent from another app, Upload
 file, Download & Play and the last town at launch. Each one shows its
 message and leaves the open town, Towns and the cloud as they were.
 
+### Round trip between the three games
+
+`scripts/interop.sh` proves that a town file goes from any of the three
+games to any other and arrives the same. The web game makes three towns
+with its own code and writes them as Export does:
+
+- **Île-aux-Ponts**, River crossing with a name in non-ASCII letters,
+  a town and a district inside it, a street with a parallel street and
+  turn lanes, a one-way road on ramps up to the second level, a divided
+  expressway, an avenue with bus lanes, a roundabout, a bus line with a
+  timetable and a saved camera.
+- **River crossing** with its bridge, played until two of the six
+  workers have crossed, so the goal is partway and the money has moved.
+- **Alderhaven**, the benchmark town, with six bus lines and timetables.
+
+Then the towns go web → iOS → Android → web and web → Android → iOS →
+web. Each hop imports every file into a fresh `TownStore`, as Import
+does, writes a summary of what the app reads, plays 150 ticks, saves and
+writes the slot's file, which is what the share button exports. The iOS
+hop is [ios/Interop](../ios/Interop/main.swift), built with the app's own
+town code. The Android hop is
+[InteropCheck](game/src/test/kotlin/InteropCheck.kt), which only runs
+when the script names a folder. After each hop
+[scripts/interop.mjs](../scripts/interop.mjs) checks with the web game's
+own reader that:
+
+- the name, camera, map, people, designs and boarding in the file are
+  what the web game expects;
+- the game is byte for byte the web game's own copy played the same
+  number of ticks, so Rust on the phone and WebAssembly play the same;
+- the summary the hop read on import matches what the web game reads
+  from the same file: name, map title, level, money, clock, people,
+  roads, buildings, bus lines, stops, and the goal's count and tally.
+
+Run `scripts/android.sh` first, then `scripts/interop.sh`. It takes
+under a minute. On a Mac it runs every hop, and `scripts/check.sh` runs
+it once the iOS and Android checks pass. Off a Mac, as in CI, it runs
+only web → Android → web, and `scripts/android.sh` runs that part
+everywhere with `scripts/interop.sh android`. The phone
+file pickers are not automated. They add nothing: Import hands the
+file's bytes to `TownStore.add`, and the share button writes the bytes
+of `TownStore.raw` as they are.
+
 ## Roads
 
 Tap **Roads** to open the road catalogue. **Streets**, **One-way** and
