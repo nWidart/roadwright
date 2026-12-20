@@ -684,7 +684,8 @@ with people is told there is room for a second town.
 [Progress](game/src/main/kotlin/Progression/Progress.kt) follows the town
 through `Session.Watcher`. It reads the reward, the day report and the
 buildings while the town steps, before the new status shows, so a level
-reward or midnight is never missed between two frames. The
+reward or midnight is never missed between two frames, nor when a load
+that began during a step fails. The
 screens live in [Progression](app/src/main/kotlin/Progression),
 [Accounts](app/src/main/kotlin/Accounts) and [Land](app/src/main/kotlin/Land).
 The checks are ports of the iOS ones: `ProgressionCheck`, `DailyCheck` and
@@ -702,9 +703,6 @@ Left for other tracks, as the iOS rules have them:
   layers.
 - The overview links to the letters, the statistics, the sandbox note and
   Try all in a copy.
-- A step that was mid-tick when a load began, and the load then failed,
-  shows with no previous status, so its reward or day report is dropped.
-  Fixing it needs a change to `Session.Watcher`.
 
 ## Towns and districts
 

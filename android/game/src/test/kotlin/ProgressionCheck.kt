@@ -1,5 +1,6 @@
 package com.playroadwright.game
 
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -9,9 +10,11 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CompletableDeferred
 import uniffi.roadwright_native.CommuteSample
 import uniffi.roadwright_native.JunctionDelay
 import uniffi.roadwright_native.NextStep
+import uniffi.roadwright_native.Status
 import uniffi.roadwright_native.StreetShape
 
 // Ports ios/ProgressionCheck.swift. Android has no play menu, building
@@ -292,5 +295,39 @@ class ProgressionCheck {
         // The step still showed, as the session promises.
         assertEquals(2u, session.status?.level)
         assertTrue(progress.reward == next && Cue.UNLOCK in cues)
+    }
+
+    // Not in the Swift checks: a step that was under way when a load began
+    // still brings its reward when the load fails, since the town it
+    // belongs to stays open.
+    @Test
+    fun `a failed load keeps the reward of the step under way`() = checking {
+        val store = store("reward-failed-load")
+        val town = store.add(river)
+        assertTrue(town.game.buildBridge())
+        town.game.advance(1801u)
+        val next = town.game.progression().mission!!.next
+        store.save(town)
+        val session = session(store)
+        val progress = Progress(session, Inspection(session))
+        session.load(Source.Resume)
+        session.waitForInput()
+        // Hold the step in the queue until the load has begun.
+        val stepping = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        session.watch(object : Session.Watcher {
+            override suspend fun stepping(from: Status, to: Status) {
+                stepping.complete(Unit)
+                release.await()
+            }
+        })
+        session.step(4300)
+        stepping.await()
+        session.load(Source.Open(UUID.randomUUID()))
+        release.complete(Unit)
+        session.waitForInput()
+        assertNotNull(session.error)
+        assertEquals(2u, session.status?.level)
+        assertEquals(next, progress.reward)
     }
 }
