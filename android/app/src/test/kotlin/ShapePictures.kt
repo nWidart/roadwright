@@ -89,6 +89,10 @@ class ShapePictures : Pictures() {
     @Test @Config(qualifiers = SPLIT) fun splitRoads() = picture("split-roads") { roads() }
     @Test @Config(qualifiers = SPLIT) fun splitStreet() = picture("split-street") { street() }
 
+    // A small phone on its side with a larger display size keeps the bar
+    // on one row, as iOS does on any phone on its side.
+    @Test @Config(qualifiers = SMALL) fun smallRiver() = picture("small-river")
+
     private companion object {
         // A Pixel Tablet on its side and upright.
         const val TABLET = "w1280dp-h800dp-land-xhdpi"
@@ -97,5 +101,7 @@ class ShapePictures : Pictures() {
         const val FOLD = "w841dp-h701dp-land-420dpi"
         // A Pixel 7 sharing the screen with another app, upright.
         const val SPLIT = "w411dp-h420dp-port-xxhdpi"
+        // A 360 by 640 point phone on its side, one display size up.
+        const val SMALL = "w582dp-h310dp-land-xxhdpi"
     }
 }
