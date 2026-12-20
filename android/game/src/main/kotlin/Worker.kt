@@ -31,6 +31,11 @@ internal class Worker(private val store: TownStore, private val example: () -> B
     private val files = Mutex()
     // Where autosaves write. Closing the session does not stop a write.
     private val writes = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // The number of the newest save on the disk, as the session numbers
+    // its saves. Each write sets it as it lands, before the files are free.
+    @Volatile
+    var written = 0
+        private set
     // Runs each autosave write, on the write's own thread. Tests hold a
     // write open here, make it fail, or note that it landed.
     @Volatile
@@ -110,10 +115,13 @@ internal class Worker(private val store: TownStore, private val example: () -> B
     // town, where nothing is saved.
     private fun viewed(camera: Camera?): Town? = if (original != null) null else town?.copy(camera = camera)
 
-    suspend fun save(camera: Camera?) = disk {
-        val current = viewed(camera) ?: return@disk
-        store.save(current)
-        town = current
+    // `number` is the session's number for this save.
+    suspend fun save(camera: Camera?, number: Int) = disk {
+        viewed(camera)?.let {
+            store.save(it)
+            town = it
+        }
+        written = number
     }
 
     // An autosave while the town plays. Read the town here, then write its
@@ -122,7 +130,7 @@ internal class Worker(private val store: TownStore, private val example: () -> B
     // comes from the status the session shows of this town, so Rust need
     // not build a whole status again. Null when nothing is saved, as in a
     // sandbox.
-    suspend fun autosave(camera: Camera?, people: UInt): Deferred<Exception?>? {
+    suspend fun autosave(camera: Camera?, people: UInt, number: Int): Deferred<Exception?>? {
         val snapshot = work {
             val current = viewed(camera) ?: return@work null
             town = current
@@ -133,7 +141,10 @@ internal class Worker(private val store: TownStore, private val example: () -> B
         files.lock()
         return writes.async {
             try {
-                autosaveWrite { store.save(snapshot) }
+                autosaveWrite {
+                    store.save(snapshot)
+                    written = number
+                }
                 null
             } catch (failure: Exception) {
                 failure

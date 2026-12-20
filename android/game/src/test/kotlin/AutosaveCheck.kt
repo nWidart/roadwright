@@ -4,6 +4,7 @@ import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -17,6 +18,8 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -258,5 +261,43 @@ class AutosaveCheck {
         assertTrue(flushed && session.saved)
         assertNull(session.error)
         assertEquals(100uL, store.tick(reference.id))
+    }
+
+    @Test
+    fun `a failed autosave that a newer autosave replaced shows no error`() = checking {
+        val (session, store, reference) = open("Two")
+        // The first write waits, then fails. The second writes and says so.
+        val writes = AtomicInteger()
+        val failing = CountDownLatch(1)
+        val landed = CountDownLatch(1)
+        session.autosaveWrite = { write ->
+            if (writes.incrementAndGet() == 1) {
+                check(failing.await(5, TimeUnit.SECONDS))
+                throw IOException("The disk is full.")
+            }
+            write()
+            landed.countDown()
+        }
+        session.play(Playback.Speed.FASTEST)
+        session.play { deadline ->
+            if (session.status?.tick == 199uL) {
+                launch {
+                    // The step to 200 begins the second autosave, which
+                    // waits for the first write.
+                    while (session.status?.tick != 200uL) delay(1.milliseconds)
+                    session.playing = false
+                    // Keep the queue here until the second write is on the
+                    // disk. The first write's failure then arrives after it.
+                    session.enqueue { check(landed.await(5, TimeUnit.SECONDS)) }
+                    failing.countDown()
+                }
+            }
+            deadline
+        }
+        session.waitForInput()
+        assertEquals(2, writes.get())
+        assertNull(session.error)
+        assertTrue(session.saved)
+        assertEquals(200uL, store.tick(reference.id))
     }
 }
