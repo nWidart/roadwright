@@ -71,12 +71,13 @@ import uniffi.roadwright_native.TownReading
 
 // The row that opens the town statistics, in the layers sheet and the
 // town overview. `back` shows the sheet it came from again. Picking a
-// layer there shows it on the map and closes both.
+// layer there shows it on the map and runs `leave`, which closes the
+// sheets, and the menu behind the overview.
 @Composable
-fun StatisticsLink(progress: Progress, sheets: Sheets, back: () -> Unit) {
+fun StatisticsLink(progress: Progress, sheets: Sheets, back: () -> Unit, leave: () -> Unit = sheets::close) {
     Row(
         Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
-            .clickable(role = Role.Button) { sheets.show(tall = true) { TownStatistics(progress, sheets, back) } },
+            .clickable(role = Role.Button) { sheets.show(tall = true) { TownStatistics(progress, back, leave) } },
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -89,7 +90,7 @@ fun StatisticsLink(progress: Progress, sheets: Sheets, back: () -> Unit) {
 // Six charts of the town over the last 6, 12 or 24 game hours, which all
 // read the same moment. Ported from the iOS TownStatistics.
 @Composable
-private fun TownStatistics(progress: Progress, sheets: Sheets, back: () -> Unit) {
+private fun TownStatistics(progress: Progress, back: () -> Unit, leave: () -> Unit) {
     BackHandler(onBack = back)
     var history by remember { mutableStateOf(emptyList<TownReading>()) }
     var hours by rememberSaveable { mutableIntStateOf(24) }
@@ -157,7 +158,7 @@ private fun TownStatistics(progress: Progress, sheets: Sheets, back: () -> Unit)
                     Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp).background(sun, CircleShape)
                         .clickable(role = Role.Button) {
                             progress.layers.showLayer(layer)
-                            sheets.close()
+                            leave()
                         }
                         .padding(vertical = 12.dp),
                     style = heading.copy(textAlign = TextAlign.Center), maxLines = 1)

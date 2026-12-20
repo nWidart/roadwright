@@ -4,6 +4,8 @@ import com.playroadwright.game.Camera
 import com.playroadwright.game.MapLayer
 import com.playroadwright.game.MapLayers
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -144,5 +146,32 @@ class LayerPictures : Pictures() {
         click("Map layers")
         click("Town statistics")
         waitFor("Average trip time")
+    }
+
+    // A layer picked in the statistics of the menu's overview shows on the
+    // map, and the menu closes behind both sheets, as on iOS.
+    @Test fun statisticsFromOverview() = app {
+        millbrook()
+        click("Menu")
+        click("Town overview")
+        waitFor("Town statistics")
+        scrollTo("Town statistics")
+        click("Town statistics")
+        waitFor("Average trip time")
+        scrollTo("Traffic flow")
+        click("Traffic flow")
+        settle()
+        assertEquals(MapLayer.FLOW, layers.overlay?.layer)
+        assertNull(model.sheets.shown)
+        assertFalse(model.menu)
+    }
+
+    // Drag the sheet up until `label` comes into sight.
+    private fun Picture.scrollTo(label: String) {
+        repeat(10) {
+            if (!find(label).second.boundsInRoot.isEmpty) return
+            drag(200f, 600f, 200f, 300f, steps = 30)
+            settle()
+        }
     }
 }
