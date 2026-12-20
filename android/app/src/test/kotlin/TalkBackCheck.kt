@@ -73,7 +73,7 @@ class TalkBackCheck : Pictures() {
     // zoom in and out about the middle and fit the town again.
     @Test
     fun `the map is named for its town and zooms`() = app {
-        val map = activity.window.decorView.allViews().filterIsInstance<MapView>().single()
+        val map = map()
         fun action(label: String) {
             val info = map.createAccessibilityNodeInfo()
             val id = checkNotNull(info.actionList.singleOrNull { it.label == label }) { "The map has no $label" }.id
@@ -84,7 +84,7 @@ class TalkBackCheck : Pictures() {
         action("Zoom in")
         val closer = checkNotNull(session.camera)
         action("Zoom out")
-        assertEquals(closer.zoom * 0.7, session.camera!!.zoom, 1e-9)
+        assertEquals(closer.zoom * MapView.ZOOM_STEP, session.camera!!.zoom, 1e-9)
         assertEquals(closer.x to closer.y, session.camera!!.x to session.camera!!.y)
         action("Fit town")
         assertNull(session.camera)
@@ -95,7 +95,7 @@ class TalkBackCheck : Pictures() {
     // between.
     @Test
     fun `the map does not zoom while a town loads`() = app {
-        val map = activity.window.decorView.allViews().filterIsInstance<MapView>().single()
+        val map = map()
         val actions = map.createAccessibilityNodeInfo().actionList.filter { it.label != null }
         assertEquals(listOf("Zoom in", "Zoom out", "Fit town"), actions.map { it.label })
         session.load(Source.Resume)
@@ -183,6 +183,9 @@ private fun Picture.heard(label: String): Boolean = heard {
 
 // Whether TalkBack reaches the map. The map is a view of its own, which
 // Compose hands to TalkBack from the place its tag marks.
+// The view that draws the map.
+private fun Picture.map(): MapView = activity.window.decorView.allViews().filterIsInstance<MapView>().single()
+
 private fun Picture.heardMap(): Boolean = heard { it.getOrNull(SemanticsProperties.TestTag) == MAP_TAG }
 
 // What TalkBack calls the open sheet it reaches, or null with none.
