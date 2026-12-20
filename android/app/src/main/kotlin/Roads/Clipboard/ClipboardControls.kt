@@ -40,17 +40,11 @@ import com.playroadwright.game.summary
 import uniffi.roadwright_native.ClipboardPreview
 
 // The Copy area card of the road catalogue's Tools tab, as iOS has it
-// in RoadTools. The card is chosen while the clipboard is open. A tap
-// opens the clipboard and closes the catalogue.
-object CopyAreaCard {
-    const val TITLE = "Copy area"
-    const val DETAIL = "Copy, cut and paste"
-    val glyph: Glyph get() = Glyph.CLIPBOARD_COPY_AREA
-
-    fun active(session: Session) = session.tool is ClipboardTool
-
-    fun open(session: Session) = session.openClipboard()
-}
+// in RoadTools. The card is chosen while the clipboard is open.
+val copyAreaToolCard = RoadToolCard(
+    "Copy area", Glyph.CLIPBOARD_COPY_AREA, "Copy, cut and paste",
+    active = { it.tool is ClipboardTool },
+) { it.openClipboard() }
 
 // The line above the bar and, while it selects, the filters and Paste
 // previous copy. Ported from the iOS ClipboardHint.
