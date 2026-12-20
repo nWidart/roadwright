@@ -46,8 +46,10 @@ struct PlayMenu: View {
                     Divider()
                     Text("Practice").font(.headline).padding(.top, 6)
                     if !session.sandbox {
-                        row("Practice in a saved copy", "doc.on.doc.fill", saves)
-                        Text("Save a copy in Saved games to keep your changes.")
+                        PracticeButton(session: session, load: session.load) {
+                            Label("All-tools copy", systemImage: "hammer").capsuleAction()
+                        }
+                        Text("Keep this layout and practice in a separate autosave.")
                             .font(.subheadline).foregroundStyle(ink.opacity(0.8))
                     }
                     Text("Sandbox changes are discarded when you leave.")

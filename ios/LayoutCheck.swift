@@ -10,6 +10,8 @@ func checkLayouts(input: Data, directory: URL) async throws {
     let before = session.map!.snapshot.roads
     let budget = session.status!.budget
     let choices = Session.layouts
+    precondition(choices.first { $0.turn == 1 }!.hint.contains("on the road"))
+    precondition(Session.openRoadGroup(4, level: 1) == 4)
     let dry = Stroke(CGPoint(x: 130, y: 230), zoom: 1)
     let wet = Stroke(CGPoint(x: 250, y: 400), zoom: 1)
     session.chooseLayout(choices[3])

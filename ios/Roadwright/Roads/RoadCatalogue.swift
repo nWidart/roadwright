@@ -3,13 +3,13 @@ import SwiftUI
 struct RoadCatalogue: View {
     @ObservedObject var session: Session
     @Binding var category: UInt32
+    @Binding var layoutGroup: UInt32
     @Binding var bothWays: Bool
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var spacing = 60
     @State private var block = 64
     @State private var mode = RoadMode.draw
     private var showingLayouts: Bool { category == 4 }
-    @State private var layoutGroup: UInt32 = 0
     @Environment(\.dismiss) private var dismiss
 
     static let roadTabs = [
@@ -26,7 +26,7 @@ struct RoadCatalogue: View {
 
     var body: some View {
         Catalogue(title: "Roads",
-                  tabs: Self.roadTabs + [("Tools", "wrench.and.screwdriver"), ("Junctions", "arrow.triangle.2.circlepath")],
+                  tabs: Self.roadTabs + [("Tools", "wrench.and.screwdriver"), ("Layouts", "arrow.triangle.2.circlepath")],
                   category: $category,
                   selected: showingLayouts ? session.layoutChoice?.index : session.road.index,
                   sheetHeight: 490, cardColumns: columns) {
@@ -41,8 +41,16 @@ struct RoadCatalogue: View {
                         Text(LayoutCards.tabs[i].0).tag(UInt32(i))
                     }
                 }.pickerStyle(.segmented)
-                Text(LayoutCards.hint(layoutGroup))
-                    .font(.subheadline).frame(minHeight: 32)
+                HStack {
+                    Text(LayoutCards.hint(layoutGroup)).font(.subheadline)
+                    Spacer(minLength: 0)
+                    Button("Edit junctions") {
+                        session.junctions()
+                        dismiss()
+                    }
+                    .font(.subheadline.bold()).padding(.horizontal, 10).frame(minHeight: 44)
+                    .background(ink.opacity(0.06), in: Capsule())
+                }
             } else if category != 3 {
                 roadOptions
                 if category == 2 {
@@ -76,7 +84,7 @@ struct RoadCatalogue: View {
                     PracticeButton(session: session, load: session.load) {
                         ViewThatFits(in: .horizontal) {
                             Text("All-tools copy").fixedSize()
-                            Text("Try all").fixedSize()
+                            Text("Practice").fixedSize()
                             Image(systemName: "plus.square.on.square")
                         }
                         .padding(.horizontal, 10).frame(minWidth: 44, minHeight: 44)
@@ -92,42 +100,57 @@ struct RoadCatalogue: View {
             spacing = session.parallelSpacing
             block = session.blockSize
             if session.bar == .street {
-                if session.roadMode.standalone {
+                if session.roadMode.ramp {
+                    category = 2
+                } else if session.roadMode.standalone {
                     category = 3
                 } else if session.roadMode != .reshape {
                     mode = session.roadMode
                     category = session.road.group
                 }
             }
-            if let choice = session.layoutChoice {
-                category = 4
-                layoutGroup = choice.group
-            }
+            if session.layoutChoice != nil { category = 4 }
         }
         .disabled(session.loading)
         .onChange(of: session.error) { _, error in if error != nil { dismiss() } }
     }
 
     private var highwayLinks: some View {
-        HStack {
+        let count = verticalSizeClass == .compact ? 4 : 2
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: count), spacing: 4) {
             if let slip = Session.roads.first(where: { $0.name == "Slip road" }) {
-                Button {
-                    session.street(slip, mode: mode, block: block, spacing: spacing)
-                    dismiss()
-                } label: {
-                    Label("Slip road", systemImage: "arrow.turn.up.right")
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }.disabled(slip.level > level)
+                Group {
+                    link(RoadMode.exit.rawValue, "Leave highway") { session.beginRamp(.exit) }
+                    link(RoadMode.entrance.rawValue, "Join highway") { session.beginRamp(.entrance) }
+                    link(slip.name, "Draw manually") { session.street(slip) }
+                }
+                .disabled(slip.level > level)
+                .opacity(slip.level > level ? 0.45 : 1)
             }
             Button {
                 layoutGroup = 1
                 category = 4
             } label: {
-                Label("Interchanges", systemImage: "arrow.triangle.branch")
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                linkLabel("Interchanges", "Place a layout")
             }
         }
-        .font(.subheadline.bold())
+    }
+
+    private func link(_ title: String, _ detail: String, action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+            dismiss()
+        } label: {
+            linkLabel(title, detail)
+        }
+    }
+
+    private func linkLabel(_ title: String, _ detail: String) -> some View {
+        VStack(spacing: 1) {
+            Text(title).font(.subheadline.bold())
+            Text(detail).font(.caption)
+        }
+        .frame(maxWidth: .infinity, minHeight: 44)
         .background(ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
     }
 

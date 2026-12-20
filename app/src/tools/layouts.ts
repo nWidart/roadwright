@@ -57,11 +57,11 @@ export const layouts: Layout[] = [
   { kind: 'ring', shape: 2, name: 'Two-lane roundabout', icon: roundaboutIcon(10, 2), stat: 'A wide ring of two lanes, for busy roads' },
   {
     kind: 'turn', shape: 0, name: 'Crossroads with turn lanes', icon: turnLanesIcon(true),
-    stat: 'A lane to wait in for each left turn: on a junction, or across a road',
+    stat: 'Choose a junction or the middle of a road to add left turns',
   },
   {
     kind: 'turn', shape: 1, name: 'T-junction with turn lanes', icon: turnLanesIcon(false),
-    stat: 'A road off to the side of the pointer, with lanes to wait in to turn left',
+    stat: 'Choose a junction or point on the road, just off centre on the side you want',
   },
   ...interchanges.map((item, shape) => ({ ...item, kind: 'interchange' as const, shape })),
 ];

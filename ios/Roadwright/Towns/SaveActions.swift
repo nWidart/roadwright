@@ -11,7 +11,7 @@ struct TownSaveActions: View {
             PracticeButton(session: session, load: load) {
                 Label("All-tools copy", systemImage: "hammer").capsuleAction()
             }
-            Text("Keep your town layout and autosave with free roads and buses. Sandbox starts fresh and saves nothing.")
+            Text("Practice in a separate autosave with this layout. Free roads and buses are optional. Sandbox starts fresh and saves nothing.")
                 .font(.subheadline)
             ViewThatFits(in: .horizontal) {
                 HStack { actions }
