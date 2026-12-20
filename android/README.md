@@ -107,10 +107,11 @@ you drag, a magnifier shows the road under your finger, and the bottom
 bar shows the price. Hold your finger still before you move it to place
 the first point exactly under the magnifier. A street the town cannot
 build shows why in a line above the bar. A second finger cancels the
-stroke and moves the map instead. The clock
-stops while the tool is open and goes on when you tap **Done**. **Undo**
-and **Redo** sit in the bar. System Back first closes an open sheet, then
-drops a placed pin, then leaves the tool.
+stroke and moves the map instead. The clock stops while the tool is
+open and goes on when you tap **Done**. **Undo** and **Redo** sit in the
+bar. While a street goes on from the end of the last one, **New street**
+takes the place of **Back** and starts a new one. System Back first
+closes an open sheet, then drops a placed pin, then leaves the tool.
 
 To open a town from the web game, export it there and open the `.json`
 file on the phone, for example from the Files app. Roadwright loads it
@@ -340,41 +341,60 @@ A tool has two halves, as on iOS.
    [Tool](game/src/main/kotlin/Tools/Tool.kt), as
    [StreetTool](game/src/main/kotlin/Roads/StreetTool.kt) does.
    - It gets every stroke of the finger, a cancel when a second finger
-     lands, and Back. It holds what it shows as Compose state.
+     lands, and Back. A tool that does not draw gets a tap on the map
+     in `tap` instead. It holds what it shows as Compose state.
    - Do the work inside `session.enqueue`, so it runs in order. Read the
-     town with `session.ask`. Drop an answer when `session.generation`
-     or `session.gesture` has moved on since the touch.
-   - Change the town only with `session.commit(note) { game -> ... }`.
-     It shows the new town, notes the edit for Undo and saves. Undo and
+     town with `session.ask`. It may change what Rust holds for a
+     preview or a selection, as `selectRoad` and `cancelStreet` do, but
+     never the town. Drop an answer when `session.generation` or
+     `session.gesture` has moved on since the touch.
+   - Change the town with `session.commit(note) { game -> ... }` for an
+     edit that Rust's Undo can take back, such as a street. Undo and
      Redo give the note back to `replayed`, on a tool of the same kind.
+     Change it with `session.change { game -> ... }` for an edit that
+     Rust's Undo cannot take back, such as a bus stop. Both show the new
+     town and save it once the action is over, so move a pin or play a
+     sound first. When Rust's status shows otherwise, the session
+     believes Rust: an edit that leaves Redo standing made no entry.
    - Report what the player did with `session.cue`, at the points where
      iOS does.
    - Where iOS varies by tool, say so: `draws` is false for a tool that
-     lets one finger move the map, `stopsClock` is false for one that
-     lets the town play, and `busy` holds Undo and Redo during an edit.
-     Call `session.toolChanged()` when `draws` or `stopsClock` change.
+     lets one finger move the map and tap, `stopsClock` is false for one
+     that lets the town play, and `busy` turns Undo and Redo off during
+     an edit. Keep `busy` in Compose state, and call
+     `session.toolChanged()` when `draws` or `stopsClock` change.
    - Open the tool with `session.open`. Test it in `game/src/test`
      against the host library, as [ToolTest](game/src/test/kotlin/ToolTest.kt)
      does.
 2. In `app`, write a [ToolPartner](app/src/main/kotlin/ToolPartner.kt),
    as [StreetPartner](app/src/main/kotlin/Roads/StreetPartner.kt) does.
-   It draws the tool over the map and in the magnifier and fills the end
-   of the tool bar. `lensRoom` says how much room the magnifier leaves
-   for the bar, or null for no magnifier. `Feedback` replaces the line
-   of words above the bar when the tool shows more.
-3. Make a `ToolEntry` with the play bar button, what it opens and the
-   partner, and add it to the list in [Tools.kt](app/src/main/kotlin/Tools.kt).
+   It draws the tool over the map and in the magnifier, and fills the
+   tool bar. `Navigation` is the start of the bar, Back or Close and
+   then Undo and Redo unless the tool shows its own there, as the iOS
+   bus tool does. `Actions` is the rest. `lensRoom` says how much room
+   the magnifier leaves for the bar, or null for no magnifier.
+   `Feedback` replaces the line of words above the bar when the tool
+   shows more.
+3. Make a `ToolEntry` with the partner and add it to the list in
+   [Tools.kt](app/src/main/kotlin/Tools.kt). Give it a `ToolButton` for
+   the play bar only if iOS has one, since the bar has room for four.
+   A tool without a button opens from somewhere else with
+   `session.open`, such as a tab of the road catalogue or the menu.
    Keep the tool's glyphs in its own folder, as
    [RoadGlyphs](app/src/main/kotlin/Roads/RoadGlyphs.kt) does. A button
    that opens a choice first can show a sheet through `Sheets` and the
    shared [Catalogue](app/src/main/kotlin/Shared/Catalogue.kt), as the
    [road catalogue](app/src/main/kotlin/Roads/RoadCatalogue.kt) does.
 
-The rest follows from the tool. While it draws, the scene view draws it
-above the still traffic, and a strip of 200 dp in the middle of each side
-of the screen is kept from the system back swipe, so strokes can start
-there. Android keeps no more than that for an app. System Back closes an
-open sheet, then asks the tool, then leaves the app.
+The rest follows from the tool. The scene view draws the partner over
+the map for as long as the tool is open, and the traffic goes on
+underneath when `stopsClock` is false. Then the clock shows above the
+tool bar too. While the tool draws, a strip of 200 dp in the middle of
+each side of the screen is kept from the system back swipe, so strokes
+can start there. Android keeps no more than that for an app. The tool
+bar keeps one row on a wide screen and two on a phone, so it never
+moves when Redo turns on. System Back closes an open sheet, then asks
+the tool, then leaves the app.
 
 ### The map
 
