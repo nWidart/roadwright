@@ -179,7 +179,8 @@ private fun PlayScreen(model: PlayModel) {
                 if (ready && tool == null && !menuFills) {
                     // The card takes the room the bars leave, so at large
                     // fonts on a short screen it scrolls and the bar stays.
-                    Box(Modifier.weight(1f, fill = false)) {
+                    // An open menu takes that room first.
+                    Box(if (model.menu) Modifier else Modifier.weight(1f, fill = false)) {
                         CompositionLocalProvider(LocalRoadEditSheets provides sheets) {
                             InspectionCards(inspection, Modifier.covering(covers))
                         }
