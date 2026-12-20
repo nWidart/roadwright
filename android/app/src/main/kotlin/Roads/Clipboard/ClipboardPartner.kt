@@ -7,14 +7,12 @@ import android.graphics.Path
 import android.graphics.RectF
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
-import androidx.core.graphics.withTranslation
 import com.playroadwright.game.ClipboardTool
 import com.playroadwright.game.Point
 import com.playroadwright.game.RoadArrow
 import com.playroadwright.game.Session
 import com.playroadwright.game.Tool
 import uniffi.roadwright_native.ClipboardPreview
-import uniffi.roadwright_native.Plot
 
 // The clipboard opens from the road catalogue's Copy area card, so it has
 // no button of its own.
@@ -33,7 +31,6 @@ class ClipboardPartner(private val tool: ClipboardTool, lots: LotArt) : ToolPart
         strokeJoin = Paint.Join.ROUND
     }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val rect = RectF()
     private val box = RectF()
     private var boxed = false
     private var first: Point? = null
@@ -76,7 +73,7 @@ class ClipboardPartner(private val tool: ClipboardTool, lots: LotArt) : ToolPart
         }
         preview?.let { draft ->
             roads(canvas, zoom, paint(colour))
-            for (plot in draft.plots) building(canvas, plot, zoom, colour)
+            for (plot in draft.plots) art.building(canvas, plot, zoom, colour)
         }
         first?.let { corner ->
             val x = corner.x.toFloat()
@@ -103,20 +100,6 @@ class ClipboardPartner(private val tool: ClipboardTool, lots: LotArt) : ToolPart
         line.color = colour
         line.strokeWidth = width
         canvas.drawPath(road.path, line)
-    }
-
-    // The roof of the building with its lot in the colour of the preview.
-    private fun building(canvas: Canvas, plot: Plot, zoom: Float, colour: Int) {
-        art.building(canvas, plot, FULL_ART)
-        canvas.withTranslation(plot.x, plot.y) {
-            // Catalogue art faces down, while a facing angle of zero points right.
-            rotate(Math.toDegrees(plot.facing.toDouble()).toFloat() - 90)
-            rect.set(-plot.width / 2, -plot.depth / 2, plot.width / 2, plot.depth / 2)
-            fill.color = paint(colour, 0.22f)
-            drawRect(rect, fill)
-            stroke(this, rect, MapArtwork.OUTLINE, 4 / zoom)
-            stroke(this, rect, paint(colour), 2.5f / zoom)
-        }
     }
 
     private fun stroke(canvas: Canvas, edge: RectF, colour: Int, width: Float) {
