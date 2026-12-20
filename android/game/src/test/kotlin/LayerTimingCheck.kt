@@ -3,6 +3,8 @@ package com.playroadwright.game
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import uniffi.roadwright_native.Status
 
@@ -58,6 +60,45 @@ class LayerTimingCheck {
         session.settle()
         assertTrue(seen.isEmpty(), seen.joinToString("; "))
         assertEquals(null, layers.mismatch())
+    }
+
+    // A reading that fails drops the layer, as on iOS, whichever way it
+    // was asked for. The old reading must never stay on the map as if it
+    // were current.
+    @Test
+    fun aFailedReadingDropsTheLayer() = checking {
+        val store = store("LayerFailure")
+        store.add(river)
+        val session = session(store)
+        var failNext = false
+        val layers = MapLayers(session) { game, layer, map, previous, filter, size ->
+            if (failNext) {
+                failNext = false
+                error("The layer could not be read")
+            }
+            TrafficOverlay.read(game, layer, map, previous, filter, size)
+        }
+        session.load(Source.Resume)
+        session.settle()
+        val ways = listOf<Pair<String, () -> Unit>>(
+            "showLayer" to { layers.showLayer(MapLayer.FLOW) },
+            "filterLayer" to { layers.filterLayer(0) },
+            "clockStopped" to { layers.clockStopped() },
+            "updateOverlayZoom" to { layers.updateOverlayZoom(0.3) },
+            "showing" to { session.enqueue { session.commit { it.buildBridge() } } },
+        )
+        for ((name, ask) in ways) {
+            layers.updateOverlayZoom(1.0)
+            layers.showLayer(MapLayer.DEMAND)
+            session.settle()
+            assertNotNull(layers.overlay, name)
+            failNext = true
+            ask()
+            session.waitForInput()
+            assertNull(layers.overlay, name)
+            assertEquals("The layer could not be read", session.error, name)
+            session.error = null
+        }
     }
 
     // A reading from another map lends nothing to the next: not its

@@ -5,13 +5,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import uniffi.roadwright_native.Game
 import uniffi.roadwright_native.Status
 
 // The map layer over the town, beside the tools. Ported from the layer
 // parts of the iOS Session. Make one with the session and use it from the
 // session's thread. Layers and filters stay out of saves, and the layer
-// stays on in another town.
-class MapLayers(val session: Session) : Session.Watcher {
+// stays on in another town. `reading` reads a layer from the town; checks
+// pass one that fails.
+class MapLayers(
+    val session: Session,
+    private val reading: (Game, MapLayer, MapPaths, TrafficOverlay?, Int?, Double) -> TrafficOverlay =
+        TrafficOverlay.Companion::read,
+) : Session.Watcher {
     // The layer the map shows, or null with none. A new reading is always
     // a change: never compare their long lists.
     var overlay by mutableStateOf<TrafficOverlay?>(null, referentialEqualityPolicy())
@@ -27,9 +35,19 @@ class MapLayers(val session: Session) : Session.Watcher {
         session.watch(this)
     }
 
+    // A reading that fails drops the layer, as on iOS, so the old reading
+    // never stays on the map as if it were current. The failure still
+    // goes on to the session, which tells the player.
     private suspend fun read(
         layer: MapLayer, map: MapPaths, size: Double, filter: Int? = null, previous: TrafficOverlay? = null,
-    ): TrafficOverlay? = session.ask { TrafficOverlay.read(it, layer, map, previous, filter, size) }
+    ): TrafficOverlay? = try {
+        session.ask { reading(it, layer, map, previous, filter, size) }
+    } catch (failure: Exception) {
+        // A session that is closing keeps what it shows.
+        currentCoroutineContext().ensureActive()
+        overlay = null
+        throw failure
+    }
 
     // Read the shown layer again with its filter, keeping what it can.
     private suspend fun reread(current: TrafficOverlay, map: MapPaths, size: Double = current.surveySize(overlayZoom)) =
