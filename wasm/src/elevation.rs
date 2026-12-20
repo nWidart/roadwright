@@ -124,22 +124,42 @@ impl Sim {
     /// `road_surfaces`, 1 more than its kind in `markings` for a painted
     /// line. A line painted through a node has no width.
     pub fn raised_roads(&self) -> Vec<f32> {
+        self.raised_paths(false)
+    }
+
+    /// Like raised_roads, with a second speed after the first to give
+    /// the material at each end of a sweep.
+    pub fn raised_pavement(&self) -> Vec<f32> {
+        self.raised_paths(true)
+    }
+
+    fn raised_paths(&self, blend: bool) -> Vec<f32> {
         let graph = self.world.graph();
         let mut lines = Vec::new();
-        let through = |lines: &mut Vec<f32>, head: [f32; 3], line: &forks::Line| {
-            lines.push(line.points.len() as f32);
-            lines.extend(head);
-            for (point, height) in line.points.iter().zip(&line.heights) {
-                lines.extend([point.x, point.y, *height]);
-            }
-        };
+        let through =
+            |lines: &mut Vec<f32>, head: [f32; 2], line: &forks::Line, speeds: [f32; 2]| {
+                lines.push(line.points.len() as f32);
+                lines.extend(head);
+                if blend {
+                    lines.extend(speeds);
+                } else {
+                    lines.push(line.speed);
+                }
+                for (point, height) in line.points.iter().zip(&line.heights) {
+                    lines.extend([point.x, point.y, *height]);
+                }
+            };
         // The sweeps come first, so that the roads they join are drawn
         // over them.
         for node in graph.live_nodes() {
             let sweeps = forks::sweeps(graph, node).into_iter();
             for sweep in sweeps.filter(|sweep| sweep.line.is_raised()) {
-                let head = [RAISED_SURFACE, sweep.width, sweep.line.speed];
-                through(&mut lines, head, &sweep.line);
+                through(
+                    &mut lines,
+                    [RAISED_SURFACE, sweep.width],
+                    &sweep.line,
+                    sweep.speeds,
+                );
             }
         }
         for segment in graph.live_segments().filter(|&s| top_level(graph, s) > 0.0) {
@@ -150,6 +170,9 @@ impl Sim {
             let mut strip =
                 |kind: f32, width: f32, points: &[Vec2], road_at: &dyn Fn(usize) -> SegmentId| {
                     lines.extend([points.len() as f32, kind, width, speed]);
+                    if blend {
+                        lines.push(speed);
+                    }
                     for (at, &point) in points.iter().enumerate() {
                         let height = height_near(graph, road_at(at), point);
                         lines.extend([point.x, point.y, height]);
@@ -167,7 +190,12 @@ impl Sim {
         for node in graph.live_nodes() {
             let paint = forks::paint(graph, node).into_iter();
             for (kind, line) in paint.filter(|(_, line)| line.is_raised()) {
-                through(&mut lines, [RAISED_MARKING + kind, 0.0, line.speed], &line);
+                through(
+                    &mut lines,
+                    [RAISED_MARKING + kind, 0.0],
+                    &line,
+                    [line.speed; 2],
+                );
             }
         }
         lines
@@ -328,6 +356,9 @@ mod tests {
         assert!((0.3..0.9).contains(&low), "{low}");
         let sim = sim_of(graph);
 
+        let painted = sim.raised_pavement();
+        let colours = lines(&painted, 5, 3);
+        assert_eq!(colours[0].0[2..], [2. * LANE_WIDTH, 14., 8.]);
         let raised = sim.raised_roads();
         let is_sweep = |(head, points): &(&[f32], Vec<glam::Vec3>)| {
             head[1] == RAISED_SURFACE && runs_between(points, start, end)

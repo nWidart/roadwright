@@ -176,7 +176,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   function paintRoads() {
     bridgeLayer.clear();
     const bridges = sim.bridges_for_view(lifted);
-    const strips = sim.surfaces_for_view(lifted);
+    const strips = sim.pavement(lifted);
     const junctions = sim.junctions_for_view(lifted);
     paint.draw(strips, junctions, sim.markings_for_view(lifted));
     relief?.asphalt.replace(asphalt(strips, junctions));
@@ -199,7 +199,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
       raised.traffic.setLanes(lanes, (lane) => laneLevels[lane] === raised.level);
       raised.congestion.setLanes(roads, (road) => roadLevels[road] === raised.level);
     }
-    const raised = sim.raised_roads(), junctions = sim.raised_junctions();
+    const raised = sim.raised_pavement(), junctions = sim.raised_junctions();
     hasDecks = raised.length > 0;
     decks.draw(raised, junctions, lane_width());
     relief?.deck.replace(viaduct(raised, junctions, levelHeight, lane_width(),

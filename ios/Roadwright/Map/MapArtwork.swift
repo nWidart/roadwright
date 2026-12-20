@@ -104,12 +104,14 @@ struct MapArtwork {
             stroke(ctx, patch.path, ink, 3)
         }
         for road in deck.surfaces where road.bounds.intersects(visible) {
-            let ground = roadSurface(Int((road.speed * 3.6).rounded()))
-            if road.from == road.to {
+            let ground = roadSurface(Int((road.startSpeed * 3.6).rounded()))
+            if road.from == road.to && road.startSpeed == road.endSpeed {
                 stroke(ctx, road.path, RoadDecks.color(level, ground: ground), road.width)
             } else {
-                RoadDecks.ramp(ctx, path: road.path, width: road.width,
-                               from: road.from, to: road.to, ground: ground)
+                let end = roadSurface(Int((road.endSpeed * 3.6).rounded()))
+                RoadDecks.gradient(ctx, path: road.path, width: road.width,
+                                   start: RoadDecks.color(road.from, ground: ground),
+                                   end: RoadDecks.color(road.to, ground: end))
             }
         }
         for patch in deck.patches where patch.path.boundingBox.intersects(visible) {

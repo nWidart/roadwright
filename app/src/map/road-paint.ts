@@ -1,9 +1,33 @@
-import { Container, Graphics } from 'pixi.js';
+import { Container, FillGradient, Graphics, Matrix, type Texture } from 'pixi.js';
 import { INK, ROAD_COLOURS, roadColour } from '../theme';
 import { KERB, eachLine, polyline } from './draw';
 import { drawMarkings } from './roads';
 
 const AREA = 800;
+
+// A texture belongs to a pair of paint colours. Only its transform
+// depends on the road. Pixi can still have it bound after an undo.
+const blends = new Map<string, Texture>();
+
+export function pavementColour(start: number, end: number, x: number, y: number, u: number, v: number) {
+  if (start === end || (x === u && y === v)) return start;
+  const key = start + ':' + end;
+  let texture = blends.get(key);
+  if (!texture) {
+    const gradient = new FillGradient({
+      type: 'linear', textureSpace: 'global', wrapMode: 'clamp-to-edge',
+      start: { x: 0, y: 0 }, end: { x: 1, y: 0 },
+      colorStops: [{ offset: 0, color: start }, { offset: 1, color: end }],
+    });
+    gradient.buildGradient();
+    texture = gradient.texture;
+    blends.set(key, texture);
+  }
+  // Map the horizontal texture along traffic, in either direction.
+  const matrix = new Matrix().scale(Math.hypot(u - x, v - y) / texture.width, 1)
+    .rotate(Math.atan2(v - y, u - x)).translate(x, y);
+  return { texture, matrix, textureSpace: 'global' as const };
+}
 
 interface Paint {
   surfaces: number[];
@@ -21,7 +45,7 @@ function same(a: number[], b: number[]) {
 export class RoadPaint {
   readonly kerbs = new Container();
   readonly distantKerbs = new Container();
-  // A new lane begins inside the approach. Draw that overlap under
+  // A new lane or ramp begins inside the approach. Draw that overlap under
   // the existing surface so a faster road has no square tongue of paint.
   readonly tapers = new Container();
   // Faster roads cover the start of a slip road where the two overlap.
@@ -34,7 +58,7 @@ export class RoadPaint {
   draw(surfaces: Float32Array, junctions: Float32Array, lines: Float32Array) {
     const next = new Map<string, Paint>();
     function group(data: Float32Array, field: keyof Paint) {
-      eachLine(data, field === 'junctions' ? 4 : 2, (from, to, at) => {
+      eachLine(data, { junctions: 4, surfaces: 3, lines: 2 }[field], (from, to, at) => {
         const point = field === 'junctions' ? at + 3 : from;
         const key = Math.floor(data[point] / AREA) + ',' + Math.floor(data[point + 1] / AREA);
         let area = next.get(key);
@@ -68,11 +92,13 @@ export class RoadPaint {
       [color, this.surfacesByColour.get(color)!.addChild(new Graphics())]));
     // The surfaces between junctions, by how wide they are, to draw each
     // width in one go.
-    const byWidth = new Map<number, Map<number, [number, number][]>>();
-    eachLine(surfaces, 2, (from, to, at) => {
-      const color = roadColour(surfaces[at + 1]);
+    type Coat = ReturnType<typeof pavementColour>;
+    const byWidth = new Map<number, Map<Coat, [number, number][]>>();
+    eachLine(surfaces, 3, (from, to, at) => {
       const width = surfaces[at + 2];
-      const byColour = byWidth.get(width) ?? new Map<number, [number, number][]>();
+      const start = roadColour(surfaces[at + 1]), end = roadColour(surfaces[at + 3]);
+      const color = pavementColour(start, end, surfaces[from], surfaces[from + 1], surfaces[to - 2], surfaces[to - 1]);
+      const byColour = byWidth.get(width) ?? new Map<Coat, [number, number][]>();
       const lines = byColour.get(color) ?? [];
       lines.push([from, to]);
       byColour.set(color, lines);
@@ -82,12 +108,13 @@ export class RoadPaint {
     // other at a junction with no line between them.
     for (const [width, byColour] of byWidth) {
       for (const [color, lines] of byColour) {
-        const layer = width < this.laneWidth * 2 ? tapers : surfacesByColour.get(color)!;
+        // A sweep sits below the highway where their surfaces overlap.
+        const layer = typeof color !== 'number' || width < this.laneWidth * 2 ? tapers : surfacesByColour.get(color)!;
         for (const [from, to] of lines) {
           for (const [outline] of outlines) polyline(outline, surfaces, from, to);
           polyline(layer, surfaces, from, to);
         }
-        layer.stroke({ width, color, join: 'round' });
+        layer.stroke({ width, ...(typeof color === 'number' ? { color } : color), join: 'round' });
       }
       for (const [outline, edge, color] of outlines) outline.stroke({ width: width + 2 * edge, color, join: 'round' });
     }

@@ -41,7 +41,7 @@ enum RoadDecks {
                  start: color(from, ground: ground), end: color(to, ground: ground))
     }
 
-    private static func gradient(_ ctx: CGContext, path: CGPath, width: CGFloat,
+    static func gradient(_ ctx: CGContext, path: CGPath, width: CGFloat,
                                  start: UIColor, end: UIColor) {
         var first = CGPoint.zero
         path.applyWithBlock { element in

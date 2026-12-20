@@ -5,6 +5,7 @@
 // The cars on a level, and the overlays of its lanes, go on top of it.
 
 import { Container, Graphics } from 'pixi.js';
+import { pavementColour } from './road-paint';
 import { KERB, polyline } from './draw';
 import { drawMarkings } from './roads';
 import { BRIDGE, INK, LEVELS, LEVEL_TINT, PILLAR, SHADE, mix, roadColour } from '../theme';
@@ -28,6 +29,7 @@ const RAISED_FROM = 0.02;
 /** Heights are rounded to this, in levels, to draw a ramp in steps of
  *  colour. */
 const SHADE_STEP = 0.1;
+const shade = (height: number) => Math.round(height / SHADE_STEP) * SHADE_STEP;
 
 /** Paint kinds in raised_roads are one higher than in markings. */
 const SURFACE = 0;
@@ -104,7 +106,7 @@ export function runs(line: Line): { points: number[]; height: number }[] {
   line = steps;
   const found: { points: number[]; height: number }[] = [];
   for (let at = 0; at < line.length; at += 3) {
-    const height = Math.round(line[at + 2] / SHADE_STEP) * SHADE_STEP;
+    const height = shade(line[at + 2]);
     const last = found.at(-1);
     const point = [line[at], line[at + 1]];
     if (last && last.height === height) {
@@ -175,15 +177,15 @@ export class Decks {
     }
   }
 
-  /** Draws the raised roads, laid out as `Sim.raised_roads` and
+  /** Draws the raised roads, laid out as `Sim.raised_pavement` and
    *  `Sim.raised_junctions` lay them out. */
   draw(roads: Float32Array, junctions: Float32Array, laneWidth: number) {
-    const lines: { kind: number; width: number; speed: number; points: Float32Array }[] = [];
+    const lines: { kind: number; width: number; speed: number; end: number; points: Float32Array }[] = [];
     for (let at = 0; at < roads.length; ) {
-      const [count, kind, width, speed] = roads.subarray(at, at + 4);
-      const points = roads.subarray(at + 4, at + 4 + 3 * count);
-      lines.push({ kind, width, speed, points });
-      at += 4 + 3 * count;
+      const [count, kind, width, speed, end] = roads.subarray(at, at + 5);
+      const points = roads.subarray(at + 5, at + 5 + 3 * count);
+      lines.push({ kind, width, speed, end, points });
+      at += 5 + 3 * count;
     }
     const patches: { level: number; radius: number; base: number; x: number; y: number; corners: number[] }[] = [];
     for (let at = 0; at < junctions.length; ) {
@@ -200,7 +202,8 @@ export class Decks {
         ...line,
         stretches: stretches(line.points, level, this.highest),
       }));
-      const surfaces = here.filter((line) => line.kind === SURFACE).sort((a, b) => a.speed - b.speed);
+      const surfaces = here.filter((line) => line.kind === SURFACE)
+        .sort((a, b) => Math.min(a.speed, a.end) - Math.min(b.speed, b.end));
       const meets = patches.filter((patch) => patch.level === level);
       const fall = level * SHADOW_PER_LEVEL;
 
@@ -241,9 +244,16 @@ export class Decks {
 
       // The deck and the kerbs under every surface, then the surfaces. The
       // deck grows out of the ground at the foot of a ramp.
-      const pieces = surfaces.flatMap(({ width, speed, stretches }) =>
-        stretches.flatMap(runs).map((run) => ({ ...run, width, base: roadColour(speed) })),
-      );
+      const pieces = surfaces.flatMap(({ width, speed, end, stretches, points }) => {
+        const base = roadColour(speed), far = roadColour(end);
+        const bands = stretches.flatMap(runs);
+        const last = points.length - 3;
+        const colour = base === far || !bands.length ? base : pavementColour(
+          surfaceAt(base, shade(points[2])), surfaceAt(far, shade(points[last + 2])),
+          points[0], points[1], points[last], points[last + 1],
+        );
+        return bands.map(run => ({ ...run, width, colour }));
+      });
       const deckOf = (height: number) => DECK * Math.min(1, height / PILLAR_FROM);
       for (const [color, extra] of [
         [INK, (height: number) => KERB + deckOf(height)],
@@ -260,9 +270,10 @@ export class Decks {
           deck.circle(x, y, radius + grow).fill(color);
         }
       }
-      for (const { points, width, height, base } of pieces) {
+      for (const { points, width, height, colour } of pieces) {
         polyline(deck, points);
-        deck.stroke({ width, color: surfaceAt(base, height), join: 'round' });
+        const style = typeof colour === 'number' ? { color: surfaceAt(colour, height) } : colour;
+        deck.stroke({ width, ...style, join: 'round' });
       }
       for (const { corners, x, y, radius, base } of meets) {
         const color = surfaceAt(base, level);

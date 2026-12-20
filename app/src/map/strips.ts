@@ -53,7 +53,7 @@ export function between(a: Section, b: Section, distance: number): Section {
 
 /** A continuous ledge with vertical sides and a cap only at each end. */
 export function ledge(faces: Faces, path: Section[], inner: number, outer: number,
-  bottom: number, top: number, colour: number, finish: 'plain' | 'slabs' | 'road' = 'plain') {
+  bottom: number, top: number, colour: number, finish: 'plain' | 'slabs' | 'road' = 'plain', end = colour) {
   const wall = mix(colour, INK, 0.42);
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1], b = path[i];
@@ -66,7 +66,11 @@ export function ledge(faces: Faces, path: Section[], inner: number, outer: numbe
     faces.face(wall, [l[3], r[3], r[2], l[2]]);
     const joints = Math.max(1, Math.round((b.distance - a.distance) / 2.4));
     const topFace = [l[1], r[1], r[2], l[2]];
-    if (finish === 'road') faces.face(colour, topFace, b.distance, outer - inner, -2 - (outer - inner), a.distance);
-    else faces.face(colour, topFace, joints, 1, finish === 'slabs' ? -1 : 0);
+    if (finish === 'road') {
+      // Sweeps are sampled at most a metre apart. Keep the same faces,
+      // material coordinates and rail clearance through a colour change.
+      const surface = colour === end ? colour : mix(colour, end, (a.distance + b.distance) / (2 * path.at(-1)!.distance));
+      faces.face(surface, topFace, b.distance, outer - inner, -2 - (outer - inner), a.distance);
+    } else faces.face(colour, topFace, joints, 1, finish === 'slabs' ? -1 : 0);
   }
 }

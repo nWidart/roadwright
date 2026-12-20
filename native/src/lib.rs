@@ -265,7 +265,7 @@ impl Game {
                 })
                 .collect(),
             lane_width: sim_wasm::lane_width(),
-            surfaces: sim.layered_surfaces(false, |ends| surface_levels.extend(ends)),
+            surfaces: sim.layered_pavement(false, |ends| surface_levels.extend(ends)),
             surface_levels,
             patches: sim.layered_junctions(false, |level| patch_levels.push(level)),
             patch_levels,

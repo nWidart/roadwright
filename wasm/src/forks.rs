@@ -38,6 +38,7 @@ const PAINT_STEP: f32 = 1.0;
 pub(crate) struct Sweep {
     /// The line down its middle.
     pub line: Line,
+    pub speeds: [f32; 2],
     /// How wide it is, m.
     pub width: f32,
 }
@@ -166,6 +167,7 @@ fn swept(graph: &Graph, ways: &[Movement], way: Movement) -> Vec<Sweep> {
         points.push(end.0 + end.1 * SEAM);
         Sweep {
             line: Line::through(graph, way, points, speed),
+            speeds: [way.entry, way.exit].map(|id| graph.edge(id).speed_limit),
             width,
         }
     };
@@ -430,7 +432,7 @@ fn line_to_nose(
     if points.len() < 2 {
         return None;
     }
-    let line = Line {
+    let mut line = Line {
         points,
         heights,
         speed: graph.edge(if split { a.entry } else { a.exit }).speed_limit,
@@ -439,9 +441,57 @@ fn line_to_nose(
     let exit = graph.edge(b.exit);
     if graph.carries_on(entry.to, entry.segment) == Some(exit.segment) {
         let through = if split { exit } else { entry };
+        let ramp = if split { a.exit } else { a.entry };
+        if graph.segment(graph.edge(ramp).segment).lanes() == sim::graph::Lanes::one_way(1) {
+            if line.points.len() == steps + 1 {
+                continue_to_nose(graph, ramp, through, side, reach, &mut line);
+            }
+            // Carry the highway edge stripe around the outside of the
+            // turn. A shared kerb lane has no stripe through the split.
+            if side < 0. && graph.segment(through.segment).area().outside_town() {
+                let points = (0..=steps)
+                    .map(|i| {
+                        let at = length * i as f32 / steps as f32;
+                        path.point_at(at) + path.direction_at(at).perp() * (LANE_WIDTH / 2. - 0.5)
+                    })
+                    .collect();
+                lines.push((MARKING_EDGE, Line::through(graph, a, points, line.speed)));
+            }
+        }
         paint_gore(&line, &through.path, side, lines);
     }
     Some(line)
+}
+
+/// On a shallow ramp the turn can end before the two strips part.
+/// Follow the actual lane, stopping at its next junction.
+fn continue_to_nose(
+    graph: &Graph,
+    id: EdgeId,
+    through: &sim::graph::Edge,
+    side: f32,
+    reach: f32,
+    line: &mut Line,
+) {
+    let ramp = graph.edge(id);
+    let split = ramp.from == through.from;
+    let room = ramp.lane_end() - ramp.lane_start();
+    for step in 1..=(room / PAINT_STEP) as usize {
+        let d = step as f32 * PAINT_STEP;
+        let at = if split {
+            ramp.lane_start() + d
+        } else {
+            ramp.lane_end() - d
+        };
+        let middle = ramp.path.point_at(at);
+        let (along, distance) = through.path.nearest(middle);
+        if distance > reach || along < through.lane_start() || along > through.lane_end() {
+            break;
+        }
+        let across = ramp.path.direction_at(at).perp() * side;
+        line.points.push(middle + across * LANE_WIDTH / 2.);
+        line.heights.push(graph.lane_height(id, at));
+    }
 }
 
 /// Mark the unused wedge between the two lane edges. Work from the nose

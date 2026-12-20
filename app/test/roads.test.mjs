@@ -79,8 +79,8 @@ test('exit heads stay clear of both lane boundaries', () => {
 test('road paint keeps distant geometry, redraws changed turns and drops empty areas', async () => {
   const { module: { RoadPaint } } = await runnerImport('./src/map/road-paint.ts', { root, configFile: false });
   const paint = new RoadPaint(3.5);
-  const a = [2, 8, 6, 0, 0, 100, 0];
-  const b = [2, 8, 6, 3000, 0, 3100, 0];
+  const a = [2, 8, 6, 8, 0, 0, 100, 0];
+  const b = [2, 8, 6, 8, 3000, 0, 3100, 0];
   const patch = [3, 3, 8, 10, 0, 0, 0, 10, 0, 10, 10];
   const draw = (segments, nodes = []) => paint.draw(new Float32Array(segments), new Float32Array(nodes), new Float32Array());
   draw([...a, ...b]);
@@ -110,8 +110,8 @@ test('arrows sit just above the grade of the deck they belong to', () => {
 test('the start of a widening lane goes under the street it joins', async () => {
   const { module: { RoadPaint } } = await runnerImport('./src/map/road-paint.ts', { root, configFile: false });
   const paint = new RoadPaint(3.5);
-  const approach = [2, 30 / 3.6, 7, 0, 0, 100, 0];
-  const taper = [3, 50 / 3.6, 3.8, 80, 1.75, 90, 3, 100, 5.25];
+  const approach = [2, 30 / 3.6, 7, 30 / 3.6, 0, 0, 100, 0];
+  const taper = [3, 50 / 3.6, 3.8, 50 / 3.6, 80, 1.75, 90, 3, 100, 5.25];
   paint.draw(Float32Array.of(...approach, ...taper), new Float32Array(), new Float32Array());
   assert.equal(paint.tapers.children.length, 1);
   assert.ok(paint.tapers.children[0].bounds.maxY > 6);
