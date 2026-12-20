@@ -3,20 +3,16 @@ package com.playroadwright.game
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import uniffi.roadwright_native.InspectionRequest
 
 // Ports ios/HighwayCheck.swift: interchanges on open ground and on a
-// motorway, then exits and entrances. Two parts of the Swift check differ:
-//
-// - It cancels a touch "while navigating" to keep the interchange's angle,
-//   then plainly to reset it. Here a second finger keeps the angle and
-//   Back resets it, as the iOS guide words it.
-// - It opens Remove lane to show that a lane edit cannot confirm a ramp,
-//   then removes a lane and undoes it. Remove lane comes with the road
-//   edit track, so here another road tool takes its place and the lane
-//   is left alone.
+// motorway, then exits and entrances. One part of the Swift check differs:
+// it cancels a touch "while navigating" to keep the interchange's angle,
+// then plainly to reset it. Here a second finger keeps the angle and
+// Back resets it, as the iOS guide words it.
 class HighwayCheck {
     @Test
     fun checkHighways() = checking {
@@ -159,11 +155,21 @@ class HighwayCheck {
         session.settle()
         assertTrue(session.rampSite != null && session.rampPreview?.flipped == false)
         assertTrue(inspection.inspector.detail == null && session.rampCanBuild, session.rampHint)
-        // Another road tool cannot confirm a ramp left in the inspector.
-        session.street()
+        // A lane edit cannot confirm a ramp left in the inspector.
+        session.editRoads(RoadEditMode.REMOVE_LANE)
         session.buildRamp()
         session.settle()
-        assertTrue(session.rampSite == null && session.rampPreview == null)
+        assertTrue(session.rampSite == null && session.pendingRoad == null && session.rampPreview == null)
+        assertEquals(before, session.map!!.snapshot.roads)
+        // The ramp's extra lane is a lane Remove lane can take away.
+        tap(400.0, 680.0)
+        session.settle()
+        assertTrue(session.pendingRoad != null && session.roadPlan?.roads?.size == 1, session.roadHint)
+        session.confirmRoad()
+        session.settle()
+        assertNotEquals(before, session.map!!.snapshot.roads)
+        session.undo()
+        session.settle()
         assertEquals(before, session.map!!.snapshot.roads)
         session.beginRamp(RampMode.EXIT, road = selected.road, point = pick)
         session.settle()
