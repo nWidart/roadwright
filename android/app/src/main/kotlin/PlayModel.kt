@@ -11,6 +11,7 @@ import androidx.lifecycle.AndroidViewModel
 import com.playroadwright.game.Cue
 import com.playroadwright.game.GameFeedback
 import com.playroadwright.game.Inspection
+import com.playroadwright.game.Progress
 import com.playroadwright.game.Session
 import com.playroadwright.game.Source
 import com.playroadwright.game.TownError
@@ -43,6 +44,8 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
     val inspection = Inspection(session)
     // The menu above the play bar is open.
     var menu by mutableStateOf(false)
+    // The level, rewards, day reports and land of the open town.
+    val progress = Progress(session, inspection)
     // Town files sent to the app open one at a time.
     private val opening = Mutex()
     val lots = LotArt { app.assets.open("lots.json").use { it.readBytes().decodeToString() } }
