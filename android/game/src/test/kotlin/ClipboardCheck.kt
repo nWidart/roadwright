@@ -186,6 +186,47 @@ class ClipboardCheck {
         assertTrue(tool.destination == null && tool.preview == null && !tool.canPaste)
     }
 
+    // While an edit waits in the queue the bar is off, as on iOS: Copy,
+    // Cut, Paste, Back, Undo and Redo do nothing, and a second finger on
+    // the map does not drop the edit.
+    @Test
+    fun `the bar waits for an edit`() = checking {
+        val session = session(store("Busy"))
+        session.load(Source.Import(river))
+        session.settle()
+        session.load(Source.Unlimited)
+        session.settle()
+        session.openClipboard()
+        val tool = session.clipboard
+        session.touch(Stroke(Point(195.0, 590.0), 2.0).moved(Point(10.0, 200.0)), ended = true)
+        session.settle()
+        tool.takeArea(cut = false, id = tool.preview!!.id)
+        assertTrue(tool.busy && !tool.canTake)
+        session.settle()
+        aim(session, 500.0)
+        tool.pasteArea()
+        session.settle()
+        aim(session, 600.0)
+        val budget = session.status!!.budget
+        tool.pasteArea()
+        assertTrue(tool.busy && !tool.canPaste && !session.canUndo)
+        assertTrue(session.back() && tool.destination != null)
+        session.cancelTouch()
+        session.settle()
+        assertEquals(budget - 260, session.status!!.budget)
+    }
+
+    // A paste still in the queue when the tool closes never happens.
+    @Test
+    fun `closing the tool drops a queued paste`() = checking {
+        val session = pasting()
+        val budget = session.status!!.budget
+        session.clipboard.pasteArea()
+        session.stopDrawing()
+        session.settle()
+        assertEquals(budget, session.status!!.budget)
+    }
+
     // A second finger lands while Rust works out the preview of a drag
     // that made no box. Its late answer must not show.
     @Test

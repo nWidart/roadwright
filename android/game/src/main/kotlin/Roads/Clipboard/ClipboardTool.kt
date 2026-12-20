@@ -56,8 +56,10 @@ class ClipboardTool(private val session: Session) : Tool {
     private var contacts = 0
 
     val hasCopy: Boolean get() = contents != null
-    val canTake: Boolean get() = !pasting && !moving && box != null && preview?.allowed == true
-    val canPaste: Boolean get() = pasting && !moving && destination != null && preview?.allowed == true
+    // Copy, Cut and Paste are off while an edit waits, as the whole iOS
+    // bar is.
+    val canTake: Boolean get() = !pasting && !moving && !busy && box != null && preview?.allowed == true
+    val canPaste: Boolean get() = pasting && !moving && !busy && destination != null && preview?.allowed == true
     val selection: Bounds? get() = if (moving) hover else box
     val hasSelection: Boolean get() = first != null || box != null || destination != null
 
@@ -98,7 +100,10 @@ class ClipboardTool(private val session: Session) : Tool {
         preview(target, feedback = ended)
     }
 
+    // A second finger while an edit waits keeps the preview the edit
+    // confirms. The edit then resets the tool.
     override fun cancelTouch() {
+        if (busy) return
         moving = false
         hover = null
         preview(target)
