@@ -196,11 +196,16 @@ class StreetTool(private val session: Session, choice: RoadChoice = roads[0], pa
     }
 
     // Undo puts the pin back where the undone street began. Redo puts it
-    // where the street ended.
+    // where the street ended. Undo keeps the height the player chose for
+    // the next point, so a climb can be tried again.
     override fun replayed(redo: Boolean, note: Any?) {
         val pin = (note as? StreetSegment)?.takeIf { it.paired == paired }?.let { if (redo) it.end else it.start }
         start = pin?.point
-        options = if (pin != null) options.restore(pin, oneWay = singleOneWay) else options.stop()
+        options = when {
+            pin == null -> options.stop()
+            redo -> options.restore(pin, oneWay = singleOneWay)
+            else -> options.restore(pin, oneWay = singleOneWay).copy(level = options.level)
+        }
     }
 
     override val hint: Hint?
