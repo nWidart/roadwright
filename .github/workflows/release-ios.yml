@@ -1,0 +1,148 @@
+name: Release iOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: iOS version change
+        type: choice
+        options: [auto, patch, minor, major, build]
+        default: auto
+      dry_run:
+        description: Preview notes without signing or publishing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-ios
+  cancel-in-progress: false
+
+env:
+  ROADWRIGHT_AUDIO: '0'
+
+jobs:
+  notes:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/cliff" git-cliff@2.14.2
+          PATH="$RUNNER_TEMP/cliff/node_modules/.bin:$PATH" scripts/release-notes.sh ios "$BUMP"
+          cat target/notes.md >> "$GITHUB_STEP_SUMMARY"
+          cat target/player-notes.txt >> "$GITHUB_STEP_SUMMARY"
+        env:
+          BUMP: ${{ inputs.bump }}
+
+  upload:
+    needs: notes
+    if: ${{ !inputs.dry_run }}
+    runs-on: macos-26
+    environment: ios-testflight
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown, aarch64-apple-ios, aarch64-apple-ios-sim
+      - name: Prepare and check unsigned builds
+        run: |
+          version=$(sed -n 's/^wasm-bindgen = "=\([^"]*\)".*/\1/p' wasm/Cargo.toml)
+          package="wasm-bindgen-$version-aarch64-apple-darwin"
+          curl -fsSL --retry 3 "https://github.com/rustwasm/wasm-bindgen/releases/download/$version/$package.tar.gz" |
+            tar -xz --strip-components=1 -C "$RUNNER_TEMP" "$package/wasm-bindgen"
+          PATH="$RUNNER_TEMP:$PATH" scripts/ios.sh
+          scripts/build-ios.sh
+          npm install --prefix "$RUNNER_TEMP/cliff" git-cliff@2.14.2
+          bash ios/release/install-asc.sh
+      - name: Choose next build across iOS versions
+        env: &asc
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          source ios/release/testflight.sh
+          next_build > target/build
+      - name: Generate final notes
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          PATH="$RUNNER_TEMP/cliff/node_modules/.bin:$PATH" scripts/release-notes.sh ios "$BUMP" "$(cat target/build)"
+          test -s target/player-notes.txt
+          test "$(wc -m < target/player-notes.txt)" -le 4000
+          cat target/notes.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Sign and verify IPA
+        env:
+          IOS_TEAM_ID: ${{ vars.IOS_TEAM_ID }}
+          IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_PROFILE_BASE64: ${{ secrets.IOS_PROFILE_BASE64 }}
+        run: bash ios/release/sign.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-notes
+          overwrite: true
+          path: |
+            target/version
+            target/build
+            target/tag
+            target/notes.md
+            target/player-notes.txt
+            target/CHANGELOG.md
+      - name: Upload to TestFlight
+        env: *asc
+        run: asc builds upload --app 6849477390 --ipa target/export/Roadwright.ipa
+
+  distribute:
+    needs: upload
+    runs-on: macos-26
+    environment: ios-testflight
+    timeout-minutes: 75
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-notes
+          path: target
+      - run: bash ios/release/install-asc.sh
+      - name: Wait for processing, set What to Test and distribute
+        env: *asc
+        run: |
+          source ios/release/testflight.sh
+          version=$(cat target/version)
+          build=$(cat target/build)
+          notes=$(cat target/player-notes.txt)
+          distribute "$version" "$build" "$notes"
+          for attempt in {1..10}; do
+            if state=$(verify "$version" "$build" "$notes"); then
+              echo "TestFlight $version ($build) — Friends $state" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "Waiting for TestFlight changes ($attempt/10)"
+            sleep 15
+          done
+          echo "::error::Could not verify TestFlight groups, notes and beta states"
+          exit 1
+      - name: Record verified build without changing the latest web release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(cat target/tag)
+          [[ "$tag" == "ios-v$(cat target/version)-b$(cat target/build)" ]]
+          gh release create "$tag" --target "$GITHUB_SHA" --latest=false --title "$tag" --notes-file target/notes.md

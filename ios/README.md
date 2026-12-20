@@ -10,6 +10,8 @@ adds cloud backups shared with the web game. You can still play offline.
 See the [3D camera plan](../docs/ios-3d.md) for the proposed controls,
 rendering approach and milestones for exploring and editing in 3D.
 
+For a signed beta, see [Release to TestFlight](release/README.md).
+
 ## Build on an Apple silicon Mac
 
 Install Xcode, Node.js 22.18 or newer, Rust and the wasm-bindgen version in
@@ -625,7 +627,9 @@ visible to anyone using the phone.
 
 [Cloud](Roadwright/Cloud) uses the web project's public Supabase configuration
 and the [same private bucket and RPC](../supabase/migrations/20261213000100_town_backups.sql).
-In Supabase Auth allow the exact redirect `com.playroadwright.dev://auth/callback`.
+In Supabase Auth allow `com.playroadwright.dev://auth/callback` for development
+and `com.playroadwright.ios://auth/callback` for TestFlight. The callback scheme
+comes from the bundle identifier. Allow the exact redirect for any custom ID.
 Google still returns to Supabase first. The system sign-in sheet handles the
 app callback and the one-use PKCE verifier lives only for that attempt. If
 the app quits during sign-in, start it again. The session goes in Keychain.

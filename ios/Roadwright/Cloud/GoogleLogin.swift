@@ -3,7 +3,7 @@ import Foundation
 import Security
 
 struct GoogleLogin {
-    static let scheme = "com.playroadwright.dev"
+    static let scheme = Bundle.main.bundleIdentifier ?? "com.playroadwright.dev"
     static let callback = scheme + "://auth/callback"
     let verifier = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }.base64URL
 

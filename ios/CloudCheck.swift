@@ -52,6 +52,7 @@ extension Check {
         precondition(restored.id != fresh.id && restored.name == "Rivière")
         precondition((try? store.slots()[0].backup) == nil)
 
+        precondition(GoogleLogin.scheme == "com.playroadwright.dev")
         let login = GoogleLogin()
         let query = URLComponents(url: login.url, resolvingAgainstBaseURL: false)!.queryItems!
         precondition(query.contains(URLQueryItem(name: "redirect_to", value: GoogleLogin.callback)))
