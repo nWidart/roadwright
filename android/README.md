@@ -623,21 +623,29 @@ which way. Tap the road's name in the bar to switch to another kind. The
 pin stays, except when you switch between a divided highway built both
 ways and a single road: one pins the median, the other a road end.
 
-The sliders beside **Done** open the road options. From city level 5,
-choose **Ground**, **Level 1** or **Level 2**, then pin a start and change
-the height to draw a ramp: at least 40 m for each level. The sheet also
-turns snapping, smooth turns on tap and a held radius on and off,
-chooses a short turn or a wide curve from a road end, adds bus lanes to
-a street with two lanes or more, and reverses a one-way road before its
-first piece. Close the sheet to go on from the same pin. The options
-last while you move to the bulldozer and back. Done on the map resets
-them. The catalogue opens on the tab you used last.
+From city level 5, tap **Ground**, **L1** or **L2** at the right of the
+map while drawing. Pin a start, then tap another height to draw a ramp:
+at least 40 m for each level. Undo puts the pin back and keeps the
+height you chose for the next point.
+
+The sliders beside **Done** open the road options. The sheet turns
+snapping, smooth turns on tap and a held radius on and off, chooses a
+short turn or a wide curve from a road end, adds bus lanes to a street
+with two lanes or more, and reverses a one-way road before its first
+piece. Close the sheet to go on from the same pin. The options last
+while you move to the bulldozer and back. Done on the map resets them.
+The catalogue opens on the tab you used last.
 
 **Bulldoze**, at the foot of the catalogue, removes roads. Slide over a
 road to see which piece would go, in red, with its length and refund.
 Lift to select it, then tap **Remove**. **Cancel** or Back clears the
 selection. Undo brings the road back. The bulldozer removes roads only,
-and picks no road while your finger is on a building.
+and picks no road while your finger is on a building. When the piece is
+a ramp, it asks to remove the ramp and its auxiliary lane together.
+
+Not on Android yet, from the iOS road tools: the labelled Undo and Redo
+in the play bar, **Remove lane** and the other road edits, the
+inspector's road actions, and drawing exit and entrance ramps.
 
 For developers: the street tool is
 [StreetTool](game/src/main/kotlin/Roads/StreetTool.kt) and the bulldozer
