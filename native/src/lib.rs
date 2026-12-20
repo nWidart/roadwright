@@ -190,6 +190,10 @@ pub struct StreetPreview {
     pub marks: Vec<f32>,
     pub guides: Vec<f32>,
     pub slips: Vec<Vec<f32>>,
+    /// With orbit enabled, each slip touches the traffic start (0) or end (1).
+    pub slip_lane_ends: Vec<u8>,
+    /// Levels in traffic order, per line point or per pair of path ends.
+    pub heights: Vec<f32>,
     pub pin_has_lane: bool,
     pub id: u64,
     pub line: Vec<f32>,

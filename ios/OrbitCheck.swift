@@ -8,6 +8,9 @@ func checkOrbit(_ game: Game) {
     let map = game.map()
     precondition(map.orbit != nil)
     checkOrbitMesh(map)
+    checkOrbitRoadOverlay()
+    checkOrbitRoadInput(map)
+    checkOrbitHighway(map)
     checkOrbitDepth(map)
 
     let camera = OrbitCamera(camera: Camera(x: 53, y: -70, zoom: 2))

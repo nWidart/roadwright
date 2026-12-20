@@ -45,9 +45,10 @@ pub fn step_street_radius(radius: f32, up: bool) -> f32 {
     sim::editor::hold_step(radius, up)
 }
 
-fn slip_lanes(mut data: &[f32], flipped: bool) -> (Vec<Vec<f32>>, bool) {
+fn slip_lanes(mut data: &[f32], flipped: bool, orbit: bool) -> (Vec<Vec<f32>>, Vec<u8>, bool) {
     let mut pin_has_lane = false;
     let mut lanes = vec![];
+    let mut ends = vec![];
     while !data.is_empty() {
         let count = data[0] as usize;
         let (points, rest) = data[4..].split_at(2 * count);
@@ -55,10 +56,13 @@ fn slip_lanes(mut data: &[f32], flipped: bool) -> (Vec<Vec<f32>>, bool) {
             // A flipped entrance pins the second mark. A lane at the far end is not enough.
             pin_has_lane |= data[1] == u8::from(flipped) as f32;
             lanes.push(points.to_vec());
+            if orbit {
+                ends.push(data[1] as u8);
+            }
         }
         data = rest;
     }
-    (lanes, pin_has_lane)
+    (lanes, ends, pin_has_lane)
 }
 
 #[uniffi::export]
@@ -141,6 +145,7 @@ impl Game {
         let paired = state.paired;
         let flipped = options.flipped && !paired && state.road?.lanes.backward == 0;
         let assisted = options.assisted;
+        let orbit = state.orbit_enabled;
         let bus = if state.road?.group == sim::catalogue::RoadGroup::Highways {
             0
         } else {
@@ -191,7 +196,8 @@ impl Game {
         };
         let mut guides = sim.preview_guides();
         guides.extend(sim.preview_guide());
-        let (slips, pin_has_lane) = slip_lanes(&sim.preview_slips(), flipped);
+        let (slips, slip_lane_ends, pin_has_lane) =
+            slip_lanes(&sim.preview_slips(), flipped, orbit);
         let preview = StreetPreview {
             id,
             from_level,
@@ -200,6 +206,8 @@ impl Game {
             marks,
             guides,
             slips,
+            slip_lane_ends,
+            heights: if orbit { sim.preview_heights() } else { vec![] },
             pin_has_lane,
             snapped,
             line,

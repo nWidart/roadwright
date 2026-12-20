@@ -38,7 +38,7 @@ For a manual listening session only, set `ROADWRIGHT_AUDIO=1` in the Xcode
 Run scheme. On a physical device, use `ROADWRIGHT_AUDIO=0` for silent tests.
 Neither override changes saved sound settings. Close the game after testing.
 
-## Try the 3D exploration build
+## Try the 3D camera and road tools
 
 After running `scripts/ios.sh`, run `ios/Benchmark/build-orbit.sh river` or
 `ios/Benchmark/build-orbit.sh alderhaven`. The script prints the simulator
@@ -53,8 +53,20 @@ The simulator build in `scripts/build-ios.sh` checks the flag in CI.
 The test app starts in 3D. Drag to pan, pinch to zoom, twist to turn or
 slide two fingers vertically to tilt. Tap the compass for precise controls,
 **Isometric** or **Fit town**. Try these moves both paused and playing.
-Use **2D** for inspection. Opening a road tool returns to the overhead
-editor. Switch back to Play to see your work in 3D.
+
+Open **Roads**, choose **Street** and tap the end of a street by the river.
+Pan with two fingers, pinch or twist. The first pin stays on the bank.
+Hold over the opposite end to see the magnifier and price. Release to
+build. Try **Undo**, **Redo** and **Done** without leaving the same view.
+You can also draw a curve with one finger. Putting a second finger down
+cancels the unfinished stroke and lets you move the map. Use the compass
+slider to tilt while building.
+
+The 3D tools cover new streets, highways, ramps, grids, parallel roads
+and layouts including interchanges. When heights are unlocked, choose
+**Ground**, **L1** or **L2** for the next point. Switch to **2D** at any
+time, even with a street pinned. Use 2D for inspection. Other editors,
+including upgrades, reshaping and demolition, still open overhead.
 
 The view switch and 3D angles are saved on this device for each signed-in
 player and separately for guests. Town files still store only the centre

@@ -26,6 +26,8 @@ pub struct LayoutRoad {
     pub width: f32,
     pub one_way: bool,
     pub raised: bool,
+    pub from_level: f32,
+    pub to_level: f32,
 }
 
 #[derive(uniffi::Record)]
@@ -61,12 +63,17 @@ pub(super) fn roads(sim: &Sim) -> Vec<LayoutRoad> {
         .into_iter()
         .zip(sim.preview_line_kinds().as_chunks::<2>().0)
         .enumerate()
-        .map(|(i, (points, &[width, one_way]))| LayoutRoad {
-            points,
-            width,
-            one_way: one_way == 1.,
+        .map(|(i, (points, &[width, one_way]))| {
             // Parallel roads have no deck levels.
-            raised: levels.get(i).is_some_and(|[a, b]| a + b > 0.),
+            let [from_level, to_level] = levels.get(i).copied().unwrap_or_default();
+            LayoutRoad {
+                points,
+                width,
+                one_way: one_way == 1.,
+                raised: from_level + to_level > 0.,
+                from_level,
+                to_level,
+            }
         })
         .collect()
 }

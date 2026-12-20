@@ -296,56 +296,102 @@ struct Magnifier {
 // A stroke is measured in world coordinates. Finger tolerances stay the
 // same size on screen at every zoom.
 struct Stroke {
+    // Keep the finger separate from the target sent to Rust. Snapping
+    // either end must not add travel or a bow to the finger's path.
+    struct Projection {
+        let worldOrigin: CGPoint
+        let screenOrigin: CGPoint
+        let projectPin: @Sendable (CGPoint) -> CGPoint
+        let areaScale: CGFloat
+    }
+
     let origin: CGPoint
     let zoom: CGFloat
+    private let projection: Projection?
+    private var screenPoint: CGPoint?
     private(set) var point: CGPoint
     var placingPin = false
     private(set) var drawsFromOrigin = false
     private(set) var dragged = false
     private(set) var trace: [CGPoint] = []
 
-    init(_ point: CGPoint, zoom: CGFloat) {
+    init(_ point: CGPoint, zoom: CGFloat, projection: Projection? = nil) {
         self.origin = point
         self.point = point
         self.zoom = zoom
+        self.projection = projection
+        screenPoint = projection?.screenOrigin
     }
 
     // A wider inspection tap must never change where construction snaps.
     var inspectionReach: Float { Float(min(36, max(3, 22 / zoom))) }
     var reach: Float { Float(min(36, max(3, 16 / zoom))) }
 
-    mutating func move(_ next: CGPoint) {
-        point = next
-        let travel = hypot(next.x - origin.x, next.y - origin.y) * zoom
-        if travel > 6 { dragged = true }
+    private var travel: CGFloat {
+        if let screenPoint, let projection {
+            return hypot(screenPoint.x - projection.screenOrigin.x, screenPoint.y - projection.screenOrigin.y)
+        }
+        return hypot(point.x - origin.x, point.y - origin.y) * zoom
+    }
+
+    mutating func move(_ next: CGPoint, screen: CGPoint? = nil, target: CGPoint? = nil) {
+        point = target ?? next
+        screenPoint = screen
+        let distance = travel
+        if distance > 6 { dragged = true }
         // Once drawing, returning to the start cancels instead of moving the pin.
-        if travel > 22 && !placingPin { drawsFromOrigin = true }
+        if distance > 22 && !placingPin { drawsFromOrigin = true }
         guard dragged else { return }
+        // A lift can repeat the last sample. Keep the preview's exact trace.
+        if projection != nil && trace.last == next { return }
         // Keep long, slow drags cheap even on a high refresh rate display.
         if trace.count >= 128 { trace = stride(from: 0, to: trace.count, by: 2).map { trace[$0] } }
         trace.append(next)
     }
 
+    private func distanceToPin(_ start: CGPoint, from world: CGPoint, screen: CGPoint?) -> CGFloat {
+        if let screen, let projection {
+            let pin = projection.projectPin(start)
+            return hypot(screen.x - pin.x, screen.y - pin.y)
+        }
+        return hypot(world.x - start.x, world.y - start.y) * zoom
+    }
+
     func near(_ start: CGPoint) -> Bool {
-        hypot(point.x - start.x, point.y - start.y) * zoom < 14
+        distanceToPin(start, from: point, screen: screenPoint) < 14
     }
 
     func shape(from start: CGPoint, holdRadius: Bool = false) -> StreetShape {
         guard dragged else { return .straight }
-        if hypot(origin.x - start.x, origin.y - start.y) * zoom > 22 {
-            return .bend(x: Float(origin.x), y: Float(origin.y))
+        if distanceToPin(start, from: origin, screen: projection?.screenOrigin) > 22 {
+            let corner = projection?.worldOrigin ?? origin
+            return .bend(x: Float(corner.x), y: Float(corner.y))
         }
         if holdRadius { return .follow }
         // On open ground a stroke can have no incoming road to follow.
         // Pull the curve through the middle of a deliberately bowed drag.
-        let dx = point.x - start.x
-        let dy = point.y - start.y
+        let base = projection?.worldOrigin ?? start
+        guard let tip = trace.last else { return .follow }
+        let dx = tip.x - base.x
+        let dy = tip.y - base.y
         let length = hypot(dx, dy)
         guard length > 0 else { return .follow }
-        let offset = halfwayOffset(from: start, dx: dx / length, dy: dy / length, halfway: length / 2)
-        guard abs(offset) * zoom > 5 else { return .follow }
+        let offset = halfwayOffset(from: base, dx: dx / length, dy: dy / length, halfway: length / 2)
+        var scale = zoom
+        if let projection {
+            // Projected area divided by projected length gives the
+            // perpendicular distance to the chord, even on a diagonal.
+            let span = travel
+            guard span > 0 else { return .follow }
+            scale = length * projection.areaScale / span
+        }
+        // A trip through the inverse projection can put an exact 5 pt
+        // displacement just above the threshold.
+        let tolerance: CGFloat = projection == nil ? 0 : 1e-8
+        guard abs(offset) * scale > 5 + tolerance else { return .follow }
         let pull = min(1.4, max(-1.4, 2 * offset / length))
-        return .bend(x: Float(start.x + dx / 2 - dy * pull), y: Float(start.y + dy / 2 + dx * pull))
+        return .bend(x: Float((start.x + point.x) / 2 - dy * pull),
+                     y: Float((start.y + point.y) / 2 + dx * pull))
     }
 
     // Measure the bow where the finger crosses the perpendicular bisector.
