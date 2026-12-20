@@ -39,12 +39,13 @@ internal suspend fun Session.catalogue(): List<BuildingChoice> = ask { it.buildi
 // pick the first building, as the iOS catalogue does. The original keeps
 // its deck.
 fun Session.copyWithUnlimitedBuildings() {
-    if (loading) return
-    val before = status ?: return
+    if (loading || status == null) return
+    // The open town is always the first slot. Only a load changes that.
+    val original = slots.firstOrNull()?.id
     load(Source.Unlimited)
     enqueue {
         // The copy failed to open. The session shows why.
-        if (status === before) return@enqueue
+        if (slots.firstOrNull()?.id == original) return@enqueue
         val first = catalogue().firstOrNull() ?: return@enqueue
         buildings(BuildingTool.Mode.Place(first.model))
     }
