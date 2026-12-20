@@ -132,8 +132,8 @@ class LayoutTool(private val session: Session, val choice: LayoutChoice) : Tool 
         if (preview != null) clear()
     }
 
-    // A second finger keeps the last angle. A lift over a bar, Back or a
-    // new tool resets it, as on iOS.
+    // A second finger keeps the last angle. A lift over a bar, Back, Undo,
+    // Redo or a new tool resets it, as on iOS.
     override fun cancelTouch(navigating: Boolean) {
         if (!navigating) degrees = 0
         cancelTouch()
@@ -144,13 +144,8 @@ class LayoutTool(private val session: Session, val choice: LayoutChoice) : Tool 
     // Back clears the preview and the last angle.
     override fun back(): Boolean {
         if (preview == null) return false
-        degrees = 0
         session.cancelTouch()
         return true
-    }
-
-    override fun replayed(redo: Boolean, note: Any?) {
-        degrees = 0
     }
 
     // The line above the bar for an interchange: its heading, whether it

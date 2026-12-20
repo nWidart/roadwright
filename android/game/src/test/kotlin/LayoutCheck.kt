@@ -204,7 +204,7 @@ class LayoutCheck {
         session.touch(tap, ended = true)
         session.settle()
         assertEquals(30, session.layoutSite?.degrees)
-        // The next stroke lifts over the bar.
+        // The next stroke lifts over the bar, then a new tap lands.
         session.touch(tap, ended = false)
         session.cancelTouch(navigating = false)
         session.touch(tap, ended = true)
