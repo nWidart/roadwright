@@ -11,6 +11,9 @@ import uniffi.roadwright_native.InspectionRequest
 // The menu in short windows: a phone on its side, split screen, a small
 // phone on its side and large text. `menu` and `menu-landscape` in
 // TownsPictures show the same menu on a Pixel 7.
+// A Pixel 7 on its side, less the room its status bar and gesture bar take.
+private const val WITH_BARS = "w915dp-h364dp-land-xxhdpi"
+
 class MenuFitPictures : Pictures() {
     // On a Pixel 7 on its side every row shows at once, with no scroll.
     @Test
@@ -23,7 +26,7 @@ class MenuFitPictures : Pictures() {
     // The same with the room the status bar and the gesture bar take on
     // a real phone, which Robolectric does not draw.
     @Test
-    @Config(qualifiers = "w915dp-h364dp-land-xxhdpi")
+    @Config(qualifiers = WITH_BARS)
     fun turnedWithBars() = picture("menu-fit-landscape-bars") {
         click("Menu")
         showsEveryRow()
@@ -32,20 +35,18 @@ class MenuFitPictures : Pictures() {
     // A map layer and a card left open take no room from the menu in a
     // short window: the card, the key and the pills wait until it closes.
     @Test
-    @Config(qualifiers = "w915dp-h364dp-land-xxhdpi")
+    @Config(qualifiers = WITH_BARS)
     fun turnedWithCardAndLayer() = picture("menu-fit-landscape-card") {
         cardAndLayer()
         click("Menu")
         showsEveryRow()
-        for (hidden in listOf("Small residential", "Traffic flow", balance)) {
-            assertTrue("\"$hidden\" shows under the menu", runCatching { find(hidden) }.isFailure)
-        }
+        for (hidden in listOf("Small residential", "Traffic flow", balance)) absent(hidden, "shows under the menu")
     }
 
     // The card, the key and the pills come back when the menu closes, and
     // a folded key stays folded.
     @Test
-    @Config(qualifiers = "w915dp-h364dp-land-xxhdpi")
+    @Config(qualifiers = WITH_BARS)
     fun cardReturns() = app {
         cardAndLayer()
         // A tap on the key's title folds it.
@@ -53,7 +54,7 @@ class MenuFitPictures : Pictures() {
         click("Menu")
         click("Close")
         for (shown in listOf("Small residential", "Traffic flow", balance)) find(shown)
-        assertTrue("the key unfolded", runCatching { find("<6") }.isFailure)
+        absent("<6", "shows: the key unfolded")
     }
 
     // On a phone held upright the card stays open above the menu.
@@ -66,7 +67,7 @@ class MenuFitPictures : Pictures() {
 
     // A new card while the menu is open closes the menu and shows the card.
     @Test
-    @Config(qualifiers = "w915dp-h364dp-land-xxhdpi")
+    @Config(qualifiers = WITH_BARS)
     fun newCardClosesMenu() = app {
         click("Menu")
         assertTrue(model.menu)
@@ -74,9 +75,6 @@ class MenuFitPictures : Pictures() {
         assertFalse(model.menu)
         find("Small residential")
     }
-
-    // The balance pill, read out as one.
-    private val balance = "\$3,000, Day 1, 06:00"
 
     private fun Picture.cardAndLayer() {
         model.progress.layers.showLayer(MapLayer.FLOW)
@@ -109,11 +107,19 @@ class MenuFitPictures : Pictures() {
         for (row in rows) {
             val node = find(row).second
             val bounds = node.boundsInRoot
-            assertTrue("\"$row\" is scrolled out of sight", !bounds.isEmpty)
+            assertFalse("\"$row\" is scrolled out of sight", bounds.isEmpty)
             assertTrue("\"$row\" is cut off", bounds.height + 1 >= node.size.height)
             assertTrue("\"$row\" runs under the bar", bounds.bottom <= bar)
         }
     }
+
+    // Fails when `label` is on the screen.
+    private fun Picture.absent(label: String, fault: String) {
+        assertTrue("\"$label\" $fault", runCatching { find(label) }.isFailure)
+    }
+
+    // The balance pill, read out as one.
+    private val balance = "\$3,000, Day 1, 06:00"
 
     private val rows = listOf(
         "Town overview", "Towns & districts", "Fit town", "Saved games", "Settings", "All-tools copy",
