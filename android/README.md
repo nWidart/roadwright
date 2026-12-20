@@ -702,3 +702,6 @@ Left for other tracks, as the iOS rules have them:
   map layers, and the overview's queue buttons open a junction.
 - The overview links to the letters, the statistics, the sandbox note and
   Try all in a copy.
+- A step that was mid-tick when a load began, and the load then failed,
+  shows with no previous status, so its reward or day report is dropped.
+  Fixing it needs a change to `Session.Watcher`.
