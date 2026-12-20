@@ -40,13 +40,14 @@ import uniffi.roadwright_native.JunctionView
 // The Lights tab: lights on or off, then the phases. Pick a phase to see
 // what it lets through, change its green, tap a lane to change its
 // light, move or delete it, or go back to the automatic phases. Ported
-// from the iOS SignalControls.
+// from the iOS SignalControls. `edit` answers whether it sent the edit.
+// The chosen phase follows only an edit that was sent, as one tapped
+// while the panel is busy is dropped.
 @Composable
-internal fun SignalControls(junction: JunctionView, edit: (JunctionEdit) -> Unit) {
+internal fun SignalControls(junction: JunctionView, edit: (JunctionEdit) -> Boolean) {
     var selected by rememberSaveable { mutableIntStateOf(0) }
     JunctionSwitch("Traffic lights", null, junction.lit, enabled = junction.canLight) { on ->
-        selected = 0
-        edit(JunctionEdit.Lights(on))
+        if (edit(JunctionEdit.Lights(on))) selected = 0
     }
     val centred = heading.copy(textAlign = TextAlign.Center)
     if (!junction.canLight) {
@@ -64,8 +65,7 @@ internal fun SignalControls(junction: JunctionView, edit: (JunctionEdit) -> Unit
         BasicText("Cycle · ${junction.cycle} s", Modifier.weight(1f), style = heading)
         Row(
             Modifier.defaultMinSize(minHeight = 44.dp).clickable(role = Role.Button) {
-                selected = junction.phases.size
-                edit(JunctionEdit.AddPhase)
+                if (edit(JunctionEdit.AddPhase)) selected = junction.phases.size
             },
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -138,24 +138,20 @@ internal fun SignalControls(junction: JunctionView, edit: (JunctionEdit) -> Unit
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Step(JunctionGlyphs.EARLIER, "Move phase earlier", index > 0) {
-                selected = index - 1
-                edit(JunctionEdit.Move(number, true))
+                if (edit(JunctionEdit.Move(number, true))) selected = index - 1
             }
             Step(JunctionGlyphs.LATER, "Move phase later", index + 1 < junction.phases.size) {
-                selected = index + 1
-                edit(JunctionEdit.Move(number, false))
+                if (edit(JunctionEdit.Move(number, false))) selected = index + 1
             }
             Spacer(Modifier.weight(1f))
             JunctionButton("Delete phase", enabled = junction.phases.size > 1) {
-                selected = maxOf(0, index - 1)
-                edit(JunctionEdit.Remove(number))
+                if (edit(JunctionEdit.Remove(number))) selected = maxOf(0, index - 1)
             }
         }
     }
     if (junction.manual) {
         JunctionButton("Restore automatic phases") {
-            selected = 0
-            edit(JunctionEdit.Automatic)
+            if (edit(JunctionEdit.Automatic)) selected = 0
         }
     }
 }

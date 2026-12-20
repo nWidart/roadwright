@@ -1,10 +1,12 @@
 package com.playroadwright
 
+import androidx.compose.ui.semantics.SemanticsActions
 import com.playroadwright.game.Camera
 import com.playroadwright.game.JunctionTool
 import com.playroadwright.game.Point
 import com.playroadwright.game.Stroke
 import com.playroadwright.game.street
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
 import uniffi.roadwright_native.JunctionEdit
@@ -62,6 +64,20 @@ class JunctionPictures : Pictures() {
         click("Traffic lights")
         click("Phase 2")
         drag(200f, 700f, 200f, 300f)
+    }
+
+    // A phase step tapped while the panel is busy, here with Undo, is
+    // dropped and leaves the chosen phase where it was.
+    @Test fun junctionPhaseBusy() = picture("junction-phase-busy") {
+        pick()
+        click("Lights")
+        click("Traffic lights")
+        click("Longer phase")
+        session.undo()
+        assertTrue(tool.busy)
+        find("Move phase later").second.config[SemanticsActions.OnClick].action!!()
+        settle()
+        find(tool.panel!!.phases[0].name)
     }
 
     // With lights on, the Signs tab offers to turn them off.
