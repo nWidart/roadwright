@@ -1,5 +1,6 @@
 package com.playroadwright.game
 
+import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -146,14 +147,21 @@ class RemovalCheck {
     // is none, and warns about buildings left without a road.
     @Test
     fun `The question names the refund and the buildings cut off`() {
-        val line = listOf(0f, 0f, 0f, 1500f)
-        assertEquals("Remove 1500 m of road? · \$1,234 refund", RoadRemoval(1u, 1u, line, 8f, 1234, 0u).summary)
-        assertEquals("Remove 1500 m of road? · No refund", RoadRemoval(1u, 1u, line, 8f, 0, 0u).summary)
-        assertEquals(
-            "Remove 1500 m of road? · \$5 refund\n1 building will lose road access",
-            RoadRemoval(1u, 1u, line, 8f, 5, 1u).summary)
-        assertEquals(
-            "Remove 1500 m of road? · No refund\n3 buildings will lose road access",
-            RoadRemoval(1u, 1u, line, 8f, 0, 3u).summary)
+        // The money groups its digits by the language, as DollarsTest shows.
+        val before = Locale.getDefault()
+        Locale.setDefault(Locale.US)
+        try {
+            val line = listOf(0f, 0f, 0f, 1500f)
+            assertEquals("Remove 1500 m of road? · \$1,234 refund", RoadRemoval(1u, 1u, line, 8f, 1234, 0u).summary)
+            assertEquals("Remove 1500 m of road? · No refund", RoadRemoval(1u, 1u, line, 8f, 0, 0u).summary)
+            assertEquals(
+                "Remove 1500 m of road? · \$5 refund\n1 building will lose road access",
+                RoadRemoval(1u, 1u, line, 8f, 5, 1u).summary)
+            assertEquals(
+                "Remove 1500 m of road? · No refund\n3 buildings will lose road access",
+                RoadRemoval(1u, 1u, line, 8f, 0, 3u).summary)
+        } finally {
+            Locale.setDefault(before)
+        }
     }
 }
