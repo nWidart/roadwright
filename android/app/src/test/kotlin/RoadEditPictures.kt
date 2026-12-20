@@ -1,0 +1,223 @@
+package com.playroadwright
+
+import com.playroadwright.game.Camera
+import com.playroadwright.game.ClassicMap
+import com.playroadwright.game.Inspection
+import com.playroadwright.game.Point
+import com.playroadwright.game.RoadEditMode
+import com.playroadwright.game.StartMap
+import com.playroadwright.game.Stroke
+import com.playroadwright.game.StreetTool
+import com.playroadwright.game.Town
+import com.playroadwright.game.TownStore
+import com.playroadwright.game.editRoads
+import com.playroadwright.game.street
+import java.io.File
+import java.nio.file.Files
+import java.util.UUID
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.robolectric.annotation.Config
+import uniffi.roadwright_native.InspectionRequest
+import uniffi.roadwright_native.StreetShape
+
+// The road edits: the catalogue's modes and Tools tab, each tool on the
+// map with its preview and its button, and the road card's actions.
+// Points are in metres on the map.
+class RoadEditPictures : Pictures() {
+    private val Picture.inspection: Inspection get() = model.inspection
+
+    @Test fun roadToolsTab() = picture("road-tools-tab") {
+        allTools()
+        click("Roads")
+        click("Tools")
+    }
+
+    @Test
+    @Config(qualifiers = "+land")
+    fun roadToolsLandscape() = picture("road-tools-landscape") {
+        allTools()
+        click("Roads")
+        click("Tools")
+    }
+
+    @Test
+    @Config(fontScale = 2f)
+    fun roadToolsLargestFont() = picture("road-tools-largest-font") {
+        allTools()
+        click("Roads")
+        click("Tools")
+    }
+
+    @Test fun roadModeGrid() = picture("road-mode-grid") {
+        allTools()
+        click("Roads")
+        click("Grid")
+    }
+
+    @Test fun roadModeParallel() = picture("road-mode-parallel") {
+        allTools()
+        click("Roads")
+        click("Parallel")
+    }
+
+    @Test
+    @Config(qualifiers = "+land")
+    fun roadModeLandscape() = picture("road-mode-landscape") {
+        allTools()
+        click("Roads")
+        click("Highways")
+        click("Grid")
+    }
+
+    // A wider street previewed over the one there, with its price.
+    @Test fun roadUpgrade() = picture("road-upgrade") {
+        street()
+        session.editRoads(RoadEditMode.UPGRADE, StreetTool.roads[1])
+        aim(Point(600.0, 680.0))
+    }
+
+    // A tap pinned the junction. The finger moves it and its arms follow.
+    @Test fun roadReshape() = picture("road-reshape") {
+        street()
+        session.street()
+        tap(Point(600.0, 600.0))
+        tap(Point(600.0, 680.0))
+        session.editRoads(RoadEditMode.RESHAPE)
+        tap(Point(600.0, 680.0))
+        aim(Point(620.0, 700.0))
+    }
+
+    // The first side of a grid, with a tick at each cross street.
+    @Test fun roadGridGuide() = picture("road-grid-guide") {
+        allTools()
+        session.camera = Camera(560.0, 640.0, 1.6)
+        session.editRoads(RoadEditMode.GRID, block = 64)
+        tap(Point(470.0, 680.0))
+        tap(Point(660.0, 685.0))
+    }
+
+    // Holding on the far side shows the whole grid and its price.
+    @Test fun roadGridPreview() = picture("road-grid-preview") {
+        allTools()
+        session.camera = Camera(560.0, 620.0, 1.4)
+        session.editRoads(RoadEditMode.GRID, block = 64)
+        tap(Point(470.0, 680.0))
+        tap(Point(662.0, 680.0))
+        aim(Point(662.0, 560.0))
+    }
+
+    @Test fun roadParallel() = picture("road-parallel") {
+        street()
+        session.camera = Camera(600.0, 640.0, 1.6)
+        session.editRoads(RoadEditMode.PARALLEL, spacing = 80)
+        tap(Point(590.0, 675.0))
+    }
+
+    // The kerb is pinned and the new lane waits for Build. Its marker
+    // points away from the road.
+    @Test fun roadAddLane() = picture("road-add-lane") {
+        street()
+        session.editRoads(RoadEditMode.ADD_LANE)
+        tap(Point(540.0, 683.0))
+        tap(Point(650.0, 683.0))
+    }
+
+    @Test fun roadAddBusLanePin() = picture("road-add-bus-lane-pin") {
+        street()
+        session.editRoads(RoadEditMode.ADD_BUS)
+        tap(Point(540.0, 683.0))
+    }
+
+    // A street with one lane each way keeps them: the refusal is in red.
+    @Test fun roadRemoveLaneRefused() = picture("road-remove-lane-refused") {
+        street()
+        session.editRoads(RoadEditMode.REMOVE_LANE)
+        tap(Point(600.0, 685.0))
+    }
+
+    @Test fun roadBrush() = picture("road-brush") {
+        street()
+        session.editRoads(RoadEditMode.LARGE_BRUSH)
+        tap(Point(600.0, 680.0))
+    }
+
+    // The traffic brush has picked the cars near a busy corner.
+    @Test fun trafficBrush() = picture("traffic-brush") {
+        val store = TownStore(Files.createTempDirectory("roadwright").toFile())
+        val town = store.create(StartMap.Classic(ClassicMap.PEAK), "Traffic brush")
+        for ((x, y, a, b) in listOf(listOf(215f, 480f, 285f, 480f), listOf(250f, 480f, 250f, 290f))) {
+            val road = town.game.previewStreet(x, y, a, b, 6f, StreetShape.Straight)!!
+            assertTrue(road.allowed && town.game.buildStreet(road.id))
+        }
+        val frame = town.game.advance(2100u)
+        open(town.export())
+        store.directory.deleteRecursively()
+        val car = Point(frame.positions[0].toDouble(), frame.positions[1].toDouble())
+        session.camera = Camera(car.x, car.y, 2.0)
+        session.editRoads(RoadEditMode.CLEAR_TRAFFIC)
+        tap(car)
+    }
+
+    // The card of a street offers its edits above its properties.
+    @Test fun inspectRoadActions() = picture("inspect-road-actions") {
+        street()
+        inspection.inspect(InspectionRequest.Map(540f, 683f, 8f))
+        settle()
+        assertNotNull(inspection.inspector.detail)
+    }
+
+    @Test
+    @Config(qualifiers = "+land")
+    fun inspectRoadActionsLandscape() = picture("inspect-road-actions-landscape") {
+        street()
+        inspection.inspect(InspectionRequest.Map(540f, 683f, 8f))
+        settle()
+    }
+
+    @Test fun inspectRoadUpgrade() = picture("inspect-road-upgrade") {
+        street()
+        inspection.inspect(InspectionRequest.Map(540f, 683f, 8f))
+        settle()
+        click("Upgrade")
+    }
+
+    // Upgrade from the card: the preview waits for Apply.
+    @Test fun inspectRoadUpgradeApply() = picture("inspect-road-upgrade-apply") {
+        street()
+        inspection.inspect(InspectionRequest.Map(540f, 683f, 8f))
+        settle()
+        click("Upgrade")
+        click("Avenue")
+    }
+}
+
+// River crossing with every road unlocked, as an all-tools copy.
+private fun Picture.allTools() {
+    val town = Town.open(UUID.randomUUID(), File(System.getProperty("roadwright.assets"), "River.json").readBytes())
+    town.game.unlockTools()
+    open(town.export())
+}
+
+// A street on the empty tiles east of the river, as the Swift checks
+// build it, seen from close by.
+private fun Picture.street() {
+    allTools()
+    session.camera = Camera(600.0, 680.0, 2.0)
+    session.street()
+    tap(Point(470.0, 680.0))
+    tap(Point(750.0, 680.0))
+    session.stopDrawing()
+    settle()
+}
+
+private fun Picture.tap(point: Point) {
+    session.touch(Stroke(point, session.camera?.zoom ?: 1.0), ended = true)
+    settle()
+}
+
+private fun Picture.aim(point: Point) {
+    session.touch(Stroke(point, session.camera?.zoom ?: 1.0), ended = false)
+    settle()
+}
