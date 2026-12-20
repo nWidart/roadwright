@@ -24,7 +24,7 @@ use sim::curve::{Bezier, Path};
 use sim::graph::{EdgeId, Graph, LANE_WIDTH, NodeId, SegmentId};
 use sim::junction::{self, Movement};
 
-use crate::{MARKING_CENTRE, MARKING_LANE, MARKING_SOLID, SEAM, tapers};
+use crate::{MARKING_CENTRE, MARKING_EDGE, MARKING_LANE, MARKING_SOLID, SEAM, tapers};
 
 /// The longest step between two points down the middle of a sweep, m.
 const SWEEP_STEP: f32 = 1.0;
@@ -360,7 +360,7 @@ pub(crate) fn paint(graph: &Graph, node: NodeId) -> Vec<(f32, Line)> {
             let painted = parted.contains(&lanes) || parted.contains(&[lanes[1], lanes[0]]);
             let apart = (split || merge) && !shares_a_lane(graph, &ways, a, b, split);
             if fork && apart && !painted {
-                let line = line_to_nose(graph, a, b, split);
+                let line = line_to_nose(graph, a, b, split, &mut lines);
                 parted.extend(line.is_some().then_some(lanes));
                 lines.extend(line.map(|line| (MARKING_SOLID, line)));
             }
@@ -373,7 +373,13 @@ pub(crate) fn paint(graph: &Graph, node: NodeId) -> Vec<(f32, Line)> {
 /// together: along the edge of the lane of one, on the side of the other,
 /// between the node and the nose, where the surfaces that the two sweep
 /// part. `None` if they part at the node.
-fn line_to_nose(graph: &Graph, a: Movement, b: Movement, split: bool) -> Option<Line> {
+fn line_to_nose(
+    graph: &Graph,
+    a: Movement,
+    b: Movement,
+    split: bool,
+    lines: &mut Vec<(f32, Line)>,
+) -> Option<Line> {
     let turn = |way: Movement| graph.turn(way.entry, way.exit);
     // Along the way with the longer turn: a way along a road that carries
     // on may have no length at all.
@@ -421,11 +427,61 @@ fn line_to_nose(graph: &Graph, a: Movement, b: Movement, split: bool) -> Option<
             )
         })
         .unzip();
-    (points.len() > 1).then_some(Line {
+    if points.len() < 2 {
+        return None;
+    }
+    let line = Line {
         points,
         heights,
         speed: graph.edge(if split { a.entry } else { a.exit }).speed_limit,
-    })
+    };
+    let entry = graph.edge(b.entry);
+    let exit = graph.edge(b.exit);
+    if graph.carries_on(entry.to, entry.segment) == Some(exit.segment) {
+        let through = if split { exit } else { entry };
+        paint_gore(&line, &through.path, side, lines);
+    }
+    Some(line)
+}
+
+/// Mark the unused wedge between the two lane edges. Work from the nose
+/// back so a short wedge still gets a stripe at its widest end.
+fn paint_gore(line: &Line, through: &Path, side: f32, lines: &mut Vec<(f32, Line)>) {
+    let edge = |p: Vec2| {
+        let at = through.nearest(p).0;
+        through.point_at(at) - through.direction_at(at).perp() * side * LANE_WIDTH / 2.
+    };
+    let boundary: Vec<_> = line.points.iter().copied().map(edge).collect();
+    let mut last = None;
+    for i in (2..line.points.len()).rev() {
+        let a = line.points[i];
+        let b = boundary[i];
+        let width = a.distance(b);
+        if !(1.4..=LANE_WIDTH + 0.1).contains(&width)
+            || last.is_some_and(|p: Vec2| p.distance(a) < 3.)
+        {
+            continue;
+        }
+        let back = line.points[i - 1];
+        let tip = back.lerp(boundary[i - 1], 0.5);
+        let stripe = Line {
+            points: vec![a.lerp(b, 0.12), tip, b.lerp(a, 0.12)],
+            heights: vec![line.heights[i], line.heights[i - 1], line.heights[i]],
+            speed: line.speed,
+        };
+        lines.push((MARKING_EDGE, stripe));
+        last = Some(a);
+    }
+    if last.is_some() {
+        lines.push((
+            MARKING_EDGE,
+            Line {
+                points: boundary,
+                heights: line.heights.clone(),
+                speed: line.speed,
+            },
+        ));
+    }
 }
 
 /// The roads that carry on through the fork at `node`, as pairs: each road
@@ -936,6 +992,38 @@ pub(crate) mod tests {
         let kerb = Lanes::one_way(3).half_width();
         for corner in &patches[0] {
             assert!(corner.y.abs() <= kerb + 0.01, "{corner}");
+        }
+    }
+
+    #[test]
+    fn gore_chevrons_fit_between_the_through_lane_and_the_turn_in_both_directions() {
+        for leaving in [true, false] {
+            let lanes = Lanes::one_way(2);
+            let (graph, fork) = slip_road(lanes, leaving, 0);
+            let way = slip_way(&graph, fork);
+            let turn = &graph.turn(way.entry, way.exit).unwrap().path;
+            let lines = paint(&graph, fork);
+            let stripes: Vec<_> = lines
+                .iter()
+                .filter(|(kind, line)| *kind == crate::MARKING_EDGE && line.points.len() == 3)
+                .collect();
+            assert!(!stripes.is_empty());
+            for (_, line) in stripes {
+                let [a, tip, b] = line.points[..] else {
+                    unreachable!()
+                };
+                assert!(tip.x.abs() < a.x.abs().min(b.x.abs()));
+                for p in [a, tip, b] {
+                    assert!(p.y >= lanes.half_width() - 0.05);
+                    assert!(turn.nearest(p).1 >= LANE_WIDTH / 2. - 0.05);
+                }
+            }
+            let (bare, node) = slip_road_with_no_lane(lanes, leaving);
+            assert!(
+                !paint(&bare, node)
+                    .iter()
+                    .any(|(kind, _)| *kind == crate::MARKING_EDGE)
+            );
         }
     }
 

@@ -9,16 +9,25 @@ enum RoadDecks {
         }
     }
 
-    static func shadow(_ ctx: CGContext, path: CGPath, width: CGFloat, level: Int) {
+    static func shadow(_ ctx: CGContext, path: CGPath, width: CGFloat, level: Int,
+                       from: Int? = nil, to: Int? = nil) {
         guard level > 0, path.boundingBox.intersects(ctx.boundingBoxOfClipPath.insetBy(dx: -width - 8, dy: -width - 8))
         else { return }
         ctx.saveGState()
         let offset = CGFloat(level) * 2.5
         ctx.translateBy(x: offset, y: offset)
-        ctx.setStrokeColor(paint(0x242441).withAlphaComponent(0.3).cgColor)
-        ctx.setLineWidth(width + 4)
-        ctx.addPath(path)
-        ctx.strokePath()
+        let shadow = paint(0x242441).withAlphaComponent(0.3)
+        if from == 0 || to == 0 {
+            // At ground level the offset shadow would cross the approach.
+            let clear = shadow.withAlphaComponent(0)
+            gradient(ctx, path: path, width: width + 4,
+                     start: from == 0 ? clear : shadow, end: to == 0 ? clear : shadow)
+        } else {
+            ctx.setStrokeColor(shadow.cgColor)
+            ctx.setLineWidth(width + 4)
+            ctx.addPath(path)
+            ctx.strokePath()
+        }
         ctx.restoreGState()
     }
 
@@ -28,11 +37,17 @@ enum RoadDecks {
                      from: Int, to: Int, ground: UIColor) {
         guard path.boundingBox.intersects(ctx.boundingBoxOfClipPath.insetBy(dx: -width, dy: -width))
         else { return }
+        gradient(ctx, path: path, width: width,
+                 start: color(from, ground: ground), end: color(to, ground: ground))
+    }
+
+    private static func gradient(_ ctx: CGContext, path: CGPath, width: CGFloat,
+                                 start: UIColor, end: UIColor) {
         var first = CGPoint.zero
         path.applyWithBlock { element in
             if element.pointee.type == .moveToPoint { first = element.pointee.points[0] }
         }
-        let colors = [color(from, ground: ground).cgColor, color(to, ground: ground).cgColor]
+        let colors = [start.cgColor, end.cgColor]
         guard let gradient = CGGradient(colorsSpace: nil, colors: colors as CFArray, locations: nil) else { return }
         ctx.saveGState()
         ctx.addPath(path)

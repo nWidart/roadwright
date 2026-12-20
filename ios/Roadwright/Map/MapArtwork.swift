@@ -53,27 +53,12 @@ struct MapArtwork {
             stroke(ctx, path, ink, width + 8)
             stroke(ctx, path, paint(0xf7edd7), width + 6)
         }
-        for (level, deck) in paths.decks.enumerated() where !deck.roads.isEmpty {
-            if level > 0 {
-                for index in deck.roads where paths.roads[index].bounds.intersects(visible) {
-                    let road = paths.roads[index]
-                    RoadDecks.shadow(ctx, path: road.path, width: road.width, level: level)
-                }
-            }
-            for index in deck.roads where paths.roads[index].bounds.intersects(visible) {
-                let road = paths.roads[index]
-                stroke(ctx, road.path, ink, road.width + 3)
-            }
-            for index in deck.roads where paths.roads[index].bounds.intersects(visible) {
-                let (speed, width, path, _) = paths.roads[index]
-                let ground = roadSurface(Int((speed * 3.6).rounded()))
-                let from = Int(map.levels[2 * index]), to = Int(map.levels[2 * index + 1])
-                if from == to {
-                    stroke(ctx, path, RoadDecks.color(level, ground: ground), width)
-                } else {
-                    RoadDecks.ramp(ctx, path: path, width: width, from: from, to: to, ground: ground)
-                }
-            }
+        for (level, deck) in paths.decks.enumerated() {
+            ctx.saveGState()
+            ctx.setLineCap(.butt)
+            ctx.setLineJoin(.round)
+            drawPavement(in: ctx, deck: deck, level: level, visible: visible)
+            ctx.restoreGState()
             guard zoom >= Self.markingZoom else { continue }
             ctx.saveGState()
             ctx.setLineCap(.butt)
@@ -82,6 +67,11 @@ struct MapArtwork {
                 if kind == 7 || kind == 8 {
                     ctx.setLineDash(phase: 0, lengths: kind == 7 ? [4, 2] : [])
                     stroke(ctx, path, BusLaneMark.blue, kind == 7 ? max(0.55, 1.2 / zoom) : 0.32)
+                    continue
+                }
+                if kind == 5 {
+                    ctx.setLineDash(phase: 0, lengths: [])
+                    stroke(ctx, path, ink.withAlphaComponent(0.10), CGFloat(map.laneWidth))
                     continue
                 }
                 let colour = speed > 30 ? UIColor.white : ink
@@ -95,6 +85,38 @@ struct MapArtwork {
         }
         for lot in paths.lots where visible.intersects(lot.bounds) {
             building(ctx, lot.plot, zoom: zoom)
+        }
+    }
+
+    private func drawPavement(in ctx: CGContext, deck: MapPaths.Deck, level: Int, visible: CGRect) {
+        if level > 0 {
+            for road in deck.surfaces where road.bounds.intersects(visible) {
+                RoadDecks.shadow(ctx, path: road.path, width: road.width, level: level,
+                                 from: road.from, to: road.to)
+            }
+        }
+        // Lay all kerbs under the pavement on their own deck. The
+        // patches close bends and intersections between the strips.
+        for road in deck.surfaces where road.bounds.intersects(visible) {
+            stroke(ctx, road.path, ink, road.width + 3)
+        }
+        for patch in deck.patches where patch.path.boundingBox.intersects(visible) {
+            stroke(ctx, patch.path, ink, 3)
+        }
+        for road in deck.surfaces where road.bounds.intersects(visible) {
+            let ground = roadSurface(Int((road.speed * 3.6).rounded()))
+            if road.from == road.to {
+                stroke(ctx, road.path, RoadDecks.color(level, ground: ground), road.width)
+            } else {
+                RoadDecks.ramp(ctx, path: road.path, width: road.width,
+                               from: road.from, to: road.to, ground: ground)
+            }
+        }
+        for patch in deck.patches where patch.path.boundingBox.intersects(visible) {
+            let ground = roadSurface(Int((patch.speed * 3.6).rounded()))
+            ctx.setFillColor(RoadDecks.color(level, ground: ground).cgColor)
+            ctx.addPath(patch.path)
+            ctx.fillPath()
         }
     }
 

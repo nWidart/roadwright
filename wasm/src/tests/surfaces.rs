@@ -306,3 +306,30 @@ fn the_shortest_bus_bay_still_has_room_for_bus() {
     });
     assert_eq!(letters, 3);
 }
+
+#[test]
+fn native_decks_keep_the_same_tapers_sweeps_and_patches_as_the_map() {
+    use crate::forks::tests::{lines, sim_of, slip_road};
+    for leaving in [true, false] {
+        let (graph, _) = slip_road(Lanes::one_way(2), leaving, 1);
+        let sim = sim_of(graph);
+        let mut levels = Vec::new();
+        let strips = sim.layered_surfaces(false, |ends| levels.push(ends));
+        assert_eq!(strips, sim.road_surfaces());
+        let paths = lines(&strips, 3, 2);
+        assert_eq!(levels.len(), paths.len());
+        assert!(
+            paths
+                .iter()
+                .zip(&levels)
+                .any(|((head, _), ends)| { head[2] < 2. * LANE_WIDTH && *ends == [1, 1] })
+        );
+        let slope = if leaving { [1, 0] } else { [0, 1] };
+        assert!(levels.contains(&slope));
+        let mut decks = Vec::new();
+        let patches = sim.layered_junctions(false, |level| decks.push(level));
+        assert_eq!(patches, sim.junctions());
+        assert_eq!(decks.len(), lines(&patches, 5, 2).len());
+        assert!(decks.contains(&0) && decks.contains(&1));
+    }
+}

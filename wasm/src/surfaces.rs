@@ -44,6 +44,68 @@ impl Sim {
         }
         markings
     }
+
+    /// Native maps need the two end levels of every strip for ramp colours.
+    pub fn layered_surfaces(&self, ground_only: bool, mut record: impl FnMut([u8; 2])) -> Vec<f32> {
+        let graph = self.world.graph();
+        let mut surfaces = Vec::new();
+        let mut surface = |speed: f32, width: f32, points: &[Vec2]| {
+            surfaces.extend([points.len() as f32, speed, width]);
+            surfaces.extend(points.iter().flat_map(|point| [point.x, point.y]));
+        };
+        for segment in graph.live_segments() {
+            if ground_only && super::elevation::top_level(graph, segment) > 0.0 {
+                continue;
+            }
+            let road = graph.segment(segment);
+            for strip in tapers::road_strips(graph, segment) {
+                let levels = if strip.eases_across() {
+                    // A taper can run backwards beside a different road.
+                    [0, strip.points.len() - 1].map(|i| {
+                        super::elevation::height_near(
+                            graph,
+                            strip.road_at(i, segment),
+                            strip.points[i],
+                        )
+                        .ceil() as u8
+                    })
+                } else {
+                    [road.from, road.to].map(|id| graph.node(id).level as u8)
+                };
+                record(levels);
+                surface(road.speed_limit, strip.width, &strip.points);
+            }
+        }
+        for node in graph.live_nodes() {
+            for sweep in forks::sweeps(graph, node) {
+                if ground_only && sweep.line.is_raised() {
+                    continue;
+                }
+                let heights = &sweep.line.heights;
+                record([heights[0], heights[heights.len() - 1]].map(|h| h.ceil() as u8));
+                surface(sweep.line.speed, sweep.width, &sweep.line.points);
+            }
+        }
+        surfaces
+    }
+
+    /// Each patch belongs to the deck of its node.
+    pub fn layered_junctions(&self, ground_only: bool, mut record: impl FnMut(u8)) -> Vec<f32> {
+        let graph = self.world.graph();
+        let mut junctions = Vec::new();
+        for node in graph.live_nodes() {
+            if ground_only && graph.node(node).level != 0 {
+                continue;
+            }
+            let at = graph.node(node).pos;
+            for (corners, radius, speed) in junction_patches(graph, node) {
+                record(graph.node(node).level as u8);
+                junctions.extend([corners.len() as f32, radius, speed, at.x, at.y]);
+                junctions.extend(corners.iter().flat_map(|point| [point.x, point.y]));
+            }
+        }
+        junctions
+    }
 }
 
 #[wasm_bindgen]
@@ -108,30 +170,7 @@ impl Sim {
 
     /// Leave out the raised pieces when the camera shows their solid decks.
     pub fn surfaces_for_view(&self, ground_only: bool) -> Vec<f32> {
-        let graph = self.world.graph();
-        let mut surfaces = Vec::new();
-        let mut surface = |speed: f32, width: f32, points: &[Vec2]| {
-            surfaces.extend([points.len() as f32, speed, width]);
-            surfaces.extend(points.iter().flat_map(|point| [point.x, point.y]));
-        };
-        for segment in graph.live_segments() {
-            if ground_only && super::elevation::top_level(graph, segment) > 0.0 {
-                continue;
-            }
-            let speed = graph.segment(segment).speed_limit;
-            for strip in tapers::road_strips(graph, segment) {
-                surface(speed, strip.width, &strip.points);
-            }
-        }
-        for node in graph.live_nodes() {
-            for sweep in forks::sweeps(graph, node) {
-                if ground_only && sweep.line.is_raised() {
-                    continue;
-                }
-                surface(sweep.line.speed, sweep.width, &sweep.line.points);
-            }
-        }
-        surfaces
+        self.layered_surfaces(ground_only, |_| {})
     }
 
     /// Where the roads at each node meet, between the ends of their
@@ -150,19 +189,7 @@ impl Sim {
 
     /// Leave out the raised pieces when the camera shows their solid decks.
     pub fn junctions_for_view(&self, ground_only: bool) -> Vec<f32> {
-        let graph = self.world.graph();
-        let mut junctions = Vec::new();
-        for node in graph.live_nodes() {
-            if ground_only && graph.node(node).level != 0 {
-                continue;
-            }
-            let at = graph.node(node).pos;
-            for (corners, radius, speed) in junction_patches(graph, node) {
-                junctions.extend([corners.len() as f32, radius, speed, at.x, at.y]);
-                junctions.extend(corners.iter().flat_map(|point| [point.x, point.y]));
-            }
-        }
-        junctions
+        self.layered_junctions(ground_only, |_| {})
     }
 
     /// How wide the roads that the road tool builds are, kerb to kerb, m.
