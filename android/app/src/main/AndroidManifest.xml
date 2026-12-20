@@ -3,6 +3,9 @@
 
     <!-- Haptic feedback, as on iOS. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Cloud saves, and a sync when the network comes back. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- Towns go with backups and to a new phone. See the rules. -->
     <application
@@ -25,6 +28,17 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="content" />
                 <data android:mimeType="application/json" />
+            </intent-filter>
+            <!-- The browser returns here after Google sign-in. Supabase
+                 allows only this address. See Cloud/GoogleBrowser.kt. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="auth"
+                    android:path="/callback"
+                    android:scheme="com.playroadwright.dev" />
             </intent-filter>
         </activity>
         <!-- Hands a town file to the app the player shares it with. -->
