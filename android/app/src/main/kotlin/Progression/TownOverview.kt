@@ -1,6 +1,5 @@
 package com.playroadwright
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -121,17 +119,7 @@ private fun TownOverview(
             Results(current.lastDay)
         }
         if (!trafficFirst && (!goalsOnly || current.trafficBlocked)) TrafficResults(current, queue, guide, review)
-        if (current.trafficBlocked && queue == null) {
-            Row(
-                Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp).background(sun, CircleShape)
-                    .clickable(role = Role.Button) { if (survey?.let(progress::showCongestion) == true) sheets.close() },
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                GlyphImage(Glyph.ROAD, size = 18.dp)
-                BasicText("Show congestion", style = heading)
-            }
-        }
+        if (current.trafficBlocked && queue == null) ShowCongestionButton(progress, survey, sheets)
         LandButton(progress, sheets, missions = current.mission != null, back = reopen)
         val mission = current.mission
         if (mission != null) {
