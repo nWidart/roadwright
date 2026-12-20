@@ -193,8 +193,10 @@ private fun LayerKey(layers: MapLayers, inspection: Inspection, overlay: Traffic
                 GlyphImage(Glyph.MORE, Modifier.rotate(if (collapsed) 180f else 0f), size = 12.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     val title = layer.title + (overlay.filter?.let { " · " + bands[it].label } ?: "")
-                    BasicText(title, style = caption.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    BasicText(detail(overlay), style = small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // Two lines each, so a long filter or detail reads whole
+                    // at large fonts.
+                    BasicText(title, style = caption.copy(fontWeight = FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    BasicText(detail(overlay), style = small, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
             overlay.filter?.let { filter ->
