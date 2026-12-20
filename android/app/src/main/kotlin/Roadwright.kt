@@ -9,6 +9,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -114,6 +116,13 @@ fun PlayView(model: PlayModel) {
             ) {
                 if (session.loading) Spinner()
                 tool?.let { Box(Modifier.covering(covers)) { partners.of(it).Feedback(it) } }
+                // The clock goes on with a tool that does not draw, as on iOS.
+                if (ready && tool != null && !session.drawing) {
+                    PlaybackControls(
+                        session, enabled = !session.loading,
+                        Modifier.covering(covers).shadow(5.dp, CircleShape, ambientColor = ink, spotColor = ink)
+                            .background(paper, CircleShape))
+                }
                 if (ready) {
                     val shape = RoundedCornerShape(24.dp)
                     val wide = wideBar()
@@ -123,7 +132,11 @@ fun PlayView(model: PlayModel) {
                             .padding(6.dp),
                     ) {
                         BarText {
-                            if (tool == null) PlayBar(session, sheets, wide) else ToolBar(session, partners.of(tool), sheets)
+                            if (tool == null) {
+                                PlayBar(session, sheets, wide)
+                            } else {
+                                ToolBar(session, partners.of(tool), sheets, wide)
+                            }
                         }
                     }
                 }
@@ -146,18 +159,22 @@ private fun wideBar(): Boolean =
 @Composable
 private fun PlayBar(session: Session, sheets: Sheets, wide: Boolean) {
     @Composable
-    fun Tools() = Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        for (entry in tools) {
+    fun Tools() = Row(
+        Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (button in tools.mapNotNull { it.button }) {
             ToolLabel(
-                entry.title, entry.glyph,
-                Modifier.clickable(!session.loading, role = Role.Button) { entry.open(session, sheets) }
+                button.title, button.glyph,
+                Modifier.clickable(!session.loading, role = Role.Button) { button.open(session, sheets) }
                     .padding(horizontal = 6.dp))
         }
     }
 
     @Composable
     fun Controls(modifier: Modifier) = Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        HistoryButtons(session, reserveRedo = true)
+        HistoryButtons(session)
         PlaybackControls(session, enabled = !session.loading, Modifier.padding(horizontal = 4.dp))
     }
     val rule = ink.copy(alpha = 0.16f)
@@ -177,20 +194,38 @@ private fun PlayBar(session: Session, sheets: Sheets, wide: Boolean) {
 }
 
 // The bar of the open tool: Back or Close, Undo and Redo, then what the
-// tool's partner puts there.
+// tool's partner puts there. As on iOS it keeps one row on a wide screen
+// and two on a phone, so an edit that turns Redo on never moves it.
 @Composable
-private fun ToolBar(session: Session, partner: ToolPartner, sheets: Sheets) {
+private fun ToolBar(session: Session, partner: ToolPartner, sheets: Sheets, wide: Boolean) = with(partner) {
+    if (wide) {
+        Row(Modifier.widthIn(min = 300.dp), verticalAlignment = Alignment.CenterVertically) {
+            Navigation(session, sheets)
+            Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(22.dp).background(ink.copy(alpha = 0.16f)))
+            Actions(session, sheets)
+        }
+    } else {
+        Column(Modifier.widthIn(min = 300.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) { Navigation(session, sheets) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Actions(session, sheets) }
+        }
+    }
+}
+
+// Back or Close at the start of the tool bar. It keeps one size, as on
+// iOS, so the row does not move when its words change. `label` takes the
+// place of the words and the glyph, as the street tool's "New street".
+@Composable
+fun BackButton(session: Session, label: (@Composable () -> Unit)? = null) {
     val back = session.tool?.canGoBack == true
-    Row(Modifier.widthIn(min = 300.dp), verticalAlignment = Alignment.CenterVertically) {
-        ToolLabel(
-            if (back) "Back" else "Close", if (back) Glyph.BACK else Glyph.CLOSE,
-            Modifier.width(52.dp).clickable(role = Role.Button) {
-                session.cue(Cue.CLOSE)
-                session.back()
-            })
-        HistoryButtons(session)
-        Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(22.dp).background(ink.copy(alpha = 0.16f)))
-        with(partner) { Actions(session, sheets) }
+    Box(
+        Modifier.size(52.dp, 48.dp).clickable(role = Role.Button) {
+            session.cue(Cue.CLOSE)
+            session.back()
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (label != null) label() else ToolLabel(if (back) "Back" else "Close", if (back) Glyph.BACK else Glyph.CLOSE)
     }
 }
 

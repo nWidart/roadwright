@@ -18,8 +18,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.withTranslation
 import com.playroadwright.game.Camera
@@ -144,6 +147,21 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
         if (start == null || bend == null) return lines
         return lines + listOf(listOf(screen(start.x, start.y), screen(bend.x, bend.y), finger))
     }
+
+    // While a street goes on from the end of the last one, Back starts a
+    // new street instead, as on iOS.
+    @Composable
+    override fun RowScope.Navigation(session: Session, sheets: Sheets) {
+        val fresh = tool.start != null && tool.options.continuing
+        BackButton(session, if (fresh) ({ NewStreet() }) else null)
+        HistoryButtons(session)
+    }
+
+    @Composable
+    private fun NewStreet() = BasicText(
+        "New\nstreet",
+        Modifier.clearAndSetSemantics { contentDescription = "Start a new street" },
+        style = caption.copy(fontWeight = FontWeight.Bold, textAlign = TextAlign.Center), maxLines = 2)
 
     @Composable
     override fun RowScope.Actions(session: Session, sheets: Sheets) {

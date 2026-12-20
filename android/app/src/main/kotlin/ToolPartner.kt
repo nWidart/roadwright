@@ -16,7 +16,7 @@ interface ToolPartner {
     // what it reads, so a change in the tool draws the scene again.
     fun read() {}
 
-    // Draw over the map and the still traffic, in metres. The magnifier
+    // Draw over the map and the traffic, in metres. The magnifier
     // calls this too, at its own zoom.
     fun draw(canvas: Canvas, shapes: MapShapes, zoom: Float) {}
 
@@ -36,19 +36,36 @@ interface ToolPartner {
         ToolHint(tool)
     }
 
-    // The tool bar after Back, Undo and Redo: what the tool draws with, and
-    // Done or the tool's own button.
+    // The start of the tool bar: Back or Close, then Undo and Redo. The
+    // iOS bus tool shows Cancel and its own Undo and Redo there while it
+    // edits a line.
+    @Composable
+    fun RowScope.Navigation(session: Session, sheets: Sheets) {
+        BackButton(session)
+        HistoryButtons(session)
+    }
+
+    // The rest of the tool bar: what the tool draws with, and Done or the
+    // tool's own button.
     @Composable
     fun RowScope.Actions(session: Session, sheets: Sheets)
 }
 
-// A button of the play bar, and the partner for the tools it opens.
-// `partner` answers null for a tool that is not its own.
+// The partner for the tools of one kind, and the button of the play bar
+// that opens them. `partner` answers null for a tool that is not its
+// own. A tool with no `button` opens from somewhere else, such as a tab
+// of a catalogue or the menu, as the iOS layouts, clipboard and district
+// planner do.
 class ToolEntry(
+    val partner: (Tool) -> ToolPartner?,
+    val button: ToolButton? = null,
+)
+
+// A button of the play bar.
+class ToolButton(
     val title: String,
     val glyph: Glyph,
     val open: (Session, Sheets) -> Unit,
-    val partner: (Tool) -> ToolPartner?,
 )
 
 // The partner of the open tool, made once for each tool that opens. The

@@ -36,10 +36,8 @@ import uniffi.roadwright_native.RoadChoice
 // The Roads button of the play bar opens the road catalogue. Picking a
 // road opens the street tool.
 val roads = ToolEntry(
-    title = "Roads",
-    glyph = Glyph.ROAD,
-    open = ::showRoads,
     partner = { (it as? StreetTool)?.let(::StreetPartner) },
+    button = ToolButton("Roads", Glyph.ROAD, ::showRoads),
 )
 
 fun showRoads(session: Session, sheets: Sheets) = sheets.show { RoadCatalogue(session, sheets::close) }

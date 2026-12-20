@@ -13,12 +13,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.playroadwright.game.Session
 
-// Undo, and Redo once there is something to redo. `reserveRedo` keeps
-// room for Redo so the bar does not shift.
+// Undo and Redo. Each is dimmed when there is nothing to take back or
+// bring back, or while the tool is busy. Redo always shows, so an edit
+// never moves the bar, as on iOS.
 @Composable
-fun HistoryButtons(session: Session, reserveRedo: Boolean = false) {
+fun HistoryButtons(session: Session) {
     HistoryButton(Glyph.UNDO, "Undo", session.canUndo, session::undo)
-    if (reserveRedo || session.canRedo) HistoryButton(Glyph.REDO, "Redo", session.canRedo, session::redo)
+    HistoryButton(Glyph.REDO, "Redo", session.canRedo, session::redo)
 }
 
 @Composable

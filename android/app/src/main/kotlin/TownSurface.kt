@@ -297,6 +297,14 @@ class MapView(
     private fun ended(at: Point, x: Float, y: Float) {
         if (fingers.isEmpty() && tap.accepts(at)) {
             tap.cancel()
+            // A tool that does not draw takes a tap on the map, as the iOS
+            // bus tool does. A tap over a bar is the bar's.
+            if (session.tool != null && !session.drawing && x >= 0 && y >= 0 && x < width && y < height &&
+                !covered(x, y)
+            ) {
+                val camera = viewCamera
+                session.tap(Stroke(camera.world(at, center), camera.zoom))
+            }
             return
         }
         val input = stroke
