@@ -32,6 +32,12 @@ interface Tool {
     // lift over a bar, a new tool. Drop the preview, keep the rest.
     fun cancelTouch()
 
+    // The same, told whether a second finger cancelled the stroke to move
+    // the map. Only that keeps what the player chose for the next touch,
+    // as the iOS layout tool keeps its angle. A tool that has nothing to
+    // keep needs only `cancelTouch()`.
+    fun cancelTouch(navigating: Boolean) = cancelTouch()
+
     // System Back or the Back of the bar. Undo one step of what the tool
     // holds, such as a pin, and answer true. Answer false when there is
     // nothing to undo, and the session closes the tool.

@@ -540,11 +540,15 @@ class Session(
     }
 
     // Drop the previews of a finger that has left the map.
-    fun cancelTouch() {
+    fun cancelTouch() = cancelTouch(navigating = false)
+
+    // The same, where `navigating` says a second finger landed to move the
+    // map. A lift over a bar, Back or a new tool is not navigating.
+    fun cancelTouch(navigating: Boolean) {
         generation += 1
         gesture += 1
         notice = null
-        tool?.cancelTouch()
+        tool?.cancelTouch(navigating)
     }
 
     // Ask the town something, such as where a street would go. Call it in
