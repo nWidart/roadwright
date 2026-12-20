@@ -29,6 +29,9 @@ sealed interface Source {
     class Import(val data: ByteArray) : Source
     data object Example : Source
     data class New(val start: StartMap, val name: String) : Source
+    // A copy of the open town, named Unlimited buildings, whose deck no
+    // longer limits the buildings. The original keeps its deck.
+    data object Unlimited : Source
 }
 
 // What the screen shows of one town. Use it from one thread only, the one
