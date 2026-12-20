@@ -11,7 +11,7 @@ import { bridgeSide, RAIL_OFFSET } from './bridges';
  *  continues through the junction, where lanes cross each other. */
 export function asphalt(strips: Float32Array, junctions: Float32Array) {
   const faces = new Faces();
-  eachLine(strips, 2, (from, to, at) => {
+  eachLine(strips, 3, (from, to, at) => {
     const path = sections(strips.subarray(from, to));
     const width = strips[at + 2], edge = width / 2;
     // The ground already has its base colour. Use the red channel to
@@ -172,9 +172,9 @@ function railRuns(path: Section[], offset: number, spans: Span[]) {
   return runs;
 }
 
-function deck(faces: Faces, path: Section[], width: number, colour: number, clear?: Clearance, spans: Span[] = []) {
+function deck(faces: Faces, path: Section[], width: number, colour: number, clear?: Clearance, spans: Span[] = [], end = colour) {
   const edge = width / 2;
-  ledge(faces, path, -edge, edge, -0.85, 0, colour, 'road');
+  ledge(faces, path, -edge, edge, -0.85, 0, colour, 'road', end);
   if (width < 6) return; // A taper is part of another road.
   for (const sign of [-1, 1]) {
     for (const run of railRuns(path, sign * (edge + 0.67), spans)) {
@@ -222,10 +222,10 @@ function stripe(faces: Faces, path: Section[], kind: number, speed: number, lane
 /** Sloping deck, piers, markings and junctions in the simulation's metres. */
 export function viaduct(roads: Float32Array, junctions: Float32Array, level: number, lane: number, clear?: Clearance) {
   const faces = new Faces();
-  const spans: Span[] = [];
+  const spans: (Span & { end: number })[] = [];
   for (let at = 0; at < roads.length;) {
-    const [count, kind, width, speed] = roads.subarray(at, at + 4);
-    at += 4;
+    const [count, kind, width, speed, end] = roads.subarray(at, at + 5);
+    at += 5;
     const xy: number[] = [], heights: number[] = [];
     for (let i = 0; i < count; i++, at += 3) {
       xy.push(roads[at], roads[at + 1]);
@@ -233,11 +233,13 @@ export function viaduct(roads: Float32Array, junctions: Float32Array, level: num
     }
     const path = sections(xy, heights, level);
     if (kind) stripe(faces, path, kind - 1, speed, lane);
-    else spans.push({ path, width, speed });
+    else spans.push({ path, width, speed, end });
   }
   // At equal depth the first face wins. Keep full decks over tapers.
-  spans.sort((a, b) => b.width - a.width);
-  for (const { path, width, speed } of spans) deck(faces, path, width, roadColour(speed), clear, spans);
+  spans.sort((a, b) => b.width - a.width || Math.min(b.speed, b.end) - Math.min(a.speed, a.end));
+  for (const { path, width, speed, end } of spans) {
+    deck(faces, path, width, roadColour(speed), clear, spans, roadColour(end));
+  }
   for (let at = 0; at < junctions.length;) {
     const [count, h, radius, speed, x, y] = junctions.subarray(at, at + 6);
     at += 6;

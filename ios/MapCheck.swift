@@ -34,7 +34,8 @@ func checkMap(_ source: TownMap) {
     town.roads = [2, 10, 8, 0, 0, 100, 0, 2, 10, 8, 0, 0, 0, 100]
     town.oneWay = [false, false]
     town.levels = Data([0, 0, 1, 2])
-    town.surfaces = town.roads + [2, 8, 4, 20, 2, 40, 4]
+    town.surfaces = [2, 10, 8, 10, 0, 0, 100, 0, 2, 10, 8, 10, 0, 0, 0, 100,
+                     2, 33, 4, 14, 20, 2, 40, 4]
     town.surfaceLevels = Data([0, 0, 1, 2, 0, 0])
     town.patchLevels = Data([1, 0])
     town.patches = [3, 0, 10, 0, 0, 0, 0, 10, 0, 0, 10, 2, 0, 10, 40, 0, 40, -4, 40, 4]
@@ -51,6 +52,8 @@ func checkMap(_ source: TownMap) {
     precondition(MapPaths(town).ends.count == 2)
     precondition(map.decks[0].roads == [0] && map.decks[2].roads == [1])
     precondition(map.decks[0].surfaces.map(\.width) == [4, 8])
+    precondition(map.decks[0].surfaces.first?.startSpeed == 33)
+    precondition(map.decks[0].surfaces.first?.endSpeed == 14)
     precondition(map.decks[2].surfaces.first?.from == 1)
     precondition(map.decks[1].patches.first?.path.contains(CGPoint(x: 2, y: 2)) == true)
     let seam = map.decks[0].patches.first!.path.boundingBox

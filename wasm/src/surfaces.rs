@@ -45,12 +45,30 @@ impl Sim {
         markings
     }
 
+    /// Original surface records with one speed per strip.
+    pub fn layered_surfaces(&self, ground_only: bool, record: impl FnMut([u8; 2])) -> Vec<f32> {
+        self.surface_strips(ground_only, false, record)
+    }
+
     /// Native maps need the two end levels of every strip for ramp colours.
-    pub fn layered_surfaces(&self, ground_only: bool, mut record: impl FnMut([u8; 2])) -> Vec<f32> {
+    pub fn layered_pavement(&self, ground_only: bool, record: impl FnMut([u8; 2])) -> Vec<f32> {
+        self.surface_strips(ground_only, true, record)
+    }
+
+    fn surface_strips(
+        &self,
+        ground_only: bool,
+        blend: bool,
+        mut record: impl FnMut([u8; 2]),
+    ) -> Vec<f32> {
         let graph = self.world.graph();
         let mut surfaces = Vec::new();
-        let mut surface = |speed: f32, width: f32, points: &[Vec2]| {
-            surfaces.extend([points.len() as f32, speed, width]);
+        let mut surface = |[from, to]: [f32; 2], width: f32, points: &[Vec2]| {
+            if blend {
+                surfaces.extend([points.len() as f32, from, width, to]);
+            } else {
+                surfaces.extend([points.len() as f32, from.min(to), width]);
+            }
             surfaces.extend(points.iter().flat_map(|point| [point.x, point.y]));
         };
         for segment in graph.live_segments() {
@@ -73,7 +91,7 @@ impl Sim {
                     [road.from, road.to].map(|id| graph.node(id).level as u8)
                 };
                 record(levels);
-                surface(road.speed_limit, strip.width, &strip.points);
+                surface([road.speed_limit; 2], strip.width, &strip.points);
             }
         }
         for node in graph.live_nodes() {
@@ -83,7 +101,7 @@ impl Sim {
                 }
                 let heights = &sweep.line.heights;
                 record([heights[0], heights[heights.len() - 1]].map(|h| h.ceil() as u8));
-                surface(sweep.line.speed, sweep.width, &sweep.line.points);
+                surface(sweep.speeds, sweep.width, &sweep.line.points);
             }
         }
         surfaces
@@ -171,6 +189,12 @@ impl Sim {
     /// Leave out the raised pieces when the camera shows their solid decks.
     pub fn surfaces_for_view(&self, ground_only: bool) -> Vec<f32> {
         self.layered_surfaces(ground_only, |_| {})
+    }
+
+    /// Count, start speed, width, end speed, then x/y pairs. The two
+    /// colours follow the traffic direction through a split or merge.
+    pub fn pavement(&self, ground_only: bool) -> Vec<f32> {
+        self.layered_pavement(ground_only, |_| {})
     }
 
     /// Where the roads at each node meet, between the ends of their
@@ -446,6 +470,40 @@ pub(super) fn edge_gaps(graph: &Graph, segment: SegmentId, node: NodeId, setback
     gaps
 }
 
+/// Keep the shaded half of a slip road off the through lanes. On a
+/// shallow fork its inside kerb can stay under the highway past the turn.
+fn shoulder_limit(graph: &Graph, id: SegmentId, node: NodeId, mut at: f32, limit: f32) -> f32 {
+    if !junction::is_fork(graph, node) || graph.carries_on(node, id).is_some() {
+        return at;
+    }
+    let ramp = graph.segment(id);
+    let step = if node == ramp.from { 1. } else { -1. };
+    let Some(main) = graph.segments_at(node).into_iter().find(|&other| {
+        let road = graph.segment(other);
+        road.area().outside_town()
+            && road.direction_from(node).dot(ramp.direction_from(node)) > 0.
+            && graph.carries_on(node, other).is_some()
+    }) else {
+        return at;
+    };
+    let road = graph.segment(main);
+    let (right, left) = road.lanes().kerbs();
+    while (limit - at) * step > 0. {
+        let kerb = ramp.centre.point_at(at) - ramp.centre.direction_at(at).perp() * LANE_WIDTH;
+        let (along, distance) = road.centre.nearest(kerb);
+        let side = road
+            .centre
+            .direction_at(along)
+            .perp_dot(kerb - road.centre.point_at(along));
+        let reach = if side > 0. { right } else { left };
+        if distance >= reach {
+            return at;
+        }
+        at += step;
+    }
+    limit
+}
+
 /// The lines painted on one road, each given to `line` with its kind, as
 /// `Sim::markings` lays them out.
 pub(super) fn road_markings(
@@ -462,15 +520,20 @@ pub(super) fn road_markings(
         // A single lane runs on the right of a two-lane strip. Extra
         // lanes by its right kerb leave the unused half on its left.
         if layout.kind() == Lanes::one_way(1) {
-            line(
-                MARKING_SHOULDER,
-                &road.line_between(-LANE_WIDTH / 2., start, last),
-            );
+            let from = shoulder_limit(graph, segment, road.from, start, last);
+            let to = shoulder_limit(graph, segment, road.to, last, from);
+            if to > from {
+                line(
+                    MARKING_SHOULDER,
+                    &road.line_between(-LANE_WIDTH / 2., from, to),
+                );
+            }
         }
     } else {
         line(MARKING_CENTRE, &road.centre.stretch(start, last));
     }
     if road.area().outside_town() {
+        tapers::edge_lines(graph, segment, |points| line(MARKING_EDGE, points));
         let (right, left) = layout.kerbs();
         let [r0, l0] = edge_gaps(graph, segment, road.from, start);
         let [l1, r1] = edge_gaps(graph, segment, road.to, end);

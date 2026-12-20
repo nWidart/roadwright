@@ -44,7 +44,8 @@ final class MapPaths: @unchecked Sendable {
     struct Surface {
         let path: CGPath
         let bounds: CGRect
-        let speed: Float
+        let startSpeed, endSpeed: Float
+        var speed: Float { min(startSpeed, endSpeed) }
         let width: CGFloat
         let from, to: Int
     }
@@ -147,15 +148,15 @@ final class MapPaths: @unchecked Sendable {
         var i = 0, end = 0
         while i < strips.count {
             let count = Int(strips[i])
-            let path = strips.path(i + 3, count)
+            let path = strips.path(i + 4, count)
             let width = CGFloat(strips[i + 2])
             let radius = (width + 3) / 2
             let from = Int(map.surfaceLevels[end]), to = Int(map.surfaceLevels[end + 1])
             decks[max(from, to)].surfaces.append(Surface(
                 path: path, bounds: path.boundingBox.insetBy(dx: -radius, dy: -radius),
-                speed: strips[i + 1], width: width, from: from, to: to))
+                startSpeed: strips[i + 1], endSpeed: strips[i + 3], width: width, from: from, to: to))
             end += 2
-            i += 3 + count * 2
+            i += 4 + count * 2
         }
         // As on the web, draw strips narrower than two lanes first.
         // Faster roads then cover the start of the slip road at a fork.

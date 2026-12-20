@@ -25,9 +25,9 @@ test('street edges join on bends, even beside a repeated point', () => {
 
 test('a ramp rises continuously to a deck with thickness, paint and piers', () => {
   const { vertices } = viaduct(Float32Array.of(
-    2, 0, 7, 8, 0, 0, 0, 80, 0, 1,
-    2, 1, 7, 8, 0, 0, 0, 80, 0, 1,
-    2, 0, 7, 8, 80, 0, 1, 160, 0, 1,
+    2, 0, 7, 8, 8, 0, 0, 0, 80, 0, 1,
+    2, 1, 7, 8, 8, 0, 0, 0, 80, 0, 1,
+    2, 0, 7, 8, 8, 80, 0, 1, 160, 0, 1,
   ), new Float32Array(), 5, 3.5);
   const has = (test) => vertices.some((x, i) => i % 3 === 0 && test(x, Math.abs(vertices[i + 1]), vertices[i + 2]));
   assert.ok(has((x, y, z) => x === 80 && y === 3.5 && z === 5));
@@ -47,7 +47,7 @@ test('the 3D road ghost follows the planned heights through a bend', async () =>
 test('piers keep clear of the street below a crossing', async () => {
   const { module: { pierClearance } } = await runnerImport('./src/map/streets.ts', { root, configFile: false });
   const clear = pierClearance(Float32Array.of(2, 8, 7, 13, -20, 13, 20), [0], 5);
-  const { vertices } = viaduct(Float32Array.of(2, 0, 7, 8, 0, 0, 1, 80, 0, 1),
+  const { vertices } = viaduct(Float32Array.of(2, 0, 7, 8, 8, 0, 0, 1, 80, 0, 1),
     new Float32Array(), 5, 3.5, clear);
   const feet = vertices.filter((x, i) => i % 3 === 0 && vertices[i + 2] === 0);
   assert.ok(feet.length > 0);
@@ -61,8 +61,8 @@ test('two sidewalks share the outer corner across a junction seam', () => {
 
 test('a raised fork has no guardrail through the joining lane', () => {
   const { vertices } = viaduct(Float32Array.of(
-    3, 0, 7, 8, 0, 0, 1, 50, 0, 1, 80, 0, 1,
-    3, 0, 7, 8, 40, 0, 1, 50, 4, 1, 80, 16, 1,
+    3, 0, 7, 8, 8, 0, 0, 1, 50, 0, 1, 80, 0, 1,
+    3, 0, 7, 8, 8, 40, 0, 1, 50, 4, 1, 80, 16, 1,
   ), new Float32Array(), 5, 3.5);
   for (let i=0; i<vertices.length; i+=3) {
     const [x,y,z] = vertices.slice(i,i+3);
@@ -76,14 +76,14 @@ test('a raised fork has no guardrail through the joining lane', () => {
 test('road grain stays in world metres and wheel paths follow each bend and deck', async () => {
   const { module: { asphalt } } = await runnerImport('./src/map/streets.ts', { root, configFile: false });
   for (const [speed, width] of [[30, 7], [50, 7], [50, 14], [70, 21], [90, 7], [120, 10.5]]) {
-    const faces = asphalt(Float32Array.of(3, speed / 3.6, width, 0, 0, 50, 0, 50, 30),
+    const faces = asphalt(Float32Array.of(3, speed / 3.6, width, speed / 3.6, 0, 0, 50, 0, 50, 30),
       Float32Array.of(3, 0, speed / 3.6, 50, 30, 48, 30, 52, 30, 50, 32));
     assert.deepEqual(faces.windows.slice(0, 12), [0,0,-width-2, 50,0,-width-2, 50,width,-width-2, 0,width,-width-2]);
     assert.equal(faces.windows[12], 50);
     assert.equal(faces.windows[15], 80);
     assert.equal(faces.windows.at(-1), -2);
     assert.ok(faces.vertices.every(Number.isFinite));
-    const deck = viaduct(Float32Array.of(2, 0, width, speed / 3.6, 0, 0, 0, 80, 0, 1),
+    const deck = viaduct(Float32Array.of(2, 0, width, speed / 3.6, speed / 3.6, 0, 0, 0, 80, 0, 1),
       new Float32Array(), 5, 3.5);
     assert.ok(deck.windows.some((v,i) => i%3 === 2 && v === -width-2));
   }
@@ -126,4 +126,18 @@ test('tall bridge members stay out of an overpass and return when it is removed'
     assert.equal(tower, levels[0] === 0);
     assert.ok(vertices.some((x, i) => i % 3 === 0 && vertices[i + 2] >= 1));
   }
+});
+
+test('a raised ramp changes colour along its deck without changing its shape', () => {
+  const ramp = end => viaduct(Float32Array.of(
+    3, 0, 7, 120 / 3.6, end / 3.6, 0, 0, 1, 20, 1, 1, 40, 4, 1,
+  ), new Float32Array(), 5, 3.5);
+  const blended = ramp(50), plain = ramp(120);
+  assert.deepEqual(blended.vertices, plain.vertices);
+  assert.deepEqual(blended.indices, plain.indices);
+  const red = [];
+  for (let i = 0; i < blended.vertices.length; i += 3) {
+    if (blended.windows[i + 2] === -9) red.push(blended.paint[i]);
+  }
+  assert.ok(red[0] < red.at(-1));
 });

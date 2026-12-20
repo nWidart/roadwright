@@ -174,6 +174,16 @@ fn the_highway_edge_stops_before_a_new_lane_eases_across_it() {
     });
     assert!(ends.iter().any(|p| p.y > 0. && (p.x - start).abs() < 0.01));
     assert!(ends.iter().any(|p| p.y < 0. && (p.x - stop).abs() < 0.01));
+    let mut bridged = false;
+    road_markings(&world, wide, &mut |kind, points| {
+        if kind == MARKING_EDGE && points[0].y < 0. && (points[0].x - stop).abs() < 0.01 {
+            bridged = points.last().unwrap().x >= -stop - 0.01;
+        }
+    });
+    assert!(
+        bridged,
+        "the opposite edge stays continuous across the setback"
+    );
 }
 
 #[test]
@@ -314,9 +324,17 @@ fn native_decks_keep_the_same_tapers_sweeps_and_patches_as_the_map() {
         let (graph, _) = slip_road(Lanes::one_way(2), leaving, 1);
         let sim = sim_of(graph);
         let mut levels = Vec::new();
-        let strips = sim.layered_surfaces(false, |ends| levels.push(ends));
-        assert_eq!(strips, sim.road_surfaces());
-        let paths = lines(&strips, 3, 2);
+        let strips = sim.layered_pavement(false, |ends| levels.push(ends));
+        assert_eq!(strips, sim.pavement(false));
+        let paths = lines(&strips, 4, 2);
+        let original = sim.road_surfaces();
+        let legacy = lines(&original, 3, 2);
+        assert_eq!(paths.len(), legacy.len());
+        for ((head, points), (old, line)) in paths.iter().zip(legacy) {
+            assert_eq!(head[2], old[2]);
+            assert_eq!(head[1].min(head[3]), old[1]);
+            assert_eq!(*points, line);
+        }
         assert_eq!(levels.len(), paths.len());
         assert!(
             paths
@@ -331,5 +349,113 @@ fn native_decks_keep_the_same_tapers_sweeps_and_patches_as_the_map() {
         assert_eq!(patches, sim.junctions());
         assert_eq!(decks.len(), lines(&patches, 5, 2).len());
         assert!(decks.contains(&0) && decks.contains(&1));
+    }
+}
+
+#[test]
+fn shallow_highway_ramps_paint_the_wedge_beyond_the_turn() {
+    for guided in [false, true] {
+        for entering in [false, true] {
+            let mut sim = Sim::game(World::new(Graph::new()), Town::new());
+            sim.unlock_everything();
+            sim.set_free_build(true);
+            sim.set_road_lanes(2, 0);
+            sim.road_click(-350., 0., 4., false, true, 120. / 3.6);
+            assert!(sim.road_click(350., 0., 4., false, true, 120. / 3.6));
+            sim.road_stop();
+            let (id, _, edge) = sim.ramp_kerbs().next().unwrap();
+            let y = edge[1];
+            let x = if entering { -120. } else { 120. };
+            if guided {
+                assert!(sim.guided_ramp(id, &[0., y, x, y + 15.], 5., entering, true));
+            } else {
+                sim.set_road_lanes(1, 0);
+                sim.set_slip_lane(true);
+                sim.set_road_flipped(entering);
+                sim.road_click(0., y, 5., true, false, 14.);
+                assert!(sim.road_click(x, y + 15., 5., true, false, 14.));
+            }
+            let markings = sim.markings();
+            let paths = forks::tests::lines(&markings, 3, 2);
+            assert!(
+                paths.iter().any(|(head, points)| {
+                    let (edge, far) = if entering {
+                        (*points.last().unwrap(), points[0])
+                    } else {
+                        (points[0], *points.last().unwrap())
+                    };
+                    head[1] == MARKING_EDGE
+                        && edge.x.abs() < 0.1
+                        && (edge.y - (y + LANE_WIDTH - 0.5)).abs() < 0.1
+                        && far.x * x > 0.
+                }),
+                "the outer stripe follows the ramp"
+            );
+            let (_, shoulder) = paths
+                .iter()
+                .find(|(head, _)| head[1] == MARKING_SHOULDER)
+                .unwrap();
+            assert!(shoulder.iter().all(|p| p.y >= y + LANE_WIDTH / 2. - 0.1));
+            let stripes: Vec<_> = paths
+                .into_iter()
+                .filter(|(head, points)| head[1] == MARKING_EDGE && points.len() == 3)
+                .collect();
+            assert!(!stripes.is_empty(), "guided={guided}, entering={entering}");
+            for (_, points) in stripes {
+                assert!(
+                    points
+                        .iter()
+                        .all(|p| p.x * x > 0. && p.y >= y && p.y <= y + LANE_WIDTH)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn fast_roads_have_a_long_painted_taper_with_room_for_the_opposite_end() {
+    for length in [40., 240.] {
+        let mut graph = Graph::new();
+        let [a, b, c] = [-length, 0., 150.].map(|x| graph.add_node(x, 0.));
+        let lanes = Lanes::one_way(2);
+        let mut add = |from, to, layout| {
+            let curve = Bezier::straight(graph.node(from).pos, graph.node(to).pos);
+            graph.add_segment_with(from, to, curve, 120. / 3.6, layout)
+        };
+        let narrow = add(a, b, lanes);
+        let wide = add(b, c, lanes.with_lane_by_kerb(true));
+        let tip = tapers::road_strips(&graph, wide)[1].points[0].x;
+        let end = graph.setbacks(wide).0;
+        assert!(tip >= -(length + graph.setbacks(narrow).1) / 2. - 0.01);
+        if length > 100. {
+            assert!(end - tip >= 14. * LANE_WIDTH);
+        }
+        let sim = forks::tests::sim_of(graph);
+        assert!(
+            forks::tests::lines(&sim.markings(), 3, 2)
+                .iter()
+                .any(|(head, p)| {
+                    head[1] == MARKING_EDGE
+                        && (p[0].x - tip).abs() < 0.01
+                        && (p.last().unwrap().x - end).abs() < 0.01
+                        && (p[0].y - 3.).abs() < 0.01
+                        && (p.last().unwrap().y - 6.5).abs() < 0.01
+                })
+        );
+    }
+}
+
+#[test]
+fn ramp_colour_follows_traffic_between_the_two_surfaces() {
+    for leaving in [true, false] {
+        let (graph, _) = forks::tests::slip_road(Lanes::one_way(2), leaving, 0);
+        let sim = forks::tests::sim_of(graph);
+        let pavement = sim.pavement(false);
+        let transitions: Vec<_> = forks::tests::lines(&pavement, 4, 2)
+            .into_iter()
+            .filter(|(head, _)| head[1] != head[3])
+            .map(|(head, _)| [head[1], head[3]])
+            .collect();
+        assert_eq!(transitions, [if leaving { [14., 8.] } else { [8., 14.] }]);
     }
 }

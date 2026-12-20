@@ -4,7 +4,7 @@
 //! A lane that no lane leads into starts empty, and a lane that leads into
 //! no lane ends. Where the road carries on there, and the lane lies outside
 //! the kerbs of the road it carries on into, the kerb eases across in a
-//! smooth S over about 1 in 6. It does so before the lane starts and after
+//! smooth S, longer on faster roads. It does so before the lane starts and after
 //! it ends: beside the road that has no such lane, and through the room of
 //! the junction between the two. So the piece that has the lane is laid
 //! kerb to kerb from end to end, and a car in the lane is on the road
@@ -22,11 +22,8 @@ use sim::lanes;
 
 use crate::SEAM;
 
-/// How far along the road a lane takes to ease across, for each metre
-/// across: 1 in 6.
+/// In town a lane opens one metre across for every six along the road.
 const EASE: f32 = 6.0;
-/// The most of the road beside which a lane eases that the ease takes.
-const MOST_EASED: f32 = 1.0 / 3.0;
 /// The longest step between two points of a strip that eases across, m.
 const EASE_STEP: f32 = 2.0;
 /// How wide the strip of a lane that eases across is, m: the lane, and a
@@ -175,7 +172,7 @@ impl Ease {
     /// How `parts`, those of a road, ease at its `from` end if `end` is 0,
     /// else at its `to` end, with at most `room` metres to do it in. Only
     /// the lanes by a kerb ease, and never all of them.
-    fn at(parts: &[Part], end: usize, room: f32) -> Ease {
+    fn at(parts: &[Part], end: usize, room: f32, run: f32) -> Ease {
         let eases = |part: &&Part| part.eases[end];
         let right = parts.iter().take_while(eases).count();
         let left = parts.iter().rev().take_while(eases).count();
@@ -190,7 +187,7 @@ impl Ease {
         Ease {
             right,
             left,
-            length: (EASE * across).min(room),
+            length: (run * across).min(room),
         }
     }
 
@@ -217,6 +214,13 @@ impl Ease {
 /// lies beside.
 fn eases(graph: &Graph, segment: SegmentId, parts: &[Part]) -> [Ease; 2] {
     let road = graph.segment(segment);
+    // Allow 42 m per lane at 90 km/h and 56 m at 120 km/h.
+    // Leave at least half the clear approach for a taper at the far end.
+    let (run, share) = if road.area().outside_town() {
+        (road.speed_limit * 0.48, 0.5)
+    } else {
+        (EASE, 1. / 3.)
+    };
     let (from_start, from_end) = graph.setbacks(segment);
     [(road.from, from_start), (road.to, from_end)]
         .into_iter()
@@ -224,9 +228,9 @@ fn eases(graph: &Graph, segment: SegmentId, parts: &[Part]) -> [Ease; 2] {
         .map(|(end, (node, own))| {
             let room = Next::of(graph, segment, node).map_or(0.0, |next| {
                 let (taken, clear) = next.room(graph);
-                own + taken + MOST_EASED * clear
+                own + taken + share * clear
             });
-            Ease::at(parts, end, room)
+            Ease::at(parts, end, room, run)
         })
         .collect::<Vec<Ease>>()
         .try_into()
@@ -286,7 +290,7 @@ pub(crate) fn road_strips(graph: &Graph, segment: SegmentId) -> Vec<Strip> {
         width: right + left,
         beside: None,
     }];
-    tapers(graph, segment, false, |_, _, beside, points| {
+    tapers(graph, segment, None, |_, _, beside, points| {
         strips.push(Strip {
             points,
             width: EASED_WIDTH,
@@ -303,15 +307,20 @@ pub(crate) fn easing_kerbs(
     segment: SegmentId,
     mut visit: impl FnMut(NodeId, bool, Vec<Vec2>),
 ) {
-    tapers(graph, segment, true, |node, right, _, points| {
+    tapers(graph, segment, Some(0.), |node, right, _, points| {
         visit(node, right, points)
     });
+}
+
+/// Paint just inside the same outer curve as the asphalt.
+pub(crate) fn edge_lines(graph: &Graph, segment: SegmentId, mut visit: impl FnMut(&[Vec2])) {
+    tapers(graph, segment, Some(0.5), |_, _, _, points| visit(&points));
 }
 
 fn tapers(
     graph: &Graph,
     segment: SegmentId,
-    kerb: bool,
+    inset: Option<f32>,
     mut emit: impl FnMut(NodeId, bool, (SegmentId, usize), Vec<Vec2>),
 ) {
     let road = graph.segment(segment);
@@ -349,20 +358,40 @@ fn tapers(
             .collect();
         let beside = along.iter().take_while(|(_, into)| *into < 0.0).count();
         let (kerb_right, kerb_left) = next.kerbs();
+        // Bridge the opposite edge across both setbacks where a lane
+        // changes only one side of the highway.
+        if let Some(inset) = inset.filter(|&d| d > 0.)
+            && next.road.area().outside_town()
+            && graph.segments_at(node).len() == 2
+        {
+            let (r, l) = road.lanes().kerbs();
+            let offset = if ease.right > 0 && l == kerb_left {
+                Some(inset - l)
+            } else if ease.left > 0 && r == kerb_right {
+                Some(r - inset)
+            } else {
+                None
+            };
+            if let Some(offset) = offset {
+                let (taken, _) = next.room(graph);
+                let points = vec![place(-taken, offset), place(own, offset)];
+                emit(node, (offset > 0.) == (end == 0), (next.id, 1), points);
+            }
+        }
         for (part, side) in ease.eased(parts.len()) {
             // From under the kerb of the other road to the place of the
             // lane, and a little wider on the side it comes from, so that
             // no kerb shows between it and the rest of the road.
-            if kerb && part != 0 && part != parts.len() - 1 {
+            if inset.is_some() && part != 0 && part != parts.len() - 1 {
                 continue;
             }
             let start = if side > 0.0 { kerb_right } else { kerb_left };
             let (from, to) = (side * (start - LANE_WIDTH / 2.0), parts[part].offset);
-            let lap = side * if kerb { LANE_WIDTH / 2.0 } else { -SEAM / 2.0 };
+            let lap = side * inset.map_or(-SEAM / 2., |d| LANE_WIDTH / 2. - d);
             let eased =
                 |&(share, into): &(f32, f32)| place(into, from + (to - from) * smooth(share) + lap);
             let mut points: Vec<Vec2> = along.iter().map(eased).collect();
-            if !kerb {
+            if inset.is_none() {
                 points.push(place(own + SEAM, to + lap));
             }
             emit(node, (side > 0.) == (end == 0), (next.id, beside), points);
