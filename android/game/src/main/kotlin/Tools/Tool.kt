@@ -57,7 +57,9 @@ interface Tool {
 
     // The town took steps while the tool was open, as the iOS bus manager
     // follows its arrivals. It runs in the queue before the new status
-    // shows, so the tool can ask Rust about the same step.
+    // shows, so the tool can ask Rust about the same step. Unlike a
+    // watcher, a tool may show what it read at once. It then shows for one
+    // frame beside the old status, as the iOS bus tool does.
     suspend fun stepping(from: Status, to: Status) {}
 
     // Whether one finger on the map draws with the tool. When false it
