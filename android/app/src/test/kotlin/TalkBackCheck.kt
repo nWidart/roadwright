@@ -3,12 +3,16 @@ package com.playroadwright
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
+import com.playroadwright.game.Source
 import com.playroadwright.game.street
+import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -17,8 +21,9 @@ import org.junit.Test
 
 // What TalkBack reads, checked on this machine: every button and toggle of
 // the main screens has a name that says what it does and no second name
-// joined to it, the Menu button reads as a button, the map is named for
-// its town and zooms, and a sheet keeps TalkBack from what lies under it.
+// joined to it, every tab, switch and choice says its state, the Menu
+// button reads as a button, the map is named for its town and zooms, and a
+// sheet says it opened and keeps TalkBack from what lies under it.
 // It reads Compose's semantics, as the pictures do. Google's Accessibility
 // Test Framework, through Roborazzi, would be a new dependency, and it
 // checks touch sizes and contrast. It does not see a name joined to the
@@ -86,16 +91,46 @@ class TalkBackCheck : Pictures() {
         assertNull(session.camera)
     }
 
-    // The bars stay on screen under a sheet. TalkBack must not reach them,
-    // or a swipe past the end of the sheet lands on the map's buttons.
+    // While a town loads, the map has no town to zoom. A long run of steps
+    // keeps the worker busy, so the load waits behind it.
     @Test
-    fun `a sheet keeps TalkBack from the bars under it`() = app {
+    fun `the map does not zoom while a town loads`() = app {
+        val map = activity.window.decorView.allViews().filterIsInstance<MapView>().single()
+        session.playing = false
+        session.step(UShort.MAX_VALUE.toInt())
+        session.load(Source.Resume)
+        Picture.frames(Duration.ofMillis(16))
+        assertTrue(session.loading)
+        for (action in map.createAccessibilityNodeInfo().actionList.filter { it.label != null }) {
+            assertFalse("${action.label} ran with no town", map.performAccessibilityAction(action.id, null))
+        }
+        assertNull(session.camera)
+        settle()
+    }
+
+    // The bars and the map stay on screen under a sheet. TalkBack must not
+    // reach them, or a swipe past the end of the sheet lands on the map and
+    // its buttons. The sheet says it opened, as the button that opened it
+    // is gone. Towns & districts hides the map too, as on iOS.
+    @Test
+    fun `a sheet keeps TalkBack from the map and the bars under it`() = app {
         assertTrue(heard("Menu"))
+        assertTrue(heardMap())
+        assertFalse(heardSheet())
         click("Map layers")
         for (name in listOf("Menu", "Play", "Map layers", "Roads")) assertFalse("TalkBack reaches $name", heard(name))
+        assertFalse("TalkBack reaches the map", heardMap())
+        assertTrue("The sheet has no title", heardSheet())
         model.sheets.close()
         settle()
         assertTrue(heard("Menu"))
+        assertTrue(heardMap())
+        openAreas(model)
+        settle()
+        assertFalse("TalkBack reaches the map under Towns & districts", heardMap())
+        session.stopDrawing()
+        settle()
+        assertTrue(heardMap())
     }
 }
 
@@ -115,13 +150,23 @@ private fun Picture.talkBackProblems(): List<String> = talkBackWindows().flatMap
 }
 
 // Whether TalkBack reaches something that shows this text or description.
-private fun Picture.heard(label: String): Boolean = talkBackWindows().any { root ->
+private fun Picture.heard(label: String): Boolean = heard {
+    it.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true ||
+        it.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == label } == true
+}
+
+// Whether TalkBack reaches the map. The map is a view of its own, which
+// Compose hands to TalkBack from the place its tag marks.
+private fun Picture.heardMap(): Boolean = heard { it.getOrNull(SemanticsProperties.TestTag) == MAP_TAG }
+
+// Whether TalkBack reaches an open sheet that says what it is.
+private fun Picture.heardSheet(): Boolean = heard { it.getOrNull(SemanticsProperties.PaneTitle) == SHEET_TITLE }
+
+private fun Picture.heard(match: (SemanticsConfiguration) -> Boolean): Boolean = talkBackWindows().any { root ->
     root.allViews().filterIsInstance<ViewRootForTest>().any { compose ->
         compose.updateSemanticsForTest()
-        compose.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true).filterNot { it.unheard() }.any {
-            it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true ||
-                it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == label } == true
-        }
+        compose.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true)
+            .any { !it.unheard() && match(it.config) }
     }
 }
 
@@ -135,22 +180,28 @@ private fun SemanticsNode.problem(plain: SemanticsNode?): String? {
     val name = (words + text + listOfNotNull(typed)).filter { it.isNotBlank() }
     val where = "${role ?: "node"} \"${name.joinToString(", ")}\" at ${boundsInRoot.topLeft}"
     // TalkBack reads a description on the button itself in place of its
-    // own text, but reads the words of what the button holds after it. A
-    // glyph's description inside the button is part of one row, as iOS
-    // combines it.
+    // own text, but reads the words and descriptions of what the button
+    // holds after it. A button with no name of its own reads what it holds
+    // as one row, as iOS combines it.
     val own = plain?.config?.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
-    val held = plain?.takeUnless { it.config.isClearingSemantics }?.children.orEmpty().flatMap { it.heldText() }
+    val held = plain?.takeUnless { it.config.isClearingSemantics }?.children.orEmpty().flatMap { it.heldWords() }
     return when {
         acts && name.isEmpty() -> "$where has no label"
         acts && typed == null && own.isNotEmpty() && held.isNotEmpty() -> "$where reads two names"
+        (role == Role.Tab || role == Role.RadioButton) && SemanticsProperties.Selected !in config ->
+            "$where does not say whether it is selected"
+        (role == Role.Switch || role == Role.Checkbox) && SemanticsProperties.ToggleableState !in config ->
+            "$where does not say whether it is on"
         else -> null
     }
 }
 
-// The words of a node and of what it holds, but not of what it hides.
-private fun SemanticsNode.heldText(): List<String> =
+// The words and descriptions of a node and of what it holds, but not of
+// what it hides.
+private fun SemanticsNode.heldWords(): List<String> =
     config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
-        if (config.isClearingSemantics) emptyList() else children.flatMap { it.heldText() }
+        config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() +
+        if (config.isClearingSemantics) emptyList() else children.flatMap { it.heldWords() }
 
 // TalkBack never reaches a node that it or a parent hides.
 private fun SemanticsNode.unheard() = generateSequence(this) { it.parent }.any {
