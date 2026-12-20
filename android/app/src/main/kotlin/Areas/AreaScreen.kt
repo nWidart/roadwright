@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -77,7 +78,9 @@ fun AreaCover(model: PlayModel) {
         Modifier.fillMaxSize().background(paper)
             // Touches stay on the planner.
             .pointerInput(Unit) { detectTapGestures { } }
-            .safeDrawingPadding(),
+            .safeDrawingPadding()
+            // Off a fold that splits the screen, as the play bars are.
+            .windowInsetsPadding(foldInsets(FoldPart.BOTTOM)),
         contentAlignment = Alignment.Center,
     ) {
         val report = planner.report
