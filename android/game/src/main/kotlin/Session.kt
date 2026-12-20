@@ -32,6 +32,12 @@ sealed interface Source {
     // A copy of the open town, named Unlimited buildings, whose deck no
     // longer limits the buildings. The original keeps its deck.
     data object Unlimited : Source
+    // A copy of the open town with every tool, saved as a town of its own.
+    data class AllTools(val name: String, val freeBuild: Boolean) : Source
+    // The map of the open town as it started, with every tool, kept only
+    // in memory. The open town is saved first and comes back on exit.
+    data object Sandbox : Source
+    data object ExitSandbox : Source
 }
 
 // What the screen shows of one town. Use it from one thread only, the one
@@ -60,6 +66,10 @@ class Session(
     var saved by mutableStateOf(true)
         private set
     var speed by mutableStateOf(Playback.Speed.NORMAL)
+        private set
+    // A sandbox is open. Nothing is saved, copied or exported until the
+    // player leaves it.
+    var sandbox by mutableStateOf(false)
         private set
     private var running by mutableStateOf(false)
 
@@ -227,14 +237,20 @@ class Session(
     }
 
     fun load(source: Source) {
-        if (loading) return
+        if (loading || sandbox != (source == Source.ExitSandbox)) return
         loading = true
         watchers.forEach { it.interrupted() }
         stopDrawing()
         playing = false
         enqueue {
-            slots = worker.slots()
-            if (map != null && !saved) persist()
+            // Enter only after saving the current view and every edit.
+            // Leaving needs no disk access.
+            if (source == Source.Sandbox) {
+                persist()
+            } else if (!sandbox) {
+                slots = worker.slots()
+                if (map != null && !saved) persist()
+            }
             val (newMap, newStatus, view) = worker.load(source)
             // Rust keeps no history across a load.
             done.clear()
@@ -242,8 +258,12 @@ class Session(
             display(newMap, newStatus)
             camera = view
             cameraAtSave = view
-            slots = worker.slots()
-            saved = true
+            when (source) {
+                Source.Sandbox -> sandbox = true
+                Source.ExitSandbox -> sandbox = false
+                else -> slots = worker.slots()
+            }
+            saved = !sandbox
         }.invokeOnCompletion {
             // Also when the load failed, or the session closed before it ran.
             loading = false
@@ -251,22 +271,22 @@ class Session(
     }
 
     fun saveCopy(name: String) {
-        if (loading || map == null) return
+        if (loading || sandbox || map == null) return
         enqueue { slots = worker.saveCopy(name, camera) }
     }
 
     fun deleteLocal(slot: Slot) {
-        if (loading) return
+        if (loading || sandbox) return
         enqueue { slots = worker.deleteLocal(slot) }
     }
 
     fun rename(name: String) {
-        if (loading || map == null) return
+        if (loading || sandbox || map == null) return
         enqueue { slots = worker.rename(name) }
     }
 
     fun export(id: UUID) {
-        if (loading) return
+        if (loading || sandbox) return
         enqueue {
             if (id == slots.firstOrNull()?.id && map != null) persist()
             document = worker.raw(id)
@@ -276,7 +296,7 @@ class Session(
     // Keep the first deadline even during a long series of pans and pinches.
     // Any earlier edit, autosave or explicit save already includes the view.
     fun saveCamera() {
-        if (loading || map == null || camera == cameraAtSave || cameraSave != null) return
+        if (loading || sandbox || map == null || camera == cameraAtSave || cameraSave != null) return
         if (saved) saved = false
         cameraSave = scope.launch {
             delay(1500.milliseconds)
@@ -288,6 +308,7 @@ class Session(
     }
 
     internal suspend fun persist() {
+        if (sandbox) return
         cameraSave?.cancel()
         cameraSave = null
         val previous = cameraAtSave
