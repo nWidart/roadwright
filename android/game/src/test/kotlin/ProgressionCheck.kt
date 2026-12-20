@@ -252,6 +252,12 @@ class ProgressionCheck {
         assertTrue(progress.guide(NextStep.Logistics, session.map!!))
         session.waitForInput()
         assertTrue(progress.layers.overlay?.layer == MapLayer.LOGISTICS && progress.visibleLevel == town.level)
+        // The Access step opens the trip access layer, and the level guide
+        // offers it a button.
+        assertTrue(Progress.guides(NextStep.Access))
+        assertTrue(progress.guide(NextStep.Access, session.map!!))
+        session.waitForInput()
+        assertEquals(MapLayer.ACCESS, progress.layers.overlay?.layer)
         assertContentEquals(listOf(0, 0), session.map!!.snapshot.unlocked)
         session.playing = false
         session.waitForInput()
