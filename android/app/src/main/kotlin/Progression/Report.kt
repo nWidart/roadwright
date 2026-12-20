@@ -154,6 +154,17 @@ internal class LevelHints private constructor(private val preferences: SharedPre
     var shown by mutableStateOf(preferences.getBoolean(KEY, true))
         private set
 
+    // A write from elsewhere, such as a settings screen, reaches the button
+    // too. Preferences hold their listeners weakly, so keep this one here.
+    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { changed, key ->
+        // No key: the preferences were cleared.
+        if (key == null || key == KEY) shown = changed.getBoolean(KEY, true)
+    }
+
+    init {
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+    }
+
     fun show(on: Boolean) {
         shown = on
         preferences.edit { putBoolean(KEY, on) }
