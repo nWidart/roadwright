@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -272,14 +273,15 @@ private fun ToolBar(session: Session, partner: ToolPartner, sheets: Sheets, wide
 // Back or Close at the start of the tool bar. It keeps one size, as on
 // iOS, so the row does not move when its words change. `label` takes the
 // place of the words and the glyph, as the street tool's "New street".
+// A tool turns it off while the whole bar waits, as the clipboard does.
 @Composable
-fun BackButton(session: Session, label: (@Composable () -> Unit)? = null) {
+fun BackButton(session: Session, label: (@Composable () -> Unit)? = null, enabled: Boolean = true) {
     val back = session.tool?.canGoBack == true
     Box(
-        Modifier.size(52.dp, 48.dp).clickable(role = Role.Button) {
+        Modifier.size(52.dp, 48.dp).clickable(enabled, role = Role.Button) {
             session.cue(Cue.CLOSE)
             session.back()
-        },
+        }.alpha(if (enabled) 1f else 0.32f),
         contentAlignment = Alignment.Center,
     ) {
         if (label != null) label() else ToolLabel(if (back) "Back" else "Close", if (back) Glyph.BACK else Glyph.CLOSE)
