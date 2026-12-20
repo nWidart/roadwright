@@ -19,7 +19,7 @@ dialog.innerHTML = `
   <button id="return-menu" class="ui-primary">Save and return to main menu</button>
   <nav id="town-actions" aria-label="Play">
     <button id="town-goals" hidden>City goals</button>
-    <button id="town-practice">All-tools copy</button>
+    <button id="town-practice">All-tools copy<small>Practice in a separate autosave</small></button>
     <button id="town-sandbox"></button>
   </nav>
   <section>

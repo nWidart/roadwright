@@ -173,18 +173,29 @@ export function setupEditor(
 
   const firstInterchange = LAYOUT_ITEMS.findIndex((_, i) => isInterchange(i));
   const slip = toolbar.slip;
-  const links = element('div', { className: 'modes', hidden: true });
-  const slipLink = button('Slip road', '', () => {
+  const links = element('div', { id: 'highway-links', hidden: true });
+  function highwayLink(name: string, detail: string, select: () => void) {
+    const action = button(name, name, select);
+    action.append(element('small', { textContent: detail }));
+    links.append(action);
+    return action;
+  }
+  const exitLink = highwayLink('Add exit', 'Leave highway', () => beginRamp(false));
+  const entranceLink = highwayLink('Add entrance', 'Join highway', () => beginRamp(true));
+  const slipLink = highwayLink('Slip road', 'Draw manually', () => {
     choose('road-mode', { index: 0 });
     choose('road-group', { index: toolbar.roads[slip].group });
     choose('road-type', { index: slip });
   });
-  const interchanges = button('Interchanges', '', () => {
+  const interchanges = highwayLink('Interchanges', 'Place a layout', () => {
     setTool('layout', 'shortcut');
-    choose('layout', { index: firstInterchange });
+    if (!isInterchange(chosen('layout'))) choose('layout', { index: firstInterchange });
   });
-  links.append(slipLink, interchanges);
-  find('#road-options').after(links);
+  options.append(links);
+
+  const newLayouts = button('New layouts', '', () => setTool('layout'));
+  const editJunctions = button('Edit junctions', '', () => setTool('junction'));
+  find('#caption').before(newLayouts, editJunctions);
 
   function previewJunction(node: number, layout: number | 'slips') {
     if (junctions.panel.node !== node) return;
@@ -495,9 +506,11 @@ export function setupEditor(
   /** Names what is chosen in the tool in hand and says what it is, above the
    *  choices. */
   function showCaption() {
-    links.hidden = tool !== 'road' || toolbar.roads[chosen('road-type')].speed < 90;
+    newLayouts.hidden = tool !== 'junction';
+    editJunctions.hidden = tool !== 'layout';
+    links.hidden = tool !== 'road' || chosen('road-group') !== 2;
     if (!links.hidden) {
-      slipLink.disabled = choices('road-type')[slip].disabled;
+      exitLink.disabled = entranceLink.disabled = slipLink.disabled = choices('road-type')[slip].disabled;
       interchanges.disabled = choices('layout')[firstInterchange].disabled;
     }
     const picker = pickers[tool];

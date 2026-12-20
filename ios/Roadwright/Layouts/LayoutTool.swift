@@ -5,8 +5,8 @@ extension LayoutChoice {
     var group: UInt32 { turn != nil ? 2 : interchange ? 1 : 0 }
     var hint: String {
         if let turn {
-            return turn == 0 ? "Tap a road or junction to add left turns"
-                : "Tap beside a road on the side you want, or tap a junction"
+            return turn == 0 ? "Tap a junction or the middle of a road"
+                : "Tap a junction or tap on the road, just off centre on the side you want"
         }
         return interchange ? "Tap dry land or a straight highway · Leave 240 m each way"
             : "Tap a road, junction or open ground"

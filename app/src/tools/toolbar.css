@@ -352,6 +352,26 @@ body:has(#tip:popover-open):has(#dock :is(:hover, :focus-visible)) #help {
   border-left: 1px solid var(--stroke);
 }
 
+#highway-links {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+#highway-links button {
+  display: grid;
+  align-content: center;
+  min-height: 44px;
+  padding: 3px;
+  font-size: 13px;
+  white-space: normal;
+}
+
+#highway-links small { font-weight: normal; font-size: 12px; }
+@media (max-width: 440px) {
+  #highway-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 /* Short names let players compare modes before picking one. */
 :is(#road-modes, #junction-items, #bulldoze-modes) .tile {
   flex-direction: column;

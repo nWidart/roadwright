@@ -51,6 +51,7 @@ struct PlayView: View {
     @State private var catalogue = false
     @State private var roads = false
     @State private var roadGroup: UInt32 = 0
+    @State private var layoutGroup: UInt32 = 0
     @State private var bothWays = true
     @State private var category: UInt32 = 0
     @State private var afterLibrary: (() -> Void)?
@@ -204,7 +205,7 @@ struct PlayView: View {
             if open { session.cue(.tool) }
         }
         .sheet(isPresented: $roads) {
-            RoadCatalogue(session: session, category: $roadGroup, bothWays: $bothWays)
+            RoadCatalogue(session: session, category: $roadGroup, layoutGroup: $layoutGroup, bothWays: $bothWays)
         }
         .sheet(isPresented: $catalogue) {
             BuildingCatalogue(session: session, category: $category)
@@ -301,6 +302,7 @@ struct PlayView: View {
                     }
                     Button { session.junctions() } label: {
                         ToolLabel(title: "Junctions", icon: "arrow.triangle.branch")
+                            .accessibilityLabel("Edit junctions")
                     }
                     Button { session.buses(.open) } label: {
                         ToolLabel(title: "Transport", icon: "bus.fill")
@@ -388,8 +390,12 @@ struct PlayView: View {
             case .street, .layout: streetActions
             case .removeRoad: removalActions
             case .junction:
-                JunctionIcon().frame(width: 18, height: 18)
-                Text("Junctions").font(.caption.bold())
+                Button {
+                    roadGroup = 4
+                    roads = true
+                } label: {
+                    ToolLabel(title: "New layouts", icon: "arrow.triangle.2.circlepath")
+                }
                 Spacer(minLength: 0)
                 doneButton
             case .building: buildingActions

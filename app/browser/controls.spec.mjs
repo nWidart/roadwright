@@ -164,3 +164,42 @@ test('keyboard focus uses the same warm edge on the map and menu', { tag: '@desk
   await page.keyboard.press('Tab');
   await checkFocus(page.locator('#fresh-map'));
 });
+
+test('discover highway tools and switch between junction editing and layouts', { tag: '@desktop' }, async ({ game, page }) => {
+  await game.commandOnce('unlock');
+  await page.keyboard.press('r');
+  await page.locator('#road-groups').getByText('Highways').click();
+  const links = page.locator('#highway-links');
+  const action = name => links.getByRole('button', { name, exact: true });
+  for (const name of ['Add exit', 'Add entrance', 'Slip road', 'Interchanges']) {
+    await expect(action(name)).toBeInViewport({ ratio: 1 });
+  }
+  await game.shot('highway-links', 400);
+  for (const [name, id] of [['Add exit', 'exit'], ['Add entrance', 'entrance']]) {
+    await action(name).click();
+    await expect(page.locator('#' + id + '-ramp')).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('#cancel-placement').click();
+  }
+  await action('Interchanges').click();
+  const selected = page.locator('input[name="layout"]:checked');
+  await expect(selected).toHaveValue('5');
+  await page.keyboard.press('7');
+  await expect(selected).toHaveValue('6');
+  await page.getByRole('button', { name: 'Edit junctions', exact: true }).click();
+  await expect(page.locator('#junction-items')).toBeVisible();
+  await game.shot('edit-junctions', 400);
+  await page.getByRole('button', { name: 'New layouts', exact: true }).click();
+  await expect(selected).toHaveValue('6');
+  await page.keyboard.press('5');
+  await expect(page.locator('#caption')).toContainText('on the road');
+  await game.shot('turn-lanes', 400);
+  await page.locator('#towns').click();
+  await page.locator('#town-name').fill('Test town');
+  await page.locator('#town-save').click();
+  await expect(page.locator('#town-status')).toContainText('Saved');
+  await game.shot('practice-menu-entry', 400);
+  await page.getByRole('button', { name: /All-tools copy.*Practice/ }).click();
+  await expect(page.locator('#practice-free')).toBeChecked();
+  await expect(page.locator('#town-copy')).toBeHidden();
+  await game.shot('practice-entry', 400);
+});
