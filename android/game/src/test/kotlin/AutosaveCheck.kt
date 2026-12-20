@@ -300,4 +300,46 @@ class AutosaveCheck {
         assertTrue(session.saved)
         assertEquals(200uL, store.tick(reference.id))
     }
+
+    @Test
+    fun `every other file call waits for an autosave`() = checking {
+        // The town backs up, so its autosave writes the index too.
+        for (call in listOf("copy", "backup", "export", "import", "sandbox", "confirm")) {
+            val opened = open(call, UUID.randomUUID())
+            val (session, store, reference) = opened
+            val (first, other) = session.slots
+            val server = CloudServer()
+            val cloud = if (call != "backup") null else cloud(forgetful) { server }.also {
+                session.cloud = it
+                it.signIn(session) { "example" }
+                session.settle(it)
+                assertNotNull(it.user)
+            }
+            val hold = Hold(session)
+            opened.autosave(hold) {
+                when (call) {
+                    "copy" -> session.saveCopy("Copy")
+                    "backup" -> session.setBackup(other.id, enabled = true)
+                    "export" -> session.export(reference.id)
+                    "import" -> session.load(Source.Import(river))
+                    "sandbox" -> session.load(Source.Sandbox)
+                    "confirm" -> session.confirm(first)
+                }
+                opened.release(hold)
+            }
+            if (cloud != null) session.settle(cloud) else session.settle()
+            // The town and the index both hold the autosave, and what the
+            // call changed.
+            assertEquals(100uL, store.tick(reference.id), call)
+            assertEquals(store.slots(), session.slots, call)
+            when (call) {
+                "copy" -> assertTrue(session.slots.any { it.title == "Copy" }, call)
+                "backup" -> assertNotNull(session.slots.single { it.id == other.id }.backup, call)
+                "export" -> assertContentEquals(store.raw(reference.id), session.document, call)
+                "import" -> assertEquals(3, session.slots.size, call)
+                "sandbox" -> assertTrue(session.sandbox, call)
+                "confirm" -> assertTrue(session.slots[0].pending(first.backup!!.owner), call)
+            }
+        }
+    }
 }
