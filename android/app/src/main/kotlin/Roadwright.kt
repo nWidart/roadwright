@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -121,8 +122,14 @@ private fun PlayScreen(model: PlayModel) {
             // In a short window the open menu takes the room of the level,
             // the balance and the card, which do nothing while it is open.
             val menuFills = menuFills(model)
+            // Above the fold of a foldable on a table, the key of a map
+            // layer may need more room than there is. It scrolls then.
+            val top = foldInsets(FoldPart.TOP)
+            val above = top.getBottom(LocalDensity.current) > 0
+            val scroll = rememberScrollState()
             if (ready && !session.loading && !menuFills) Column(
-                Modifier.floating(foldInsets(FoldPart.TOP), Alignment.TopCenter), horizontalAlignment = Alignment.CenterHorizontally,
+                Modifier.floating(top, Alignment.TopCenter).then(if (above) Modifier.verticalScroll(scroll) else Modifier),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // The level on the left and the balance on the right. The
                 // taller of the two sets the height of both.
