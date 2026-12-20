@@ -346,6 +346,25 @@ fn a_driver_on_the_road_follows_one_already_merging_from_a_slip_road() {
     assert!(hardest < 6.5, "braked at {hardest} m/s²");
 }
 
+/// Only the driver on the road follows one merging from the slip road.
+/// The one on the slip road never follows a driver on the road behind
+/// them, or each would wait for the other.
+#[test]
+fn a_driver_merging_from_a_slip_road_does_not_wait_for_one_behind_on_the_road() {
+    let (mut world, [road, slip]) = slip_road_onto_a_lane();
+    let line = |world: &World, route: &[EdgeId]| world.graph.edge(route[0]).lane_end();
+    let (on_road, on_slip) = (line(&world, &road) + 2.0, line(&world, &slip) + 15.0);
+    let first = slip[0];
+    let merging = put(&mut world, slip, on_slip, 10.0);
+    let behind = put(&mut world, road, on_road, 10.0);
+    assert!(world.traffic().leader(first, 0).is_none());
+    let seen = through_the_fork(&mut world, &[merging, behind]);
+    for (slowest, out) in seen {
+        assert!(out.is_finite(), "never came through");
+        assert!(slowest > 5.0, "slowed to {slowest} m/s");
+    }
+}
+
 #[test]
 fn removing_the_merge_sign_lets_the_driver_on_the_right_go_first() {
     for signed in [true, false] {

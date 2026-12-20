@@ -1430,14 +1430,20 @@ impl Traffic<'_> {
 
     /// The last driver past the yield line on a ramp or slip road that
     /// merges into this lane, from another lane than `from`: one whose way
-    /// into it runs on ahead, as at a fork.
+    /// into it runs on ahead, as at a fork. Not one on the road that the
+    /// lane carries on from: drivers there do not merge, and one who
+    /// follows them would wait for them as they follow it.
     fn merging_onto(&self, from: EdgeId, lane: EdgeId) -> Option<&Motion> {
         let road = self.graph.edge(lane);
         self.graph.in_edges(road.from).iter().find_map(|&entry| {
             let queue = &self.queues[entry.0 as usize];
+            // As `junction::merges_into_lane`, worked out last: it is
+            // asked for every car at the front of its lane in every step.
             if entry == from
                 || queue.is_empty()
                 || lanes::turning(self.graph, entry, lane) != lanes::Turning::Ahead
+                || self.graph.carries_on(road.from, road.segment)
+                    == Some(self.graph.edge(entry).segment)
             {
                 return None;
             }
