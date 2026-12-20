@@ -65,7 +65,7 @@ fun PracticeButton(model: PlayModel, back: () -> Unit, modifier: Modifier = Modi
     if (session.sandbox) return
     CapsuleAction("All-tools copy", modifier.fillMaxWidth(), Glyph.HAMMER) {
         val name = session.slots.suggestedName(original.title, copy = true)
-        model.sheets.show(tall = true) { PracticeSheet(model, original, name, back) }
+        model.sheets.show("All-tools copy", tall = true) { PracticeSheet(model, original, name, back) }
     }
 }
 

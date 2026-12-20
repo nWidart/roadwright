@@ -107,8 +107,9 @@ fun FeedbackSettings(feedback: GameFeedback, sheets: Sheets, modifier: Modifier 
 private fun showVolumes(feedback: GameFeedback, sheets: Sheets) {
     val settings = sheets.shown
     val tall = sheets.tall
-    val back = { if (settings == null) sheets.close() else sheets.show(tall, settings) }
-    sheets.show {
+    val title = sheets.title
+    val back = { if (settings == null) sheets.close() else sheets.show(title, tall, settings) }
+    sheets.show("Volume & music") {
         BackHandler(onBack = back)
         VolumeSettings(feedback, back)
     }

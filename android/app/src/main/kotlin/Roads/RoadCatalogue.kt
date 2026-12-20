@@ -60,7 +60,7 @@ val roads = ToolEntry(
     button = ToolButton("Roads", Glyph.ROAD, ::showRoads),
 )
 
-fun showRoads(session: Session, sheets: Sheets) = sheets.show { RoadCatalogue(session, sheets::close) }
+fun showRoads(session: Session, sheets: Sheets) = sheets.show("Roads") { RoadCatalogue(session, sheets::close) }
 
 internal val roadTabs = listOf("Streets" to Glyph.TWO_WAY, "One-way" to Glyph.ONE_WAY, "Highways" to Glyph.HIGHWAY)
 

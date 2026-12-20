@@ -57,7 +57,7 @@ fun RoadOptionsButton(session: Session, sheets: Sheets, tool: StreetTool) {
                 scope.launch {
                     // Finish any queued release before changing its options.
                     session.waitForInput()
-                    if (session.tool === tool) sheets.show { RoadOptionsSheet(session, tool, sheets::close) }
+                    if (session.tool === tool) sheets.show("Road options") { RoadOptionsSheet(session, tool, sheets::close) }
                 }
             }
             .clearAndSetSemantics {

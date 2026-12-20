@@ -102,7 +102,7 @@ fun ShowCongestionButton(progress: Progress, survey: MapPaths?, leave: () -> Uni
     }
 }
 
-fun showLayerPicker(progress: Progress, sheets: Sheets) = sheets.show { LayerPicker(progress, sheets) }
+fun showLayerPicker(progress: Progress, sheets: Sheets) = sheets.show("Map layers") { LayerPicker(progress, sheets) }
 
 // Every layer in two columns, then Off and the way to the statistics.
 // Picking a layer leaves the sheet open, so the next can be tried. Off

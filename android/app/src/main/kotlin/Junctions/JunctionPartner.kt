@@ -71,7 +71,7 @@ class JunctionPartner(private val tool: JunctionTool) : ToolPartner {
                     } else {
                         val panel: @Composable () -> Unit = { JunctionPanel(session, tool, sheets) }
                         sheet = panel
-                        sheets.show(tall = true, content = panel)
+                        sheets.show("Junction", tall = true, content = panel)
                     }
                 }
             }

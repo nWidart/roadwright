@@ -24,7 +24,7 @@ val settingsSections: List<SettingsSection> = listOf(
 // as "Volume & music", comes back to where the settings were.
 fun showSettings(model: PlayModel) {
     val scroll = ScrollState(0)
-    model.sheets.show { GameSettings(model, scroll) }
+    model.sheets.show("Settings") { GameSettings(model, scroll) }
 }
 
 // Settings, from Menu. Ported from the iOS GameSettings.

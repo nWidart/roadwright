@@ -46,10 +46,17 @@ import uniffi.roadwright_native.TownProgress
 // the commute banner opens it with the traffic results first. `leaving`
 // runs when a step or a letter it shows leads to the map.
 fun showOverview(progress: Progress, sheets: Sheets, trafficFirst: Boolean = false, leaving: () -> Unit = {}) =
-    sheets.show { TownOverview(progress, sheets, trafficFirst = trafficFirst, leaving = leaving) }
+    sheets.show(overviewTitle(progress, goalsOnly = false)) {
+        TownOverview(progress, sheets, trafficFirst = trafficFirst, leaving = leaving)
+    }
 
 // Open the goals of the level, from the level button or a reward.
-fun showGoals(progress: Progress, sheets: Sheets) = sheets.show { TownOverview(progress, sheets, goalsOnly = true) }
+fun showGoals(progress: Progress, sheets: Sheets) =
+    sheets.show(overviewTitle(progress, goalsOnly = true)) { TownOverview(progress, sheets, goalsOnly = true) }
+
+// What TalkBack calls the overview, or the goals, as it opens: its heading.
+private fun overviewTitle(progress: Progress, goalsOnly: Boolean) =
+    if (goalsOnly) "Level ${progress.session.status?.level ?: 1u}" else "Town overview"
 
 // The town at a glance: the next step, the level, the last day, traffic,
 // land and the goals. The goals sheet shows only what concerns the
@@ -88,7 +95,9 @@ private fun TownOverview(
     }
     LaunchedEffect(session.error) { if (session.error != null) sheets.close() }
     // Come back here from a page that opened from this one.
-    val reopen = { sheets.show { TownOverview(progress, sheets, goalsOnly, trafficFirst, leaving) } }
+    val reopen = {
+        sheets.show(overviewTitle(progress, goalsOnly)) { TownOverview(progress, sheets, goalsOnly, trafficFirst, leaving) }
+    }
     // Go to the map, to a step or a letter.
     val leave = {
         leaving()
@@ -172,7 +181,7 @@ private fun Summary(progress: Progress, town: TownProgress, sheets: Sheets, back
                     "leaves tool unlocks and missions unchanged.",
                 style = reportFootnote)
             if (!town.freeBuild) {
-                ReportLink("Town accounts", ProgressGlyphs.LEDGER) { sheets.show { TownAccounts(progress, back) } }
+                ReportLink("Town accounts", ProgressGlyphs.LEDGER) { sheets.show("Town accounts") { TownAccounts(progress, back) } }
             }
         }
         StatisticsLink(progress, sheets, back, leave)
@@ -225,7 +234,7 @@ private fun LandButton(progress: Progress, sheets: Sheets, missions: Boolean, ba
     val map = progress.session.map ?: return
     if (!map.locked) return
     ReportLink("Map tiles", ProgressGlyphs.TILES, Modifier.reportCard(), map.landSummary) {
-        sheets.show { LandExpansion(progress, missions, back) }
+        sheets.show("Map tiles") { LandExpansion(progress, missions, back) }
     }
 }
 
