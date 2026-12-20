@@ -304,8 +304,9 @@ Normal from 2.83 to 0.97 ms at p50 in the morning and from 8.81 to
 3.32 ms in the evening, at a load of 7 to 9. At Fastest in the evening,
 under a load of 61, it fell from 8.72 to 6.19 ms.
 
-Before packing, on the Mac, the lists were about 3% of a step and 1% of the 12.5 ms budget
-at Fastest. Reading the same floats from bytes, as packed lists would,
+Before packing, on the Mac, the lists were about 3% of a step and 1% of
+the 12.5 ms budget at Fastest. Reading the same floats from bytes, as
+packed lists would,
 took 0.009 to 0.019 ms for the evening step at p50, against 0.07 to
 0.13 ms for the reading and the unboxing it replaces, and allocated
 190 KiB instead of 473. No live step missed its budget. The only misses
@@ -345,10 +346,22 @@ Leave the `TownMap` arrays alone unless "Map, reading the TownMap" on a
 phone takes more than about 50 ms. Rust sends the map only when the town
 opens or changes, not with every step.
 
-**Waiting for the emulator:** the packed build has not run on
-`Roadwright_Builder_API_36` yet. Its Fastest evening garbage share and
-its evening "Step, reading the Status" belong here, beside the 11.7% and
-0.54 ms above.
+The packed build ran twice on the same emulator the same night, with a
+load of 11 on the Mac, against two runs before:
+
+| Alderhaven on the emulator | Before | Packed |
+| --- | --- | --- |
+| Fastest from 22:00, garbage | 11.7% and 12.2% of the phase, 34 and 35 collections | 3.9% and 4.0%, 14 collections |
+| Fastest from 22:00, allocated | 130 MiB | 60 MiB |
+| Fast from 22:00, garbage | 5.8% and 7.0% | 2.0% and 1.9% |
+| Normal from 22:00, garbage | 3.0% and 4.7% | 1.4% and 1.1% |
+| Evening step, reading the `Status` | 0.18 to 0.20 ms, p95 0.54 to 0.64 | 0.05 to 0.07 ms, p95 0.10 to 0.14 |
+| Evening step, allocated by the reading | 473 KiB | 193 KiB |
+
+Neither limit of the rule holds for the packed build, so nothing more
+needs packing. One live step in 198 missed the 12.5 ms budget in one
+packed run and none in the other. The batches with an autosave at
+Fastest still miss it, at 20 to 24 ms.
 
 No real mid-range phone has run the benchmark yet.
 

@@ -179,8 +179,8 @@ adb uninstall com.playroadwright.dev.benchmark
 The percentiles print as the run goes. `adb logcat -s RoadwrightBenchmark`
 shows the same lines. The last line before `INSTRUMENTATION_CODE: -1` is
 the end of the run; a failed check prints `Failed:` and ends with code 0.
-The benchmark plays no sound. An emulator runs x86_64 code on this Mac,
-so only a real phone says how fast a phone is.
+The benchmark plays no sound. An emulator on this Mac is faster than a
+mid-range phone, so only a real phone says how fast a phone is.
 
 ## Layout
 
