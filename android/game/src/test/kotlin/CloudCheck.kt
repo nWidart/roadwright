@@ -390,9 +390,8 @@ class CloudCheck {
     // reads the login only once that refresh ends, so a sign-out there
     // sticks, and the old refresh token goes to the server only once.
     @Test
-    fun `new apps wait for the refresh of an app that closed`() = checking {
+    fun `new apps wait for the refresh of an app that closed`() = holding { held ->
         val store = TownStore(root)
-        val held = HeldRefresh(CloudServer())
         val old = held.closedDuringRefresh(this, store)
         // Opened again, and closed again before the refresh ends.
         val second = CoroutineScope(coroutineContext + Job())
@@ -414,9 +413,8 @@ class CloudCheck {
     // The saves made while a new app waits for that refresh find no
     // login. Once it reads the login, it sends them.
     @Test
-    fun `a login read late sends the saves made meanwhile`() = checking {
+    fun `a login read late sends the saves made meanwhile`() = holding { held ->
         val store = TownStore(root)
-        val held = HeldRefresh(CloudServer())
         store.create(StartMap.Classic(ClassicMap.HAMLET), "Rivière", held.server.owner)
         held.closedDuringRefresh(this, store)
         val fresh = CloudSaves(held.api, held.credentials, this, "Android check")
@@ -429,6 +427,17 @@ class CloudCheck {
         while (fresh.busy) yield()
         session.settle(fresh)
         assertTrue(held.server.uploadCount() == 1 && !session.slots[0].pending(held.server.owner))
+    }
+
+    // A check with a refresh held on `release`. A failed check still ends
+    // the refresh, which every later cloud of the process would wait for.
+    private fun holding(body: suspend Checking.(HeldRefresh) -> Unit) = checking {
+        val held = HeldRefresh(CloudServer())
+        try {
+            body(held)
+        } finally {
+            held.release.complete(Unit)
+        }
     }
 
     // A server whose refresh waits for `release`, and one login file.

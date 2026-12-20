@@ -25,6 +25,8 @@ class CloudReopenCheck : Pictures() {
     private val app = RuntimeEnvironment.getApplication() as CloudTestApp
     private val file = app.noBackupFilesDir.resolve("google-login")
     private val towns = Files.createTempDirectory("towns").toFile()
+    // What the server's refresh waits for.
+    private val release = CompletableDeferred<Unit>()
 
     private class Model(val scope: CoroutineScope, val session: Session, val cloud: CloudSaves)
 
@@ -34,10 +36,18 @@ class CloudReopenCheck : Pictures() {
         return Model(scope, session, phoneCloud(app, session, scope))
     }
 
-    // Run what the test left on the main thread, as `app` does after each
+    // End the refresh even when a check failed: every later cloud in the
+    // process would wait for it. A cloud made now waits for it too. Then
+    // run what the test left on the main thread, as `app` does after each
     // picture. Compose keeps one dispatcher for every test, and a task it
     // lost would stop the next app's state from ever reaching the screen.
-    @After fun drain() = Picture.frames(Duration.ofMillis(16))
+    @After fun finish() {
+        release.complete(Unit)
+        val last = open()
+        Picture.run("the refresh to end") { !last.cloud.busy }
+        last.scope.cancel()
+        Picture.frames(Duration.ofMillis(16))
+    }
 
     // The player closes the app during a slow refresh, opens it, closes it
     // again at once and opens it a third time. The third model reads the
@@ -48,7 +58,6 @@ class CloudReopenCheck : Pictures() {
             """{"user":{"id":"${server.owner}"},"access_token":"old","refresh_token":"first","expires_at":0}""",
         ))
         var refreshes = 0
-        val release = CompletableDeferred<Unit>()
         app.server = { request ->
             if (request.url.endsWith("grant_type=refresh_token")) {
                 refreshes += 1
