@@ -90,12 +90,16 @@ class AutosaveCheck {
         assertFalse(hold.timedOut, "The step waited for the autosave write")
     }
 
-    // Give what was just queued the time to finish, which it may only do
-    // if it does not wait for the held write. `waiting`, started at once,
-    // must still wait then. Then let the write go.
+    // Let the write go once what was just queued, and `waiting`, have
+    // had 300 ms to finish. Each must wait for the held write, so neither
+    // may have finished. With the files lock in place this holds on any
+    // machine. Without it, a call finishes in a few milliseconds, so this
+    // fails, but a very slow machine could take longer than 300 ms. That
+    // is why each check also looks at the files in the end: a call that
+    // did not wait lands before the older autosave, and shows there.
     private suspend fun Opened.release(hold: Hold, waiting: Deferred<*>? = null) {
-        withTimeoutOrNull(300.milliseconds) { session.waitForQueue() }
-        assertFalse(waiting?.isCompleted == true, "It did not wait for the autosave write")
+        val queued = withTimeoutOrNull(300.milliseconds) { session.waitForQueue() } != null
+        assertFalse(queued || waiting?.isCompleted == true, "It did not wait for the autosave write")
         hold.open()
     }
 
