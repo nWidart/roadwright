@@ -7,9 +7,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
 import uniffi.roadwright_native.BusEdit
+import uniffi.roadwright_native.Status
 
 // Ports ios/TransitCheck.swift. A Swift draft changes in place; a Kotlin
 // one answers a new draft, so `add`, `remove`, `undo`, `redo` and
@@ -154,6 +158,11 @@ class TransitCheck {
         session.buses()
         session.settle()
         val bus = session.tool as BusTool
+        // Steps that change nothing on the page leave the tool as it was.
+        val shown = bus.transit
+        session.step(30)
+        session.settle()
+        assertSame(shown, bus.transit)
         bus.startLine()
         session.settle()
         // A tap waits for the one before it, as on iOS.
@@ -179,10 +188,28 @@ class TransitCheck {
         assertNotNull(bus.transit.page)
         assertTrue(bus.transit.lines !== before)
 
-        // Fleet and schedule opens a draft of the line on its service page,
-        // and the preview that follows keeps the page.
+        // A page the player closed while Rust answered keeps what it had.
+        // The watcher hears the steps just before the tool asks Rust.
+        val asking = CompletableDeferred<Unit>()
+        session.watch(object : Session.Watcher {
+            override suspend fun stepping(from: Status, to: Status) {
+                asking.complete(Unit)
+            }
+        })
+        val kept = bus.transit.lines
+        session.step(30)
+        asking.await()
+        bus.closePage()
+        session.settle()
+        assertSame(kept, bus.transit.lines)
+
+        // Fleet and schedule opens a draft of the line on its service page.
+        // In the app the preview starts at once, so the page changes while
+        // Rust plans the route. The preview keeps the page.
         val line = bus.transit.lines[0]
         bus.startLine(line)
+        yield()
+        assertTrue(bus.busy && bus.transit.page == null)
         bus.review()
         session.settle()
         assertEquals(Transit.Page.Service, bus.transit.page)
