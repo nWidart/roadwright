@@ -36,24 +36,30 @@ extension TrafficOverlay {
         }
     }
 
-    func drawDemand(_ survey: DemandSurvey, in ctx: CGContext, zoom: CGFloat) {
+    func drawDemand(_ survey: DemandSurvey, in ctx: CGContext, zoom: CGFloat,
+                    projection: CGAffineTransform? = nil) {
+        // Keep circles and squares upright at every tilt.
+        let scale = projection == nil ? zoom : 1
+        func place(_ p: CGPoint) -> CGPoint { projection.map { p.applying($0) } ?? p }
         let bands = layer.scale.bands
         let markers: [DemandSurvey.Marker]
         if let selected {
             let route = survey.corridors[selected]
-            arc(ctx, route.home, route.work, color: bands[route.key.band].color,
-                width: min(10, 1.5 + 1.4 * log2(CGFloat(route.count + 1))) / zoom, zoom: zoom)
+            arc(ctx, place(route.home), place(route.work), color: bands[route.key.band].color,
+                width: min(10, 1.5 + 1.4 * log2(CGFloat(route.count + 1))) / scale, zoom: scale)
             markers = Array(route.members.values)
         } else {
             markers = survey.markers
         }
-        let bounds = ctx.boundingBoxOfClipPath.insetBy(dx: -12 / zoom, dy: -12 / zoom)
-        ctx.setLineWidth(2 / zoom)
+        let bounds = ctx.boundingBoxOfClipPath.insetBy(dx: -12 / scale, dy: -12 / scale)
+        ctx.setLineWidth(2 / scale)
         ctx.setStrokeColor(CGColor(gray: 1, alpha: 1))
-        for marker in markers where bounds.contains(marker.at) {
+        for marker in markers {
+            let at = place(marker.at)
+            guard bounds.contains(at) else { continue }
             let magnitude = log2(CGFloat(marker.count + 1))
-            let r = (zoom < 0.5 ? min(7, 3 + 0.6 * magnitude) : min(10, 4 + magnitude)) / zoom
-            let box = CGRect(origin: marker.at, size: .zero).insetBy(dx: -r, dy: -r)
+            let r = (zoom < 0.5 ? min(7, 3 + 0.6 * magnitude) : min(10, 4 + magnitude)) / scale
+            let box = CGRect(origin: at, size: .zero).insetBy(dx: -r, dy: -r)
             ctx.setFillColor(bands[marker.band].color)
             if marker.home { ctx.addEllipse(in: box) } else { ctx.addRect(box) }
             ctx.drawPath(using: .fillStroke)

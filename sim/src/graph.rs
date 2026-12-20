@@ -1144,6 +1144,18 @@ impl Graph {
         elevation::between(from, to, lane.path.param_at(distance))
     }
 
+    /// A turn stays at the junction level. Sample a ramp on its own lane
+    /// so a second road crossing the same point cannot change the result.
+    pub fn path_level(&self, id: EdgeId, point: Vec2, turning: bool) -> f32 {
+        let lane = self.edge(id);
+        let to = self.node(lane.to).level;
+        if turning || self.node(lane.from).level == to {
+            f32::from(to)
+        } else {
+            self.lane_height(id, lane.path.nearest(point).0)
+        }
+    }
+
     /// The point `distance` metres along the middle of the edge's lane.
     pub fn lane_point(&self, id: EdgeId, distance: f32) -> Vec2 {
         self.edge(id).path.point_at(distance)

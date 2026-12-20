@@ -27,6 +27,10 @@ final class OrbitView: MTKView {
     private var single = false
     private var glide: (OrbitGlide, OrbitCamera)?
     private let markup: OrbitMarkup
+    private let pins = LetterPins()
+    private var displayedSheet: CGRect?
+    private weak var renderedMap: MapPaths?
+    private var displayed: (camera: OrbitCamera, status: Status, blend: CGFloat)?
     private var lens: OrbitLens?
     private var edit: OrbitEdit?
     private var hold: Task<Void, Never>?
@@ -47,6 +51,7 @@ final class OrbitView: MTKView {
         clearColor = MTLClearColor(red: 0.659, green: 0.839, blue: 0.447, alpha: 1)
         backgroundColor = MapArtwork.grass
         addSubview(markup)
+        addSubview(pins)
     }
 
     required init(coder: NSCoder) { fatalError("Use init(session:controls:)") }
@@ -65,8 +70,42 @@ final class OrbitView: MTKView {
                                    angle: choice.angle, elevation: choice.elevation)
     }
 
+    private func viewCamera(blend: CGFloat) -> OrbitCamera {
+        var next = camera
+        guard planner == nil, live == nil, session.inspector.following, let detail = session.inspector.detail,
+              let status = session.status, let map = session.map else { return next }
+        let view = OrbitInspection(camera: next, center: midpoint, map: map)
+        if let position = view.position(detail, status: status, blend: blend) {
+            next.transform(from: position, to: midpoint, center: midpoint, scale: 1, rotation: 0, tilt: 0)
+        }
+        return next
+    }
+
+    // Reveal once per card size. A later pan belongs to the player.
+    private func revealSelection(_ map: MapPaths) {
+        let inspector = session.inspector
+        guard planner == nil, !bounds.isEmpty, displayedSheet != inspector.sheet else { return }
+        displayedSheet = inspector.sheet
+        guard let frame = inspector.sheet, let detail = inspector.detail, let status = session.status,
+              !inspector.following, live == nil else { return }
+        let current = camera
+        let view = OrbitInspection(camera: current, center: midpoint, map: map)
+        let point = detail.building.map { view.roof($0.at) }
+            ?? view.position(detail, status: status, blend: session.trafficBlend())
+            ?? inspector.pickedPoint.map { view.roadPoint($0, frame: detail.frame) }
+        guard let point else { return }
+        let next = current.revealing(point, above: convert(frame, from: nil), center: midpoint)
+        guard next != current else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.session.inspector.request == inspector.request, self.displayedSheet == frame,
+                  self.fingers.isEmpty, self.camera == current, !self.session.inspector.following else { return }
+            self.session.camera = next.camera
+        }
+    }
+
     func refresh() {
         guard let map = session.map else { return }
+        revealSelection(map)
         if edit?.active == false { endEdit() }
         if drawing && glide != nil {
             // Stop the glide at the visible point before the first pin.
@@ -112,6 +151,8 @@ final class OrbitView: MTKView {
                 }
                 self.renderer = metal
                 self.buffers = next
+                self.renderedMap = map
+                self.displayed = nil
                 self.updateDrawing()
             }
         }
@@ -134,8 +175,10 @@ final class OrbitView: MTKView {
         super.layoutSubviews()
         if markup.frame != bounds {
             markup.frame = bounds
+            pins.frame = bounds
             if edit != nil || planner?.draft?.cursor != nil { endEdit() }
         }
+        if let map = session.map { revealSelection(map) }
         updateMarkup()
         setNeedsDisplay()
     }
@@ -167,15 +210,20 @@ final class OrbitView: MTKView {
             live = bounded(next)
             if motion.finished(at: now) { finishNavigation() }
         }
-        render(in: self, camera: camera)
+        let blend = session.trafficBlend()
+        let current = viewCamera(blend: blend)
+        if glide != nil || session.inspector.detail?.canFollow == true {
+            updateMarkup(camera: current, blend: blend)
+        }
+        render(in: self, camera: current, blend: blend)
     }
 
-    func render(in view: MTKView, camera: OrbitCamera) {
+    func render(in view: MTKView, camera: OrbitCamera, blend: CGFloat = 1) {
         guard let renderer, let buffers, !view.bounds.isEmpty, view.window != nil else { return }
         guard let command = renderer.queue.makeCommandBuffer() else { return }
         let uniforms = OrbitUniforms(camera, size: view.bounds.size)
         if let status = session.status {
-            status.orbitVehicles(blend: session.trafficBlend(), visible: uniforms, into: &vehicles)
+            status.orbitVehicles(blend: blend, visible: uniforms, into: &vehicles)
         } else {
             vehicles.removeAll(keepingCapacity: true)
         }
@@ -185,6 +233,7 @@ final class OrbitView: MTKView {
         renderer.encode(encoder, camera: uniforms, map: buffers, cars: cars, count: vehicles.count)
         command.present(drawable)
         command.commit()
+        if view === self, let status = session.status { displayed = (camera, status, blend) }
     }
 
     // A buffer can be written again only after Metal finishes reading it.
@@ -214,6 +263,7 @@ final class OrbitView: MTKView {
     }
 
     func fit() {
+        session.stopFollowing()
         finishNavigation()
         session.camera = nil
         session.saveCamera()
@@ -221,7 +271,8 @@ final class OrbitView: MTKView {
     }
 
     func adjust(scale: Double = 1, rotation: Double = 0, tilt: Double = 0, pan: CGPoint = .zero) {
-        var next = camera
+        var next = viewCamera(blend: session.trafficBlend())
+        session.stopFollowing()
         let target = CGPoint(x: midpoint.x + pan.x, y: midpoint.y + pan.y)
         next.transform(from: midpoint, to: target, center: midpoint, scale: scale, rotation: rotation, tilt: tilt)
         live = bounded(next)
@@ -231,6 +282,8 @@ final class OrbitView: MTKView {
     func finishNavigation(keepFit: Bool = true) {
         endEdit()
         fingers.removeAll()
+        single = false
+        tap.cancel()
         gesture = nil
         glide = nil
         if let next = live ?? (keepFit ? nil : camera), !session.loading {
@@ -251,7 +304,7 @@ final class OrbitView: MTKView {
         let p = first.location(in: self)
         tap = single && fingers.count == 1 ? IdleTap(p) : IdleTap()
         gesture = OrbitGesture(first: p, second: fingers.dropFirst().first?.location(in: self),
-                               camera: camera, allowsTilt: !drawing)
+                               camera: viewCamera(blend: session.trafficBlend()), allowsTilt: !drawing)
         velocity = .zero
         lastMove = first.timestamp
     }
@@ -299,7 +352,8 @@ final class OrbitView: MTKView {
         if tap.accepts(p) { return }
         let next = gesture.update(first: p, second: fingers.dropFirst().first?.location(in: self), center: midpoint)
         self.gesture = gesture
-        guard next != camera else { return }
+        guard next != gesture.camera || live != nil else { return }
+        if planner == nil { session.stopFollowing() }
         if single {
             let previous = first.previousLocation(in: self)
             let dt = max(1 / 240.0, first.timestamp - lastMove)
@@ -314,6 +368,7 @@ final class OrbitView: MTKView {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard fingers.contains(where: touches.contains) else { return }
         fingers.removeAll { touches.contains($0) }
         guard fingers.isEmpty else { rebase(); return }
         guard let touch = touches.first else { finishNavigation(); return }
@@ -338,6 +393,8 @@ final class OrbitView: MTKView {
                 let input = OrbitRoadInput(camera: camera, center: midpoint, map: map,
                                            options: RoadOptions(assisted: false), paired: false)
                 session.touch(input.begin(point), ended: true)
+            } else if session.bar == .play {
+                inspect(at: point)
             }
         }
         if planner == nil, !drawing, single, let live, buffers != nil, touch.timestamp - lastMove < 0.08,
@@ -346,6 +403,21 @@ final class OrbitView: MTKView {
             updateDrawing()
         } else {
             finishNavigation()
+        }
+    }
+
+    private func inspect(at point: CGPoint) {
+        guard let map = session.map, renderedMap === map, let displayed else { return }
+        let view = OrbitInspection(camera: displayed.camera, center: midpoint, map: map)
+        if let mark = session.letters.hit(point, project: { view.roof($0.point) }) {
+            session.readMark(mark)
+            return
+        }
+        let pick = view.pick(point, status: displayed.status, blend: displayed.blend)
+        if pick == .clear {
+            session.dismissInspection()
+        } else {
+            session.inspect(pick)
         }
     }
 
@@ -364,10 +436,21 @@ final class OrbitView: MTKView {
     }
 
     private func updateMarkup() {
+        let blend = session.trafficBlend()
+        updateMarkup(camera: viewCamera(blend: blend), blend: blend)
+    }
+
+    private func updateMarkup(camera view: OrbitCamera, blend: CGFloat) {
+        pins.isHidden = planner != nil || session.bar != .play
+        if planner == nil, let map = session.map {
+            let inspection = OrbitInspection(camera: view, center: midpoint, map: map)
+            session.updateOverlayZoom(view.camera.zoom, basis: inspection.basis, lift: inspection.levelOffset)
+            if !pins.isHidden { pins.update(session) { inspection.roof($0.point) } }
+        }
         markup.isHidden = planner == nil && session.orbitTool == nil && session.map?.townPins.isEmpty != false
+            && session.overlay == nil && session.inspector.detail == nil
         guard !markup.isHidden else { return }
-        let view = camera
-        markup.display(view)
+        markup.display(view, blend: blend)
         guard let finger = edit?.finger, session.layoutChoice?.interchange != true else { return }
         if lens == nil {
             let lens = OrbitLens(owner: self, session: session)

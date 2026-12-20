@@ -32,6 +32,21 @@ extension Check {
         precondition(session.inspector.detail!.frame.route.count >= 4)
         precondition(!session.inspector.following && session.camera == camera)
 
+        let id = session.inspector.detail!.frame.road!.road
+        session.inspect(.road(road: id, x: 250, y: 400))
+        await session.waitForInput()
+        precondition(session.inspector.pickedPoint == road)
+        let request = session.inspector.request
+        for layer in MapLayer.allCases {
+            session.showLayer(layer)
+            await session.waitForInput()
+            precondition(session.overlay?.layer == layer && session.inspector.request == request)
+            precondition(session.inspector.detail?.frame.road?.road == id && session.camera == camera)
+        }
+        session.showLayer(nil)
+        await session.waitForInput()
+        precondition(session.inspector.request == request && session.camera == camera)
+
         pick(home)
         await session.waitForInput()
         let building = session.inspector.detail!.building!

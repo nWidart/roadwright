@@ -18,14 +18,7 @@ pub(super) fn path(graph: &Graph, way: &Way, orbit: bool) -> Value {
         return json!(way.line_for(graph, true, |p, _, _| p.to_array()));
     }
     json!(way.line_for(graph, true, |p, id, turning| {
-        let lane = graph.edge(id);
-        let to = graph.node(lane.to).level;
-        let level = if turning || graph.node(lane.from).level == to {
-            f32::from(to)
-        } else {
-            graph.lane_height(id, lane.path.nearest(p).0)
-        };
-        [p.x, p.y, level]
+        [p.x, p.y, graph.path_level(id, p, turning)]
     }))
 }
 

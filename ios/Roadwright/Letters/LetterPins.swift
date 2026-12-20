@@ -23,10 +23,14 @@ final class LetterPins: UIView {
     required init?(coder: NSCoder) { nil }
 
     func update(_ session: Session, camera: Camera, center: CGPoint) {
+        update(session) { mark in mark.tip(camera: camera, center: center) }
+    }
+
+    func update(_ session: Session, project: @escaping (LetterMark) -> CGPoint) {
         let mail = session.letters
         let now = ContinuousClock.now
         let next = mail.marks.map { mark in
-            let tip = mark.tip(camera: camera, center: center)
+            let tip = project(mark)
             switch mark {
             case .envelope(let letter):
                 return Pin(tip: tip, heart: false, selected: session.selectedLetter?.writer == letter.writer,
@@ -45,7 +49,7 @@ final class LetterPins: UIView {
         if let end = mail.fresh.values.filter({ $0 > now }).min() {
             expiry = Task { [weak self, weak session] in
                 do { try await Task.sleep(until: end, clock: .continuous) } catch { return }
-                if let session { self?.update(session, camera: camera, center: center) }
+                if let session { self?.update(session, project: project) }
             }
         }
     }

@@ -4,6 +4,7 @@ func checkOrbitRoadChanges(_ source: TownMap) {
     var town = source
     town.orbit!.levelHeight = 7
     town.orbit!.roadIds = [4, 19, 28]
+    town.orbit!.roadHeights = []
     town.roads = [2, 20, 7, 0, 0, 100, 0,
                   2, 20, 7, 0, 0, 100, 0,
                   2, 20, 7, 100, 0, 200, 0]

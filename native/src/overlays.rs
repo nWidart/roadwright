@@ -15,6 +15,7 @@ pub enum TrafficLayer {
 pub struct TrafficLanes {
     pub lines: Vec<f32>,
     pub levels: Vec<f32>,
+    pub heights: Vec<f32>,
     pub width: f32,
 }
 
@@ -42,8 +43,14 @@ impl Game {
     }
 
     pub fn traffic_lanes(&self) -> TrafficLanes {
-        let sim = &self.0.lock().unwrap().sim;
+        let state = self.0.lock().unwrap();
+        let sim = &state.sim;
         TrafficLanes {
+            heights: if state.orbit_enabled {
+                sim.overlay_heights(true)
+            } else {
+                Vec::new()
+            },
             lines: sim.lanes(),
             levels: sim.lane_levels(),
             width: sim::graph::LANE_WIDTH,

@@ -80,7 +80,7 @@ struct OrbitCamera: Equatable {
 struct OrbitGesture {
     private enum Mode { case waiting, tilt, move }
 
-    private let camera: OrbitCamera
+    let camera: OrbitCamera
     private let start: CGPoint
     private let firstY: CGFloat
     private let secondY: CGFloat?

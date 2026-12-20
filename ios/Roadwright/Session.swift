@@ -303,6 +303,7 @@ final class Session: ObservableObject {
     @Published var map: MapPaths?
     @Published var status: Status?
     @Published private(set) var overlay: TrafficOverlay?
+    @Published var legendHeight: CGFloat = 0
     @Published var reward: LevelReward? {
         didSet { if reward != nil { daily = nil } }
     }
@@ -489,7 +490,11 @@ final class Session: ObservableObject {
     }
 
     private var overlayZoom: CGFloat = 1
-    func updateOverlayZoom(_ zoom: CGFloat) {
+    private var overlayBasis = CGAffineTransform.identity
+    private var overlayLift = CGVector.zero
+    func updateOverlayZoom(_ zoom: CGFloat, basis: CGAffineTransform = .identity, lift: CGVector = .zero) {
+        overlayBasis = basis
+        overlayLift = lift
         let changed = DemandSurvey.districtSize(overlayZoom) != DemandSurvey.districtSize(zoom)
         overlayZoom = zoom
         guard changed, overlay?.survey != nil else { return }
@@ -511,7 +516,8 @@ final class Session: ObservableObject {
 
     func findNext(in viewport: CGSize) {
         enqueue { [self] in
-            guard let focus = overlay?.findNext(in: viewport, zoom: overlayZoom) else { return }
+            guard let focus = overlay?.findNext(in: viewport, zoom: overlayZoom,
+                                                basis: overlayBasis, lift: overlayLift) else { return }
             stopFollowing()
             camera = focus
         }
@@ -741,9 +747,9 @@ final class Session: ObservableObject {
                 if current.people != frame.people || current.level != frame.level {
                     choices = await worker.catalogue()
                 }
+                var inspection: (UUID, InspectionDetail?)?
                 if let id = inspector.request, inspector.needsRefresh(from: current.tick, to: frame.tick) {
-                    let detail = await worker.inspect(.refresh)
-                    inspector.receive(detail, for: id)
+                    inspection = (id, await worker.inspect(.refresh))
                 }
                 if bar == .buses, let page = transit.page, current.tick / 10 != frame.tick / 10 {
                     let (live, _) = try await worker.buses(.inspect(page), transit)
@@ -755,6 +761,8 @@ final class Session: ObservableObject {
                     }
                 }
                 await display((changed, frame))
+                // No suspension between publishing a vehicle row and its matching poses.
+                if let (id, detail) = inspection { inspector.receive(detail, for: id) }
                 trafficDeadline = playing && playback == next ? next.deadline : nil
                 followSelection()
                 saved = false
@@ -1492,8 +1500,18 @@ extension Session {
     func editInspectedRoad(_ action: InspectedRoadAction) {
         guard !loading, bar == .play, let road = inspector.detail?.frame.road,
               let point = inspector.pickedPoint else { return }
-        let stroke = Stroke(point, zoom: camera?.zoom ?? 1)
+        var stroke = Stroke(point, zoom: camera?.zoom ?? 1)
+        #if ORBIT_EXPLORATION
+        if map?.snapshot.orbit != nil { stroke.orbitRoad = road.road }
+        #endif
         let reach = stroke.reach
+        func preview(_ mode: RoadMode) -> RoadEdit {
+            #if ORBIT_EXPLORATION
+            return stroke.orbitEdit(mode, pin: nil)
+            #else
+            return stroke.roadEdit(mode, pin: nil)
+            #endif
+        }
         let edit: RoadEdit?
         switch action {
         case .remove:
@@ -1502,13 +1520,13 @@ extension Session {
         case .upgrade(let choice):
             guard let status, choice.level <= status.level else { return }
             street(choice, mode: .upgrade)
-            edit = stroke.roadEdit(.upgrade, pin: nil)
+            edit = preview(.upgrade)
         case .removeLane:
             street(mode: .removeLane)
-            edit = stroke.roadEdit(.removeLane, pin: nil)
+            edit = preview(.removeLane)
         case .addLane, .reshape:
             street(mode: action == .addLane ? .addLane : .reshape)
-            edit = stroke.roadEdit(roadMode, pin: nil)
+            edit = preview(roadMode)
         }
         let request = generation
         enqueue { [self] in

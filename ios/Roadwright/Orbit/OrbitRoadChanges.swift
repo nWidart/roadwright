@@ -11,7 +11,7 @@ struct OrbitRoadChanges {
         OrbitRoadProjection(camera: camera, center: center, levelHeight: Double(map.snapshot.orbit?.levelHeight ?? 5))
     }
 
-    private struct Hit {
+    struct Hit {
         var road = UInt32.max
         var distance = CGFloat.infinity
         var height: Double?
@@ -40,20 +40,24 @@ struct OrbitRoadChanges {
 
     private func streets(in bounds: CGRect, _ visit: (Int, OrbitRoadProjection.Road, CGFloat) -> Void) {
         let town = map.snapshot
-        var offset = 0
+        var offset = 0, sample = 0
+        let heights = town.orbit?.roadHeights ?? []
         for (i, road) in map.roads.enumerated() {
             let start = offset + 3
-            offset = start + 2 * Int(town.roads[offset])
-            guard bounds.intersects(road.bounds),
-                  let path = view.road(Array(town.roads[start..<offset]), from: Double(town.levels[i * 2]),
-                                       to: Double(town.levels[i * 2 + 1])) else { continue }
+            let count = Int(town.roads[offset])
+            offset = start + 2 * count
+            defer { sample += count }
+            guard bounds.intersects(road.bounds) else { continue }
+            let samples = heights.count >= sample + count ? Array(heights[sample..<(sample + count)]) : []
+            guard let path = view.road(Array(town.roads[start..<offset]), from: Double(town.levels[i * 2]),
+                                       to: Double(town.levels[i * 2 + 1]), heights: samples) else { continue }
             visit(i, path, road.width)
         }
     }
 
     // Orthographic projection preserves the fraction along each straight
     // span. Invert at that height to preserve which side of the road was hit.
-    private func pick(_ screen: CGPoint) -> Hit {
+    func pick(_ screen: CGPoint, reach: CGFloat = 16) -> Hit {
         let ground = camera.world(screen, center: center)
         var best = Hit(point: ground)
         guard mode != .slips, let orbit = map.snapshot.orbit else { return best }
@@ -77,7 +81,7 @@ struct OrbitRoadChanges {
                 let apart = hypot(touch.x - p.x - along * u, touch.y - p.y - along * v)
                 let direct = apart <= width / 2
                 let gap = hypot(x - t * dx, y - t * dy)
-                guard direct || (gap <= 16 && apart <= 36) else { continue }
+                guard direct || (gap <= reach && apart <= 36) else { continue }
                 let visible = direct ? height : -1
                 let previous = best.height ?? -1
                 guard visible > previous || (visible == previous && gap < best.distance) else { continue }

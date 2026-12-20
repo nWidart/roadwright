@@ -15,6 +15,7 @@ struct OrbitScreen: View {
 @MainActor
 final class OrbitControls: ObservableObject {
     weak var view: OrbitView?
+    weak var overhead: MapView?
     @Published var failed = false
     @Published var choice: OrbitChoice
     private let owner: UUID?
@@ -44,9 +45,7 @@ private struct OrbitMapScreen: View {
     }
 
     private var available: Bool {
-        !controls.failed && !session.loading && session.map?.snapshot.orbit != nil &&
-            session.overlay == nil &&
-            session.inspector.detail == nil && session.letters.reading == nil
+        !controls.failed && !session.loading && session.map?.snapshot.orbit != nil
     }
 
     var body: some View {
@@ -54,13 +53,19 @@ private struct OrbitMapScreen: View {
             if available && controls.choice.enabled {
                 OrbitSurface(session: session, controls: controls).ignoresSafeArea()
             } else {
-                TownSurface(session: session).ignoresSafeArea()
+                TownSurface(session: session, connect: { controls.overhead = $0 }).ignoresSafeArea()
             }
             if available && !session.planningAreas && session.bar != .menu {
                 let besideHeights = session.showsRoadHeights && height == .compact
-                VStack(spacing: 4) {
+                let compact = height == .compact && session.overlay != nil
+                let layout = compact ? AnyLayout(HStackLayout(spacing: 4)) : AnyLayout(VStackLayout(spacing: 4))
+                layout {
                     Button(controls.choice.enabled ? "2D" : "3D") {
-                        controls.view?.finishNavigation(keepFit: false)
+                        if controls.choice.enabled {
+                            controls.view?.finishNavigation(keepFit: false)
+                        } else {
+                            controls.overhead?.keepCamera()
+                        }
                         var choice = controls.choice
                         choice.enabled.toggle()
                         controls.remember(choice)
@@ -85,7 +90,7 @@ private struct OrbitMapScreen: View {
                     }
                 }
                 .buttonStyle(OrbitButton())
-                .padding(.horizontal, 10).padding(.top, 66)
+                .padding(.horizontal, 10).padding(.top, 66 + (compact || session.drawing ? 0 : session.legendHeight))
                 .frame(maxWidth: .infinity, alignment: besideHeights ? .leading : .trailing)
             }
         }
@@ -126,7 +131,7 @@ private struct OrbitMapScreen: View {
             }
             Text(session.drawing
                  ? "Edit with one finger. Pan, pinch or twist with two. Use the slider to tilt."
-                 : "Pinch to zoom. Twist to turn. Slide two fingers up or down to tilt. Use 2D to inspect.")
+                 : "Pinch to zoom. Twist to turn. Slide two fingers vertically to tilt. Tap to inspect.")
                 .font(.caption).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         }
         .buttonStyle(OrbitButton()).padding(12).frame(width: 272)

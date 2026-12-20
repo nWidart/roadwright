@@ -60,21 +60,7 @@ impl Sim {
             return true;
         }
         self.selected = picked_vehicle
-            .and_then(|(vehicle, _)| {
-                self.town
-                    .driver(vehicle)
-                    .map(Selected::Person)
-                    .or_else(|| {
-                        self.town
-                            .bus_id(vehicle)
-                            .map(|(id, i)| Selected::Bus(id, i))
-                    })
-                    .or_else(|| {
-                        self.town
-                            .freight_note(vehicle)
-                            .map(|_| Selected::Freight(vehicle))
-                    })
-            })
+            .and_then(|(vehicle, _)| self.vehicle_selection(vehicle))
             .or_else(|| self.town.building_at(point).map(Selected::Building))
             .or_else(|| {
                 self.world
@@ -228,31 +214,119 @@ impl Sim {
     }
 }
 
-// Native drawing interpolates this row of vehicle_positions. Look it up
-// again each step: arrivals and departures can change the order.
 impl Sim {
-    pub fn inspected_vehicle_row(&self) -> Option<usize> {
-        let vehicle = match self.selected? {
+    pub fn pick_road(&mut self, road: u32) -> bool {
+        self.selected = self
+            .live_road(road)
+            .then_some(Selected::Road(sim::graph::SegmentId(road)));
+        self.selected.is_some()
+    }
+
+    fn vehicle_selection(&self, vehicle: Entity) -> Option<Selected> {
+        self.town
+            .driver(vehicle)
+            .map(Selected::Person)
+            .or_else(|| {
+                self.town
+                    .bus_id(vehicle)
+                    .map(|(id, i)| Selected::Bus(id, i))
+            })
+            .or_else(|| {
+                self.town
+                    .freight_note(vehicle)
+                    .map(|_| Selected::Freight(vehicle))
+            })
+    }
+
+    pub fn pick_vehicle(&mut self, id: u64) -> bool {
+        self.selected = Entity::from_bits(id)
+            .filter(|&id| self.world.entities().contains(id))
+            .and_then(|id| self.vehicle_selection(id));
+        self.selected.is_some()
+    }
+
+    pub fn pick_bus(&mut self, line: u32, index: u32) -> bool {
+        self.selected = Some(Selected::Bus(line, index as usize));
+        self.inspected_vehicle_row().is_some()
+    }
+
+    // Rows may already have changed when the input queue reaches a tap.
+    // Send the full entity generation, or the fleet slot across bus stops.
+    pub fn vehicle_targets<T: Copy>(
+        &self,
+        moving: impl Fn(u64) -> T,
+        bus: impl Fn(u32, u32) -> T,
+    ) -> Vec<T> {
+        let mut targets = vec![moving(0); self.draw_count() - self.boarding.len()];
+        for (id, motion) in self.world.entities().query::<(Entity, &Motion)>().iter() {
+            let Some(pose) = self.last_position[id.id() as usize].filter(|p| p.vehicle == id)
+            else {
+                continue;
+            };
+            let target = if motion.class == VehicleClass::Bus
+                && let Some((line, index)) = self.town.bus_id(id)
+            {
+                bus(line, index as u32)
+            } else {
+                moving(id.to_bits().get())
+            };
+            targets[pose.row / super::FLOATS_PER_VEHICLE] = target;
+        }
+        targets.extend(self.boarding.iter().map(|b| bus(b.line, b.index as u32)));
+        targets
+    }
+
+    fn inspected_vehicle(&self) -> Option<Entity> {
+        match self.selected? {
             Selected::Person(person) => {
                 let person = self.town.entities().get::<&Person>(person).ok()?;
                 let sim::town::Place::Driving(drive) = &person.place else {
                     return None;
                 };
-                drive.vehicle
+                Some(drive.vehicle)
             }
-            Selected::Freight(vehicle) => vehicle,
-            Selected::Bus(id, index) => {
-                let Some(vehicle) = self.town.bus_vehicle(id, index) else {
-                    // Buses at stops are drawn after all vehicles on the road.
-                    return self
-                        .boarding
-                        .iter()
-                        .position(|bus| (bus.line, bus.index) == (id, index))
-                        .map(|i| self.draw_count() - self.boarding.len() + i);
-                };
-                vehicle
-            }
-            _ => return None,
+            Selected::Freight(vehicle) => Some(vehicle),
+            Selected::Bus(id, index) => self.town.bus_vehicle(id, index),
+            _ => None,
+        }
+    }
+
+    pub fn inspection_levels(&self) -> Vec<f32> {
+        if let Some((id, road)) = self.inspected_road() {
+            let graph = self.world.graph();
+            return road
+                .centre
+                .params()
+                .iter()
+                .map(|&t| graph.height(sim::graph::SegmentId(id), t))
+                .collect();
+        }
+        self.inspected_vehicle()
+            .and_then(|id| self.world.route_levels(id))
+            .unwrap_or_default()
+    }
+
+    pub fn usual_levels(&self) -> Vec<f32> {
+        let Some(Selected::Person(person)) = self.selected else {
+            return Vec::new();
+        };
+        self.town
+            .usual_levels(self.world.graph(), person)
+            .unwrap_or_default()
+    }
+
+    // Native drawing interpolates this row of vehicle_positions. Look it up
+    // again each step: arrivals and departures can change the order.
+    pub fn inspected_vehicle_row(&self) -> Option<usize> {
+        let Some(vehicle) = self.inspected_vehicle() else {
+            let Selected::Bus(id, index) = self.selected? else {
+                return None;
+            };
+            return self
+                .boarding
+                .iter()
+                .position(|bus| (bus.line, bus.index) == (id, index))
+                .map(|i| self.draw_count() - self.boarding.len() + i);
         };
         let pose = self.last_position.get(vehicle.id() as usize)?.as_ref()?;
         (pose.vehicle == vehicle && self.world.entities().contains(vehicle))
