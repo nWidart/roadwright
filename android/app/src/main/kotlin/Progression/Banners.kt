@@ -22,10 +22,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -81,18 +80,19 @@ private fun RewardBanner(progress: Progress, reward: LevelReward, sheets: Sheets
         then()
     }
     val bordered = ink.copy(alpha = 0.1f)
+    val title = if (reward.level == 2u) "Level 1 complete · Level 2 unlocked" else "City level ${reward.level}"
     Column(
+        // TalkBack reads a pane's title when it appears, as iOS announces
+        // a new reward once.
         modifier.widthIn(max = 340.dp).background(sun, RoundedCornerShape(18.dp))
-            .semantics { liveRegion = LiveRegionMode.Polite }
+            .semantics { paneTitle = "$title. ${reward.summary}" }
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             GlyphImage(ProgressGlyphs.STAR, size = 16.dp)
-            BasicText(
-                if (reward.level == 2u) "Level 1 complete · Level 2 unlocked" else "City level ${reward.level}",
-                style = heading)
+            BasicText(title, style = heading)
         }
         BasicText(reward.summary, style = caption.copy(fontWeight = FontWeight.Bold))
         if (reward.unlocks.isNotEmpty()) Unlocks(reward.unlocks)
@@ -148,7 +148,8 @@ private fun DailyBanner(progress: Progress, notice: DailyNotice, modifier: Modif
         Column(
             Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
                 .clickable(onClickLabel = "Dismiss day results", role = Role.Button) { progress.daily = null }
-                .semantics { liveRegion = LiveRegionMode.Polite },
+                // Read once when the report appears, as on iOS.
+                .semantics { paneTitle = "Day ${day.day} · ${day.attendance}. ${day.payment}" },
             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         ) {
             BasicText("Day ${day.day} · ${day.attendance}", style = caption.copy(fontWeight = FontWeight.Bold))
