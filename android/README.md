@@ -126,6 +126,32 @@ at 2×.
 The release build is shrunk and signed with the debug key, so it runs on
 an emulator but cannot go to a store.
 
+## Check that Android plays like the web
+
+The replay check plays the demo country for 16 days and saves 32 made-up
+towns, then checks that the WebAssembly build saves the same bytes. CI
+runs it on Linux and on a Mac. To run it on an Android phone or emulator,
+build the WebAssembly once and give the device's serial from `adb devices`:
+
+```sh
+npm --prefix app run wasm
+scripts/android-replay.sh emulator-5554
+```
+
+[The script](../scripts/android-replay.sh) reads the device's ABI, builds
+the replay for it with `cargo ndk` in release, as the app's library is
+built, and plays the towns on the device. It then pulls the saves back,
+checks them with `node scripts/replay.mjs <folder>` and cleans up on the
+device. It stops at the first save that differs. The app ships for
+arm64-v8a and x86_64: a phone or an emulator on this Mac checks arm64.
+
+An emulator on a Mac with Apple silicon is arm64 only, so
+[a GitHub workflow](../.github/workflows/android-replay.yml) checks x86_64
+on an emulator on Linux. It runs every night, when started by hand, and on
+a pull request that changes the replay files. It is not a required check:
+emulator tests in CI start by hand or nightly and become required only
+once they prove stable.
+
 ## Benchmark a large town
 
 Run `scripts/android.sh` once, then `scripts/android.sh benchmark` from the
