@@ -110,9 +110,9 @@ class Session(
         // or Redo.
         fun interrupted() {}
 
-        // The open tool closed, with Done, Back or a load, and no tool is
-        // open now. This runs in the queue, after what the tool asked of
-        // the town.
+        // The open tool closed, with Done, Back or a load. This runs in the
+        // queue, after what the tool asked of the town, so another tool may
+        // be open by then.
         fun closed() {}
     }
 
