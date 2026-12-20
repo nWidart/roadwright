@@ -78,6 +78,9 @@ class Session(
     // Cloud backups, when the app has them. New towns back up to the
     // signed-in account, and saves send them on.
     var cloud: CloudSaves? = null
+    // The app shows on screen. A restore that ends while it is away opens
+    // the town paused, as iOS does.
+    var sceneActive = true
 
     private var playback = Playback()
     var trafficDeadline: Moment? = null
@@ -321,7 +324,7 @@ class Session(
                 else -> slots = worker.slots()
             }
             saved = !sandbox
-            if (source is Source.Restore) {
+            if (source is Source.Restore && sceneActive) {
                 loading = false
                 play(Playback.Speed.NORMAL)
             }
