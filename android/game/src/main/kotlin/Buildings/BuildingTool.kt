@@ -163,7 +163,7 @@ class BuildingTool(private val session: Session, mode: Mode) : Tool {
     private fun removalHint(selected: BuildingTarget): String {
         val choice = choices.getOrNull(selected.plot.model.toInt())
         val consequence = if (choice?.kind == 0u) "Residents will leave town." else "Workers will lose their jobs."
-        return "Remove ${choice?.name?.lowercase() ?: "this building"}? $consequence"
+        return "Remove ${choice?.name?.lowercase() ?: "this building"}? Free. $consequence"
     }
 
     // The name in the bar: the model and how many cards are left, or the
