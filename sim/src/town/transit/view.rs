@@ -13,11 +13,20 @@ fn bus_position(world: &World, vehicle: Entity) -> Option<Vec2> {
     Some(world.place(&route, &motion).0)
 }
 
-fn path(graph: &Graph, way: &Way) -> Vec<[f32; 2]> {
-    way.line_for(graph, true)
-        .into_iter()
-        .map(|p| p.to_array())
-        .collect()
+pub(super) fn path(graph: &Graph, way: &Way, orbit: bool) -> Value {
+    if !orbit {
+        return json!(way.line_for(graph, true, |p, _, _| p.to_array()));
+    }
+    json!(way.line_for(graph, true, |p, id, turning| {
+        let lane = graph.edge(id);
+        let to = graph.node(lane.to).level;
+        let level = if turning || graph.node(lane.from).level == to {
+            f32::from(to)
+        } else {
+            graph.lane_height(id, lane.path.nearest(p).0)
+        };
+        [p.x, p.y, level]
+    }))
 }
 
 impl Town {
@@ -123,16 +132,26 @@ impl Town {
     }
 
     /// Drawing the other lines behind the draft needs no passenger survey.
-    pub fn bus_paths(&self, graph: &Graph, id: u32) -> Value {
+    pub fn bus_paths(&self, graph: &Graph, id: u32, orbit: bool) -> Value {
         let Some(line) = self.lines.iter().find(|line| line.id == id) else {
             return json!([]);
         };
         let ways = legs(graph, &line.stops).unwrap_or_default();
-        json!(ways.iter().map(|way| path(graph, way)).collect::<Vec<_>>())
+        Value::Array(ways.iter().map(|way| path(graph, way, orbit)).collect())
     }
 
     /// The exact route used by the vehicles and the households it can serve.
     pub fn bus_plan(&self, world: &World, stops: &[Vec2], editing: u32) -> Value {
+        self.bus_plan_for_view(world, stops, editing, false)
+    }
+
+    pub fn bus_plan_for_view(
+        &self,
+        world: &World,
+        stops: &[Vec2],
+        editing: u32,
+        orbit: bool,
+    ) -> Value {
         let graph = world.graph();
         let mut paths = Vec::new();
         let mut seconds = 0.;
@@ -152,7 +171,7 @@ impl Town {
                         if times.len() < stops.len() {
                             times.push(seconds);
                         }
-                        paths.push(path(graph, &way));
+                        paths.push(path(graph, &way, orbit));
                     }
                 }
                 Err(e) => problem = Some(e),

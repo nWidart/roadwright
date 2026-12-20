@@ -73,9 +73,22 @@ struct BusBudget: Decodable {
     let free: Bool
 }
 
+// The internal 3D build also supplies the level at each sample. Stops
+// are always on the ground, even when the bus travels over a bridge.
+struct BusPoint: Decodable {
+    let point: CGPoint
+    let level: Double
+
+    init(from decoder: Decoder) throws {
+        var path = try decoder.unkeyedContainer()
+        point = try CGPoint(x: path.decode(Double.self), y: path.decode(Double.self))
+        level = path.isAtEnd ? 0 : try path.decode(Double.self)
+    }
+}
+
 struct BusPlan: Decodable {
     let problem: String?
-    let paths: [[CGPoint]]
+    let paths: [[BusPoint]]
     let demand, connections, gained, lost: Int
     let seconds, reach: Double
     let legs, times: [Double]
@@ -166,7 +179,7 @@ struct Transit {
 
     var lines: [BusLine] = []
     var stops: [BusStop] = []
-    var paths: [UInt32: [[CGPoint]]] = [:]
+    var paths: [UInt32: [[BusPoint]]] = [:]
     var budget: BusBudget?
     var arrivals: [BusArrival] = []
     var history: [BusDay] = []
@@ -191,7 +204,7 @@ struct Transit {
         try refreshService(game)
         stops = try decode(game.busStops())
         paths.removeAll()
-        for line in lines { paths[line.id] = try decode(game.busPaths(id: line.id)) as [[CGPoint]] }
+        for line in lines { paths[line.id] = try decode(game.busPaths(id: line.id)) as [[BusPoint]] }
     }
 
     mutating func details(_ next: Page, _ game: Game) throws {
@@ -219,7 +232,7 @@ struct Transit {
             try details(next, game)
         case .tap(let stroke):
             let p = stroke.point
-            func distance(_ stop: BusStop) -> CGFloat { hypot(stop.pos.x - p.x, stop.pos.y - p.y) * stroke.zoom }
+            func distance(_ stop: BusStop) -> CGFloat { stroke.screenDistance(to: stop.pos) }
             let nearby = stops.min { distance($0) < distance($1) }.flatMap { distance($0) <= 18 ? $0 : nil }
             if draft == nil, let nearby {
                 placing = false

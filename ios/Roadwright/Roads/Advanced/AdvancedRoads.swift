@@ -54,6 +54,7 @@ struct RoadGrid {
 struct TrafficBrush {
     var path: [Float] = []
     var vehicles: [Float] = []
+    var levels: [Float] = []
     var released = false
     var canClear: Bool { released && !vehicles.isEmpty }
 
@@ -62,6 +63,16 @@ struct TrafficBrush {
         let count = vehicles.count / 2
         let label = count == 1 ? "1 vehicle" : "\(count) vehicles"
         return canClear ? "\(label) · Clearing cannot be undone" : label
+    }
+}
+
+extension TrafficBrush {
+    init(path: [Float], triples: [Float], released: Bool) {
+        self.init(path: path, released: released)
+        for i in stride(from: 0, to: triples.count - 2, by: 3) {
+            vehicles.append(contentsOf: triples[i...i + 1])
+            levels.append(triples[i + 2])
+        }
     }
 }
 

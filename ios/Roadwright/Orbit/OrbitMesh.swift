@@ -90,37 +90,51 @@ struct OrbitMesh {
         func height(_ p: Point) -> Float { floor[cell(p)] ?? .infinity }
     }
 
+    // Picking and previews use the same shell as the static mesh.
+    struct Building {
+        private static let heights: [Float] = [5.6, 7.6, 11.2, 5.2, 6.8, 8.8, 10.8, 15.6, 20.4, 5.6, 6.4, 6.4, 6, 7.6, 8, 10.4]
+        let p, forward, side, front, half, across, center: Point
+        let height: Float
+        let peak: Point?
+
+        init?(_ x: Float, _ y: Float, facing: Float, model: Int, width: Float, depth: Float) {
+            guard Self.heights.indices.contains(model) else { return nil }
+            p = Point(x, y, -0.12)
+            forward = Point(cos(facing), sin(facing), 0)
+            side = Point(-forward.y, forward.x, 0) * (width / 2)
+            front = forward * (depth / 2)
+            half = front * (model == 9 ? 0.36 : 0.56)
+            across = side * (model == 9 ? 0.32 : 0.79)
+            center = p - front * 0.18
+            height = Self.heights[model]
+            peak = model < 2 || model == 9 ? center + Point(0, 0, height + 2.8) : nil
+        }
+    }
+
     private mutating func buildings(_ data: [Float], clearing: inout Clearing) {
         // Model::ALL order. A pitched roof for houses and barns, a
         // glazed front for shops and offices and a yard for industry.
         let roofs = [0xf2695c, 0xe8804a, 0xd9534f, 0x2ea7c8, 0x2ea7c8, 0x2ea7c8,
                      0x4b74c9, 0x4b74c9, 0x4b74c9, 0xc94f3d, 0xd9753b, 0x6c758a,
                      0x3b86c4, 0xf2ae43, 0xd9753b, 0x525c73]
-        let heights: [Float] = [5.6, 7.6, 11.2, 5.2, 6.8, 8.8, 10.8, 15.6, 20.4, 5.6, 6.4, 6.4, 6, 7.6, 8, 10.4]
         for i in stride(from: 0, to: data.count, by: 6) {
-            let p = Point(data[i], data[i + 1], -0.12)
-            let angle = data[i + 2], model = Int(data[i + 3])
-            guard heights.indices.contains(model) else { continue }
-            let forward = Point(cos(angle), sin(angle), 0)
-            let side = Point(-forward.y, forward.x, 0) * (data[i + 4] / 2)
-            let front = forward * (data[i + 5] / 2)
+            let model = Int(data[i + 3])
+            guard let building = Building(data[i], data[i + 1], facing: data[i + 2], model: model,
+                                          width: data[i + 4], depth: data[i + 5]) else { continue }
+            let p = building.p, forward = building.forward, side = building.side, front = building.front
             clearing.cover(p, x: abs(side.x) + abs(front.x) + 3, y: abs(side.y) + abs(front.y) + 3)
             let lot = model == 9 ? 0xe4c75c : model < 3 ? 0xd3ecaa : 0xc9c1b1
             face(Self.rectangle(p, front, side), Self.rgb(lot))
-            let farm = model == 9
-            let half = front * (farm ? 0.36 : 0.56), across = side * (farm ? 0.32 : 0.79)
-            let center = p - front * 0.18
-            let height = heights[model]
+            let half = building.half, across = building.across, center = building.center, height = building.height
             let roof = Self.rgb(roofs[model])
             let base = Self.rectangle(center, half, across)
             let top = base.map { $0 + Point(0, 0, height) }
-            let wall = Self.rgb(model < 6 || farm ? 0xfff1d4 : 0xc4d4e5)
+            let wall = Self.rgb(model < 6 || model == 9 ? 0xfff1d4 : 0xc4d4e5)
             // Project the roof onto the grass, below the street and entrance.
             let shadow = center + Point(height * 0.32, height * 0.21, 0.01)
             face(Self.rectangle(shadow, half, across), Self.rgb(lot) * 0.72 + Self.ink * 0.28)
             walls(base, height, wall)
-            if model < 2 || farm {
-                let peak = center + Point(0, 0, height + 2.8)
+            if let peak = building.peak {
                 let a = peak + across, b = peak - across
                 face([top[0], top[1], a], wall)
                 face([top[2], top[3], b], wall)

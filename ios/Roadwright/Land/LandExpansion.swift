@@ -40,6 +40,24 @@ struct LandExpansion: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.verticalSizeClass) private var verticalSize
+    #if ORBIT_EXPLORATION
+    @State private var orbit: OrbitChoice
+
+    init(session: Session, missions: Bool) {
+        self.session = session
+        self.missions = missions
+        _orbit = State(initialValue: OrbitChoice.load(owner: session.cloud.user?.id))
+    }
+    #endif
+
+    private func grid(_ map: MapPaths) -> LandGrid {
+        #if ORBIT_EXPLORATION
+        let projection = orbit.enabled ? OrbitAreaGrid(angle: orbit.angle, elevation: orbit.elevation) : nil
+        return LandGrid(map: map, selection: $selection, projection: projection)
+        #else
+        return LandGrid(map: map, selection: $selection)
+        #endif
+    }
 
     var body: some View {
         if let map = session.map {
@@ -47,7 +65,7 @@ struct LandExpansion: View {
             let layout = compact ? AnyLayout(HStackLayout(spacing: 20)) : AnyLayout(VStackLayout(spacing: 18))
             ScrollView {
                 layout {
-                    LandGrid(map: map, selection: $selection)
+                    grid(map)
                         .frame(maxWidth: compact ? 260 : 480)
                         .disabled(unlocking)
                     details(map)
@@ -59,6 +77,12 @@ struct LandExpansion: View {
                 HStack {
                     Text("Map tiles").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                     Spacer()
+                    #if ORBIT_EXPLORATION
+                    Button(orbit.enabled ? "2D" : "3D") { orbit.enabled.toggle() }
+                        .font(.subheadline.bold()).frame(width: 44, height: 44)
+                        .accessibilityLabel(orbit.enabled ? "Switch tiles to 2D" : "Switch tiles to 3D")
+                        .disabled(unlocking)
+                    #endif
                     Button("Done") { dismiss() }
                         .font(.subheadline.bold()).padding(.horizontal, 16)
                         .frame(minHeight: 44).background(sun, in: Capsule())

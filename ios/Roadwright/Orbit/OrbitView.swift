@@ -5,6 +5,11 @@ import UIKit
 final class OrbitView: MTKView {
     private let session: Session
     private let controls: OrbitControls
+    private let planner: AreaPlanner?
+    private var drawing: Bool {
+        guard let planner else { return session.drawing }
+        return planner.draft.map { $0.mode != .pan } ?? false
+    }
     private var renderer: OrbitMetal?
     private var buffers: OrbitBuffers?
     private weak var source: MapPaths?
@@ -27,10 +32,12 @@ final class OrbitView: MTKView {
     private var hold: Task<Void, Never>?
     private var midpoint: CGPoint { CGPoint(x: bounds.midX, y: bounds.midY) }
 
-    init(session: Session, controls: OrbitControls) {
+    init(session: Session, controls: OrbitControls, planner: AreaPlanner? = nil) {
+        self.planner = planner
         self.session = session
         self.controls = controls
         markup = OrbitMarkup(session: session)
+        markup.planner = planner
         super.init(frame: .zero, device: MTLCreateSystemDefaultDevice())
         controls.view = self
         isMultipleTouchEnabled = true
@@ -46,6 +53,7 @@ final class OrbitView: MTKView {
 
     private var camera: OrbitCamera {
         if let live { return live }
+        if let planner { return planner.orbitCamera }
         let choice = controls.choice
         if let saved = session.camera, abs(saved.x) < 1e6, abs(saved.y) < 1e6 {
             return OrbitCamera(camera: saved, angle: choice.angle, elevation: choice.elevation)
@@ -60,7 +68,7 @@ final class OrbitView: MTKView {
     func refresh() {
         guard let map = session.map else { return }
         if edit?.active == false { endEdit() }
-        if session.drawing && glide != nil {
+        if drawing && glide != nil {
             // Stop the glide at the visible point before the first pin.
             glide = nil
             DispatchQueue.main.async { [weak self] in
@@ -126,7 +134,7 @@ final class OrbitView: MTKView {
         super.layoutSubviews()
         if markup.frame != bounds {
             markup.frame = bounds
-            if edit != nil { endEdit() }
+            if edit != nil || planner?.draft?.cursor != nil { endEdit() }
         }
         updateMarkup()
         setNeedsDisplay()
@@ -226,9 +234,13 @@ final class OrbitView: MTKView {
         gesture = nil
         glide = nil
         if let next = live ?? (keepFit ? nil : camera), !session.loading {
-            session.camera = next.camera
-            session.saveCamera()
-            controls.remember(OrbitChoice(enabled: true, angle: next.angle, elevation: next.elevation))
+            if let planner {
+                planner.orbitCamera = next
+            } else {
+                session.camera = next.camera
+                session.saveCamera()
+                controls.remember(OrbitChoice(enabled: true, angle: next.angle, elevation: next.elevation))
+            }
         }
         live = nil
         updateDrawing()
@@ -237,9 +249,9 @@ final class OrbitView: MTKView {
     private func rebase() {
         guard let first = fingers.first else { return }
         let p = first.location(in: self)
-        tap = fingers.count == 1 ? IdleTap(p) : IdleTap()
+        tap = single && fingers.count == 1 ? IdleTap(p) : IdleTap()
         gesture = OrbitGesture(first: p, second: fingers.dropFirst().first?.location(in: self),
-                               camera: camera, allowsTilt: !session.drawing)
+                               camera: camera, allowsTilt: !drawing)
         velocity = .zero
         lastMove = first.timestamp
     }
@@ -248,10 +260,15 @@ final class OrbitView: MTKView {
         if glide != nil { finishNavigation() }
         fingers.append(contentsOf: touches)
         single = fingers.count == 1
-        if single, session.drawing, let first = fingers.first {
+        if single, drawing, let first = fingers.first {
+            tap.cancel()
             let point = first.location(in: self)
-            guard buffers != nil,
-                  let contact = OrbitEdit(session: session, camera: camera, center: midpoint, screen: point)
+            guard buffers != nil else { return }
+            if let planner {
+                planner.draft?.begin(camera.world(point, center: midpoint))
+                return
+            }
+            guard let contact = OrbitEdit(session: session, camera: camera, center: midpoint, screen: point)
             else { return }
             edit = contact
             hold = Task { [weak self] in
@@ -269,12 +286,16 @@ final class OrbitView: MTKView {
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let first = fingers.first else { return }
         let p = first.location(in: self)
+        if let planner, planner.draft?.cursor != nil {
+            planner.draft?.move(camera.world(p, center: midpoint))
+            return
+        }
         if let edit {
             edit.update(p, ended: false)
             updateMarkup()
             return
         }
-        guard var gesture, !session.drawing || fingers.count > 1 else { return }
+        guard var gesture, !drawing || fingers.count > 1 else { return }
         if tap.accepts(p) { return }
         let next = gesture.update(first: p, second: fingers.dropFirst().first?.location(in: self), center: midpoint)
         self.gesture = gesture
@@ -295,15 +316,31 @@ final class OrbitView: MTKView {
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         fingers.removeAll { touches.contains($0) }
         guard fingers.isEmpty else { rebase(); return }
-        if let edit, let touch = touches.first {
-            let point = touch.location(in: self)
-            if bounds.contains(point), window?.hitTest(touch.location(in: window), with: event) === self {
-                edit.update(point, ended: true)
-            }
+        guard let touch = touches.first else { finishNavigation(); return }
+        let point = touch.location(in: self)
+        let inside = bounds.contains(point) && window?.hitTest(touch.location(in: window), with: event) === self
+        if let edit {
+            if inside { edit.update(point, ended: true) }
             endEdit()
             return
         }
-        if !session.drawing, single, let live, buffers != nil, let touch = touches.first, touch.timestamp - lastMove < 0.08,
+        if let planner, planner.draft?.cursor != nil {
+            if inside { planner.draft?.move(camera.world(point, center: midpoint)) }
+            planner.draft?.finish(cancelled: !inside)
+            return
+        }
+        if single, inside, buffers != nil, tap.accepts(point) {
+            if let planner {
+                if planner.draft == nil, let area = planner.report.hit(camera.world(point, center: midpoint)) {
+                    planner.selected = area.id
+                }
+            } else if session.bar == .buses, !drawing, let map = session.map {
+                let input = OrbitRoadInput(camera: camera, center: midpoint, map: map,
+                                           options: RoadOptions(assisted: false), paired: false)
+                session.touch(input.begin(point), ended: true)
+            }
+        }
+        if planner == nil, !drawing, single, let live, buffers != nil, touch.timestamp - lastMove < 0.08,
            hypot(velocity.x, velocity.y) > 200, !UIAccessibility.isReduceMotionEnabled {
             glide = (OrbitGlide(velocity: velocity, start: CACurrentMediaTime()), live)
             updateDrawing()
@@ -317,6 +354,7 @@ final class OrbitView: MTKView {
     }
 
     private func endEdit() {
+        if let planner, planner.draft?.cursor != nil { planner.draft?.finish(cancelled: true) }
         guard let edit else { return }
         hold?.cancel()
         hold = nil
@@ -326,7 +364,7 @@ final class OrbitView: MTKView {
     }
 
     private func updateMarkup() {
-        markup.isHidden = session.orbitTool == nil
+        markup.isHidden = planner == nil && session.orbitTool == nil && session.map?.townPins.isEmpty != false
         guard !markup.isHidden else { return }
         let view = camera
         markup.display(view)
@@ -336,7 +374,8 @@ final class OrbitView: MTKView {
             addSubview(lens)
             self.lens = lens
         }
-        let lines = session.drawingStart.map {
+        let lines = session.site?.sourceLines(from: finger) { view.project($0, center: midpoint) }
+            ?? session.drawingStart.map {
             [[view.project($0, height: Double(session.options.startLevel) *
                 Double(session.map?.snapshot.orbit?.levelHeight ?? 0), center: midpoint), finger]]
         } ?? []

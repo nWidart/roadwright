@@ -556,3 +556,48 @@ fn automatic_t_junction_has_no_green_for_u_turns_alone() {
             .any(|p| p.turns.contains(&1) && p.turns.contains(&0))
     );
 }
+
+#[test]
+fn orbit_picks_keep_the_visible_road_on_stacked_decks() {
+    let mut graph = Graph::new();
+    let a = graph.add_node(150., -150.);
+    let b = graph.add_node(150., 150.);
+    graph.add_road(a, b, 10.);
+    let c = graph.add_node_at_level(0., 0., 2);
+    let d = graph.add_node_at_level(300., 0., 2);
+    graph.add_road(c, d, 10.);
+    let game = crate::restore(sim::save::save(&World::new(graph), &Town::new())).unwrap();
+    game.enable_orbit();
+    game.unlock_tools();
+    assert!(game.select_road(1, false));
+    let ids = game.map().orbit.unwrap().road_ids;
+    let [bottom, top] = ids[..] else { panic!() };
+    let edit = |tool, id| RoadEdit::Projected {
+        tool,
+        path: vec![150., 0.],
+        roads: vec![id],
+    };
+    let preview = game
+        .change_road(edit(ProjectedTool::Upgrade, top), 5., false)
+        .unwrap();
+    assert!(preview.allowed, "{}", preview.note);
+    assert_eq!(preview.roads[0].heights, [2., 2.]);
+    let initial = game.save();
+    for (tool, road) in [
+        (ProjectedTool::Upgrade, u32::MAX),
+        (ProjectedTool::Reshape, top),
+    ] {
+        assert!(
+            !game
+                .change_road(edit(tool, road), 5., true)
+                .unwrap()
+                .allowed
+        );
+    }
+    assert_eq!(initial, game.save());
+    let removal = game.road_removal_by_id(top).unwrap();
+    assert!(game.road_removal_by_id(u32::MAX).is_none());
+    assert!(game.remove_road(top, removal.revision));
+    assert!(game.road_removal_by_id(top).is_none());
+    assert_eq!(game.map().orbit.unwrap().road_ids, [bottom]);
+}

@@ -37,7 +37,7 @@ use crate::world::World;
 
 mod add_lane;
 mod bus;
-pub use bus::bus_lanes;
+pub use bus::{bus_lanes, bus_road_at};
 
 pub use add_lane::{AddLane, Stretch, build_add_lane, plan_add_lane, plan_lane, road_side_at};
 pub(crate) use add_lane::{one_more, widen};
@@ -59,16 +59,29 @@ pub struct Pick {
 /// away from the junctions at its ends. A path that hardly moves is a click
 /// on the road nearest its end.
 pub fn picks(graph: &Graph, path: &[Vec2], reach: f32) -> Vec<Pick> {
+    picks_by(graph, path, |_, point| graph.nearest_segment(point, reach))
+}
+
+/// A projected view can resolve the visible deck before asking which way
+/// the stroke ran. Keep the same click and chain rules in both views.
+pub fn picks_by(
+    graph: &Graph,
+    path: &[Vec2],
+    nearest: impl Fn(usize, Vec2) -> Option<(SegmentId, f32)>,
+) -> Vec<Pick> {
     let Some(&last) = path.last() else {
         return Vec::new();
     };
     if path.iter().all(|point| point.distance(path[0]) < CLICK) {
-        return click(graph, last, reach).into_iter().collect();
+        return nearest(path.len() - 1, last)
+            .map(|(segment, along)| click(graph, last, segment, along))
+            .into_iter()
+            .collect();
     }
     // Each road, with where along it the pointer first and last was.
     let mut found: Vec<(SegmentId, f32, f32)> = Vec::new();
-    for &point in path {
-        let Some((segment, along)) = graph.nearest_segment(point, reach) else {
+    for (index, &point) in path.iter().enumerate() {
+        let Some((segment, along)) = nearest(index, point) else {
             continue;
         };
         let (start, end) = graph.setbacks(segment);
@@ -110,14 +123,13 @@ pub fn picks(graph: &Graph, path: &[Vec2], reach: f32) -> Vec<Pick> {
 
 /// The road clicked at `point`. On a two-way road, the side clicked says
 /// which way a one-way road made of it would run: traffic keeps right.
-fn click(graph: &Graph, point: Vec2, reach: f32) -> Option<Pick> {
-    let (segment, along) = graph.nearest_segment(point, reach)?;
+fn click(graph: &Graph, point: Vec2, segment: SegmentId, along: f32) -> Pick {
     let road = graph.segment(segment);
     let forward = (!road.backward.is_empty()).then(|| {
         let direction = road.centre.direction_at(along);
         (point - road.centre.point_at(along)).dot(direction.perp()) >= 0.0
     });
-    Some(Pick { segment, forward })
+    Pick { segment, forward }
 }
 
 /// What one road becomes.

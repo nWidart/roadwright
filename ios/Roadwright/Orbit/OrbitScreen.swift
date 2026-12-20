@@ -46,7 +46,7 @@ private struct OrbitMapScreen: View {
     private var available: Bool {
         !controls.failed && !session.loading && session.map?.snapshot.orbit != nil &&
             (session.bar == .play || session.bar == .menu || session.orbitTool != nil) &&
-            !session.planningAreas && session.overlay == nil &&
+            session.overlay == nil &&
             session.inspector.detail == nil && session.letters.reading == nil
     }
 
@@ -57,7 +57,7 @@ private struct OrbitMapScreen: View {
             } else {
                 TownSurface(session: session).ignoresSafeArea()
             }
-            if available && session.bar != .menu {
+            if available && !session.planningAreas && session.bar != .menu {
                 let besideHeights = session.showsRoadHeights && height == .compact
                 VStack(spacing: 4) {
                     Button(controls.choice.enabled ? "2D" : "3D") {
@@ -126,7 +126,7 @@ private struct OrbitMapScreen: View {
                 panel = false
             }
             Text(session.drawing
-                 ? "Draw with one finger. Pan, pinch or twist with two. Use the slider to tilt."
+                 ? "Edit with one finger. Pan, pinch or twist with two. Use the slider to tilt."
                  : "Pinch to zoom. Twist to turn. Slide two fingers up or down to tilt. Use 2D to inspect.")
                 .font(.caption).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         }
@@ -146,12 +146,14 @@ private struct OrbitButton: ButtonStyle {
     }
 }
 
-private struct OrbitSurface: UIViewRepresentable {
+struct OrbitSurface: UIViewRepresentable {
     @ObservedObject var session: Session
     let controls: OrbitControls
 
+    var planner: AreaPlanner? = nil
+
     func makeUIView(context: Context) -> OrbitView {
-        OrbitView(session: session, controls: controls)
+        OrbitView(session: session, controls: controls, planner: planner)
     }
 
     func updateUIView(_ view: OrbitView, context: Context) {

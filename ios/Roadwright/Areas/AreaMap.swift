@@ -19,16 +19,22 @@ private func areaColor(_ id: Int) -> UIColor {
 }
 
 private extension Camera {
-    func screen(_ point: CGPoint, in bounds: CGRect) -> CGPoint {
-        CGPoint(x: bounds.midX + (point.x - x) * zoom, y: bounds.midY + (point.y - y) * zoom)
+    func areaTransform(in bounds: CGRect) -> CGAffineTransform {
+        CGAffineTransform(translationX: bounds.midX, y: bounds.midY)
+            .scaledBy(x: zoom, y: zoom).translatedBy(x: -x, y: -y)
     }
 }
 
 func drawAreaPins(_ pins: [TownPin], in ctx: CGContext, bounds: CGRect, camera: Camera,
                   markets: [CGPoint] = []) {
+    drawAreaPins(pins, in: ctx, bounds: bounds, ground: camera.areaTransform(in: bounds), markets: markets)
+}
+
+func drawAreaPins(_ pins: [TownPin], in ctx: CGContext, bounds: CGRect, ground: CGAffineTransform,
+                  markets: [CGPoint] = []) {
     guard !pins.isEmpty || !markets.isEmpty else { return }
-    let points = pins.map { camera.screen(CGPoint(x: $0.x, y: $0.y), in: bounds) }
-    let shops = markets.map { camera.screen($0, in: bounds) }.filter { bounds.contains($0) }
+    let points = pins.map { CGPoint(x: $0.x, y: $0.y).applying(ground) }
+    let shops = markets.map { $0.applying(ground) }.filter { bounds.contains($0) }
     var labels = AreaLabels(bounds: bounds, dots: points + shops)
     func dot(_ p: CGPoint, _ color: UIColor, outline: UIColor) {
         let frame = CGRect(x: p.x - 5, y: p.y - 5, width: 10, height: 10)
@@ -82,7 +88,28 @@ final class AreaPlanner: ObservableObject {
     private var borders: [AreaBorder] = []
     private var markets: [CGPoint] = []
 
-    init(report: AreaReport) {
+    #if ORBIT_EXPLORATION
+    let controls: OrbitControls
+    @Published var orbitEnabled: Bool
+
+    // Only the two planner views share this centre. Never save it to the town.
+    var orbitCamera: OrbitCamera {
+        get {
+            OrbitCamera(camera: camera ?? Camera(x: 0, y: 0, zoom: 1),
+                        angle: controls.choice.angle, elevation: controls.choice.elevation)
+        }
+        set {
+            controls.choice = OrbitChoice(enabled: true, angle: newValue.angle, elevation: newValue.elevation)
+            camera = newValue.camera
+        }
+    }
+    #endif
+
+    init(report: AreaReport, session: Session) {
+        #if ORBIT_EXPLORATION
+        controls = OrbitControls(owner: session.cloud.user?.id)
+        orbitEnabled = controls.choice.enabled && session.map?.snapshot.orbit != nil
+        #endif
         self.report = report
         refresh(report, select: nil)
     }
@@ -106,32 +133,49 @@ final class AreaPlanner: ObservableObject {
             for road in map?.roads ?? [] { rect = rect.union(road.path.boundingBoxOfPath) }
             if let draft { rect = rect.union(AreaBorder(draft.area).fill.boundingBoxOfPath) }
         }
+        #if ORBIT_EXPLORATION
+        if rect.isNull, let map { rect = map.openingFrame }
+        if orbitEnabled, !rect.isNull {
+            orbitCamera.fitAreas(rect, in: size)
+            return
+        }
+        #endif
         guard !rect.isNull else { camera = nil; return }
         let zoom = min(size.width / (rect.width + 140), size.height / (rect.height + 140))
         camera = Camera(x: rect.midX, y: rect.midY, zoom: min(2, max(0.03, zoom)))
     }
 
     func draw(in ctx: CGContext, bounds: CGRect, camera c: Camera) {
+        draw(in: ctx, bounds: bounds, ground: c.areaTransform(in: bounds), zoom: c.zoom)
+    }
+
+    #if ORBIT_EXPLORATION
+    func draw(in ctx: CGContext, bounds: CGRect, camera: OrbitCamera) {
+        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        draw(in: ctx, bounds: bounds, ground: OrbitHighway.ground(camera: camera, center: center),
+             zoom: camera.camera.zoom)
+    }
+    #endif
+
+    private func draw(in ctx: CGContext, bounds: CGRect, ground: CGAffineTransform, zoom: CGFloat) {
         ctx.saveGState()
-        ctx.translateBy(x: bounds.midX, y: bounds.midY)
-        ctx.scaleBy(x: c.zoom, y: c.zoom)
-        ctx.translateBy(x: -c.x, y: -c.y)
+        ctx.concatenate(ground)
         var pins: [TownPin] = []
         for border in borders where border.pin.id != draft?.area.id {
             let active = draft == nil && border.pin.id == selected
-            border.draw(ctx, active: active, zoom: c.zoom)
+            border.draw(ctx, active: active, zoom: zoom)
             if active { pins.insert(border.pin, at: 0) } else { pins.append(border.pin) }
         }
         if let draft {
-            AreaBorder(draft.area).draw(ctx, active: true, zoom: c.zoom)
+            AreaBorder(draft.area).draw(ctx, active: true, zoom: zoom)
             if let p = draft.cursor, draft.brush != .box {
                 let r = CGFloat(draft.brush.rawValue)
                 ctx.setStrokeColor((draft.mode == .erase ? UIColor.systemRed : .white).cgColor)
-                ctx.setLineWidth(2 / c.zoom)
+                ctx.setLineWidth(2 / zoom)
                 ctx.strokeEllipse(in: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2))
             }
         }
         ctx.restoreGState()
-        drawAreaPins(pins, in: ctx, bounds: bounds, camera: c, markets: markets)
+        drawAreaPins(pins, in: ctx, bounds: bounds, ground: ground, markets: markets)
     }
 }

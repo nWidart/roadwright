@@ -117,6 +117,14 @@ impl Sim {
 }
 
 impl Sim {
+    pub fn clear_brush_levels(&self, stroke: &[f32], radius: f32) -> Vec<f32> {
+        self.world
+            .traffic_under_with_levels(&points(stroke), radius)
+            .into_iter()
+            .flat_map(|(p, level)| [p.x, p.y, level])
+            .collect()
+    }
+
     pub(super) fn road_ratio(&self, road: &Segment) -> f32 {
         road.edges()
             .map(|edge| {

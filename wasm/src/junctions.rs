@@ -623,14 +623,14 @@ impl Sim {
                     .any(|&lane| lanes::has_choice(graph, lane)))
     }
 
-    pub fn junction_targets(&self) -> impl Iterator<Item = (u32, f32, f32)> + '_ {
+    pub fn junction_targets(&self) -> impl Iterator<Item = (u32, f32, f32, u8)> + '_ {
         let graph = self.world.graph();
         graph
             .live_nodes()
             .filter(|n| self.editable_junction(n.0))
             .map(|n| {
-                let at = graph.node(n).pos;
-                (n.0, at.x, at.y)
+                let at = graph.node(n);
+                (n.0, at.pos.x, at.pos.y, at.level as u8)
             })
     }
 
@@ -1002,6 +1002,7 @@ mod tests {
             );
         }
         let mut sim = Sim::with(sim::world::World::new(graph), sim::town::Town::new());
+        assert_eq!(sim.junction_targets().next(), Some((node.0, 0., 0., 1)));
         sim.set_lights(node.0, true);
         let controls = sim.junction_controls();
         assert_eq!(controls.len(), 8 * 6);

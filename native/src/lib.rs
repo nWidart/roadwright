@@ -34,7 +34,7 @@ pub use progression::{
     CommuteSample, DayResult, JunctionDelay, LevelReward, Midnight, MissionChallenge,
     MissionProgress, NextStep, Objective, SatisfactionLoss, TownProgress, TripWait,
 };
-pub use road_edits::{ChangedRoad, RoadEdit, RoadPin, RoadPlan};
+pub use road_edits::{ChangedRoad, ProjectedTool, RoadEdit, RoadPin, RoadPlan};
 pub use roads::options::{StreetOptions, StreetStart};
 pub use roads::{RoadChoice, RoadRemoval, road_catalogue};
 pub use statistics::TownReading;
@@ -126,6 +126,7 @@ pub struct RampKerb {
 /// are in levels. Multiply by level_height to get metres.
 #[derive(uniffi::Record)]
 pub struct OrbitMap {
+    pub road_ids: Vec<u32>,
     pub level_height: f32,
     pub pavement: Vec<f32>,
     pub junctions: Vec<f32>,
@@ -315,9 +316,10 @@ impl Game {
             signs: sim.road_signs(),
             junctions: sim
                 .junction_targets()
-                .map(|(node, x, y)| JunctionPoint { node, x, y })
+                .map(|(node, x, y, level)| JunctionPoint { node, x, y, level })
                 .collect(),
             orbit: state.orbit_enabled.then(|| OrbitMap {
+                road_ids: sim.road_ids(),
                 level_height: sim.level_height(),
                 pavement: sim.pavement(true),
                 junctions: sim.junctions_for_view(true),

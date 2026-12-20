@@ -37,6 +37,31 @@ pub(super) fn height_near(graph: &Graph, segment: SegmentId, point: Vec2) -> f32
 }
 
 impl Sim {
+    pub fn live_road(&self, road: u32) -> bool {
+        self.world.graph().segment_is_live(SegmentId(road))
+    }
+
+    pub fn paint_matches(&self, road: u32, x: f32, y: f32, reach: f32) -> bool {
+        sim::upgrade::bus_road_at(self.world.graph(), Vec2::new(x, y), reach)
+            == Some(SegmentId(road))
+    }
+
+    pub fn road_ids(&self) -> Vec<u32> {
+        self.world.graph().live_segments().map(|id| id.0).collect()
+    }
+
+    pub fn road_heights(&self, road: u32, line: &[f32]) -> Option<Vec<f32>> {
+        let graph = self.world.graph();
+        let id = SegmentId(road);
+        graph.segment_is_live(id).then(|| {
+            line.as_chunks::<2>()
+                .0
+                .iter()
+                .map(|&[x, y]| height_near(graph, id, Vec2::new(x, y)))
+                .collect()
+        })
+    }
+
     /// Both ends in traffic order for each centre line on the native map.
     pub fn road_end_levels(&self) -> Vec<u8> {
         let graph = self.world.graph();

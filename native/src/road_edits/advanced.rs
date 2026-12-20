@@ -10,6 +10,7 @@ pub(super) fn valid_path(path: &[f32], reach: f32) -> bool {
 
 fn strip(line: Vec<f32>, one_way: bool) -> ChangedRoad {
     ChangedRoad {
+        heights: vec![],
         line,
         width: LANE_WIDTH,
         one_way,
@@ -29,7 +30,9 @@ pub(super) fn paint(sim: &mut Sim, path: &[f32], reach: f32) -> Option<Vec<Chang
             .iter()
             .flat_map(|&[x, y, _height]| [x, y])
             .collect();
-        roads.push(strip(line, true));
+        let mut road = strip(line, true);
+        road.heights = points.as_chunks::<3>().0.iter().map(|p| p[2]).collect();
+        roads.push(road);
         rest = tail;
     }
     Some(roads)
@@ -38,6 +41,8 @@ pub(super) fn paint(sim: &mut Sim, path: &[f32], reach: f32) -> Option<Vec<Chang
 pub(super) fn lane(plan: &mut RoadPlan, data: &[f32], a: f32, b: f32, reach: f32, bus: bool) {
     if let &[_, _, x, y, dx, dy, _, ref line @ ..] = data {
         plan.anchor = Some(RoadPin {
+            road: None,
+            level: 0.,
             x,
             y,
             junction: false,
@@ -55,6 +60,14 @@ pub(super) fn lane(plan: &mut RoadPlan, data: &[f32], a: f32, b: f32, reach: f32
 
 #[uniffi::export]
 impl Game {
+    /// Each hit is x, y and the level of its lane.
+    pub fn traffic_brush_levels(&self, path: Vec<f32>) -> Vec<f32> {
+        if !valid_path(&path, 18.) {
+            return Vec::new();
+        }
+        self.0.lock().unwrap().sim.clear_brush_levels(&path, 18.)
+    }
+
     /// Like the web brush, this changes live trips and leaves road history alone.
     pub fn traffic_brush(&self, path: Vec<f32>, commit: bool) -> Vec<f32> {
         const RADIUS: f32 = 18.;

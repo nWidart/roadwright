@@ -19,7 +19,8 @@ struct OrbitRoadInput {
         let projection = Stroke.Projection(
             worldOrigin: world, screenOrigin: screen,
             projectPin: { [camera, center] in camera.project($0, height: pinHeight, center: center) },
-            areaScale: zoom * zoom * sin(camera.elevation))
+            areaScale: zoom * zoom * sin(camera.elevation),
+            levelRise: levelHeight * zoom * cos(camera.elevation))
         return Stroke(target(world, at: screen), zoom: zoom, projection: projection)
     }
 

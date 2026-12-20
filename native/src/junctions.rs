@@ -7,6 +7,7 @@ pub struct JunctionPoint {
     pub node: u32,
     pub x: f32,
     pub y: f32,
+    pub level: u8,
 }
 
 #[derive(uniffi::Record)]
@@ -146,9 +147,12 @@ fn view(sim: &Sim, node: u32) -> Option<JunctionView> {
         node,
         revision: sim.edit_revision(),
         demand: sim.junction_demand(node, -1),
-        ring: sim
-            .ring_centre(node)
-            .map(|(x, y)| JunctionPoint { node, x, y }),
+        ring: sim.ring_centre(node).map(|(x, y)| JunctionPoint {
+            node,
+            x,
+            y,
+            level: 0,
+        }),
         standard: sim.junction_is_default(node),
         motorway: sim.motorway_at(node),
         can_light: sim.can_have_lights(node),

@@ -239,10 +239,17 @@ impl Way {
     /// the lane nearest the one it came in by that leads on to the next,
     /// and moves over to it half-way along.
     pub fn line(&self, graph: &Graph) -> Vec<Vec2> {
-        self.line_for(graph, false)
+        self.line_for(graph, false, |p, _, _| p)
     }
 
-    pub(crate) fn line_for(&self, graph: &Graph, bus: bool) -> Vec<Vec2> {
+    // Keep the source lane with each point until the caller has sampled
+    // its height. A crossing road may share the same ground coordinates.
+    pub(crate) fn line_for<T>(
+        &self,
+        graph: &Graph,
+        bus: bool,
+        point: impl Fn(Vec2, EdgeId, bool) -> T,
+    ) -> Vec<T> {
         let mut line = Vec::new();
         // The lane that the road is driven onto, and where on it.
         let mut onto = (self.edges[0], self.start);
@@ -267,14 +274,36 @@ impl Way {
             };
             let (first, last) = (graph.edge(came_in), graph.edge(leaves));
             if came_in == leaves {
-                line.extend(first.path.stretch(from.min(to), to));
+                line.extend(
+                    first
+                        .path
+                        .stretch(from.min(to), to)
+                        .into_iter()
+                        .map(|p| point(p, came_in, false)),
+                );
             } else {
                 let (leave, join) = change_over((from, first.length), (to, last.length));
-                line.extend(first.path.stretch(from, leave));
-                line.extend(last.path.stretch(join, to));
+                line.extend(
+                    first
+                        .path
+                        .stretch(from, leave)
+                        .into_iter()
+                        .map(|p| point(p, came_in, false)),
+                );
+                line.extend(
+                    last.path
+                        .stretch(join, to)
+                        .into_iter()
+                        .map(|p| point(p, leaves, false)),
+                );
             }
             if let Some(Some((_, turn))) = turn {
-                line.extend(turn.path.stretch(0.0, turn.length));
+                line.extend(
+                    turn.path
+                        .stretch(0.0, turn.length)
+                        .into_iter()
+                        .map(|p| point(p, leaves, true)),
+                );
                 onto = (turn.exit, graph.edge(turn.exit).lane_start());
             }
         }

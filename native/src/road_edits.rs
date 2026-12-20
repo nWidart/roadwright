@@ -3,7 +3,22 @@ mod advanced;
 use super::{Game, removes_building, roads::preview_paths, valid_point};
 
 #[derive(uniffi::Enum)]
+pub enum ProjectedTool {
+    Upgrade,
+    Paint,
+    Reshape,
+    AddLane,
+    AddBus,
+    RemoveLane,
+}
+
+#[derive(uniffi::Enum)]
 pub enum RoadEdit {
+    Projected {
+        tool: ProjectedTool,
+        path: Vec<f32>,
+        roads: Vec<u32>,
+    },
     Brush {
         path: Vec<f32>,
         large: bool,
@@ -52,6 +67,8 @@ pub enum RoadEdit {
 
 #[derive(uniffi::Record)]
 pub struct RoadPin {
+    pub level: f32,
+    pub road: Option<u32>,
     // Draw the snapped point, but repeat the original pick even after zooming.
     pub x: f32,
     pub y: f32,
@@ -75,6 +92,7 @@ impl RoadPin {
 
 #[derive(uniffi::Record)]
 pub struct ChangedRoad {
+    pub heights: Vec<f32>,
     pub line: Vec<f32>,
     pub width: f32,
     pub one_way: bool,
@@ -103,19 +121,76 @@ impl Game {
         }
         let sim = &mut state.sim;
         let mut plan = RoadPlan::default();
+        let mut picked = None;
+        let edit = if let RoadEdit::Projected { tool, path, roads } = edit {
+            if !advanced::valid_path(&path, reach) || path.len() != roads.len() * 2 {
+                return None;
+            }
+            let (a, b) = (path[0], path[1]);
+            let (x, y) = (path[path.len() - 2], path[path.len() - 1]);
+            let road = roads[0];
+            picked = Some(road);
+            match tool {
+                ProjectedTool::Upgrade => RoadEdit::Projected { tool, path, roads },
+                ProjectedTool::Paint if sim.paint_matches(road, a, b, reach) => {
+                    RoadEdit::Paint { path }
+                }
+                ProjectedTool::RemoveLane if sim.kerb_matches(road, a, b, reach) => {
+                    RoadEdit::RemoveLane { x: a, y: b }
+                }
+                ProjectedTool::AddLane | ProjectedTool::AddBus
+                    if sim.kerb_matches(road, a, b, reach) =>
+                {
+                    RoadEdit::Lane {
+                        a,
+                        b,
+                        x,
+                        y,
+                        bus: matches!(tool, ProjectedTool::AddBus),
+                    }
+                }
+                ProjectedTool::Reshape => {
+                    let hits = sim.reshape_pick(a, b, reach);
+                    if !hits
+                        .get(3..)
+                        .is_some_and(|ids| ids.contains(&(road as f32)))
+                    {
+                        plan.note = "Choose a ground road or junction.".into();
+                        return Some(plan);
+                    }
+                    if path.len() == 2 {
+                        RoadEdit::Pick { x: a, y: b }
+                    } else {
+                        RoadEdit::Reshape { a, b, x, y }
+                    }
+                }
+                _ => {
+                    plan.note = "Choose a kerb away from the crossing.".into();
+                    return Some(plan);
+                }
+            }
+        } else {
+            edit
+        };
         match &edit {
+            RoadEdit::Projected { path, roads, .. } => {
+                sim.projected_upgrade(path, roads, speed, false);
+            }
             RoadEdit::Brush { path, large } => {
                 if !advanced::valid_path(path, reach) {
                     return None;
                 }
                 let radius = if *large { 18. } else { 6. };
-                let data = sim.brush_preview(path, radius);
+                let mut heights = Vec::new();
+                let data = sim.brush_with_levels(path, radius, |a, b| heights.push(vec![a, b]));
+                let mut heights = heights.into_iter();
                 let (&refund, rest) = data.split_first()?;
                 let (&lost, mut rest) = rest.split_first()?;
                 plan.cost = -(refund as i32);
                 while let [count, width, tail @ ..] = rest {
                     let (line, next) = tail.split_at_checked(*count as usize * 2)?;
                     plan.roads.push(ChangedRoad {
+                        heights: heights.next()?,
                         line: line.to_vec(),
                         width: *width,
                         one_way: false,
@@ -164,6 +239,9 @@ impl Game {
                         plan.cost = cost;
                         plan.note = "Remove highlighted lane".into();
                         plan.roads.push(ChangedRoad {
+                            heights: picked
+                                .and_then(|id| sim.road_heights(id, &line))
+                                .unwrap_or_default(),
                             line,
                             width: sim::graph::LANE_WIDTH,
                             one_way: true,
@@ -179,6 +257,14 @@ impl Game {
                 }
                 let data = sim.add_lane_preview(a, b, x, y, reach, bus);
                 advanced::lane(&mut plan, &data, a, b, reach, bus);
+                let heights = sim.preview_heights();
+                if let Some(pin) = &mut plan.anchor {
+                    pin.road = picked;
+                    pin.level = heights.first().copied().unwrap_or_default();
+                }
+                if let Some(strip) = plan.roads.first_mut() {
+                    strip.heights = heights.into_iter().skip(1).collect();
+                }
                 if a == x && b == y && plan.anchor.is_some() {
                     plan.allowed = true;
                     plan.note = "Start lane here".into();
@@ -212,6 +298,8 @@ impl Game {
                     return Some(plan);
                 };
                 let pin = RoadPin {
+                    level: 0.,
+                    road: picked,
                     x,
                     y,
                     junction,
@@ -234,14 +322,19 @@ impl Game {
         }
         let lines = preview_paths(&sim.preview_lines())?;
         let kinds = sim.preview_line_kinds();
-        plan.roads
-            .extend(lines.into_iter().zip(kinds.as_chunks::<2>().0).map(
-                |(line, &[width, one_way])| ChangedRoad {
+        let heights = sim.preview_heights();
+        plan.roads.extend(
+            lines
+                .into_iter()
+                .zip(kinds.as_chunks::<2>().0)
+                .enumerate()
+                .map(|(i, (line, &[width, one_way]))| ChangedRoad {
+                    heights: heights.get(i * 2..i * 2 + 2).unwrap_or_default().to_vec(),
                     line,
                     width,
                     one_way: one_way != 0.,
-                },
-            ));
+                }),
+        );
         plan.cost = sim.preview_cost();
         plan.buildings = sim.preview_buildings();
         if removes_building(sim) {
@@ -273,6 +366,9 @@ impl Game {
         }
         if commit && plan.allowed {
             plan.allowed = match edit {
+                RoadEdit::Projected { path, roads, .. } => {
+                    sim.projected_upgrade(&path, &roads, speed, true)
+                }
                 RoadEdit::Paint { path } => sim.bus_lane_build(&path, reach),
                 RoadEdit::Lane { a, b, x, y, bus } => {
                     sim.add_lane_build(a, b, x, y, reach, bus).is_some()

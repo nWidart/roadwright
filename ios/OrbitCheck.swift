@@ -11,6 +11,9 @@ func checkOrbit(_ game: Game) {
     checkOrbitRoadOverlay()
     checkOrbitRoadInput(map)
     checkOrbitHighway(map)
+    checkOrbitRoadChanges(map)
+    checkOrbitBuildings(map)
+    checkOrbitAreas()
     checkOrbitDepth(map)
 
     let camera = OrbitCamera(camera: Camera(x: 53, y: -70, zoom: 2))

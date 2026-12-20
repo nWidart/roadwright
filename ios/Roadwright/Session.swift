@@ -174,6 +174,10 @@ private actor Worker {
         guard town?.game.buildLayout(id: id) == true else { throw EditError() }
     }
 
+    func trafficBrushLevels(_ path: [Float]) -> [Float] {
+        town?.game.trafficBrushLevels(path: path) ?? []
+    }
+
     func trafficBrush(_ path: [Float], commit: Bool) -> [Float] {
         town?.game.trafficBrush(path: path, commit: commit) ?? []
     }
@@ -243,7 +247,8 @@ private actor Worker {
     }
 
     func roadRemoval(_ stroke: Stroke) -> RoadRemoval? {
-        town?.game.roadRemoval(x: Float(stroke.point.x), y: Float(stroke.point.y), reach: stroke.reach)
+        if let road = stroke.orbitRoad { return town?.game.roadRemovalById(road: road) }
+        return town?.game.roadRemoval(x: Float(stroke.point.x), y: Float(stroke.point.y), reach: stroke.reach)
     }
 
     func remove(_ source: RoadRemoval) throws {
@@ -832,7 +837,12 @@ final class Session: ObservableObject {
     // Drop stale motion, never a release. Read the pin inside the queue so
     // quick taps extend the street that the preceding tap actually built.
     func touch(_ stroke: Stroke, ended: Bool) {
-        guard drawing && !loading else { return }
+        guard !loading else { return }
+        if bar == .buses {
+            if ended { buses(.tap(stroke)) }
+            return
+        }
+        guard drawing else { return }
         if bar == .street && roadMode == .upgrade && pendingRoad != nil { return }
         if bar == .street && roadMode.ramp {
             aimRamp(stroke, ended: ended)
@@ -841,10 +851,6 @@ final class Session: ObservableObject {
         if bar == .clipboard {
             guard !clipboard.busy else { return }
             previewClipboard(clipboard.touch(stroke, ended: ended), feedback: ended)
-            return
-        }
-        if bar == .buses {
-            if ended { buses(.tap(stroke)) }
             return
         }
         generation += 1
@@ -879,7 +885,7 @@ final class Session: ObservableObject {
             if removing {
                 guard request == generation else { return }
                 // A road can be within finger reach even in the middle of a home.
-                let plot = await worker.pick(stroke.point)
+                let plot = stroke.orbitRoad == nil || stroke.orbitBuilding ? await worker.pick(stroke.point) : nil
                 let segment = plot == nil ? await worker.roadRemoval(stroke) : nil
                 guard contact == gesture, bar == .removeRoad else { return }
                 if ended {
@@ -930,9 +936,13 @@ final class Session: ObservableObject {
             }
             if mode == .clearTraffic {
                 let path = stroke.roadPath
-                let hits = await worker.trafficBrush(path, commit: false)
+                let hits = stroke.orbitRoad == nil
+                    ? await worker.trafficBrush(path, commit: false)
+                    : await worker.trafficBrushLevels(path)
                 guard contact == gesture, !ended || request == generation else { return }
-                brush = TrafficBrush(path: path, vehicles: hits, released: ended)
+                brush = stroke.orbitRoad == nil
+                    ? TrafficBrush(path: path, vehicles: hits, released: ended)
+                    : TrafficBrush(path: path, triples: hits, released: ended)
                 if ended {
                     cue(hits.isEmpty ? .refused : .choose)
                     if hits.isEmpty { notice = "No vehicles here" }
@@ -952,7 +962,11 @@ final class Session: ObservableObject {
                     }
                     edit = layout
                 } else {
+                    #if ORBIT_EXPLORATION
+                    edit = stroke.orbitEdit(mode, pin: roadPin)
+                    #else
                     edit = stroke.roadEdit(mode, pin: roadPin)
+                    #endif
                 }
                 if mode.confirms {
                     let reach = roadPin?.reach ?? stroke.reach
@@ -1302,6 +1316,26 @@ final class Session: ObservableObject {
         selection = nil
         notice = nil
         try await persist()
+    }
+
+    // A second finger can interrupt a drag over an already confirmed target.
+    // Keep only selections that can be validated again when the player applies them.
+    func previousConfirmation() -> (() -> Void)? {
+        if bar == .removeRoad, selection != nil || removal != nil {
+            return { [selection, removal, inspectedRemoval] in
+                self.selection = selection
+                self.removal = removal
+                self.inspectedRemoval = inspectedRemoval
+            }
+        }
+        if bar == .street, let pendingRoad {
+            return { [roadPlan] in
+                self.pendingRoad = pendingRoad
+                self.roadPlan = roadPlan
+            }
+        }
+        if bar == .street, brush.canClear { return { [brush] in self.brush = brush } }
+        return nil
     }
 
     func cancelTouch(navigating: Bool = false) {

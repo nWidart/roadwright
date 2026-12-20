@@ -9,7 +9,9 @@ extension BusLine {
 }
 
 extension Transit {
-    func draw(in ctx: CGContext, zoom: CGFloat) {
+    func draw(in ctx: CGContext, zoom: CGFloat,
+              project: (CGPoint, Double) -> CGPoint = { point, _ in point },
+              ground: CGAffineTransform = .identity) {
         ctx.saveGState()
         defer { ctx.restoreGState() }
         ctx.setLineCap(.round)
@@ -18,11 +20,11 @@ extension Transit {
         let route = draft?.stops ?? selected.flatMap { line($0)?.stops } ?? []
         let accent = selected.flatMap { line($0)?.color } ?? paint(busColours[0])
 
-        func trace(_ legs: [[CGPoint]], color: UIColor, width: CGFloat) {
+        func trace(_ legs: [[BusPoint]], color: UIColor, width: CGFloat) {
             ctx.setStrokeColor(color.cgColor)
             ctx.setLineWidth(width / zoom)
             for leg in legs where !leg.isEmpty {
-                ctx.addLines(between: leg)
+                ctx.addLines(between: leg.map { project($0.point, $0.level) })
                 ctx.strokePath()
             }
         }
@@ -46,15 +48,19 @@ extension Transit {
             ctx.drawPath(using: .fillStroke)
         }
         if draft != nil {
+            ctx.saveGState()
+            ctx.concatenate(ground)
             for p in route {
                 circle(p, (plan?.reach ?? 100) * zoom, accent.withAlphaComponent(0.08),
                        accent.withAlphaComponent(0.45), 1)
             }
+            ctx.restoreGState()
         }
         for stop in stops where !route.contains(stop.pos) {
-            circle(stop.pos, 6, .white, paint(0x2b3350), 2.5)
+            circle(project(stop.pos, 0), 6, .white, paint(0x2b3350), 2.5)
         }
-        for (index, point) in route.enumerated() {
+        for (index, stop) in route.enumerated() {
+            let point = project(stop, 0)
             circle(point, 11, accent, .white, 2)
             ctx.saveGState()
             ctx.translateBy(x: point.x, y: point.y)
