@@ -234,6 +234,35 @@ function drawPeak(layer: Graphics, faces: Faces, points: number[], x: number, y:
   });
 }
 
+function drawTree(faces: Faces, at: number, x: number, y: number, r: number) {
+  const kind = Math.floor(noise(at) * TREES.length);
+  const { crown, light } = TREES[kind];
+  const high = r * ((kind === 2 ? 3.4 : 2.3) + noise(at + 1) * 0.6);
+  faces.block(ring(x, y, r * 0.14, 0, 4), r, 0x855037);
+  if (kind === 2) {
+    // The upper boughs overhang the lower tier.
+    for (let tier = 0; tier < 2; tier++) {
+      const skirt = ring(x, y, r * (tier ? 0.76 : 1), high * (tier ? 0.48 : 0.21), 7);
+      const tip: Vertex = [x, y, high * (tier ? 1 : 0.78)];
+      skirt.forEach((point, i) => {
+        const shade = (point[0] - x + point[1] - y) / r;
+        faces.face(mix(tier ? light : crown, INK, 0.23 + shade * 0.13), [point, skirt[(i + 1) % 7], tip]);
+      });
+    }
+  } else {
+    const skirt = ring(x, y, r * 0.84, r * 0.76, 8).reverse();
+    const upper = ring(x, y, r, high * 0.61, 8).reverse();
+    const tip = ring(x - r * 0.16, y - r * 0.16, r * 0.56, high, 8).reverse();
+    for (let i = 0; i < upper.length; i++) {
+      upper[i][2] += r * (noise(at * 8 + i) - 0.5) * 0.65;
+      tip[i][2] -= r * noise(at * 8 + i + 8) * 0.35;
+    }
+    faces.sides(skirt, upper, crown);
+    faces.sides(upper, tip, light);
+    faces.face(light, tip);
+  }
+}
+
 /** The trees, less those that a road or a building has taken the place of. */
 export class Trees {
   private blocks = new Map<number, { column: number; row: number; square: number }[]>();
@@ -314,32 +343,7 @@ export class Trees {
       const faces = new Faces();
       for (const at of standing) {
         const [x, y, r] = [trees[at], trees[at + 1], trees[at + 2]];
-        const kind = Math.floor(noise(at) * TREES.length);
-        const { crown, light } = TREES[kind];
-        const high = r * ((kind === 2 ? 3.4 : 2.3) + noise(at + 1) * 0.6);
-        faces.block(ring(x, y, r * 0.14, 0, 4), r, 0x855037);
-        if (kind === 2) {
-          // The upper boughs overhang the lower tier.
-          for (let tier = 0; tier < 2; tier++) {
-            const skirt = ring(x, y, r * (tier ? 0.76 : 1), high * (tier ? 0.48 : 0.21), 7);
-            const tip: Vertex = [x, y, high * (tier ? 1 : 0.78)];
-            skirt.forEach((point, i) => {
-              const shade = (point[0] - x + point[1] - y) / r;
-              faces.face(mix(tier ? light : crown, INK, 0.23 + shade * 0.13), [point, skirt[(i + 1) % 7], tip]);
-            });
-          }
-        } else {
-          const skirt = ring(x, y, r * 0.84, r * 0.76, 8).reverse();
-          const upper = ring(x, y, r, high * 0.61, 8).reverse();
-          const tip = ring(x - r * 0.16, y - r * 0.16, r * 0.56, high, 8).reverse();
-          for (let i = 0; i < upper.length; i++) {
-            upper[i][2] += r * (noise(at * 8 + i) - 0.5) * 0.65;
-            tip[i][2] -= r * noise(at * 8 + i + 8) * 0.35;
-          }
-          faces.sides(skirt, upper, crown);
-          faces.sides(upper, tip, light);
-          faces.face(light, tip);
-        }
+        drawTree(faces, at, x, y, r);
       }
       this.forest.replace(faces);
     }
