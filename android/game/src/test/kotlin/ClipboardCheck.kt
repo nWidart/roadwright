@@ -5,6 +5,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.yield
 
 // Ports ios/ClipboardCheck.swift. The Swift session holds the clipboard
 // for good; here the tool holds what it shows while it is open, and
@@ -145,5 +146,59 @@ class ClipboardCheck {
         // Back drops the paste position, then closes the tool.
         assertTrue(session.back() && session.clipboard.pasting && session.tool != null)
         assertTrue(session.back() && session.tool == null)
+    }
+
+    // A copy of River crossing with no deck, its west bank copied, and the
+    // paste aimed across the river, where it fits.
+    private suspend fun Checking.pasting(): Session {
+        val session = session(store("Pasting"))
+        session.load(Source.Import(river))
+        session.settle()
+        session.load(Source.Unlimited)
+        session.settle()
+        session.openClipboard()
+        session.touch(Stroke(Point(195.0, 590.0), 2.0).moved(Point(10.0, 200.0)), ended = true)
+        session.settle()
+        session.clipboard.takeArea(cut = false, id = session.clipboard.preview!!.id)
+        session.settle()
+        aim(session, 500.0)
+        return session
+    }
+
+    private suspend fun aim(session: Session, x: Double) {
+        session.touch(Stroke(Point(x, 400.0), 1.0), ended = true)
+        session.settle()
+        assertTrue(session.clipboard.canPaste)
+    }
+
+    // Undo calls cancelTouch first, which asks again for the paste at the
+    // old destination. The undo must drop it, or Paste would confirm a
+    // preview made on the town before the undo, at that town's price.
+    @Test
+    fun `undo drops the paste position`() = checking {
+        val session = pasting()
+        val tool = session.clipboard
+        tool.pasteArea()
+        session.settle()
+        aim(session, 600.0)
+        session.undo()
+        session.settle()
+        assertTrue(tool.destination == null && tool.preview == null && !tool.canPaste)
+    }
+
+    // A second finger lands while Rust works out the preview of a drag
+    // that made no box. Its late answer must not show.
+    @Test
+    fun `a pinch drops the preview of the drag`() = checking {
+        val session = session(store("Pinch"))
+        session.load(Source.Import(river))
+        session.settle()
+        session.openClipboard()
+        session.touch(Stroke(Point(195.0, 590.0), 2.0).moved(Point(10.0, 200.0)), ended = false)
+        // Let the queue start asking Rust for the preview.
+        yield()
+        session.cancelTouch()
+        session.settle()
+        assertNull(session.clipboard.preview)
     }
 }
