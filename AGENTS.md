@@ -40,9 +40,11 @@ what comes next.
 - Use Conventional Commits for commit subjects and PR titles, such as
   `feat(roads): add one-way roads to the road tool`. Add no `Co-Authored-By`
   line and no "Generated with" line.
-- Merging runs CI. Publish only when a release is requested. Run the
-  **Release** workflow on `main` to generate the version and changelog
-  and deploy the game. See [the release guide](docs/hosting.md#releases).
+- Merging runs CI. Publish only when a release is requested. Run **Release Web**
+  on `main` to deploy the browser game or website. **Release iOS** and
+  **Release Android** are separate manual workflows on `main`. Each platform
+  has its own version and changelog. See [web releases](docs/hosting.md#releases)
+  and [release versions and notes](docs/release-notes.md).
 
 ## Pull request artifacts
 

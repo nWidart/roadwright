@@ -54,28 +54,42 @@ Run `npm --prefix app run site:dev` and open `/development/` to preview drafts.
 Remove `draft: true` when ready. The date sets the order. It does not schedule
 publication. Drafts are excluded from the built site but remain visible in Git.
 
-After merging to `main`, open **Actions → Release → Run workflow** on `main`.
-Select **Publish only the website and posts using the current game release**.
-This publishes the entire website to `playroadwright.com` without creating a tag
-or deploying the game. It checks the latest release against the live game’s
-service worker before copying that release to `/previous/`. Complete the
-sign-in checks below before the first website deployment.
+After merging to `main`, open **Actions → Release Web → Run workflow** on
+`main`. Select **Publish only the website and posts using the current game release**.
+Leave **Preview and test without publishing** checked for a test run. The workflow
+finds the most recently published stable web release (`web-vX.Y.Z` or the older
+`vX.Y.Z`), downloads its game archive and compares its service worker with the
+live game. A missing archive or mismatch stops the run. Check the game deployment
+before trying again. The site build copies that game to `/previous/` for recovery
+and runs the site tests.
+
+Complete the sign-in checks below before the first deployment. To publish, run
+again with website-only selected and preview unchecked. This updates the entire
+website at `playroadwright.com` without creating a tag or deploying the game.
+The version bump has no effect in this mode.
 
 ## Releases
 
-A push runs checks. To publish, open **Actions → Release → Run workflow** on
-`main` and leave the website-only option unchecked. The workflow tests the
-build, creates a version tag and GitHub release,
-then deploys that build to Cloudflare Pages. Keep Cloudflare on
-Direct Upload. If only a deployment failed, rerun the failed jobs for that
-release. Check that no newer release has gone live first.
+Each platform ships independently. [Release iOS](../ios/release/README.md)
+and [Release Android](android-release.md) are separate manual workflows on
+`main`. See [release versions and notes](release-notes.md)
+for how each workflow selects changes and calculates its next version.
 
-Each release includes the game and site archives, notes since the previous tag and a
-cumulative `CHANGELOG.md`. The first tag is `v0.1.0`. After that, `fix:` bumps
-the patch version, `feat:` bumps the minor version and a breaking change
-such as `feat(saves)!:` bumps the major version. The largest change wins.
-Use `git-cliff` 2.14.2 and run `scripts/release-notes.sh` to preview the files
-in `target/` without publishing.
+A push runs checks. To preview a game release, open **Actions → Release Web →
+Run workflow** on `main`. Leave preview checked and website-only unchecked.
+Review the notes in the run summary and wait for the build and smoke tests.
+To publish, run again with the same bump and preview unchecked. The workflow
+rebuilds the selected commit, creates a GitHub release tagged `web-vX.Y.Z` and
+deploys the tested archives to Cloudflare Pages. If only deployment failed,
+check that no newer release has gone live and rerun the failed jobs.
+
+Each web release includes game and site archives, notes since the previous web
+release and a cumulative web `CHANGELOG.md`. The web version continues from the
+old `vX.Y.Z` tags. With `auto`, `fix:` bumps the patch version, `feat:` bumps the
+minor version and a breaking change such as `feat(saves)!:` bumps the major
+version. The largest change wins. Choose `patch`, `minor` or `major` to override
+the bump. With `git-cliff` 2.14.2 installed, run `scripts/release-notes.sh web auto`
+to preview the files in `target/` locally.
 
 Use Conventional Commits for commits and PR titles. For example,
 `fix(saves): keep the latest town`. Other supported types are `perf`, `refactor`,
@@ -96,7 +110,9 @@ Both Cloudflare Pages projects use Direct Upload with production branch `main`.
   and rerun the deployment job for the same release.
 - Set the GitHub Actions variable `CLOUDFLARE_ACCOUNT_ID` and secret
   `CLOUDFLARE_API_TOKEN` (Pages Edit for the hosting account). Keep DNS and account
-  management credentials out of CI. The Release workflow deploys only to Cloudflare.
+  management credentials out of CI. The deployment job uses the `web` GitHub
+  environment. Restrict it to `main`. Existing repository variables and secrets
+  still work unless the environment overrides them.
   Keep the last GitHub Pages build available so players can export old towns.
 - Use a dedicated Supabase project. Apply the SQL files in `supabase/migrations`
   once in order. The private towns bucket and its policies are part of the migration.
