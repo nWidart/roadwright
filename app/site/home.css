@@ -39,24 +39,21 @@ canvas { filter: saturate(1.33) brightness(1.22); }
   margin: clamp(18px, min(2.1vw, 3svh), 33px) 0;
 }
 
-.launch, .dock, .switch, .numbers, .invitation { display: flex; align-items: center; }
+.launch, .dock, .numbers { display: flex; align-items: center; }
 .launch { gap: clamp(12px, 1.45vw, 22px); }
 .launch small { font-size: clamp(12px, 1.23vw, 19px); color: #e1e9fa; }
-.dock { position: absolute; inset: auto var(--gutter) 5%; gap: 14px; }
-.switch { border: 1px solid #cfe7ff73; border-radius: 40px; background: #0d1d39ed; padding: 4px; }
-.switch button {
-  font-size: clamp(14px, 1.3vw, 19px);
-  padding: .66em 1.34em;
-  border-radius: 30px;
-  font-weight: 600;
-  color: #dfeafa;
-  line-height: 1.3;
-  min-height: 40px;
+.transfer {
+  display: inline-block;
+  margin-top: 12px;
+  padding-block: 4px;
+  color: #e1e9fa;
+  font-size: clamp(13px, 1.1vw, 17px);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-shadow: 0 1px 5px #07152c;
 }
-
-.switch button:hover { background: #edf5ff29; }
-.switch button[aria-pressed=true] { background: var(--paper); color: var(--blue); }
-.switch button:focus-visible { outline-color: white; }
+.transfer:hover { color: var(--sun); }
+.dock { position: absolute; inset: auto var(--gutter) 5%; gap: 14px; }
 .pause svg { width: 44%; }
 .numbers {
   margin-left: auto;
@@ -84,27 +81,20 @@ article em { color: #a63a23; }
 article h2 { font-size: clamp(39px, 5.25vw, 82px); }
 article p { margin-block: 1.15em .55em; max-width: 34em; font-size: clamp(16px, 1.53vw, 22px); }
 article .text-link { font-size: clamp(16px, 1.55vw, 22px); }
-.invitation { padding: 6vw var(--gutter); justify-content: space-between; gap: 30px; }
-.invitation h2 { max-width: 12em; font-size: clamp(44px, 5.3vw, 86px); }
-.invitation .play { white-space: nowrap; }
-.invitation .text-link { margin: 1em auto 0; }
 
 @media (max-width: 660px) {
-  .scene { padding-top: 88px; min-height: clamp(665px, 92svh, 840px); justify-content: start; }
+  .scene { padding-top: calc(var(--header) + 22px); min-height: clamp(665px, 92svh, 840px); justify-content: start; }
   .copy { width: 100%; }
   .copy h1 { font-size: clamp(46px, 13vw, 70px); line-height: .9; }
   .copy p { font-size: clamp(15px, 3.8vw, 17px); margin: 14px 0 16px; }
   .artwork::after {
-    background: linear-gradient(180deg, #06142afd, #08152ef2 22%, #091830ce 42%, #0a1a3655 56%, #0a1a3606 65%, #09152df5 98%);
+    background: linear-gradient(180deg, #06142afd, #08152ef2 22%, #091830ce 46%, #0a1a3655 59%, #0a1a3606 65%, #09152df5 98%);
   }
   .dock { bottom: 4%; gap: 6px; justify-content: space-between; }
   .numbers { position: absolute; top: -26px; left: 3px; }
-  .switch button { padding: 9px 3.6vw; font-size: 13px; }
   .pause { width: 44px; }
   #story { padding-inline: 7%; }
   article { display: flex; flex-direction: column; align-items: start; gap: 22px; }
   article + article img { order: 0; }
   article h2 { font-size: clamp(42px, 11vw, 66px); }
-  .invitation { flex-direction: column; align-items: start; padding: 56px 7% 36px; }
-  .invitation .text-link { margin: 1em 0 0; }
 }

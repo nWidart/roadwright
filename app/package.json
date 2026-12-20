@@ -7,6 +7,7 @@
     "dev": "npm run wasm && vite",
     "build": "npm run wasm && tsc && vite build && npm run site",
     "site": "vite build --config site/vite.config.mjs",
+    "site:preview": "vite preview --config site/vite.config.mjs",
     "site:dev": "vite --config site/vite.config.mjs",
     "test": "node --test test/*.test.mjs",
     "preview": "vite preview",

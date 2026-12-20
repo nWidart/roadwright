@@ -1,3 +1,4 @@
+import './links.js';
 import { between, camera, unit, views } from './art/camera.js';
 import { drawTown } from './art/town.js';
 

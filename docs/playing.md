@@ -1,11 +1,11 @@
 # Playing Roadwright
 
-[Play in your browser](https://playroadwright.com/) · [Back to Roadwright](../README.md)
+[Play in your browser](https://play.playroadwright.com/) · [Back to Roadwright](../README.md)
 
 ## Jump in
 
-- **New town:** Choose **New game** on the [main menu](https://playroadwright.com/) for a random map, a scenario, or the classic [Hamlet](https://playroadwright.com/?map=hamlet). Share any map with `?seed=N`.
-- **Scenarios:** Try [**River crossing**](https://playroadwright.com/?scenario=river), [**Freight district**](https://playroadwright.com/?scenario=freight), or [**Morning peak**](https://playroadwright.com/?scenario=peak).
+- **New town:** Choose **New game** on the [main menu](https://play.playroadwright.com/) for a random map, a scenario, or the classic [Hamlet](https://play.playroadwright.com/?map=hamlet). Share any map with `?seed=N`.
+- **Scenarios:** Try [**River crossing**](https://play.playroadwright.com/?scenario=river), [**Freight district**](https://play.playroadwright.com/?scenario=freight), or [**Morning peak**](https://play.playroadwright.com/?scenario=peak).
 - **Traffic playtests:** In a regular game, press the key to the left of **1** to open the console. Enter `playtest 10` for Cloverbank or `playtest 25` for Millwater, then choose **Start playtest**. Each opens a fresh copy with traffic running and the next batch of buildings ready. Follow a bus through Cloverbank’s curved streets. Millwater opens on the western bypass as commuters cross town. Zoom out to trace freight between the industrial districts via the motorway interchanges.
 - Choose **Menu → All-tools copy** in a saved town to practise on its current layout. Give the copy a new name. All tools and tiles are open, buildings are unlimited and missions are off. Uncheck **Free roads and buses** to keep your budget and daily earnings. The copy autosaves separately. Open the original from **Menu** to return.
 - Choose **Menu → Temporary sandbox** to restart the map with free roads and buses. It lasts until you exit the sandbox or close this tab.

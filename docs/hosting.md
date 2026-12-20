@@ -1,20 +1,30 @@
 # Hosting Roadwright
 
-The website runs from `app/dist`. The simulation runs on the player's device.
-There is no application server to start. Local play works without a Supabase project.
+The browser game runs from `app/dist` at `https://play.playroadwright.com/`.
+The marketing site runs from `app/dist-site` at `https://playroadwright.com/`.
+Both are static. The simulation runs on the player’s device and local play works
+without a Supabase project.
 
 ## Marketing website
 
-The release includes the homepage at `/about/`, screenshots at `/about/gallery/` and
-the three scenarios at `/about/challenges/`. The game still starts at `/`. Build
-the site after the game so its pictures and fonts stay out of the offline game cache.
-You can also serve the contents of `app/dist/about` at the root of a separate host.
-Keep the directory URLs with their trailing slashes so relative links resolve.
+Run `npm --prefix app run build` to build both directories. The build also puts
+a copy of the game at `/previous/` on the main domain for players with old saves.
+The game’s offline cache contains no marketing assets. Use `npm --prefix app run site:dev`
+for layout work and `npm --prefix app run site:preview` after a full build to test recovery.
 
 The site build reads the level 100 demo town with the local WebAssembly bindings.
 Only the map geometry and population go into the illustration. The night lighting
 and traffic are drawn for the site. Gallery pictures are game captures with the
-controls hidden. The game and site share the goals in `app/src/towns/scenarios.json`.
+controls hidden. The mobile screenshots come from the iOS simulator and Android
+emulator reviews of demo towns.
+
+Add dated notes to `app/site/development/index.html`, newest first. Use
+`data-platform="web"`, `"ios"` or `"android"` to include a note in that platform’s
+view. Link directly to a view with a fragment such as `/development/#ios`.
+
+The site builds `/privacy/` and `/terms/` from the articles in
+`app/public/privacy/index.html` and `app/public/terms/index.html`. Edit the policies
+there so the game’s offline pages and existing store links stay in sync.
 
 ## Releases
 
@@ -24,7 +34,7 @@ then deploys that build to Cloudflare Pages. Keep Cloudflare on
 Direct Upload. If only a deployment failed, rerun the failed jobs for that
 release. Check that no newer release has gone live first.
 
-Each release includes the game archive, notes since the previous tag and a
+Each release includes the game and site archives, notes since the previous tag and a
 cumulative `CHANGELOG.md`. The first tag is `v0.1.0`. After that, `fix:` bumps
 the patch version, `feat:` bumps the minor version and a breaking change
 such as `feat(saves)!:` bumps the major version. The largest change wins.
@@ -40,10 +50,15 @@ clone to check subjects locally.
 
 ## Deployment
 
-- Use a Cloudflare Pages direct upload project named `roadwright` with production branch
-  `main`. Add `playroadwright.com` as a custom domain in Pages. Check existing email
-  and verification records before switching DNS. Redirect www to the same origin
-  so a player always opens the same browser saves.
+Before the first split release, set up both Cloudflare Pages Direct Upload
+projects with production branch `main`.
+
+- Keep `roadwright` on `playroadwright.com` and redirect www there. Create
+  `roadwright-play` and attach `play.playroadwright.com` as its custom domain
+  in Pages. Check DNS and TLS. Keep existing mail and verification records.
+  The workflow publishes the game first and checks for its menu on the new
+  domain before publishing the site. If this fails, fix the project or domain
+  and rerun the deployment job for the same release.
 - Set the GitHub Actions variable `CLOUDFLARE_ACCOUNT_ID` and secret
   `CLOUDFLARE_API_TOKEN` (Pages Edit for the hosting account). Keep DNS and account
   management credentials out of CI. The Release workflow deploys only to Cloudflare.
@@ -51,10 +66,12 @@ clone to check subjects locally.
 - Use a dedicated Supabase project. Apply the SQL files in `supabase/migrations`
   once in order. The private towns bucket and its policies are part of the migration.
   Run `supabase/tests/access.sql` on a disposable instance to test access.
-- Set the Auth site URL to `https://playroadwright.com/`. Allow that exact redirect
-  plus `https://roadwright.pages.dev/` and `https://nwidart.github.io/roadwright/`
-  while those hosts serve the game. For development add
-  the exact localhost URL to a separate test project.
+- Before switching, allow the exact Supabase Auth redirects
+  `https://play.playroadwright.com/` and `https://playroadwright.com/previous/`.
+  Set the Auth site URL to `https://play.playroadwright.com/` at cutover.
+  Keep `https://playroadwright.com/` for sign-ins already in progress, and
+  `https://roadwright.pages.dev/previous/` and `https://nwidart.github.io/roadwright/`
+  for recovery on older hosts. Use a separate test project for localhost.
 - Configure a Google web client in Supabase Auth. Register
   `https://PROJECT_REF.supabase.co/auth/v1/callback` with Google. Use only
   the OpenID, email and profile scopes. Keep the client secret in Supabase.
@@ -70,6 +87,18 @@ clone to check subjects locally.
   to `app/.env.local`. Never use an admin or service role key in the browser.
 
 ## Moving towns
+
+Browser storage belongs to the origin. No town moves automatically. Send
+players to [Move a saved town](https://playroadwright.com/saves/) in their
+original browser or installed app. The link opens `/previous/` on the same
+host, so the existing library and Google session remain available. On the main
+domain, `/sw.js` retires the old root game worker without deleting user data.
+An installed copy may show the old menu once while online. Close and reopen
+it after the update. Install the game from the new host for offline play.
+
+Old `?play` and `?sandbox` bookmarks and pending sign-in callbacks stay on
+the original origin. Shared seed, map and scenario links open the new host.
+Test Google sign-in and restore on both hosts after the first deployment.
 
 On the original browser, open **Load game** and sign in. Choose **Upload** for
 each town to transfer, including the active town, named towns and copies. Wait

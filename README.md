@@ -4,9 +4,9 @@
 
 Draw the first street in a riverside hamlet and grow it into a city of thousands. Design motorway interchanges, run bus lines and find out why everyone takes the same left turn at eight in the morning.
 
-[**Play Roadwright in your browser →**](https://playroadwright.com/) · No download or account needed
+[**Play Roadwright in your browser →**](https://play.playroadwright.com/) · No download or account needed
 
-[![A 3D view of traffic passing homes, shops and factories in Roadwright](docs/screenshots/city.png)](https://playroadwright.com/)
+[![A 3D view of traffic passing homes, shops and factories in Roadwright](docs/screenshots/city.png)](https://play.playroadwright.com/)
 
 ## About the game
 
@@ -34,17 +34,17 @@ Follow a load of grain from a farm to a food factory, then watch the delivery va
 
 ## Choose your first town
 
-Start small in [**Hamlet**](https://playroadwright.com/?map=hamlet), roll a fresh map or open **Sandbox** for free roads and every tool unlocked. For a quicker challenge, jump straight into a scenario.
+Start small in [**Hamlet**](https://play.playroadwright.com/?map=hamlet), roll a fresh map or open **Sandbox** for free roads and every tool unlocked. For a quicker challenge, jump straight into a scenario.
 
-- [**River crossing**](https://playroadwright.com/?scenario=river) — Get six residents to work on the opposite bank.
-- [**Freight district**](https://playroadwright.com/?scenario=freight) — Deliver six loads from the eastern farms to shops in the west.
-- [**Morning peak**](https://playroadwright.com/?scenario=peak) — Get eight office workers to their desks on time in a single day.
+- [**River crossing**](https://play.playroadwright.com/?scenario=river) — Get six residents to work on the opposite bank.
+- [**Freight district**](https://play.playroadwright.com/?scenario=freight) — Deliver six loads from the eastern farms to shops in the west.
+- [**Morning peak**](https://play.playroadwright.com/?scenario=peak) — Get eight office workers to their desks on time in a single day.
 
 Play on desktop or phone. Regular towns autosave in your browser. Sandbox towns last for the current tab.
 
 Choose **Sign in with Google** on the main menu to back up new towns, copies and imported saves automatically. In **Cloud saves**, use **Upload** on an older local town or **Upload save** for an exported JSON file. Wait for **Local + cloud** before switching devices. **Restore** creates a separate local copy. Choose **Upload** on that copy to start its own backups. **Stop backup** leaves earlier cloud versions available.
 
-[**Play now →**](https://playroadwright.com/) · [Player guide](docs/playing.md) · [Controls](docs/playing.md#keyboard-controls) · [Phone & offline play](docs/playing.md#playing-on-a-phone)
+[**Play now →**](https://play.playroadwright.com/) · [Player guide](docs/playing.md) · [Controls](docs/playing.md#keyboard-controls) · [Phone & offline play](docs/playing.md#playing-on-a-phone)
 
 ---
 
@@ -69,7 +69,7 @@ Open `/admin.html` while `npm run dev` is running to tune `tuning/*.json`.
 - `wasm` — WebAssembly bindings and undo history.
 - `app` — TypeScript, Vite, and PixiJS frontend.
 - `tuning` — JSON files for buildings, levels, and freight.
-- `app/site` — The public website at `/about/`, its gallery and playable challenge links.
+- `app/site` — The public website at [playroadwright.com](https://playroadwright.com/), with a gallery, mobile previews, development updates and policies.
 - `app/browser` — Playwright specs and game fixtures.
 - `app/test` — Node tests, including the simulation’s WebAssembly bindings.
 - `tools` — Browser check launcher and frame-time benchmark.
@@ -79,8 +79,9 @@ Open `/admin.html` while `npm run dev` is running to tune `tuning/*.json`.
 Run `npm --prefix app run wasm` once, then `npm --prefix app run site:dev` to work on the site.
 The development server shows the site at its root. Play links open the live game.
 
-For a release preview, run `npm --prefix app run build` and `npm --prefix app run preview`.
-Visit `/about/` for the site or `/` for the game. Use
+For a release preview, run `npm --prefix app run build`. Use `npm --prefix app run site:preview`
+for the public site and `npm --prefix app run preview` for the game. See the
+[hosting guide](docs/hosting.md) for the two domains and save recovery. Run
 `node tools/browser-check.mjs target/site site shots` to check the pages and capture screenshots.
 
 ### Measured PR reports
