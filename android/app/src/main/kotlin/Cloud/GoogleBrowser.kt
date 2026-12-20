@@ -6,11 +6,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
-import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.core.net.toUri
 import androidx.core.os.bundleOf
 import androidx.core.util.Consumer
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -97,7 +97,7 @@ class GoogleBrowser {
         // The Custom Tabs protocol without its library: a session extra,
         // even an empty one, asks the browser for a tab over the app. A
         // browser without Custom Tabs opens the page as usual.
-        fun customTab(url: String) = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        fun customTab(url: String) = Intent(Intent.ACTION_VIEW, url.toUri())
             .putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) })
     }
 }
