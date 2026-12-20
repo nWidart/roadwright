@@ -435,21 +435,36 @@ class Session(
         }
     }
 
-    internal suspend fun persist() {
-        if (sandbox) return
+    // How a save began: its number, the view it took, the view of the save
+    // before it, and `changes` once it turned `saved` false.
+    private class Begun(val number: Int, val taken: Camera?, val previous: Camera?, val mark: Int)
+
+    // Begin a save of the town and its view, unless a sandbox is open:
+    // `saved` turns false and the save takes the next number. `write` hands
+    // the view to the worker. If it fails, the view of the last save is
+    // back, so a later view save writes it again.
+    private suspend fun <T> begin(write: suspend (Camera?) -> T): Pair<Begun, T>? {
+        if (sandbox) return null
         cameraSave?.cancel()
         cameraSave = null
         val previous = cameraAtSave
-        cameraAtSave = camera
+        val taken = camera
+        cameraAtSave = taken
         saved = false
-        val number = ++savesTaken
-        try {
-            worker.save(cameraAtSave)
+        val begun = Begun(++savesTaken, taken, previous, changes)
+        val result = try {
+            write(taken)
         } catch (failure: Exception) {
             cameraAtSave = previous
             throw failure
         }
-        savesWritten = maxOf(savesWritten, number)
+        return begun to result
+    }
+
+    internal suspend fun persist() {
+        val (begun) = begin { worker.save(it) } ?: return
+        // Saves begin only in the queue, so no newer one began meanwhile.
+        savesWritten = begun.number
         // A gesture may have ended while the worker was writing.
         saved = cameraSave == null
         revised()
@@ -470,35 +485,21 @@ class Session(
     // disk and only if nothing changed since. A failed write shows as the
     // error, as with `persist`, unless a newer save is on the disk by then.
     private suspend fun autosave() {
-        val people = status?.people
-        if (sandbox || people == null) return
-        cameraSave?.cancel()
-        cameraSave = null
-        val previous = cameraAtSave
-        val taken = camera
-        cameraAtSave = taken
-        saved = false
-        val mark = changes
-        val number = ++savesTaken
-        val write = try {
-            worker.autosave(taken, people)
-        } catch (failure: Exception) {
-            cameraAtSave = previous
-            throw failure
-        }
+        val people = status?.people ?: return
+        val (begun, write) = begin { worker.autosave(it, people) } ?: return
         val earlier = autosaving
         autosaving = scope.launch {
             val failure = write?.await()
             earlier?.join()
             enqueue {
                 // A newer save wrote the town, perhaps another town, since.
-                if (savesWritten > number) return@enqueue
+                if (savesWritten > begun.number) return@enqueue
                 if (failure != null) {
-                    if (cameraAtSave == taken) cameraAtSave = previous
+                    if (cameraAtSave == begun.taken) cameraAtSave = begun.previous
                     throw failure
                 }
-                savesWritten = number
-                if (changes == mark) saved = cameraSave == null
+                savesWritten = begun.number
+                if (changes == begun.mark) saved = cameraSave == null
                 revised()
             }.join()
         }
