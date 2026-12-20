@@ -7,6 +7,9 @@ one-way roads, divided highways, roundabouts, motorway interchanges,
 junction controls, buildings, bus lines, a top-down map and local saves. Google sign-in
 adds cloud backups shared with the web game. You can still play offline.
 
+See the [3D camera plan](../docs/ios-3d.md) for the proposed controls,
+rendering approach and milestones for exploring and editing in 3D.
+
 ## Build on an Apple silicon Mac
 
 Install Xcode, Node.js 22.18 or newer, Rust and the wasm-bindgen version in
