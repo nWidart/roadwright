@@ -122,7 +122,9 @@ private fun Categories(tabs: List<Pair<String, Glyph>>, category: Int, choose: (
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 GlyphImage(tab.second, size = 18.dp)
-                // A long name shrinks a little, as on iOS, then ends in dots.
+                // A long name shrinks, as on iOS, then ends in dots. It
+                // shrinks far enough that the tab names still fit a phone
+                // at the largest font and display size.
                 BasicText(
                     tab.first, style = caption.copy(fontWeight = FontWeight.Bold), maxLines = 1,
                     overflow = TextOverflow.Ellipsis, autoSize = TAB_SIZE)
@@ -131,7 +133,7 @@ private fun Categories(tabs: List<Pair<String, Glyph>>, category: Int, choose: (
     }
 }
 
-private val TAB_SIZE = TextAutoSize.StepBased(minFontSize = caption.fontSize * 0.78f, maxFontSize = caption.fontSize)
+private val TAB_SIZE = TextAutoSize.StepBased(minFontSize = caption.fontSize * 0.6f, maxFontSize = caption.fontSize)
 
 // The frame of a card. The chosen one is yellow with a dark edge.
 fun Modifier.catalogueCard(selected: Boolean): Modifier {
