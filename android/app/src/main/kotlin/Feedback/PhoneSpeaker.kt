@@ -1,6 +1,5 @@
 package com.playroadwright
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
@@ -12,6 +11,7 @@ import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.provider.Settings
 import android.util.Log
 import com.playroadwright.game.Haptic
 import com.playroadwright.game.SoundBank
@@ -19,6 +19,8 @@ import com.playroadwright.game.Speaker
 import com.playroadwright.game.Track
 import com.playroadwright.game.Voice
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.ceil
+import kotlin.math.roundToLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -83,9 +85,8 @@ class PhoneSpeaker(private val context: Context) : Speaker {
     override fun play(voice: Voice, level: Float) {
         val pool = pool ?: return
         val sound = sounds[voice.sample] ?: return
-        val volume = (voice.gain * level).coerceIn(0f, 1f)
-        // SoundPool plays from half to twice the speed.
-        val rate = voice.rate.coerceIn(0.5f, 2f)
+        val volume = poolVolume(voice.gain, level)
+        val rate = poolRate(voice.rate)
         val start = Runnable {
             val stream = pool.play(sound, volume, volume, 1, 0, rate)
             if (stream != 0) {
@@ -93,7 +94,8 @@ class PhoneSpeaker(private val context: Context) : Speaker {
                 next = (next + 1) % VOICES
             }
         }
-        if (voice.delay > 0) waiting.postDelayed(start, (voice.delay * 1000).toLong()) else start.run()
+        val delay = delayMillis(voice.delay)
+        if (delay > 0) waiting.postDelayed(start, delay) else start.run()
     }
 
     override fun track(file: String, looping: Boolean): Track? {
@@ -114,16 +116,23 @@ class PhoneSpeaker(private val context: Context) : Speaker {
 
     override fun buzz(haptic: Haptic) {
         val vibrator = vibrator?.takeIf { it.hasVibrator() } ?: return
-        val effect = haptic.effect(vibrator)
-        // Touch feedback follows the phone's own setting for it.
+        // Touch feedback follows the phone's own setting for it. From
+        // Android 13 the vibrator reads it for touch vibrations. Before, the
+        // game reads it.
         if (Build.VERSION.SDK_INT >= 33) {
-            vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH))
-        } else {
             vibrator.vibrate(
-                effect,
+                haptic.effect(vibrator), VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH))
+        } else if (touchFeedback()) {
+            @Suppress("DEPRECATION")
+            vibrator.vibrate(
+                haptic.effect(vibrator),
                 AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).build())
         }
     }
+
+    @Suppress("DEPRECATION")
+    private fun touchFeedback() =
+        Settings.System.getInt(context.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) != 0
 
     override fun close() {
         stop()
@@ -139,14 +148,32 @@ class PhoneSpeaker(private val context: Context) : Speaker {
 
 private const val TAG = "RoadwrightSound"
 
+// SoundPool's volume, from an effect's gain and the player's level. It
+// plays from silence to full.
+internal fun poolVolume(gain: Float, level: Float) = (gain * level).coerceIn(0f, 1f)
+
+// SoundPool plays from half to twice the speed.
+internal fun poolRate(rate: Float) = rate.coerceIn(0.5f, 2f)
+
+// How long a layer waits, in milliseconds.
+internal fun delayMillis(seconds: Double) = (seconds * 1000).roundToLong().coerceAtLeast(0)
+
+// A fade moves the volume every 30 milliseconds.
+internal const val FADE_STEP = 30L
+
+// The steps of a fade of so many seconds. None means at once.
+internal fun fadeSteps(seconds: Double) = ceil(seconds * 1000 / FADE_STEP).toInt().coerceAtLeast(0)
+
 // One file that MediaPlayer plays. It opens in the background, so the main
 // thread never waits for it, and starts once it has opened if it was asked
-// to play. A fade moves the volume a little every frame.
+// to play. A fade moves the volume in fixed steps, whatever the phone's
+// animation speed.
 private class FileTrack(override val file: String, private val player: MediaPlayer) : Track {
     private var released = false
     // Whether the game wants it to play.
     private var wanted = false
-    private var fading: ValueAnimator? = null
+    private val ticks = Handler(Looper.getMainLooper())
+    private var fading: Runnable? = null
     // What the player plays at now, which a fade moves towards `volume`.
     private var heard = 1f
 
@@ -173,19 +200,28 @@ private class FileTrack(override val file: String, private val player: MediaPlay
     }
 
     override fun setVolume(level: Float, fade: Double) {
-        fading?.cancel()
-        fading = null
+        stopFade()
         volume = level
         if (released) return
-        if (fade <= 0) {
+        val steps = fadeSteps(fade)
+        if (steps == 0) {
             apply(level)
             return
         }
-        fading = ValueAnimator.ofFloat(heard, level).apply {
-            duration = (fade * 1000).toLong()
-            addUpdateListener { apply(it.animatedValue as Float) }
-            start()
-        }
+        val from = heard
+        var step = 0
+        fading = object : Runnable {
+            override fun run() {
+                step += 1
+                apply(from + (level - from) * step / steps)
+                if (step < steps) ticks.postDelayed(this, FADE_STEP)
+            }
+        }.also { ticks.postDelayed(it, FADE_STEP) }
+    }
+
+    private fun stopFade() {
+        fading?.let(ticks::removeCallbacks)
+        fading = null
     }
 
     private fun apply(level: Float) {
@@ -211,8 +247,7 @@ private class FileTrack(override val file: String, private val player: MediaPlay
     }
 
     override fun stop() {
-        fading?.cancel()
-        fading = null
+        stopFade()
         if (released) return
         released = true
         player.release()

@@ -197,5 +197,22 @@ class FeedbackPhoneCheck : Pictures() {
         assertFalse(emulator("sdk_gphone64_arm64"))
     }
 
+    // What the speaker hands SoundPool and the fades.
+    @Test fun speaker() {
+        assertEquals(0.36f, poolVolume(0.45f, 0.8f), 1e-6f)
+        assertEquals(1f, poolVolume(1.6f, 1f))
+        assertEquals(0f, poolVolume(0.5f, -1f))
+        assertEquals(0.5f, poolRate(0.25f))
+        assertEquals(2f, poolRate(3f))
+        assertEquals(1.28f, poolRate(1.28f))
+        assertEquals(25L, delayMillis(0.025))
+        assertEquals(0L, delayMillis(0.0))
+        assertEquals(0L, delayMillis(-0.1))
+        assertEquals(15, fadeSteps(0.45))
+        assertEquals(1, fadeSteps(0.01))
+        assertEquals(0, fadeSteps(0.0))
+        assertEquals(0, fadeSteps(-1.0))
+    }
+
     private fun launch(audio: String) = Intent().putExtra("ROADWRIGHT_AUDIO", audio)
 }
