@@ -303,7 +303,7 @@ struct PlayView: View {
                               icon: open ? "xmark" : "line.3.horizontal", selected: open)
                 }
                 if session.status != nil {
-                    HistoryButtons(session: session, reserveRedo: true)
+                    HistoryButtons(session: session)
                     PlaybackControls(session: session)
                         .padding(.horizontal, 4)
                     LayerPicker(session: session, open: $layers)
@@ -319,11 +319,11 @@ struct PlayView: View {
     }
 
     private var tools: some View {
-        let stack = typeSize > .large || (session.canRedo && session.bar != .buses && width != .regular)
-        let layout = stack ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 4))
+        // Keep the same rows when an edit enables Redo or changes the selection.
+        let layout = wide ? AnyLayout(HStackLayout(spacing: 4)) : AnyLayout(VStackLayout(spacing: 2))
         return layout {
             toolNavigation
-            if !stack { Divider().frame(height: 22) }
+            if wide { Divider().frame(height: 22) }
             toolActions
         }
         .lineLimit(1).minimumScaleFactor(0.75)
@@ -347,9 +347,17 @@ struct PlayView: View {
                         session.stopDrawing()
                     }
                 } label: {
-                    ToolLabel(title: hasSelection ? "Back" : "Close",
-                              icon: hasSelection ? "chevron.left" : "xmark")
-                        .frame(width: 52)
+                    Group {
+                        if session.start != nil && session.options.continuing {
+                            Text("New\nstreet").font(.caption.bold()).lineLimit(2)
+                                .multilineTextAlignment(.center)
+                                .accessibilityLabel("Start a new street")
+                        } else {
+                            ToolLabel(title: hasSelection ? "Back" : "Close",
+                                      icon: hasSelection ? "chevron.left" : "xmark")
+                        }
+                    }
+                    .frame(width: 52, height: 48).contentShape(Rectangle())
                 }
                 HistoryButtons(session: session)
             }

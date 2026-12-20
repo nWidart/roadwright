@@ -27,7 +27,7 @@ struct BusBack: View {
                     }
                     .accessibilityLabel("Close transport")
                 }
-                HistoryButtons(session: session, reserveRedo: true)
+                HistoryButtons(session: session)
             }
         }
         .font(.subheadline.bold()).disabled(session.transit.busy)
