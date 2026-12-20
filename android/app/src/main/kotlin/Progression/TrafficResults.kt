@@ -1,12 +1,12 @@
 package com.playroadwright
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -97,21 +98,30 @@ private fun multiple(number: Float): String = tenths(number) + "×"
 @Composable
 private fun Rank(number: Int, lost: Float) {
     val share = minOf(1f, lost / 600)
-    val colour = if (share < 0.5f) Color(0xFFFF9500) else if (share < 1) Color(0xFFFF3B30) else Color(0xFFFF2D55)
+    val colour = if (share < 0.5f) RANK_LOW else if (share < 1) RANK_HIGH else RANK_FULL
     Box(Modifier.size(29.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.size(29.dp)) {
-            val width = 4.dp.toPx()
-            val inset = width / 2
-            val ring = Stroke(width, cap = StrokeCap.Butt)
-            drawCircle(ink.copy(alpha = 0.12f), size.minDimension / 2 - inset, style = ring)
-            drawArc(
-                colour, -90f, 360 * share, useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = Size(size.width - width, size.height - width), style = ring)
-        }
+        Spacer(
+            Modifier.size(29.dp).drawWithCache {
+                val width = 4.dp.toPx()
+                val inset = width / 2
+                val ring = Stroke(width, cap = StrokeCap.Butt)
+                onDrawBehind {
+                    drawCircle(RANK_TRACK, size.minDimension / 2 - inset, style = ring)
+                    drawArc(
+                        colour, -90f, 360 * share, useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = Size(size.width - width, size.height - width), style = ring)
+                }
+            },
+        )
         BasicText("$number", style = caption.copy(fontWeight = FontWeight.Bold))
     }
 }
+
+private val RANK_LOW = Color(0xFFFF9500)
+private val RANK_HIGH = Color(0xFFFF3B30)
+private val RANK_FULL = Color(0xFFFF2D55)
+private val RANK_TRACK = ink.copy(alpha = 0.12f)
 
 // The step the game suggests next, with a button that takes it.
 @Composable

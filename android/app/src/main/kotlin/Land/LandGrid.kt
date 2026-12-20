@@ -1,11 +1,11 @@
 package com.playroadwright
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,16 +14,22 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.scale
@@ -36,6 +42,8 @@ import com.playroadwright.game.LandTile
 import com.playroadwright.game.MapPaths
 import com.playroadwright.game.tileRadius
 import com.playroadwright.game.tileTokens
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 // The land around the town, tile by tile, over its terrain and roads.
 // The picture uses the world coordinates of the main map. A tile next to
@@ -48,7 +56,7 @@ internal fun LandGrid(map: MapPaths, selection: LandTile?, enabled: Boolean, cho
     val neighbours = remember(map) { LandTile.tiles(map.snapshot.unlockable) }
     val shape = RoundedCornerShape(16.dp)
     Box(
-        modifier.aspectRatio(1f).clip(shape).background(Color(MapArtwork.GRASS))
+        modifier.aspectRatio(1f).clip(shape).background(GRASS)
             .border(1.dp, ink.copy(alpha = 0.35f), shape),
     ) {
         Terrain(map, Modifier.matchParentSize())
@@ -97,29 +105,46 @@ internal fun LandGrid(map: MapPaths, selection: LandTile?, enabled: Boolean, cho
 }
 
 // Water, rock, fertile soil and roads, scaled so the grid fits the box.
+// The map view keeps its own shapes inside the view, so these are built
+// here, off the main thread, and the last ones show until the new are made.
 @Composable
 private fun Terrain(map: MapPaths, modifier: Modifier) {
-    val terrain = remember(map) { map.terrain.map { it to it.line.path().asComposePath() } }
-    val roads = remember(map) { map.roads.map { it to it.line.path().asComposePath() } }
-    Canvas(modifier) {
-        val info = map.snapshot.tiles
-        val scale = size.width / (info[3] * (2 * info[4] + 1))
-        val water = Color(paint(0x74c7ec))
-        translate(size.width / 2 - info[1] * scale, size.height / 2 - info[2] * scale) {
-            scale(scale, scale, Offset.Zero) {
-                for ((piece, path) in terrain) {
-                    if (piece.kind == 2) {
-                        drawPath(path, water, style = Stroke(maxOf(piece.width, 2 / scale), join = StrokeJoin.Round))
-                    } else {
-                        drawPath(path, if (piece.kind == 3) Color(0xFF34C759) else if (piece.kind == 1) Color(0xFF8E8E93) else water)
+    var shapes by remember { mutableStateOf<LandShapes?>(null) }
+    LaunchedEffect(map) { shapes = withContext(Dispatchers.Default) { LandShapes(map) } }
+    val current = shapes ?: return
+    Spacer(
+        modifier.drawWithCache {
+            val info = current.map.snapshot.tiles
+            val scale = size.width / (info[3] * (2 * info[4] + 1))
+            // Strokes change only with the size of the box.
+            val terrain = current.terrain.map { (piece, path) ->
+                val style = if (piece.kind == 2) Stroke(maxOf(piece.width, 2 / scale), join = StrokeJoin.Round) else null
+                Triple(path, TERRAIN[piece.kind] ?: WATER, style ?: Fill)
+            }
+            val roads = current.roads.map { (road, path) ->
+                path to Stroke(maxOf(road.width, 1.5f / scale), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            }
+            onDrawBehind {
+                translate(size.width / 2 - info[1] * scale, size.height / 2 - info[2] * scale) {
+                    scale(scale, scale, Offset.Zero) {
+                        for ((path, color, style) in terrain) drawPath(path, color, style = style)
+                        for ((path, style) in roads) drawPath(path, ink, style = style)
                     }
                 }
-                for ((road, path) in roads) {
-                    drawPath(
-                        path, ink,
-                        style = Stroke(maxOf(road.width, 1.5f / scale), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                }
             }
-        }
-    }
+        },
+    )
 }
+
+// The paths of one map, ready to draw.
+private class LandShapes(val map: MapPaths) {
+    val terrain = map.terrain.map { it to it.line.path().asComposePath() }
+    val roads = map.roads.map { it to it.line.path().asComposePath() }
+}
+
+private val GRASS = Color(MapArtwork.GRASS)
+
+private val WATER = Color(paint(0x74c7ec))
+
+// Rock and fertile soil. Any other kind is water.
+private val TERRAIN = mapOf(1 to Color(0xFF8E8E93), 3 to Color(0xFF34C759))
