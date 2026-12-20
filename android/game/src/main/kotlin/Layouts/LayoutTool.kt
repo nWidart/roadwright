@@ -79,10 +79,6 @@ class LayoutTool(private val session: Session, val choice: LayoutChoice) : Tool 
     // show where it would go.
     val locked: Boolean get() = !session.reachedLayout(choice)
 
-    init {
-        session.roadMemory.group = ROAD_LAYOUTS_TAB
-    }
-
     override fun touch(stroke: Stroke, ended: Boolean) {
         val request = session.generation
         val contact = session.gesture

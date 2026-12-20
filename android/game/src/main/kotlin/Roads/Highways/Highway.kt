@@ -95,8 +95,6 @@ class RampTool(private val session: Session, val mode: RampMode) : Tool {
     private val entering = mode == RampMode.ENTRANCE
 
     init {
-        // The catalogue opens on Highways, where the ramps are.
-        session.roadMemory.group = 2
         session.selectSlipRoad()
     }
 

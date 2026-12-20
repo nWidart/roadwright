@@ -20,8 +20,6 @@ class RoundaboutSlipsTool(private val session: Session) : Tool {
     val canBuild: Boolean get() = pending != null
 
     init {
-        // The catalogue opens on Tools, where the slips card is.
-        session.roadMemory.group = ROAD_TOOLS_TAB
         session.selectSlipRoad()
     }
 
