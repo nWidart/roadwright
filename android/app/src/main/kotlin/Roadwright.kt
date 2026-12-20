@@ -142,7 +142,7 @@ fun PlayView(model: PlayModel) {
                     ) {
                         BarText {
                             if (tool == null) {
-                                PlayBar(model, wide)
+                                PlayBar(model, ready, wide)
                             } else {
                                 ToolBar(session, partners.of(tool), sheets, wide)
                             }
@@ -167,10 +167,10 @@ private fun wideBar(): Boolean =
 // wide, and sit on two rows on a phone held upright. While the menu is
 // open, or no town is, only the second row shows.
 @Composable
-private fun PlayBar(model: PlayModel, wide: Boolean) {
+private fun PlayBar(model: PlayModel, ready: Boolean, wide: Boolean) {
     val session = model.session
     val sheets = model.sheets
-    val showTools = session.status != null && !model.menu
+    val showTools = ready && !model.menu
     @Composable
     fun Tools() = Row(
         Modifier.horizontalScroll(rememberScrollState()),
@@ -188,7 +188,7 @@ private fun PlayBar(model: PlayModel, wide: Boolean) {
     @Composable
     fun Controls(modifier: Modifier) = Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         MenuButton(model)
-        if (session.status != null) {
+        if (ready) {
             HistoryButtons(session)
             PlaybackControls(session, enabled = !session.loading, Modifier.padding(horizontal = 4.dp))
         } else {
