@@ -43,12 +43,16 @@ struct OrbitMesh {
         var clearing = Clearing()
         terrain(map.terrain)
         if let art = OrbitArt.shared {
-            lots = art.lots.flatMap { $0.variants.map { _ in [OrbitArt.Placement]() } }
+            // Keep the same model order as OrbitMetal's flat list of meshes.
+            var firstVariant = [Int]()
+            for lot in art.lots {
+                firstVariant.append(lots.count)
+                lots += Array(repeating: [], count: lot.variants.count)
+            }
             for i in stride(from: 0, to: map.buildings.count, by: 6) {
                 let plot = map.plot(at: i)
                 guard let building = OrbitArt.Building(plot) else { continue }
-                let index = art.lots.prefix(building.model).reduce(building.variant) { $0 + $1.variants.count }
-                lots[index].append(building.placement)
+                lots[firstVariant[building.model] + building.variant].append(building.placement)
                 if orbit.parkingPlots.indices.contains(i / 6) {
                     let id = orbit.parkingPlots[i / 6]
                     let heading = SIMD2(-cos(plot.facing), -sin(plot.facing))

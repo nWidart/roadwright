@@ -20,36 +20,36 @@ function mesh({ vertices, paint, windows, indices }) {
   return { points, indices };
 }
 
+function buildingMesh(plot, catalogue, seed) {
+  const faces = new Faces();
+  // Keep lot paint in drawing order below the walls. The web game's
+  // second layer contains flat substitutes for the solid roofs.
+  const ground = [];
+  const polygons = [];
+  const drives = {
+    clear() {},
+    poly(points) { polygons.push(points); },
+    fill({ color }) {
+      for (const points of polygons) {
+        const corners = [];
+        for (let i = 0; i < points.length; i += 2) corners.push([points[i], points[i + 1], -0.12]);
+        ground.push({ color, corners });
+      }
+      polygons.length = 0;
+    },
+  };
+  const flat = { clear() {}, poly() {}, fill() {} };
+  const [layout] = drawBuildings(drives, flat, plot, catalogue, 0, { faces, ends: [], closed: new Set() }, [seed]);
+  for (const { color, corners } of ground) faces.face(color, corners);
+  return { ...mesh(faces), bays: layout.bays };
+}
+
 export function bakeOrbit(path, catalogue) {
   const lots = catalogue.map(({ width, depth }, model) => {
     const plot = new Float32Array([0, 0, 0, model, width, depth]);
     const variants = [], seeds = [];
     for (let seed = 0; seed < 8; seed++) {
-      const faces = new Faces();
-      // Keep lot paint in drawing order below the walls. The web game's
-      // second layer contains flat substitutes for the solid roofs.
-      const ground = new Faces();
-      const polygons = [];
-      const drives = {
-        clear() {},
-        poly(points) { polygons.push(points); },
-        fill({ color }) {
-          for (const points of polygons) {
-            const corners = [];
-            for (let i = 0; i < points.length; i += 2) corners.push([points[i], points[i + 1], -0.12]);
-            ground.face(color, corners);
-          }
-          polygons.length = 0;
-        },
-      };
-      const flat = { clear() {}, poly() {}, fill() {} };
-      const [layout] = drawBuildings(drives, flat, plot, catalogue, 0, { faces, ends: [], closed: new Set() }, [seed]);
-      const offset = faces.vertices.length / 3;
-      faces.vertices.push(...ground.vertices);
-      faces.paint.push(...ground.paint);
-      faces.windows.push(...ground.windows);
-      faces.indices.push(...ground.indices.map(i => offset + i));
-      const data = { ...mesh(faces), bays: layout.bays };
+      const data = buildingMesh(plot, catalogue, seed);
       const key = JSON.stringify(data);
       let index = variants.indexOf(key);
       if (index < 0) index = variants.push(key) - 1;
