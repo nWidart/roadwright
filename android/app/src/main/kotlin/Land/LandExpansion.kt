@@ -19,6 +19,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,8 +50,9 @@ internal fun LandExpansion(progress: Progress, missions: Boolean, done: () -> Un
     // The progress keeps `unlocking`, so a turn of the phone keeps it too.
     val unlocking = progress.unlocking
     BackHandler { if (!unlocking) done() }
-    var selection by remember { mutableStateOf<LandTile?>(null) }
-    var opened by remember { mutableStateOf<LandTile?>(null) }
+    // The chosen and the last unlocked tile outlast a turn of the phone.
+    var selection by rememberSaveable(stateSaver = tileSaver) { mutableStateOf(null) }
+    var opened by rememberSaveable(stateSaver = tileSaver) { mutableStateOf(null) }
     // The status changes with every step. Ask only whether the answer did.
     val pins = remember(map) { map.townPinCount }
     val secondTown by remember(pins) { derivedStateOf { session.status?.roomForSecondTown(pins) == true } }
@@ -89,6 +92,12 @@ internal fun LandExpansion(progress: Progress, missions: Boolean, done: () -> Un
         }
     }
 }
+
+// Keeps a tile as its two numbers.
+private val tileSaver = Saver<LandTile?, IntArray>(
+    save = { tile -> tile?.let { intArrayOf(it.x, it.y) } },
+    restore = { LandTile(it[0], it[1]) },
+)
 
 @Composable
 private fun Details(
