@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -82,6 +83,10 @@ fun SheetHost(sheets: Sheets) {
         }
     }
 }
+
+// What lies under the open sheet. A screen reader stays on the sheet, as
+// it does on iOS, and does not wander to the map and the bars.
+fun Modifier.underSheet(sheets: Sheets): Modifier = if (sheets.shown != null) clearAndSetSemantics {} else this
 
 // The height of the app's window.
 @Composable
