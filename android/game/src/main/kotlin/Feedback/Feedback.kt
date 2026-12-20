@@ -17,6 +17,21 @@ object GameAudio {
     }
 }
 
+// What another app plays, by what it is for. A call, an alarm, a
+// navigation prompt or the assistant interrupts the game. The player's own
+// music, notifications and the screen reader play beside it.
+enum class OtherSound(val interrupts: Boolean) {
+    MEDIA(false),
+    GAME(false),
+    NOTIFICATION(false),
+    ACCESSIBILITY(false),
+    OTHER(false),
+    CALL(true),
+    ALARM(true),
+    NAVIGATION(true),
+    ASSISTANT(true),
+}
+
 // Plays each cue at most this often, so a quick run of the same action
 // does not pile up sounds. Times are in seconds.
 class CueGate {

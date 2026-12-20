@@ -33,6 +33,15 @@ class FeedbackCheck {
         assertFalse(GameAudio.allowsPlayback(emulator = false, test = true, environment = mapOf("ROADWRIGHT_AUDIO" to "1")))
     }
 
+    // Other apps' sounds that stop the game, as a call does. The player's
+    // music keeps playing beside the game.
+    @Test
+    fun `calls, alarms, navigation and the assistant interrupt the game`() {
+        assertEquals(
+            setOf(OtherSound.CALL, OtherSound.ALARM, OtherSound.NAVIGATION, OtherSound.ASSISTANT),
+            OtherSound.entries.filter { it.interrupts }.toSet())
+    }
+
     // The effects are short recordings at 44.1 kHz in one channel, as iOS
     // decodes them. The songs and the ambience play from their files.
     @Test

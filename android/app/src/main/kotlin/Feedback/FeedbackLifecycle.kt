@@ -4,7 +4,9 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.os.Build
 import androidx.core.content.edit
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -13,6 +15,7 @@ import androidx.lifecycle.lifecycleScope
 import com.playroadwright.game.Defaults
 import com.playroadwright.game.GameAudio
 import com.playroadwright.game.GameFeedback
+import com.playroadwright.game.OtherSound
 import com.playroadwright.game.Session
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Job
@@ -30,16 +33,30 @@ class FeedbackLifecycle(
     private val intent: Intent?,
 ) : DefaultLifecycleObserver {
     private var loop: Job? = null
+    private var audio: AudioManager? = null
+
+    // Whether another app plays something that interrupts the game. The
+    // phone tells when what plays changes: the game holds no audio focus,
+    // so it is never told to stop.
+    private var others = false
+    private val playback = object : AudioManager.AudioPlaybackCallback() {
+        override fun onPlaybackConfigChanged(configs: List<AudioPlaybackConfiguration>) {
+            others = interrupts(configs)
+            interruption()
+        }
+    }
 
     override fun onResume(owner: LifecycleOwner) {
         val activity = owner as Activity
+        val audio = activity.getSystemService(AudioManager::class.java).also { audio = it }
+        audio.registerAudioPlaybackCallback(playback, null)
+        others = interrupts(audio.activePlaybackConfigurations)
         feedback.setActive(true)
         loop?.cancel()
         loop = owner.lifecycleScope.launch {
             if (GameSound.enabled(intent)) feedback.load()
-            val audio = activity.getSystemService(AudioManager::class.java)
             while (isActive) {
-                feedback.interruption(interrupted = inCall(audio.mode), silent = silences(audio.ringerMode))
+                interruption()
                 // The game's window, which split screen makes smaller.
                 val window = activity.window.decorView
                 val density = activity.resources.displayMetrics.density.toDouble()
@@ -52,8 +69,39 @@ class FeedbackLifecycle(
     override fun onPause(owner: LifecycleOwner) {
         loop?.cancel()
         loop = null
+        audio?.unregisterAudioPlaybackCallback(playback)
         if (!(owner as Activity).isChangingConfigurations) feedback.setActive(false)
     }
+
+    // The phone has no event for a change of mode, so the loop asks.
+    private fun interruption() {
+        val audio = audio ?: return
+        feedback.interruption(interrupted = others || inCall(audio.mode), silent = silences(audio.ringerMode))
+    }
+}
+
+// Whether any sound that plays now interrupts the game. The phone shows
+// other apps' players without their names, but with their usage.
+private fun interrupts(configs: List<AudioPlaybackConfiguration>) =
+    configs.any { otherSound(it.audioAttributes.usage).interrupts }
+
+// What a player is for, from the usage in its audio attributes. A player
+// that does not say is taken as media.
+internal fun otherSound(usage: Int): OtherSound = when (usage) {
+    AudioAttributes.USAGE_MEDIA, AudioAttributes.USAGE_UNKNOWN -> OtherSound.MEDIA
+    AudioAttributes.USAGE_GAME -> OtherSound.GAME
+    AudioAttributes.USAGE_VOICE_COMMUNICATION, AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING,
+    AudioAttributes.USAGE_NOTIFICATION_RINGTONE -> OtherSound.CALL
+    AudioAttributes.USAGE_ALARM -> OtherSound.ALARM
+    AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE -> OtherSound.NAVIGATION
+    AudioAttributes.USAGE_ASSISTANT -> OtherSound.ASSISTANT
+    AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY -> OtherSound.ACCESSIBILITY
+    AudioAttributes.USAGE_NOTIFICATION, AudioAttributes.USAGE_NOTIFICATION_EVENT,
+    @Suppress("DEPRECATION") AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_REQUEST,
+    @Suppress("DEPRECATION") AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_INSTANT,
+    @Suppress("DEPRECATION") AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_DELAYED,
+    AudioAttributes.USAGE_ASSISTANCE_SONIFICATION -> OtherSound.NOTIFICATION
+    else -> OtherSound.OTHER
 }
 
 // Whether this process may play sound, decided once at its first launch.

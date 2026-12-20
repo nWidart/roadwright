@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.playroadwright.game.SoundMix
 import android.content.Intent
+import android.media.AudioAttributes
 import android.media.AudioManager
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -141,6 +142,20 @@ class FeedbackPhoneCheck : Pictures() {
         assertFalse(silences(AudioManager.RINGER_MODE_NORMAL))
         assertTrue(silences(AudioManager.RINGER_MODE_VIBRATE))
         assertTrue(silences(AudioManager.RINGER_MODE_SILENT))
+    }
+
+    // Which other apps' players interrupt the game.
+    @Test fun otherSounds() {
+        assertTrue(otherSound(AudioAttributes.USAGE_ALARM).interrupts)
+        assertTrue(otherSound(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE).interrupts)
+        assertTrue(otherSound(AudioAttributes.USAGE_ASSISTANT).interrupts)
+        assertTrue(otherSound(AudioAttributes.USAGE_VOICE_COMMUNICATION).interrupts)
+        assertTrue(otherSound(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).interrupts)
+        assertFalse(otherSound(AudioAttributes.USAGE_MEDIA).interrupts)
+        assertFalse(otherSound(AudioAttributes.USAGE_UNKNOWN).interrupts)
+        assertFalse(otherSound(AudioAttributes.USAGE_GAME).interrupts)
+        assertFalse(otherSound(AudioAttributes.USAGE_NOTIFICATION).interrupts)
+        assertFalse(otherSound(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY).interrupts)
     }
 
     // Only "0" and "1" count, and an extra of another type is no extra.
