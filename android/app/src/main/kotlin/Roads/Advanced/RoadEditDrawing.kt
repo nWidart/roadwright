@@ -20,9 +20,6 @@ class RoadEditDrawing {
         strokeJoin = Paint.Join.ROUND
     }
     val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    // Only the arrows of one-way roads come from here: these painters
-    // never draw a building.
-    private val art = MapArtwork(LotArt { "[]" })
     private val clip = Rect()
     private val scratch = Path()
     // The outline of each road, for the tools that work on kerbs, made
@@ -35,14 +32,14 @@ class RoadEditDrawing {
     }
     private var dash: Pair<Float, DashPathEffect>? = null
 
-    fun arrow(canvas: Canvas, line: FloatArray, zoom: Float) {
+    fun arrow(canvas: Canvas, art: MapArtwork, line: FloatArray, zoom: Float) {
         RoadArrow.of(line)?.let { art.direction(canvas, it, zoom) }
     }
 
     // What the map shows a road tool: the arrows of one-way roads where
     // the map has no lane markings, the open road ends for a reshape, and
     // the dashed kerbs of every road for the lane tools.
-    fun targets(canvas: Canvas, shapes: MapShapes, mode: RoadEditMode, zoom: Float) {
+    fun targets(canvas: Canvas, shapes: MapShapes, art: MapArtwork, mode: RoadEditMode, zoom: Float) {
         if (!canvas.getClipBounds(clip)) return
         val margin = 10 / zoom
         val left = clip.left - margin
@@ -91,10 +88,10 @@ class RoadEditDrawing {
     }
 
     // A road an edit would make, outlined, with its arrow when one-way.
-    fun ghost(canvas: Canvas, path: Path, points: FloatArray, width: Float, oneWay: Boolean, colour: Int, zoom: Float) {
+    fun ghost(canvas: Canvas, art: MapArtwork, path: Path, points: FloatArray, width: Float, oneWay: Boolean, colour: Int, zoom: Float) {
         stroke(canvas, path, MapArtwork.OUTLINE, width + 4)
         stroke(canvas, path, colour, width)
-        if (oneWay) arrow(canvas, points, zoom)
+        if (oneWay) arrow(canvas, art, points, zoom)
     }
 
     fun stroke(canvas: Canvas, path: Path, colour: Int, width: Float) {

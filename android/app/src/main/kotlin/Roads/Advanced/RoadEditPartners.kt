@@ -79,8 +79,8 @@ class RoadEditPartner(private val tool: RoadEditTool) : ToolPartner {
         colour = if (red) RoadEditDrawing.RED else RoadEditDrawing.YELLOW
     }
 
-    override fun draw(canvas: Canvas, shapes: MapShapes, zoom: Float) {
-        drawing.targets(canvas, shapes, tool.mode, zoom)
+    override fun draw(canvas: Canvas, shapes: MapShapes, art: MapArtwork, zoom: Float) {
+        drawing.targets(canvas, shapes, art, tool.mode, zoom)
         val plan = plan
         if (tool.mode == RoadEditMode.GRID && plan == null) {
             grid(canvas, zoom)
@@ -88,7 +88,7 @@ class RoadEditPartner(private val tool: RoadEditTool) : ToolPartner {
         }
         plan?.roads?.forEachIndexed { i, road ->
             val (path, line) = ghosts[i]
-            drawing.ghost(canvas, path, line, road.width, road.oneWay, colour, zoom)
+            drawing.ghost(canvas, art, path, line, road.width, road.oneWay, colour, zoom)
         }
         plan?.let { drawing.buildingEffects(canvas, it.buildings, zoom) }
         pin?.let {
@@ -162,8 +162,8 @@ class ParallelPartner(private val tool: ParallelTool) : ToolPartner {
     }
 
     // Ported from the iOS `LayoutMap`, for a layout with no ring.
-    override fun draw(canvas: Canvas, shapes: MapShapes, zoom: Float) {
-        drawing.targets(canvas, shapes, tool.mode, zoom)
+    override fun draw(canvas: Canvas, shapes: MapShapes, art: MapArtwork, zoom: Float) {
+        drawing.targets(canvas, shapes, art, tool.mode, zoom)
         val draft = preview ?: return
         val colour = if (draft.allowed) RoadEditDrawing.GREEN else RED
         val surface = if (draft.conflicts.isEmpty()) colour else BLUE
@@ -182,7 +182,7 @@ class ParallelPartner(private val tool: ParallelTool) : ToolPartner {
             }
             for (i in draft.roads.indices) {
                 val road = draft.roads[i]
-                if (road.raised == raised && road.oneWay) drawing.arrow(canvas, roads[i].second, zoom)
+                if (road.raised == raised && road.oneWay) drawing.arrow(canvas, art, roads[i].second, zoom)
             }
         }
         for (i in 0..draft.conflicts.size - 3 step 3) {
@@ -203,7 +203,7 @@ class ParallelPartner(private val tool: ParallelTool) : ToolPartner {
         for ((path, line) in lanes) {
             drawing.stroke(canvas, path, MapArtwork.OUTLINE, maxOf(2f, 2 / zoom) + 1.5f / zoom)
             drawing.stroke(canvas, path, RoadEditDrawing.YELLOW, maxOf(2f, 2 / zoom))
-            drawing.arrow(canvas, line, zoom)
+            drawing.arrow(canvas, art, line, zoom)
         }
         val meets = draft.meets
         for (i in 0..meets.size - 2 step 2) {
@@ -247,8 +247,8 @@ class TrafficPartner(private val tool: TrafficTool) : ToolPartner {
         brush = next
     }
 
-    override fun draw(canvas: Canvas, shapes: MapShapes, zoom: Float) {
-        drawing.targets(canvas, shapes, tool.mode, zoom)
+    override fun draw(canvas: Canvas, shapes: MapShapes, art: MapArtwork, zoom: Float) {
+        drawing.targets(canvas, shapes, art, tool.mode, zoom)
         val brush = brush
         if (brush.path.isEmpty()) return
         val tipX = brush.path[brush.path.size - 2]

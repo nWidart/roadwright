@@ -208,7 +208,7 @@ class RoadEditPictures : Pictures() {
             }
         }
         canvas.look(camera, 400f, 400f)
-        partner.draw(canvas, MapShapes(session.map!!), camera.zoom.toFloat())
+        partner.draw(canvas, MapShapes(session.map!!), MapArtwork(model.lots), camera.zoom.toFloat())
         assertTrue("No one-way arrows", canvas.lines > 0)
     }
 
