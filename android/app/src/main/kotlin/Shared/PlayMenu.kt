@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -28,6 +29,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.playroadwright.game.Cue
 import com.playroadwright.game.Slot
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.merge
 
 // The Menu button at the start of the play bar. It turns into Close while
 // the menu is open, and waits while a town loads, as on iOS. Its words
@@ -62,8 +66,8 @@ fun SavedGamesButton(model: PlayModel) {
 
 // The menu above the play bar, as on iOS: the town, saved games and
 // settings, then practice. Add a row with one `MenuRow` line where it
-// belongs. It closes when a tool opens or a town starts to load, and
-// with system Back. In a short window it takes the room of the level and
+// belongs. It closes when a tool opens, a town starts to load or a card
+// opens, and with system Back. In a short window it takes the room of the level and
 // the balance, and scrolls what does not fit. A phone on its side puts
 // practice in a second column, so the whole menu shows at once.
 @Composable
@@ -71,6 +75,16 @@ fun PlayMenu(model: PlayModel, modifier: Modifier = Modifier) {
     val session = model.session
     LaunchedEffect(session.tool, session.loading) {
         if (session.tool != null || session.loading) model.menu = false
+    }
+    // A new card, from a tap on the map or a letter, closes the menu so
+    // the card shows, as a letter does on iOS. A card left open from
+    // before the menu does not.
+    val inspection = model.inspection
+    LaunchedEffect(inspection) {
+        merge(
+            snapshotFlow { inspection.inspector.request }.drop(1).filterNotNull(),
+            snapshotFlow { inspection.letters.reading }.drop(1).filterNotNull(),
+        ).collect { model.menu = false }
     }
     if (!model.menu || session.tool != null) return
     BackHandler(model.sheets.shown == null) { model.menu = false }
@@ -112,7 +126,7 @@ fun PlayMenu(model: PlayModel, modifier: Modifier = Modifier) {
 
     val spaced = Arrangement.spacedBy(4.dp)
     Column(
-        modifier.padding(top = 6.dp).widthIn(max = if (columns) 680.dp else 440.dp).fillMaxWidth().heightIn(max = 496.dp)
+        modifier.widthIn(max = if (columns) 680.dp else 440.dp).fillMaxWidth().heightIn(max = 496.dp)
             .background(paper, RoundedCornerShape(24.dp)).verticalScroll(rememberScrollState()).padding(12.dp),
         verticalArrangement = spaced,
     ) {
