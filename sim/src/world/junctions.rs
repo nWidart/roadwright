@@ -1,6 +1,7 @@
 //! Edit lane links, arrows and traffic light phases.
 
 use super::{JunctionSetup, World};
+use crate::authority;
 use crate::controls::{GREEN, PhasePlan};
 use crate::graph::{EdgeId, NodeId};
 use crate::junction::{self, Movement};
@@ -131,11 +132,16 @@ impl World {
     }
 
     /// Whether a junction is as the game makes it: the lanes joined by the
-    /// rule, with none of what `reset_junction` takes away.
+    /// rule, with none of what `reset_junction` takes away but the lights
+    /// of a crossover as the game times them.
     pub fn junction_is_default(&self, node: NodeId) -> bool {
         let graph = &self.graph;
+        let lights = match self.controls.has_lights(graph, node) {
+            true => junction::is_crossover(graph, node) && self.controls.lights_as_timed(node),
+            false => !self.controls.lights_taken_down(node),
+        };
         graph.connections_set(node).is_none()
-            && !self.controls.has_lights(graph, node)
+            && lights
             && (graph.in_edges(node).iter()).all(|&lane| graph.arrows_set(lane).is_none())
             && (graph.motorway_at(node)
                 || graph
@@ -145,7 +151,8 @@ impl World {
     }
 
     /// Takes a junction back to how it is by default: the lanes joined by
-    /// the rule, with no manual arrows, connections, lights or signs.
+    /// the rule, with no manual arrows, connections, lights or signs, but
+    /// lights at a crossover.
     pub fn reset_junction(&mut self, node: NodeId) {
         for lane in self.graph.in_edges(node).to_vec() {
             if self.graph.arrows_set(lane).is_some() {
@@ -154,6 +161,8 @@ impl World {
         }
         self.graph.set_connections(node, None);
         self.controls.clear(node);
+        // A crossover has lights by default.
+        authority::light_crossover(&self.graph, &mut self.controls, node);
         self.settle(&[], &[]);
     }
 

@@ -421,8 +421,12 @@ impl Controls {
     /// takes them down. Lights put up again start afresh. Lights taken down
     /// are remembered, so that no road work puts them back.
     pub fn set_lights(&mut self, node: NodeId, on: bool, time: f32) {
+        if on {
+            self.lights_taken_down.remove(&node);
+        } else if self.lights.contains_key(&node) {
+            self.lights_taken_down.insert(node);
+        }
         self.post_lights(node, on, time);
-        self.remember_taken_down(node, !on);
     }
 
     fn remember_taken_down(&mut self, node: NodeId, down: bool) {
@@ -444,6 +448,13 @@ impl Controls {
         } else {
             self.lights.remove(&node);
         }
+    }
+
+    /// Whether the lights at `node` run as the game times them, with no
+    /// green or phase set by hand.
+    pub(crate) fn lights_as_timed(&self, node: NodeId) -> bool {
+        (self.lights.get(&node))
+            .is_some_and(|lights| lights.greens.is_empty() && lights.by_hand.is_none())
     }
 
     /// Whether the player took the lights at `node` down.
@@ -601,11 +612,12 @@ impl Controls {
     }
 
     /// Takes down every control at `node`: its lights, and the signs on the
-    /// roads into it. Remember removals just as for individual signs.
+    /// roads into it. Remember removals just as for individual signs, but
+    /// forget that the player took lights down, so that the junction gets
+    /// back the lights it has by default.
     pub fn clear(&mut self, node: NodeId) {
-        if self.lights.remove(&node).is_some() {
-            self.lights_taken_down.insert(node);
-        }
+        self.lights.remove(&node);
+        self.lights_taken_down.remove(&node);
         for (&(at, _), post) in &mut self.signs {
             if at == node {
                 *post = Posted::Removed;
@@ -1022,6 +1034,47 @@ mod tests {
                     .all(|&(m, protected)| protected && junction::turns_left_or_back(&graph, m))
             );
         }
+    }
+
+    #[test]
+    fn a_main_road_keeps_one_phase_where_a_side_road_leaves_at_a_shallow_angle() {
+        // A two-way main road from west to east, and a two-way side road
+        // that leaves the middle at 22 degrees, to the right or the left.
+        for side in [1.0, -1.0] {
+            let mut graph = Graph::new();
+            let [middle, west, east, branch] = [
+                (0.0, 0.0),
+                (-200.0, 0.0),
+                (200.0, 0.0),
+                (185.4, side * 74.9),
+            ]
+            .map(|(x, y)| graph.add_node(x, y));
+            let street = Lanes::two_way(1);
+            let main = [west, east].map(|end| straight(&mut graph, end, middle, street));
+            straight(&mut graph, middle, branch, street);
+            let road = |lanes: &(Vec<EdgeId>, Vec<EdgeId>)| graph.edge(lanes.0[0]).segment;
+            let phases = lit(&graph, middle).phases(&graph, middle);
+            let sorted = |mut roads: Vec<SegmentId>| {
+                roads.sort();
+                roads
+            };
+            let roads: Vec<_> = phases.iter().map(|p| sorted(p.roads.clone())).collect();
+            let both = sorted(main.each_ref().map(road).to_vec());
+            assert!(roads.contains(&both), "side {side}: {roads:?}");
+            assert_eq!(roads.len(), 2, "side {side}");
+        }
+    }
+
+    #[test]
+    fn only_lights_that_were_up_are_remembered_as_taken_down() {
+        let (graph, node, _) = crate::testing::crossover(40.0, Lanes::one_way(1));
+        let mut controls = Controls::default();
+        controls.set_lights(node, false, 0.0);
+        assert!(!controls.lights_taken_down(node));
+        controls.set_lights(node, true, 0.0);
+        controls.set_lights(node, false, 0.0);
+        assert!(controls.lights_taken_down(node));
+        assert!(!controls.has_lights(&graph, node));
     }
 
     #[test]

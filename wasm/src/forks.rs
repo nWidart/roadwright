@@ -312,12 +312,13 @@ fn either_side_of_the_middle(graph: &Graph, a: Movement, b: Movement) -> bool {
 
 /// The lines painted through `node`, each with its kind as in
 /// `Sim::markings`. At a crossover, the guides through it. Else none at a
-/// junction where traffic waits, nor where ways cross. Elsewhere, the line between two lanes that run on side by side,
-/// and the line down the middle of a road that carries on, go on through
-/// the node where there is room to show them, and no way leads across. At
-/// a fork, a solid line is painted between two lanes that part or come
-/// together, as far as the nose of the ground between them: but none where
-/// one of the two lanes goes both ways, as it would lie across that lane.
+/// junction where traffic waits, nor where ways cross. Elsewhere, the line
+/// between two lanes that run on side by side, and the line down the
+/// middle of a road that carries on, go on through the node where there is
+/// room to show them, and no way leads across. At a fork, a solid line is
+/// painted between two lanes that part or come together, as far as the nose
+/// of the ground between them: but none where one of the two lanes goes
+/// both ways, as it would lie across that lane.
 pub(crate) fn paint(graph: &Graph, node: NodeId) -> Vec<(f32, Line)> {
     if junction::is_crossover(graph, node) {
         return crossover_guides(graph, node);

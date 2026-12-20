@@ -241,6 +241,28 @@ fn a_street_splits_into_a_pair_of_one_way_roads_from_its_end() {
     }
 }
 
+#[test]
+fn a_slip_road_pin_near_where_a_street_ends_on_a_one_way_road_moves_off_the_junction() {
+    // A two-way street comes down from the south to a one-way road running
+    // east. The pin is beside the street, just short of the junction.
+    let mut graph = Graph::new();
+    let [west, end, east, south] =
+        [(-200.0, 0.0), (0.0, 0.0), (200.0, 0.0), (0.0, 100.0)].map(|(x, y)| graph.add_node(x, y));
+    straight(&mut graph, west, end, Lanes::one_way(1));
+    straight(&mut graph, end, east, Lanes::one_way(1));
+    let (into_end, _) = straight(&mut graph, south, end, Lanes::two_way(1));
+    let street = graph.edge(into_end[0]).segment;
+    let pin = slip_anchor(&graph, point(7.0, 8.0), one_way(1), 0);
+    let Some(Anchor::Road { segment, along }) = pin else {
+        panic!("{pin:?}");
+    };
+    assert_eq!(segment, street);
+    assert!(
+        (along - (100.0 - off_junction(&graph, street))).abs() < 0.01,
+        "{along}"
+    );
+}
+
 /// A click at `x`, `y` on the ground.
 fn along(x: f32, y: f32) -> Click {
     (x, y, 0, false)

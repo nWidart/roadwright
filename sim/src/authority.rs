@@ -130,6 +130,23 @@ pub(crate) fn sign_old_merges(graph: &Graph, controls: &mut Controls) {
     }
 }
 
+/// Puts up lights at `node` if it is a crossover that can have them and the
+/// player did not take them down. Returns the post, for undo.
+pub(crate) fn light_crossover(
+    graph: &Graph,
+    controls: &mut Controls,
+    node: NodeId,
+) -> Option<Post> {
+    let lit = junction::is_crossover(graph, node)
+        && can_have_lights(graph, node)
+        && !controls.lights_taken_down(node);
+    lit.then(|| {
+        let post = Post::Lights(node);
+        post.apply(controls, true);
+        post
+    })
+}
+
 /// Puts up what the junction at `node` needs, as the module says. Returns
 /// the roads it marked as priority roads.
 fn sign_junction(
@@ -142,13 +159,7 @@ fn sign_junction(
     if !graph.node_is_live(node) || !graph.is_junction(node) || controls.has_lights(graph, node) {
         return Vec::new();
     }
-    if !only_merges
-        && junction::is_crossover(graph, node)
-        && can_have_lights(graph, node)
-        && !controls.lights_taken_down(node)
-    {
-        let post = Post::Lights(node);
-        post.apply(controls, true);
+    if !only_merges && let Some(post) = light_crossover(graph, controls, node) {
         posts.push(post);
         return Vec::new();
     }
@@ -398,6 +409,25 @@ mod tests {
         assert!(world.undo());
         assert!(world.redo());
         assert!(!world.controls().has_lights(world.graph(), node));
+    }
+
+    #[test]
+    fn resetting_a_crossover_puts_its_lights_back() {
+        let (graph, node, _) = crate::testing::crossover(40.0, Lanes::one_way(1));
+        let mut world = World::new(graph);
+        world.sign_every_junction();
+        world.controls_mut().set_lights(node, false, 0.0);
+        assert!(!world.junction_is_default(node));
+        world.reset_junction(node);
+        assert!(world.controls().has_lights(world.graph(), node));
+        assert!(world.junction_is_default(node));
+        // Lights timed by the player are theirs.
+        let key = world.controls().phases(world.graph(), node)[0].key;
+        world.controls_mut().set_green(node, key, 40.0);
+        assert!(!world.junction_is_default(node));
+        // And the lights stay up through road work, as before.
+        world.sign_every_junction();
+        assert!(world.controls().has_lights(world.graph(), node));
     }
 
     #[test]

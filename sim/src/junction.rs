@@ -83,19 +83,27 @@ fn ahead_of(graph: &Graph, entry: EdgeId) -> impl Iterator<Item = EdgeId> + '_ {
     })
 }
 
+/// The road out of a node that the road of lane `entry` carries on into
+/// (see `Graph::carries_on`), by the lane by its kerb.
+fn carried_on(graph: &Graph, entry: EdgeId) -> Option<EdgeId> {
+    let lane = graph.edge(entry);
+    let road = graph.segment(graph.carries_on(lane.to, lane.segment)?);
+    road.way(road.from == lane.to).first().copied()
+}
+
 /// Whether the traffic straight on from the roads of `a` and `b`, two
 /// lanes into the same node, crosses: as at a crossover, where two roads
-/// swap sides. Such roads can never go on the same green. Worked out from
-/// where the roads meet the node, not from the turns there.
+/// swap sides. Such roads can never go on the same green. Only the road
+/// each carries on into counts, not a side road that leaves at a shallow
+/// angle. Worked out from where the roads meet the node, not from the
+/// turns there.
 pub fn ahead_crosses(graph: &Graph, a: EdgeId, b: EdgeId) -> bool {
     let (a, b) = (graph.way_of(a), graph.way_of(b));
-    let b_outs: Vec<EdgeId> = ahead_of(graph, b).collect();
-    ahead_of(graph, a).any(|a_out| {
-        b_outs.iter().any(|&b_out| {
-            let ways = [(a, a_out), (b, b_out)].map(|(entry, exit)| Movement { entry, exit });
-            a_out != b_out && paths_cross(graph, ways[0], ways[1])
-        })
-    })
+    let (Some(a_out), Some(b_out)) = (carried_on(graph, a), carried_on(graph, b)) else {
+        return false;
+    };
+    let ways = [(a, a_out), (b, b_out)].map(|(entry, exit)| Movement { entry, exit });
+    a_out != b_out && paths_cross(graph, ways[0], ways[1])
 }
 
 /// Whether `node` is a crossover, as in a diverging diamond: two one-way
