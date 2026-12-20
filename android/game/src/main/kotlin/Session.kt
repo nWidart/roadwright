@@ -147,6 +147,9 @@ class Session(
     private class Edit(val kind: Class<out Tool>?, val note: Any?)
     private val done = mutableListOf<Edit>()
     private val undone = mutableListOf<Edit>()
+    // The town left for a sandbox keeps its Rust history, so its entries
+    // wait here until the player comes back.
+    private var aside: Pair<List<Edit>, List<Edit>>? = null
 
     // A busy tool holds Undo and Redo, so the buttons show them off.
     val canUndo: Boolean get() = status?.canUndo == true && !loading && tool?.busy != true
@@ -237,7 +240,14 @@ class Session(
     }
 
     fun load(source: Source) {
-        if (loading || sandbox != (source == Source.ExitSandbox)) return
+        if (loading) return
+        // Any town to open, such as a file sent from another app, waits
+        // until the player leaves the sandbox. Tell them so.
+        if (sandbox && source != Source.ExitSandbox) {
+            error = EXIT_SANDBOX_FIRST
+            return
+        }
+        if (!sandbox && source == Source.ExitSandbox) return
         loading = true
         watchers.forEach { it.interrupted() }
         stopDrawing()
@@ -252,9 +262,13 @@ class Session(
                 if (map != null && !saved) persist()
             }
             val (newMap, newStatus, view) = worker.load(source)
-            // Rust keeps no history across a load.
+            // Rust keeps no history across a load, except for the town
+            // that a sandbox hands back.
+            val back = if (source == Source.ExitSandbox) aside else null
+            aside = if (source == Source.Sandbox) done.toList() to undone.toList() else null
             done.clear()
             undone.clear()
+            back?.let { (old, redone) -> done += old; undone += redone }
             display(newMap, newStatus)
             camera = view
             cameraAtSave = view
@@ -519,5 +533,10 @@ class Session(
             notice = null
             persist()
         }
+    }
+
+    companion object {
+        // What a player hears who opens a town while a sandbox is open.
+        const val EXIT_SANDBOX_FIRST = "Exit the sandbox to open a town."
     }
 }
