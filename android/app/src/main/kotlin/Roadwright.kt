@@ -242,7 +242,7 @@ private fun PlayBar(model: PlayModel, ready: Boolean, wide: Boolean) {
     // The tools share the row. On a narrow phone at a large font each
     // name shrinks to fit its share, so no tool hides past the edge.
     fun Tools() = Row(
-        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         for (button in tools.mapNotNull { it.button }) {
