@@ -240,10 +240,11 @@ class StreetTool(private val session: Session, choice: RoadChoice = roads[0], pa
 
 // Open the street tool with this road, or switch the open one to it. A
 // road the town has not reached yet does nothing, and only a divided
-// highway can build both ways.
+// highway can build both ways. Reshape uses the road chosen last.
 fun Session.street(choice: RoadChoice = StreetTool.roads[0], paired: Boolean = false) {
     val level = status?.level ?: return
     if (loading || choice.level > level || (paired && !choice.divided)) return
+    roadEdits.road = choice
     (tool as? StreetTool)?.choose(choice, paired) ?: run {
         keepRoadOptions()
         open(StreetTool(this, choice, paired))

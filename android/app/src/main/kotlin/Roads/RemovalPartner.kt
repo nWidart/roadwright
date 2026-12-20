@@ -76,7 +76,7 @@ class RemovalPartner(private val tool: RoadRemovalTool) : ToolPartner {
     @Composable
     override fun RowScope.Navigation(session: Session, sheets: Sheets) {
         BackButton(session, if (tool.canGoBack) ({ ToolLabel("Cancel", Glyph.CLOSE) }) else null)
-        HistoryButtons(session)
+        LabelledHistoryButtons(session)
     }
 
     private companion object {

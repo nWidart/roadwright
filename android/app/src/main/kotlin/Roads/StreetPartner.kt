@@ -191,7 +191,7 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
     override fun RowScope.Navigation(session: Session, sheets: Sheets) {
         val fresh = tool.start != null && tool.options.continuing
         BackButton(session, if (fresh) ({ NewStreet() }) else null)
-        HistoryButtons(session)
+        LabelledHistoryButtons(session)
     }
 
     @Composable

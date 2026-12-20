@@ -46,7 +46,7 @@ interface ToolPartner {
     @Composable
     fun RowScope.Navigation(session: Session, sheets: Sheets) {
         BackButton(session)
-        HistoryButtons(session)
+        LabelledHistoryButtons(session)
     }
 
     // The rest of the tool bar: what the tool draws with, and Done or the
