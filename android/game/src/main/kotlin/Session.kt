@@ -206,6 +206,11 @@ class Session(
     // The last autosave, until its file is written and the session has
     // taken note.
     private var autosaving: Job? = null
+    // Each save takes the next number as it starts. `savesWritten` is the
+    // number of the newest save on the disk, so a failed autosave that
+    // reports late can tell whether a newer save has replaced it.
+    private var savesTaken = 0
+    private var savesWritten = 0
     internal var cameraSave: Job? = null
         private set
 
@@ -434,12 +439,14 @@ class Session(
         val previous = cameraAtSave
         cameraAtSave = camera
         saved = false
+        val number = ++savesTaken
         try {
             worker.save(cameraAtSave)
         } catch (failure: Exception) {
             cameraAtSave = previous
             throw failure
         }
+        savesWritten = maxOf(savesWritten, number)
         // A gesture may have ended while the worker was writing.
         saved = cameraSave == null
         revised()
@@ -458,7 +465,7 @@ class Session(
     // change in the order the session asked. `saved` turns true, and a
     // backed-up town shows its new revision, only once the bytes are on the
     // disk and only if nothing changed since. A failed write shows as the
-    // error, as with `persist`.
+    // error, as with `persist`, unless a newer save is on the disk by then.
     private suspend fun autosave() {
         val people = status?.people
         if (sandbox || people == null) return
@@ -469,6 +476,7 @@ class Session(
         cameraAtSave = taken
         saved = false
         val mark = changes
+        val number = ++savesTaken
         val write = try {
             worker.autosave(taken, people)
         } catch (failure: Exception) {
@@ -480,10 +488,13 @@ class Session(
             val failure = write?.await()
             earlier?.join()
             enqueue {
+                // A newer save wrote the town, perhaps another town, since.
+                if (savesWritten > number) return@enqueue
                 if (failure != null) {
                     if (cameraAtSave == taken) cameraAtSave = previous
                     throw failure
                 }
+                savesWritten = number
                 if (changes == mark) saved = cameraSave == null
                 revised()
             }.join()

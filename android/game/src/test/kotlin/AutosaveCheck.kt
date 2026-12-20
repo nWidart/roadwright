@@ -231,4 +231,21 @@ class AutosaveCheck {
         assertTrue(session.saved)
         assertEquals(100uL, store.tick(reference.id))
     }
+
+    @Test
+    fun `a failed autosave that a newer save replaced shows no error`() = checking {
+        val opened = open("Replaced")
+        val (session, store, reference) = Triple(opened.session, opened.store, opened.reference)
+        val hold = Hold(store, IOException("The disk is full."))
+        var flushed = false
+        opened.autosave(hold) {
+            // The player leaves the app while the autosave writes.
+            val flushing = async { session.flush() }
+            opened.release(hold)
+            flushed = flushing.await()
+        }
+        assertTrue(flushed && session.saved)
+        assertNull(session.error)
+        assertEquals(100uL, store.tick(reference.id))
+    }
 }
