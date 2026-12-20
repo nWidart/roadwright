@@ -60,7 +60,7 @@ val roads = ToolEntry(
     button = ToolButton("Roads", Glyph.ROAD, ::showRoads),
 )
 
-fun showRoads(session: Session, sheets: Sheets) = sheets.show { RoadCatalogue(session, sheets::close) }
+fun showRoads(session: Session, sheets: Sheets) = sheets.show("Roads") { RoadCatalogue(session, sheets::close) }
 
 internal val roadTabs = listOf("Streets" to Glyph.TWO_WAY, "One-way" to Glyph.ONE_WAY, "Highways" to Glyph.HIGHWAY)
 
@@ -117,7 +117,7 @@ fun RoadCatalogue(session: Session, close: () -> Unit) {
                             session.removeRoads()
                             close()
                         }
-                        .semantics(mergeDescendants = true) { contentDescription = "Bulldoze roads" }
+                        .clearAndSetSemantics { contentDescription = "Bulldoze roads" }
                         .padding(horizontal = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically,

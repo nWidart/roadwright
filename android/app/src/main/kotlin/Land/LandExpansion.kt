@@ -36,7 +36,7 @@ import com.playroadwright.game.tileTokens
 import kotlinx.coroutines.launch
 
 // Open the map tiles, from a reward that gave a tile token.
-fun showLand(progress: Progress, sheets: Sheets) = sheets.show { LandExpansion(progress, progress.missions, sheets::close) }
+fun showLand(progress: Progress, sheets: Sheets) = sheets.show("Map tiles") { LandExpansion(progress, progress.missions, sheets::close) }
 
 // Spend tile tokens on land next to the town. `done` closes the page:
 // back to the overview when it opened from there. Ported from the iOS

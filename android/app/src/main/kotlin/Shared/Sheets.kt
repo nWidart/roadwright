@@ -26,6 +26,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -39,9 +42,17 @@ class Sheets(private val opened: () -> Unit = {}) {
         private set
     var tall by mutableStateOf(false)
         private set
+    // What TalkBack calls the open sheet.
+    var title by mutableStateOf(SHEET_TITLE)
+        private set
 
-    fun show(tall: Boolean = false, content: @Composable () -> Unit) {
+    fun show(tall: Boolean = false, content: @Composable () -> Unit) = show(SHEET_TITLE, tall, content)
+
+    // Shows a sheet that TalkBack names by its heading. When one sheet
+    // opens in place of another, the new title is how TalkBack hears it.
+    fun show(title: String, tall: Boolean = false, content: @Composable () -> Unit) {
         if (shown == null) opened()
+        this.title = title
         this.tall = tall
         shown = content
     }
@@ -74,6 +85,10 @@ fun SheetHost(sheets: Sheets) {
                 .background(paper, shape)
                 // Taps on the sheet stay on the sheet.
                 .pointerInput(Unit) { detectTapGestures { } }
+                // TalkBack says a sheet opened, or that another took its
+                // place, as it does for Android's own bottom sheets. What it
+                // covers is hidden from TalkBack.
+                .semantics { paneTitle = sheets.title }
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -82,6 +97,13 @@ fun SheetHost(sheets: Sheets) {
         }
     }
 }
+
+// What TalkBack calls a sheet with no title of its own.
+const val SHEET_TITLE = "Bottom sheet"
+
+// What lies under the open sheet. A screen reader stays on the sheet, as
+// it does on iOS, and does not wander to the map and the bars.
+fun Modifier.underSheet(sheets: Sheets): Modifier = if (sheets.shown != null) clearAndSetSemantics {} else this
 
 // The height of the app's window.
 @Composable

@@ -47,7 +47,7 @@ fun RoadActions(inspection: Inspection) {
         Triple("Remove lane", Glyph.REMOVE_LANE) { inspection.editRoad(InspectedRoadAction.RemoveLane) },
         Triple("Upgrade", Glyph.UPGRADE_ROAD) {
             val road = inspection.inspector.detail?.frame?.road
-            if (sheets != null && road != null) sheets.show { RoadUpgrade(inspection, road, sheets::close) }
+            if (sheets != null && road != null) sheets.show("Upgrade") { RoadUpgrade(inspection, road, sheets::close) }
         },
         Triple("Reshape", Glyph.RESHAPE_ROAD) { inspection.editRoad(InspectedRoadAction.Reshape) },
         Triple("Remove road", Glyph.TRASH) { inspection.editRoad(InspectedRoadAction.Remove) },

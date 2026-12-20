@@ -62,7 +62,7 @@ val buildings = ToolEntry(
 // The catalogue opens once the deck is read, so it opens at its full
 // size and does not grow under the finger.
 fun showBuildings(session: Session, sheets: Sheets) = session.whenDeckRead {
-    sheets.show { BuildingCatalogue(session, sheets::close) }
+    sheets.show("Buildings") { BuildingCatalogue(session, sheets::close) }
 }
 
 private val tabs = listOf(

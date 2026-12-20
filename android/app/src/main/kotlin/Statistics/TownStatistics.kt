@@ -77,7 +77,7 @@ import uniffi.roadwright_native.TownReading
 fun StatisticsLink(progress: Progress, sheets: Sheets, back: () -> Unit, leave: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
-            .clickable(role = Role.Button) { sheets.show(tall = true) { TownStatistics(progress, back, leave) } },
+            .clickable(role = Role.Button) { sheets.show("Town statistics", tall = true) { TownStatistics(progress, back, leave) } },
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -385,6 +385,12 @@ class Session(
         }
     }
 
+    // Show the whole town again, as a new town opens, and save that view.
+    fun fitTown() {
+        camera = null
+        save()
+    }
+
     // Keep the first deadline even during a long series of pans and pinches.
     // Any earlier edit, autosave or explicit save already includes the view.
     fun saveCamera() {

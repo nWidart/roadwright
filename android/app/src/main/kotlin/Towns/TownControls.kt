@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -49,7 +50,8 @@ val danger = Color(0xFFB82924)
 private val fieldText = heading.copy(fontWeight = FontWeight.Normal, fontSize = 16.sp)
 
 // A wide button in a capsule: yellow for the main action, grey for the
-// others, as the iOS `capsuleAction`.
+// others, as the iOS `capsuleAction`. A screen reader reads `name` in
+// place of the title when there is one.
 @Composable
 fun CapsuleAction(
     title: String,
@@ -57,12 +59,14 @@ fun CapsuleAction(
     glyph: Glyph? = null,
     primary: Boolean = true,
     enabled: Boolean = true,
+    name: String? = null,
     action: () -> Unit,
 ) {
     Row(
         modifier.defaultMinSize(minHeight = 48.dp)
             .background(if (primary) sun else ink.copy(alpha = 0.07f), CircleShape)
             .clickable(enabled, role = Role.Button, onClick = action)
+            .then(if (name == null) Modifier else Modifier.clearAndSetSemantics { contentDescription = name })
             .alpha(if (enabled) 1f else 0.45f).padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,

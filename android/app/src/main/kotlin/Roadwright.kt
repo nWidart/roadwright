@@ -110,10 +110,13 @@ private fun PlayScreen(model: PlayModel) {
         if (sheets.shown != null) sheets.close() else if (!session.back()) inspection.back()
     }
     Box(Modifier.fillMaxSize()) {
-        TownSurface(
-            session, partners, inspection, covers::contains, Modifier.fillMaxSize().underAreaPlanner(session),
-            layers = model.progress.layers)
-        Box(Modifier.fillMaxSize().safeDrawingPadding().underAreaPlanner(session)) {
+        // What hides the map from a screen reader sits on a box around it:
+        // Compose hands TalkBack the map's own view unless a parent hides it.
+        Box(Modifier.fillMaxSize().underAreaPlanner(session).underSheet(sheets)) {
+            TownSurface(
+                session, partners, inspection, covers::contains, Modifier.fillMaxSize(), layers = model.progress.layers)
+        }
+        Box(Modifier.fillMaxSize().safeDrawingPadding().underAreaPlanner(session).underSheet(sheets)) {
             // In a short window the open menu takes the room of the level,
             // the balance and the card, which do nothing while it is open.
             val menuFills = menuFills(model)
@@ -190,7 +193,7 @@ private fun PlayScreen(model: PlayModel) {
             }
         }
         // Towns & districts covers the map and the bars, under its sheets.
-        AreaCover(model)
+        Box(Modifier.underSheet(sheets)) { AreaCover(model) }
         SheetHost(sheets)
     }
     session.error?.let { message -> Alert(message) { session.error = null } }

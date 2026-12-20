@@ -86,6 +86,8 @@ if [[ -n $(git status --porcelain) || -n $stale ]]; then commit+=" dirty"; fi
 # Extra Gradle arguments may have taken only some pictures. Such a folder
 # must not pass as the whole "before" side of a review.
 if [[ ${#gradle[@]} -gt 0 ]]; then commit+=" partial"; fi
+# A run of checks that take no pictures makes no folder.
+mkdir -p "$shots"
 echo "$commit" >"$shots/COMMIT"
 count=$(find "$shots" -name '*.png' | wc -l | tr -d ' ')
 echo "Took $count pictures into $shots"

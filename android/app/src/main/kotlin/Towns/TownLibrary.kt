@@ -28,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -106,7 +105,7 @@ private fun ColumnScope.Library(model: PlayModel, current: Slot?, newGame: () ->
     CapsuleRow { modifier ->
         CapsuleAction("New game", modifier, Glyph.PLUS, action = newGame)
         val label = if (signedIn) "Upload file" else "Import"
-        CapsuleAction(label, modifier.semantics { contentDescription = if (signedIn) label else "Import web town" }, Glyph.RECEIVE, primary = false) {
+        CapsuleAction(label, modifier, Glyph.RECEIVE, primary = false, name = if (signedIn) null else "Import web town") {
             model.sheets.close()
             files.import()
         }
