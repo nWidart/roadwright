@@ -69,12 +69,19 @@ could not be shown.
 
 ## Before a commit
 
-1. Run `/simplify` on the change and apply what it finds.
-2. Run `scripts/check.sh`, which runs the checks CI runs, and fix every
+1. Run `scripts/check.sh`, which runs the checks CI runs, and fix every
    failure.
-3. For a change that shows on screen, run the browser check from
+2. For a change that shows on screen, run the browser check from
    `README.md` with `shots` and look at the screenshots. Always run
    browser tests with the sound off: start Chrome with `--mute-audio`, or
    set `roadwright-muted` to `1` in local storage before the game loads.
    Keep iOS tests silent too. Simulators default to silent. Set
    `ROADWRIGHT_AUDIO=0` for device tests. Close each test app when done.
+
+## Before a pull request
+
+Run `/simplify` once on the whole change (`git merge-base origin/main HEAD`
+to `HEAD`), apply what it finds, commit, and run `scripts/check.sh` again.
+Do it after the last step is merged and before the final review, so the
+review sees the simpler code. Builders working on one step of a change do
+not run `/simplify`; the agent that opens the pull request does.
