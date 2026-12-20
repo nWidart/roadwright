@@ -43,7 +43,7 @@ internal fun TrafficResults(
     town: TownProgress,
     queue: QueueAdvice?,
     guide: (NextStep) -> Unit,
-    review: ((QueueAdvice) -> Unit)? = null,
+    review: (QueueAdvice) -> Unit,
 ) {
     Column(Modifier.reportCard(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ReportHeader("Commutes and deliveries")
@@ -74,7 +74,7 @@ internal fun TrafficResults(
             ReportHeader("Queue at ${it.clock}")
             BasicText(it.evidence, style = reportBody)
             BasicText(it.idea, style = reportBody)
-            review?.let { open -> ReportButton("Open junction") { open(it) } }
+            ReportButton("Open junction") { review(it) }
         }
         if (town.delays.isNotEmpty()) {
             Divider()
