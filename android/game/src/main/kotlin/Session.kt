@@ -193,7 +193,8 @@ class Session(
     val canUndo: Boolean get() = status?.canUndo == true && !loading && tool?.busy != true
     val canRedo: Boolean get() = status?.canRedo == true && !loading && tool?.busy != true
 
-    private val worker = Worker(store, example)
+    // Tests reach the worker to hold an autosave write.
+    internal val worker = Worker(store, example)
     // One queued action. `done` ends when the action has run, or when the
     // session closed and it never will.
     private class Queued(val action: suspend () -> Unit) {

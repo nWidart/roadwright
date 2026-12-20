@@ -381,15 +381,7 @@ class TownStore(val directory: File) {
 
     // Save a town read earlier, as `save` does. It needs no game, so it
     // can run on a thread of its own, as autosaves do.
-    internal fun save(snapshot: TownSnapshot) {
-        beforeAutosave()
-        save(snapshot.id, null, snapshot::encode)
-    }
-
-    // Runs on an autosave's own thread before it writes. Tests hold the
-    // write open here, or make it fail.
-    @Volatile
-    internal var beforeAutosave: () -> Unit = {}
+    internal fun save(snapshot: TownSnapshot) = save(snapshot.id, null, snapshot::encode)
 
     private fun save(id: UUID, title: String?, export: () -> ByteArray) {
         val all = slots().toMutableList()
