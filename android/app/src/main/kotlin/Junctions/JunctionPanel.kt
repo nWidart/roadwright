@@ -21,6 +21,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,6 +41,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -141,7 +143,7 @@ private fun JunctionTabs(tab: Int, choose: (Int) -> Unit) {
                     .junctionChoice(selected, RoundedCornerShape(12.dp), Role.Tab, Color.Transparent) { choose(index) },
                 contentAlignment = Alignment.Center,
             ) {
-                BasicText(title, style = heading)
+                ChoiceText(title, heading)
             }
         }
     }
@@ -176,7 +178,7 @@ private fun Approaches(
                 .junctionChoice(selected, CircleShape, Role.Button) { choose(lane) },
             contentAlignment = Alignment.Center,
         ) {
-            BasicText(if (signs) lane.direction else lane.label, style = caption.copy(fontWeight = FontWeight.Bold))
+            ChoiceText(if (signs) lane.direction else lane.label, caption.copy(fontWeight = FontWeight.Bold))
         }
     }
     if (signs) Signs(junction, chosen, tool, lights) else Links(junction, chosen, tool)
@@ -258,6 +260,15 @@ private fun Links(junction: JunctionView, lane: JunctionLane, tool: JunctionTool
 }
 
 private val TURN_GLYPHS = listOf(JunctionGlyphs.U_TURN, JunctionGlyphs.LEFT, Glyph.UP, JunctionGlyphs.RIGHT)
+
+// The words of a choice, on one line. They shrink in a large font, as a
+// word broken across two lines is hard to read.
+@Composable
+internal fun ChoiceText(text: String, style: TextStyle) {
+    BasicText(
+        text, Modifier.padding(horizontal = 4.dp), style = style, maxLines = 1,
+        autoSize = TextAutoSize.StepBased(minFontSize = style.fontSize * 0.5f, maxFontSize = style.fontSize))
+}
 
 // A choice among others, such as a tab or a road, in sun while chosen.
 internal fun Modifier.junctionChoice(

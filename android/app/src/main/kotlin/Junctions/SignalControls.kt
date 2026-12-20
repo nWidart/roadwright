@@ -85,8 +85,8 @@ internal fun SignalControls(junction: JunctionView, edit: (JunctionEdit) -> Unit
                 verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                BasicText("Phase ${i + 1}", style = caption.copy(fontWeight = FontWeight.Bold))
-                BasicText("${junction.phases[i].seconds} s", style = caption)
+                ChoiceText("Phase ${i + 1}", caption.copy(fontWeight = FontWeight.Bold))
+                ChoiceText("${junction.phases[i].seconds} s", caption)
             }
         }
         JunctionDiagram(junction, null, phase, showsSigns = false, Modifier.fillMaxWidth().height(174.dp)) {
