@@ -534,6 +534,7 @@ class Session(
             notice = null
             persist()
         }
+        open?.replaying(redo)
     }
 
     companion object {

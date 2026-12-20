@@ -9,5 +9,6 @@ package com.playroadwright
 val tools: List<ToolEntry> = listOf(
     roads,
     buildings,
+    junctions,
     areas,
 )

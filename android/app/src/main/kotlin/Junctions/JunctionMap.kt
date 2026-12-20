@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import androidx.core.graphics.withTranslation
+import com.playroadwright.game.JunctionControl
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -24,7 +25,7 @@ class JunctionMap {
     fun controls(values: FloatArray, canvas: Canvas, zoom: Float) {
         if (zoom < 0.85f || values.isEmpty() || !canvas.getClipBounds(clip)) return
         clip.inset(-10, -10)
-        for (i in values.indices step STRIDE) {
+        for (i in values.indices step JunctionControl.STRIDE) {
             val kind = values[i].toInt()
             val x = values[i + 1]
             val y = values[i + 2]
@@ -82,13 +83,12 @@ class JunctionMap {
     }
 
     companion object {
-        const val STRIDE = 6
         val BLUE = paint(0x2353a0)
         // The system colours that iOS paints these with.
         private val RED = paint(0xff3b30)
         private val ORANGE = paint(0xff9500)
         private val GREEN = paint(0x34c759)
-        private val YELLOW = paint(0xffcc00)
+        val YELLOW = paint(0xffcc00)
         private val TRIANGLE = polygon(3, PI / 2)
         private val OCTAGON = polygon(8, PI / 8)
         private val DIAMOND = polygon(4, 0.0)
