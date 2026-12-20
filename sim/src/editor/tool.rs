@@ -84,8 +84,7 @@ fn leaves(graph: &Graph, anchor: Anchor, pointer: Vec2, options: Options) -> Opt
         return None;
     };
     let drawn = pointer - graph.node(node).pos;
-    dead_end_heading(graph, node, options.lanes)
-        .or_else(|| fork_heading(graph, anchor, drawn, true, options))
+    dead_end_heading(graph, node).or_else(|| fork_heading(graph, anchor, drawn, true, options))
 }
 
 /// What the road tool would do at the pointer.

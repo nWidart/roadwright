@@ -124,7 +124,7 @@ fn a_diverging_diamond_drawn_by_hand_crosses_over_under_lights_and_takes_every_w
             .map(|&lane| graph.segment(graph.edge(lane).segment).direction_from(node))
             .collect();
         let degrees = 180.0 - degrees_between(from[0], from[1]);
-        assert!((40.0..50.0).contains(&degrees), "{degrees}");
+        assert!((40.0..junction::CROSSOVER).contains(&degrees), "{degrees}");
         // One junction of the four carriageways, with no other close by.
         let here = graph.node(node).pos;
         assert_eq!(graph.segments_at(node).len(), 4);
@@ -217,15 +217,18 @@ fn a_street_splits_into_a_pair_of_one_way_roads_from_its_end() {
         let at = |x: f32, y: f32| nearest_node(graph, point(x, y));
         assert!(can_drive(graph, at(-200.0, 0.0), at(120.0, 14.0)));
         assert!(can_drive(graph, at(120.0, -14.0), at(-200.0, 0.0)));
-        // Each leaves the street at the angle it was drawn, the one as the
-        // other, with no bend to carry the street on.
-        let angles = (graph.segments_at(split).into_iter())
-            .map(|road| graph.segment(road).direction_from(split))
-            .filter(|out| out.x > 0.0)
-            .map(|out| degrees_between(Vec2::X, out));
-        for degrees in angles {
-            assert!((degrees - 6.7).abs() < 1.0, "{pair:?}: {degrees}");
-        }
+        // The first carries the street on, and the second leaves it at the
+        // angle it was drawn.
+        let leaves = |carriageway: [Click; 2]| {
+            let (x, y, _) = carriageway[usize::from(carriageway[0] == along(0.0, 0.0))];
+            let far = at(x, y);
+            let road = (graph.segments_at(split).into_iter())
+                .find(|&road| [graph.segment(road).from, graph.segment(road).to].contains(&far))
+                .expect("a carriageway");
+            degrees_between(Vec2::X, graph.segment(road).direction_from(split))
+        };
+        assert!(leaves(pair[0]) < 0.5, "{pair:?}");
+        assert!((leaves(pair[1]) - 6.7).abs() < 1.0, "{pair:?}");
     }
 }
 
@@ -287,13 +290,65 @@ fn a_one_way_road_clicked_onto_one_that_comes_at_it_head_on_goes_on_across() {
     assert!(junction::is_crossover(graph, node));
     // Through the X with no kink: the piece after leaves the way the one
     // before arrives.
-    let (before, after) = (
-        road_between(graph, point(150.0, -60.0), point(0.0, 0.0)),
-        road_between(graph, point(0.0, 0.0), point(-150.0, 70.0)),
-    );
+    let before = road_between(graph, point(150.0, -60.0), point(0.0, 0.0));
+    let after = (graph.segments_at(node).into_iter())
+        .find(|&road| {
+            graph.segment(road).from == node && graph.segment(road).direction_from(node).x < 0.0
+        })
+        .expect("westbound on past the X");
     let arrives = -graph.segment(before).direction_from(node);
     let leaves = graph.segment(after).direction_from(node);
     assert!(arrives.distance(leaves) < 1e-3, "{arrives} then {leaves}");
+}
+
+#[test]
+fn a_one_way_road_goes_on_across_where_the_other_bends_and_when_drawn_from_its_end() {
+    for (bends, flipped) in [(true, false), (false, true), (true, true)] {
+        // Eastbound, drawn in two clicks: with a bend at the origin, or
+        // straight through it.
+        let mut world = World::new(Graph::new());
+        let far = if bends { (200.0, -30.0) } else { (200.0, 0.0) };
+        let eastbound = [along(-200.0, 0.0), along(0.0, 0.0), along(far.0, far.1)];
+        draw(&mut world, &eastbound, one_way(1), STREET);
+        // Westbound clicked onto it there, from its start or from its end.
+        let options = Options {
+            flipped,
+            ..one_way(1)
+        };
+        let mut clicks = [(150.0, -60.0), (0.0, 0.0), (-150.0, 70.0)];
+        if flipped {
+            clicks.reverse();
+        }
+        let mut tool = RoadTool::default();
+        for (x, y) in clicks {
+            assert!(tool.is_drawing() || (x, y) == clicks[0], "stopped at the X");
+            tool.click(&mut world, point(x, y), options, STREET);
+        }
+        let node = nearest_node(world.graph(), Vec2::ZERO);
+        let case = format!("bends {bends}, flipped {flipped}");
+        assert!(junction::is_crossover(world.graph(), node), "{case}");
+    }
+}
+
+#[test]
+fn a_road_drawn_from_the_end_of_a_road_of_the_other_kind_carries_it_on() {
+    // A one-way road from the end of a two-way street, and a two-way road
+    // from the end of a one-way road.
+    for (first, then) in [(HELP, one_way(1)), (one_way(1), HELP)] {
+        let mut world = World::new(Graph::new());
+        draw(
+            &mut world,
+            &[along(-200.0, 0.0), along(0.0, 0.0)],
+            first,
+            STREET,
+        );
+        let mut tool = RoadTool::default();
+        tool.click(&mut world, Vec2::ZERO, then, STREET);
+        let next = planned(&tool, world.graph(), point(150.0, 40.0), then);
+        assert_eq!(next.problem, None, "{}", next.summary());
+        let leaves = next.curve.direction(0.0);
+        assert!(leaves.distance(Vec2::X) < 1e-4, "{leaves}");
+    }
 }
 
 #[test]

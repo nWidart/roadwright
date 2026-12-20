@@ -110,7 +110,7 @@ fn anchor_clear(
 
 /// Whether a road has lanes both ways.
 fn two_way(graph: &Graph, segment: SegmentId) -> bool {
-    !graph.segment(segment).backward.is_empty()
+    !graph.segment(segment).is_one_way()
 }
 
 /// Whether a road is at `level` all along.
@@ -254,17 +254,11 @@ pub fn segment_at(graph: &Graph, point: Vec2, reach: f32) -> Option<SegmentId> {
         .map(|(segment, _)| segment)
 }
 
-/// The direction in which a road with `lanes` would carry on out of a node
-/// that is the end of exactly one road. Only a one-way road carries on a
-/// one-way road, and a two-way road a two-way one: a one-way road drawn
-/// from the end of a two-way street is one of the pair of one-way roads
-/// that the street splits into, and leaves it at the angle the player
-/// draws, as the other of the pair will.
-pub(super) fn dead_end_heading(graph: &Graph, node: NodeId, lanes: Lanes) -> Option<Vec2> {
+/// The direction in which a road would carry on out of a node that is the
+/// end of exactly one road.
+pub(super) fn dead_end_heading(graph: &Graph, node: NodeId) -> Option<Vec2> {
     match graph.segments_at(node)[..] {
-        [only] if two_way(graph, only) == (lanes.backward > 0) => {
-            Some(-graph.segment(only).direction_from(node))
-        }
+        [only] => Some(-graph.segment(only).direction_from(node)),
         _ => None,
     }
 }
@@ -284,7 +278,7 @@ pub(super) struct Fork {
 /// at it, would be a branch of.
 fn fork(graph: &Graph, node: NodeId, leaving: bool) -> Option<Fork> {
     let roads = graph.segments_at(node);
-    let one_way = |segment: SegmentId| graph.segment(segment).backward.is_empty();
+    let one_way = |segment: SegmentId| graph.segment(segment).is_one_way();
     // Whether traffic on the road leaves the node.
     let outward = |segment: SegmentId| graph.segment(segment).from == node;
     let flow = |segment: SegmentId| {
@@ -408,8 +402,9 @@ pub(super) fn only_crosses(graph: &Graph, anchor: Anchor, travel: Vec2, lanes: L
 /// traffic of the one-way road it splits from or joins there: out of the
 /// anchor if `out`, else into it. Only where the road is `drawn` within
 /// `SLIP_ANGLE` of that, as a slip road off the side of a road is: drawn
-/// further round, as an exit to the left, it leaves or arrives straight, so
-/// that it does not loop round to run with the traffic.
+/// further round to either side, as an exit to the left, it leaves or
+/// arrives as drawn, so that it does not loop round to run with the
+/// traffic.
 pub(super) fn fork_heading(
     graph: &Graph,
     anchor: Anchor,
@@ -533,10 +528,10 @@ impl Guide {
 }
 
 /// The guide lines from every junction and road end near the pointer, but
-/// not from where the road being drawn starts. None come from a node where
-/// one road only bends or carries on: a road drawn with many clicks has one
-/// at each, and their lines would pull the pointer off where the player
-/// aims.
+/// not from where the road being drawn starts, nor from where a road only
+/// bends: a curved road drawn with many clicks has a node at each, and
+/// their lines would pull the pointer off where the player aims. A straight
+/// road keeps its lines from every node, to line streets up with.
 pub(super) fn guides(graph: &Graph, start: Option<Vec2>, pointer: Vec2) -> Vec<Guide> {
     let mut found = Vec::new();
     for node in graph.live_nodes() {
@@ -544,10 +539,16 @@ pub(super) fn guides(graph: &Graph, start: Option<Vec2>, pointer: Vec2) -> Vec<G
         if from.distance(pointer) > GUIDE_RANGE || start.is_some_and(|at| from.distance(at) < 1.0) {
             continue;
         }
-        if graph.bend(node).is_some() {
+        // Cheap checks first: this is asked as the pointer moves.
+        let roads = graph.segments_at(node);
+        let straight = |road: SegmentId| graph.segment(road).curve.is_straight();
+        if let [a, b] = roads[..]
+            && !(straight(a) && straight(b))
+            && graph.carries_on(node, a) == Some(b)
+        {
             continue;
         }
-        for segment in graph.segments_at(node) {
+        for segment in roads {
             let arm = graph.segment(segment).direction_from(node);
             for direction in [-arm, arm.perp(), -arm.perp()] {
                 found.push(Guide { from, direction });

@@ -157,3 +157,28 @@ fn a_branch_drawn_off_to_the_left_of_a_one_way_road_leaves_straight_not_round() 
     tool.click(&mut world, point(230.0, -80.0), one_way(1), SPEED);
     assert!(tool.click(&mut world, point(200.0, 0.0), one_way(1), SPEED));
 }
+
+#[test]
+fn a_piece_that_bends_round_into_a_one_way_road_arrives_along_its_traffic() {
+    // The last piece of a ramp comes down from the north and bends round
+    // to the node: drawn straight, it would come in steeply, but round its
+    // bend it arrives within the slip angle, so it merges smoothly.
+    let world = one_way_in_two_pieces();
+    let node = Anchor::Node(node_at(world.graph(), point(200.0, 0.0)));
+    let chord = crate::curve::unit_vector(65f32.to_radians());
+    let start = Anchor::Free(point(200.0, 0.0) - chord * 60.0);
+    let heading = crate::curve::unit_vector(100f32.to_radians());
+    let ramp = plan(
+        world.graph(),
+        start,
+        Some(heading),
+        point(200.0, 0.0),
+        one_way(1),
+    );
+    assert_eq!((ramp.end, ramp.problem), (node, None));
+    assert!(
+        ramp.curve.direction(1.0).distance(Vec2::X) < 1e-4,
+        "{}",
+        ramp.curve.direction(1.0)
+    );
+}

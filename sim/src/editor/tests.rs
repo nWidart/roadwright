@@ -287,6 +287,22 @@ fn guide_lines_carry_on_from_road_ends_and_the_end_sticks_to_them() {
 }
 
 #[test]
+fn guide_lines_come_from_where_a_straight_road_was_clicked() {
+    let mut world = World::new(Graph::new());
+    let mut tool = RoadTool::default();
+    for (x, y) in [(0.0, 0.0), (100.0, 0.0), (200.0, 0.0)] {
+        tool.click(&mut world, point(x, y), HELP, SPEED);
+    }
+    tool.stop();
+    // A click 3 m off the line square across the street from where it was
+    // clicked sticks to that line.
+    let Preview::Start(anchor, _) = tool.preview(world.graph(), point(103.0, 60.0), HELP) else {
+        panic!("not a start");
+    };
+    assert_eq!(anchor, Anchor::Free(point(100.0, 60.0)));
+}
+
+#[test]
 fn no_guide_lines_come_from_where_one_road_only_bends() {
     // A street drawn in two clicks, with a bend where they meet.
     let mut world = World::new(Graph::new());
@@ -314,18 +330,35 @@ fn no_guide_lines_come_from_where_one_road_only_bends() {
 }
 
 #[test]
-fn the_end_of_a_long_road_moves_no_further_than_the_reach_to_go_straight_on() {
+fn a_long_road_drawn_nearly_straight_on_goes_straight_on() {
     let (graph, _) = street();
     let east = Anchor::Node(node_at(&graph, point(200.0, 0.0)));
-    // 300 m on and 15 m to the side, under 3 degrees off straight on: the
-    // road bends gently to there rather than jump 15 m.
-    let wide = plan(&graph, east, Some(Vec2::X), point(500.0, 15.0), HELP);
-    assert_eq!(wide.end, Anchor::Free(point(500.0, 15.0)));
-    assert!(wide.radius.is_finite());
-    // Within reach of straight on, it goes straight on.
-    let close = plan(&graph, east, Some(Vec2::X), point(500.0, 4.0), HELP);
-    assert_eq!(close.end, Anchor::Free(point(500.0, 0.0)));
-    assert!(close.radius.is_infinite());
+    // 300 m on and 15 m to the side, under 3 degrees off straight on.
+    let long = plan(&graph, east, Some(Vec2::X), point(500.0, 15.0), HELP);
+    assert_eq!(long.end, Anchor::Free(point(500.0, 0.0)));
+    assert!(long.radius.is_infinite());
+}
+
+#[test]
+fn a_road_end_within_reach_of_the_pointer_wins_over_going_straight_on() {
+    let (mut graph, _) = street();
+    let east = Anchor::Node(node_at(&graph, point(200.0, 0.0)));
+    // A street ends 8 m off the line straight on, and another runs past
+    // 8 m off it further on.
+    let [end, far, top, bottom] = [(500.0, 8.0), (500.0, 200.0), (580.0, 8.0), (700.0, 8.0)]
+        .map(|(x, y)| graph.add_node(x, y));
+    graph.add_road(end, far, SPEED);
+    graph.add_road(top, bottom, SPEED);
+    // The pointer nearer the road end, or the road, than the line: the
+    // road goes there, not straight on.
+    let to_end = plan(&graph, east, Some(Vec2::X), point(500.0, 4.0), HELP);
+    assert_eq!(to_end.end, Anchor::Node(end));
+    let to_road = plan(&graph, east, Some(Vec2::X), point(640.0, 4.0), HELP);
+    assert!(
+        matches!(to_road.end, Anchor::Road { .. }),
+        "{:?}",
+        to_road.end
+    );
 }
 
 fn one_way(lanes: u8) -> Options {

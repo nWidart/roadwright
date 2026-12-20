@@ -73,16 +73,6 @@ fn paths_cross(graph: &Graph, a: Movement, b: Movement) -> bool {
         && side(b_in, b_out, a_in) * side(b_in, b_out, a_out) < 0.0
 }
 
-/// The roads out of a node that the road of lane `entry` runs straight on
-/// into, each by the lane by its kerb.
-fn ahead_of(graph: &Graph, entry: EdgeId) -> impl Iterator<Item = EdgeId> + '_ {
-    let node = graph.edge(entry).to;
-    let kerbs = graph.out_edges(node).iter().copied();
-    kerbs.filter(move |&exit| {
-        graph.edge(exit).lane == 0 && turning(graph, entry, exit) == Turning::Ahead
-    })
-}
-
 /// The road out of a node that the road of lane `entry` carries on into
 /// (see `Graph::carries_on`), by the lane by its kerb.
 fn carried_on(graph: &Graph, entry: EdgeId) -> Option<EdgeId> {
@@ -113,26 +103,11 @@ pub fn ahead_crosses(graph: &Graph, a: EdgeId, b: EdgeId) -> bool {
 /// `CROSSOVER` degrees. The turn from one road onto the other there would
 /// be a U-turn. A one-way street that crosses another at a right angle is
 /// no crossover: its traffic turns.
-/// Worked out when asked, from where the roads meet the node.
+/// Worked out when asked, from the shape of the roads alone (see
+/// `Graph::crosses_over`), so that the room the crossover takes, how it is
+/// drawn and its rules all agree.
 pub fn is_crossover(graph: &Graph, node: NodeId) -> bool {
-    // Cheap checks first: this is asked of every node the map draws.
-    if graph.in_edges(node).len() < 2
-        || graph.out_edges(node).len() < 2
-        || !graph.crosses_over(node)
-    {
-        return false;
-    }
-    let kerbs = |lanes: &[EdgeId]| -> Vec<EdgeId> {
-        (lanes.iter().copied())
-            .filter(|&lane| graph.edge(lane).lane == 0)
-            .collect()
-    };
-    let (ins, outs) = (kerbs(graph.in_edges(node)), kerbs(graph.out_edges(node)));
-    let (&[a, b], 2) = (ins.as_slice(), outs.len()) else {
-        return false;
-    };
-    let only_ahead = |entry: EdgeId| ahead_of(graph, entry).count() == 1;
-    only_ahead(a) && only_ahead(b) && ahead_crosses(graph, a, b)
+    graph.crosses_over(node)
 }
 
 /// Whether traffic going `a` and traffic going `b` come at each other

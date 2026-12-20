@@ -768,6 +768,20 @@ fn a_crossover_takes_only_the_room_where_its_roads_lie_across_each_other() {
             );
         }
     }
+    // Only a crossover takes so little room, and every crossover does.
+    for degrees in (10..=90).step_by(5).map(|d| d as f32) {
+        let lanes = Lanes::one_way(1);
+        let (graph, node, _) = crate::testing::crossover(degrees, lanes);
+        let across = lanes.half_width() / libm::tanf((degrees / 2.0).to_radians());
+        let road = graph.segments_at(node)[0];
+        let (start, end) = graph.setbacks(road);
+        let compact = (start.max(end) - across).abs() < 0.01;
+        assert_eq!(
+            compact,
+            crate::junction::is_crossover(&graph, node),
+            "{degrees}°"
+        );
+    }
     // One-way streets that cross square on are no crossover: their
     // corners are rounded as at any junction.
     let (graph, middle, _) = crate::testing::crossover(90.0, Lanes::one_way(1));

@@ -216,20 +216,15 @@ fn a_long_arc_between_two_levels_climbs_in_the_piece_that_ends_at_the_pointer() 
     assert_eq!(heights[heights.len() - 1], 1.0);
 
     // Drawn from its end, the piece at the pointer is the first of the
-    // traffic, and still the one that climbs. A one-way road carries on a
-    // one-way street, here one that runs west.
+    // traffic, and still the one that climbs.
     let flipped = Options {
         assist: false,
         ..flipped(1)
     };
-    let mut one_way = Graph::new();
-    let [west, east] = [0.0, 200.0].map(|x| one_way.add_node(x, 0.0));
-    straight(&mut one_way, east, west, Lanes::one_way(1));
-    let one_way = World::new(one_way);
-    let (plan, built) = drawn_between_levels(&one_way, clicks(40.0), flipped);
+    let (plan, built) = drawn_between_levels(&world, clicks(40.0), flipped);
     assert_eq!(plan.levels, [1, 0]);
     let graph = built.graph();
-    let arc = built_since(graph, one_way.graph());
+    let arc = built_since(graph, &before);
     assert_eq!(levels_of(graph, &arc), [[1, 0], [0, 0], [0, 0]]);
 
     // The ramp has only that piece to climb in: 31 m of a tighter arc
