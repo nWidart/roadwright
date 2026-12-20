@@ -48,7 +48,7 @@ class BusPartner(private val tool: BusTool) : ToolPartner {
 
     override fun read() = map.read(tool.transit)
 
-    override fun draw(canvas: Canvas, shapes: MapShapes, zoom: Float) = map.draw(canvas, zoom)
+    override fun draw(canvas: Canvas, shapes: MapShapes, art: MapArtwork, zoom: Float) = map.draw(canvas, zoom)
 
     // While a line is drawn: Cancel, and Undo and Redo of one stop edit.
     // Otherwise Close, unless a stop is being placed, and the town's Undo
