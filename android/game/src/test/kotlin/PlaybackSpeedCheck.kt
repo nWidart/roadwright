@@ -67,6 +67,8 @@ class PlaybackSpeedCheck {
                     deadline + 25.milliseconds
                 }
                 3 -> {
+                    // The autosave writes its file beside the next steps.
+                    session.waitForInput()
                     assertTrue(session.status?.tick == 100uL && session.saved)
                     assertEquals(100uL, store.resume()?.game?.advance(0u)?.tick)
                     assertEquals(firstFastest + 12_500.microseconds, deadline)

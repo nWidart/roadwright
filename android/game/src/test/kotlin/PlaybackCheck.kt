@@ -54,6 +54,8 @@ class PlaybackCheck {
                 1 -> deadline + 125.milliseconds
                 2 -> {
                     // The batch must stop at 100 and save before taking the other two steps.
+                    // The file is written beside the next steps, so wait for it here.
+                    session.waitForInput()
                     assertTrue(session.status?.tick == 100uL && session.saved)
                     reference.game.advance(1u)
                     assertContentEquals(reference.game.save(), store.resume()?.game?.save())
