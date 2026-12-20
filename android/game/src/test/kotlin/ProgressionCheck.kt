@@ -17,10 +17,11 @@ import uniffi.roadwright_native.NextStep
 import uniffi.roadwright_native.Status
 import uniffi.roadwright_native.StreetShape
 
-// Ports ios/ProgressionCheck.swift. Android has no play menu, building
-// tool or map layers yet, so the cases that open them are left out. Where
-// a goal leads to one of them, the check makes sure Android does not take
-// the step yet.
+// Ports ios/ProgressionCheck.swift. Android has no map layers yet, so the
+// cases that open them are left out. Where a goal leads to one, the check
+// makes sure Android does not take the step yet. The play menu belongs to
+// the app here, not to the session, so the cases that open it are left
+// out too.
 class ProgressionCheck {
     @Test
     fun checkProgression() = checking {
@@ -93,9 +94,11 @@ class ProgressionCheck {
         assertTrue(step is NextStep.Place, "Expected a new building")
         session.play(Playback.Speed.FAST)
         assertEquals(step, upgraded.step(MissionGoal.Placement))
-        // Placing a building comes with the building tool.
-        assertFalse(progress.guide(MissionGoal.Placement, upgraded.level, session.map!!))
-        assertTrue(session.playing && session.tool == null)
+        val selected = progress.guide(MissionGoal.Placement, upgraded.level, session.map!!)
+        assertTrue(selected)
+        assertTrue(session.buildingMode == BuildingTool.Mode.Place((step as NextStep.Place).model) && progress.visibleLevel == null)
+        session.stopDrawing()
+        assertTrue(session.playing)
         progress.setFreeBuild(true)
         session.waitForInput()
         assertTrue(session.status?.freeBuild == true && session.playing)

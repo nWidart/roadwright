@@ -666,13 +666,15 @@ checks in the round trip.
 
 The level button sits left of the balance at the top of the map. Tap it
 for the goals of this level, the next reward and the level guide. The
-yellow action opens the suggested tool, opens the card of a building or a
-commuter, shows a problem on the map or runs the clock. Steps that need a
-building or a map layer have no button yet. The button hides while a tool
-or a card is open.
+yellow action opens the suggested tool, picks the building to place,
+opens the card of a building or a commuter, shows a problem on the map or
+runs the clock. Steps that need a map layer have no button yet. The button
+hides while a tool or a card is open.
 
 A banner above the tools shows, in this order, a level reward, the report
-at midnight and the comparison of commutes after a road edit. A banner
+at midnight and the comparison of commutes after a road edit. The reward
+of level 2 offers **Roads** and **Buildings**, which opens the building
+catalogue on Homes. A banner
 hides while a sheet is open. The midnight report stays for 15 seconds of
 play.
 
@@ -696,8 +698,6 @@ Left for other tracks, as the iOS rules have them:
 
 - The play menu opens the overview with `showOverview(progress, sheets)`,
   and the level button shows with the menu open but not in a sandbox.
-- The reward banner's Buildings button and the goal steps that place a
-  building wait for the building tool.
 - The commute banner also hides under a map layer. The Access and
   Logistics steps, Show congestion and the queue's Lane delay open map
   layers.

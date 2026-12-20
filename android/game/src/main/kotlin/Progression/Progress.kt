@@ -156,8 +156,11 @@ class Progress(val session: Session, private val inspection: Inspection) : Sessi
     // Answers whether it was taken.
     fun guide(step: NextStep, survey: MapPaths): Boolean {
         if (session.loading || survey !== session.map || session.tool != null || !guides(step)) return false
+        // A building with no cards left cannot be placed.
+        if (step is NextStep.Place && session.deck.choices.none { it.model == step.model && it.available }) return false
         when (step) {
             NextStep.Road -> session.street()
+            is NextStep.Place -> session.buildings(BuildingTool.Mode.Place(step.model))
             is NextStep.Inspect -> {
                 focus(step.x, step.y)
                 inspection.inspect(InspectionRequest.Map(step.x, step.y, 1f))
@@ -279,11 +282,11 @@ class Progress(val session: Session, private val inspection: Inspection) : Sessi
     }
 
     companion object {
-        // The steps Android can take so far. The others wait for the tools
-        // they open: placing a building and the map layers.
+        // The steps Android can take so far. The others wait for the map
+        // layers they open.
         fun guides(step: NextStep): Boolean = when (step) {
-            NextStep.Road, NextStep.Run, NextStep.Wait, is NextStep.Inspect, is NextStep.Resident, is NextStep.Locate ->
-                true
+            NextStep.Road, is NextStep.Place, NextStep.Run, NextStep.Wait, is NextStep.Inspect, is NextStep.Resident,
+            is NextStep.Locate -> true
             else -> false
         }
     }
