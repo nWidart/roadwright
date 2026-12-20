@@ -1,4 +1,18 @@
-import Foundation
+import SwiftUI
+
+// Measure the actual buttons, including disabled ones, without drawing to screen.
+@MainActor
+private func checkHistoryButtons(_ session: Session) {
+    for size in [DynamicTypeSize.large, .accessibility5] {
+        let buttons = HStack(spacing: 2) {
+            HistoryButtons(session: session)
+        }.buttonStyle(.plain).dynamicTypeSize(size)
+        let renderer = ImageRenderer(content: buttons)
+        renderer.render { size, _ in
+            precondition(size == CGSize(width: 90, height: 44), "History buttons moved: \(size)")
+        }
+    }
+}
 
 @MainActor
 func checkRoadOptions(root: URL, input: Data, output: String) async throws {
@@ -60,18 +74,22 @@ func checkRoadOptions(root: URL, input: Data, output: String) async throws {
     tap(550)
     tap(630)
     await session.waitForInput()
+    checkHistoryButtons(session)
     precondition(session.start?.x == 630 && session.options.startLevel == 1 && session.options.continuing)
     precondition(Array(session.map!.snapshot.levels.suffix(4)) == [1, 0, 1, 1])
     precondition(session.map!.directions.allSatisfy { cos($0.angle) < 0 })
     session.undo()
     await session.waitForInput()
+    checkHistoryButtons(session)
     precondition(session.start?.x == 550 && session.options.startLevel == 1 && session.options.flipped)
     precondition(session.status!.budget == money - ramp.cost)
     session.undo()
     await session.waitForInput()
+    checkHistoryButtons(session)
     precondition(session.start?.x == 470 && session.options.startLevel == 0 && !session.options.continuing)
     session.redo()
     await session.waitForInput()
+    checkHistoryButtons(session)
     precondition(session.start?.x == 550 && session.options.level == 1 && session.options.flipped)
     session.options.level = 2
     tap(630)
