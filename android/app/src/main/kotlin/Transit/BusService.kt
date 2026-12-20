@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -233,34 +232,37 @@ internal fun BusPurchase(session: Session, transit: Transit, draft: BusDraft, bu
     val plan = transit.plan
     val valid = draft.peak > 0 && draft.stops.size >= 2 && plan != null && plan.problem == null &&
         price <= maxOf(0, budget.cash)
-    Column(Modifier.padding(bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Divider()
-        if (line != null && line.stops != draft.stops) {
-            BasicText("Changing stops interrupts current journeys.", style = reportFootnote)
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                when {
-                    line?.paused == true -> BasicText("Assign on resume", style = caption)
-                    budget.free -> BasicText("Free service", style = caption)
-                    else -> {
-                        BasicText(
-                            "${dollars(price, signed = false)} now · ${dollars(draft.daily(budget.daily), signed = false)}/day",
-                            style = caption.copy(fontWeight = FontWeight.Bold))
-                        BasicText(
-                            "${dollars(budget.cash - price, signed = false)} left",
-                            style = caption.copy(color = if (price > budget.cash) danger else ink))
-                    }
-                }
-                BasicText("${draft.peak} required · ${budget.available} spare", style = caption)
+    // The footer is a bar: its text stops growing as the bars do, so the
+    // route above keeps room at the largest text sizes.
+    BarText {
+        Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Divider()
+            if (line != null && line.stops != draft.stops) {
+                BasicText("Changing stops interrupts current journeys.", style = reportFootnote)
             }
-            BasicText(
-                if (draft.id == 0u) "Start line" else "Save changes",
-                Modifier.defaultMinSize(minHeight = 44.dp).background(sun, CircleShape)
-                    .clickable(valid, role = Role.Button) { session.buses(Request.Change(draft.service)) }
-                    .alpha(if (valid) 1f else 0.45f).padding(horizontal = 16.dp, vertical = 12.dp),
-                style = heading.copy(fontSize = 14.sp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    when {
+                        line?.paused == true -> BasicText("Assign on resume", style = caption)
+                        budget.free -> BasicText("Free service", style = caption)
+                        else -> {
+                            BasicText(
+                                "${dollars(price, signed = false)} now · ${dollars(draft.daily(budget.daily), signed = false)}/day",
+                                style = caption.copy(fontWeight = FontWeight.Bold))
+                            BasicText(
+                                "${dollars(budget.cash - price, signed = false)} left",
+                                style = caption.copy(color = if (price > budget.cash) danger else ink))
+                        }
+                    }
+                    BasicText("${draft.peak} required · ${budget.available} spare", style = caption)
+                }
+                BasicText(
+                    if (draft.id == 0u) "Start line" else "Save changes",
+                    Modifier.defaultMinSize(minHeight = 44.dp).background(sun, CircleShape)
+                        .clickable(valid, role = Role.Button) { session.buses(Request.Change(draft.service)) }
+                        .alpha(if (valid) 1f else 0.45f).padding(horizontal = 16.dp, vertical = 12.dp),
+                    style = heading.copy(fontSize = 14.sp))
+            }
         }
-        Box(Modifier.height(2.dp))
     }
 }

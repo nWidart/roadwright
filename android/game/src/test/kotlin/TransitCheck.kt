@@ -179,6 +179,17 @@ class TransitCheck {
         assertNotNull(bus.transit.page)
         assertTrue(bus.transit.lines !== before)
 
+        // Fleet and schedule opens a draft of the line on its service page,
+        // and the preview that follows keeps the page.
+        val line = bus.transit.lines[0]
+        bus.startLine(line, page = Transit.Page.Service)
+        session.settle()
+        assertEquals(Transit.Page.Service, bus.transit.page)
+        assertEquals(line.stops, bus.transit.draft?.stops)
+        assertNotNull(bus.transit.plan)
+        session.buses()
+        session.settle()
+
         // Placing stops ends with Back. Back then closes the tool.
         bus.placeStop()
         assertTrue(session.drawing && bus.canGoBack)

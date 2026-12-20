@@ -65,10 +65,11 @@ class BusTool(private val session: Session) : Tool {
     }
 
     // Draw a new line, change the stops of `line`, or start one at `stop`.
-    fun startLine(line: BusLine? = null, from: BusStop? = null) {
+    // `page` opens with the draft, such as the service page of a line.
+    fun startLine(line: BusLine? = null, from: BusStop? = null, page: Transit.Page? = null) {
         if (busy) return
         update {
-            page = null
+            this.page = page
             placing = false
             plan = null
             draft = BusDraft(line).let { draft -> from?.let { draft.added(it.pos) } ?: draft }

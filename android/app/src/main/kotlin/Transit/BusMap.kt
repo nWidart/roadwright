@@ -4,6 +4,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Typeface
+import androidx.core.graphics.withTranslation
 import com.playroadwright.game.BusLine
 import com.playroadwright.game.BusPlan
 import com.playroadwright.game.Point
@@ -87,11 +88,10 @@ internal class BusMap {
         }
         for ((index, point) in route.withIndex()) {
             circle(canvas, point, 11f, accent, android.graphics.Color.WHITE, 2f, zoom)
-            canvas.save()
-            canvas.translate(point.x.toFloat(), point.y.toFloat())
-            canvas.scale(1 / zoom, 1 / zoom)
-            canvas.drawText("${index + 1}", 0f, -(label.ascent() + label.descent()) / 2, label)
-            canvas.restore()
+            canvas.withTranslation(point.x.toFloat(), point.y.toFloat()) {
+                scale(1 / zoom, 1 / zoom)
+                drawText("${index + 1}", 0f, -(label.ascent() + label.descent()) / 2, label)
+            }
         }
     }
 

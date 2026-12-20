@@ -10,9 +10,10 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -37,6 +38,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.playroadwright.game.BusLine
@@ -65,17 +67,23 @@ internal fun BusManager(tool: BusTool, session: Session) {
     }
     Box {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp)) {
-            Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
-                    when (page) {
-                        Page.Manager -> {}
-                        Page.Service -> BusLink("Back", action = tool::closePage)
-                        else -> BusLink("Back") { session.buses(Request.Inspect(Page.Manager)) }
+            // The top of the sheet is a bar: its text stops growing as the
+            // bars do, and a long name gives way to Back and Close.
+            BarText {
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        when (page) {
+                            Page.Manager -> {}
+                            Page.Service -> BusLink("Back", action = tool::closePage)
+                            else -> BusLink("Back") { session.buses(Request.Inspect(Page.Manager)) }
+                        }
                     }
-                }
-                BasicText(title, Modifier.semantics { heading() }, style = heading.copy(fontSize = 17.sp), maxLines = 1)
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                    if (page != Page.Service) BusLink("Close", action = tool::closePage)
+                    BasicText(
+                        title, Modifier.widthIn(max = 200.dp).semantics { heading() },
+                        style = heading.copy(fontSize = 17.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                        if (page != Page.Service) BusLink("Close", action = tool::closePage)
+                    }
                 }
             }
             Column(
@@ -208,10 +216,7 @@ private fun LineDetails(tool: BusTool, session: Session, transit: Transit, line:
             tool.closePage()
         }
         BusAction("Edit stops") { tool.startLine(line) }
-        BusAction("Fleet and schedule") {
-            tool.startLine(line)
-            tool.review()
-        }
+        BusAction("Fleet and schedule") { tool.startLine(line, page = Page.Service) }
         val budget = transit.budget
         if (line.paused && budget != null && !budget.free) {
             val cost = maxOf(0, line.buses.size - budget.available) * budget.price
