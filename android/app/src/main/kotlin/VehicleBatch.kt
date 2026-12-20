@@ -36,7 +36,8 @@ class VehicleBatch(private val body: (Canvas, Float, Float, Float, Float, Boolea
         // The pixels to a metre. A view's canvas starts at its own corner,
         // so its matrix is the view's drawing alone. Under a scaled parent
         // the sprite would be picked for the unscaled size: the vehicles
-        // still show in the right place, only a little softer or sharper.
+        // still show in the right place, but blurred when the parent
+        // scales up, and sharper than needed when it scales down.
         @Suppress("DEPRECATION")
         canvas.getMatrix(matrix)
         val size = VehicleSprites.size(zoom, matrix.mapRadius(1f).toDouble())
