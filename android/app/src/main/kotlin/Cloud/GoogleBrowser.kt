@@ -104,8 +104,9 @@ class GoogleBrowser {
 
 // What the cloud does as the app comes and goes, as on iOS: sync when the
 // app shows again and whenever a network comes back, keep the current
-// town when the app leaves during a download, and take the browser's
-// redirect. Add one to each activity's lifecycle in onCreate.
+// town when the app leaves during a download, open a download that ends
+// while the app is away paused, and take the browser's redirect. Add one
+// to each activity's lifecycle in onCreate.
 class CloudLifecycle(
     private val activity: ComponentActivity,
     private val model: PlayModel,
@@ -137,6 +138,7 @@ class CloudLifecycle(
     // Android tells of the network there is now at once, so this syncs on
     // the way back too.
     override fun onStart(owner: LifecycleOwner) {
+        model.session.sceneActive = true
         connectivity.registerDefaultNetworkCallback(network)
     }
 
@@ -144,7 +146,9 @@ class CloudLifecycle(
 
     override fun onStop(owner: LifecycleOwner) {
         connectivity.unregisterNetworkCallback(network)
-        if (!activity.isChangingConfigurations) model.cloud.cancelRestore()
+        if (activity.isChangingConfigurations) return
+        model.session.sceneActive = false
+        model.cloud.cancelRestore()
     }
 
     override fun onDestroy(owner: LifecycleOwner) = activity.removeOnNewIntentListener(redirects)

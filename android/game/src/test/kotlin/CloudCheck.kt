@@ -1,10 +1,14 @@
 package com.playroadwright.game
 
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.net.URI
 import java.net.URLDecoder
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.UUID
+import kotlin.concurrent.thread
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -14,6 +18,17 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import uniffi.roadwright_native.saveVersion
 
 // A session whose saves back up through `cloud`.
@@ -340,5 +355,34 @@ class CloudCheck {
         cloud.signOut()
         assertEquals(restored - open, files() - open)
         assertEquals(restored.keys, session.slots.map { it.id }.toSet())
+    }
+
+    // A download that ends while the app is away opens the town paused,
+    // as iOS does: coming back must not start the traffic.
+    @Test
+    fun `a restore away from the screen leaves the town paused`() = checking {
+        val store = TownStore(root)
+        store.add(river)
+        val server = CloudServer()
+        val cloud = cloud(forgetful) { server }
+        val session = session(store, cloud)
+        suspend fun settle() = session.settle(cloud)
+        session.load(Source.Resume)
+        settle()
+        cloud.signIn(session) { "example" }
+        settle()
+        session.setBackup(session.slots[0].id, enabled = true)
+        settle()
+        val backup = cloud.history.single()
+        val count = session.slots.size
+        cloud.restore(backup, session) {}
+        session.sceneActive = false
+        settle()
+        assertTrue(!session.playing && session.slots.size == count + 1)
+        session.sceneActive = true
+        cloud.restore(backup, session) {}
+        settle()
+        assertTrue(session.playing && session.slots.size == count + 2)
+        session.playing = false
     }
 }
