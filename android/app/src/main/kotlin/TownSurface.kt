@@ -24,6 +24,7 @@ import com.playroadwright.game.Stroke
 import com.playroadwright.game.moved
 import com.playroadwright.game.viewing
 import com.playroadwright.game.world
+import com.playroadwright.game.zoomed
 import kotlin.math.hypot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -105,6 +106,24 @@ class MapView(
         }
         traffic.above = marks::draw
         scene.layer = overlay::drawLayer
+        // A screen reader reads the map as one place, named in `refresh`.
+        // It passes two-finger moves and pinches on to the map, and a
+        // double tap taps where the finger last touched. These zoom
+        // without a pinch, as the iOS 3D camera's buttons do.
+        ViewCompat.addAccessibilityAction(this, "Zoom in") { _, _ -> zoom(1 / 0.7) }
+        ViewCompat.addAccessibilityAction(this, "Zoom out") { _, _ -> zoom(0.7) }
+        ViewCompat.addAccessibilityAction(this, "Fit town") { _, _ ->
+            session.camera = null
+            session.save()
+            true
+        }
+    }
+
+    private fun zoom(scale: Double): Boolean {
+        session.camera = viewCamera.zoomed(scale, center, center)
+        refresh()
+        session.saveCamera()
+        return true
     }
 
     private val center: Point get() = Point(width / density / 2.0, height / density / 2.0)
@@ -157,6 +176,9 @@ class MapView(
         if (pins.isVisible) pins.update(camera, center)
         if (!session.loading) revealSelection(camera)
         guardEdges(session.drawing)
+        val town = session.slots.firstOrNull()?.title?.takeIf { paths != null && !session.loading }
+        val name = if (town == null) "Map" else "Map of $town"
+        if (contentDescription != name) contentDescription = name
     }
 
     // Move the camera once when the card appears or grows, so it does not
