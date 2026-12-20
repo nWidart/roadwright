@@ -377,19 +377,17 @@ class TownStore(val directory: File) {
         return updated
     }
 
-    fun save(town: Town, title: String? = null) = save(town.id, title) { town.export() }
+    fun save(town: Town, title: String? = null) = save(town.snapshot(), title)
 
     // Save a town read earlier, as `save` does. It needs no game, so it
-    // can run on a thread of its own, as autosaves do.
-    internal fun save(snapshot: TownSnapshot) = save(snapshot.id, null, snapshot::encode)
-
-    private fun save(id: UUID, title: String?, export: () -> ByteArray) {
+    // can run on a thread of its own.
+    internal fun save(snapshot: TownSnapshot, title: String? = null) {
         val all = slots().toMutableList()
-        val i = all.indexOfFirst { it.id == id }
+        val i = all.indexOfFirst { it.id == snapshot.id }
         if (i < 0) throw TownError(Reason.DAMAGED)
         val slot = all[i]
         val prior = path(slot.file)
-        val data = export()
+        val data = snapshot.encode()
         if (slot.backup == null && title == null) {
             prior.replace(data)
             return
