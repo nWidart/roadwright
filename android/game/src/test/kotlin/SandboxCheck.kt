@@ -8,12 +8,12 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 import uniffi.roadwright_native.Game
 
-// Ports the parts of ios/SandboxCheck.swift that need no cloud:
-// `checkSandbox`. `checkCopySync` comes with the cloud. The named copy
-// that the web game opens is written by Check.kt, which ported the start
-// of this check first.
+// Ports ios/SandboxCheck.swift: `checkSandbox` and, with the cloud,
+// `checkCopySync`. The named copy that the web game opens is written by
+// Check.kt, which ported the start of this check first.
 class SandboxCheck {
     @Test
     fun checkSandbox() = checking {
@@ -226,5 +226,72 @@ class SandboxCheck {
         session.load(Source.ExitSandbox)
         session.settle()
         assertTrue(!session.sandbox && session.slots == listOf(slot))
+    }
+
+    @Test
+    fun checkCopySync() = checking {
+        val store = TownStore(root)
+        val server = CloudServer()
+        val cloud = cloud(forgetful) { server }
+        val session = session(store, cloud)
+        suspend fun settle() = session.settle(cloud)
+        cloud.signIn(session) { "example" }
+        settle()
+        session.load(Source.New(StartMap.Classic(ClassicMap.RIVER), "West"))
+        settle()
+        val original = session.slots[0]
+        val bytes = store.raw(original.id)
+        server.offline = true
+        // A copy includes the live view even when autosave has not recorded it.
+        session.camera = Camera(25.0, 120.0, 3.0)
+        session.saveCopy("East")
+        settle()
+        val pending = session.slots[1]
+        assertTrue(pending.pending(server.owner) && cloud.notice != null)
+        assertTrue(pending.backup?.id != original.backup?.id && pending.backup?.revision != original.backup?.revision)
+        val east = Town.open(pending.id, store.raw(pending.id))
+        assertEquals(session.camera, east.camera)
+        assertContentEquals(bytes, store.raw(original.id))
+        session.camera = null
+
+        // Removing a pending copy also drops its upload. A late receipt cannot bring it back.
+        session.saveCopy("Temporary")
+        settle()
+        val temporary = session.slots[1]
+        assertNotNull(store.upload(temporary, server.owner, "Android check"))
+        session.deleteLocal(temporary)
+        session.confirm(temporary)
+        settle()
+        assertNull(store.upload(temporary, server.owner, "Android check"))
+        assertEquals(listOf(original, pending), session.slots)
+        server.offline = false
+        cloud.sync(session)
+        settle()
+        assertTrue(!session.slots[1].pending(server.owner) && cloud.history.size == 2)
+        val history = cloud.history.map { it.id }
+        session.load(Source.Sandbox)
+        settle()
+        session.playing = true
+        session.play { deadline ->
+            if (session.status!!.tick >= 100uL) session.playing = false
+            deadline + 1.seconds
+        }
+        session.save()
+        settle()
+        assertTrue(session.status!!.tick == 100uL && session.sandbox)
+        assertTrue(store.raw(original.id).contentEquals(bytes) && session.slots[0] == original)
+        session.load(Source.ExitSandbox)
+        settle()
+        assertEquals(0uL, session.status!!.tick)
+        session.deleteLocal(session.slots[1])
+        cloud.sync(session)
+        settle()
+        assertTrue(session.slots == listOf(original) && cloud.history.map { it.id } == history)
+        assertFalse(root.resolve("${pending.file.text}.json").exists())
+        cloud.restore(cloud.history[0], session) {}
+        settle()
+        assertTrue(session.slots[0].title == "East" && session.slots[0].backup == null)
+        assertTrue(session.slots[0].id != pending.id && session.slots[1] == original)
+        assertEquals(east.camera, session.camera)
     }
 }

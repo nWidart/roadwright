@@ -1,0 +1,344 @@
+package com.playroadwright.game
+
+import java.net.URI
+import java.net.URLDecoder
+import java.security.MessageDigest
+import java.util.Base64
+import java.util.UUID
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import uniffi.roadwright_native.saveVersion
+
+// A session whose saves back up through `cloud`.
+internal fun Checking.session(store: TownStore, cloud: CloudSaves) = session(store).also { it.cloud = cloud }
+
+// Cloud saves that talk to a fake server and keep the login in `credentials`.
+internal fun Checking.cloud(credentials: LoginStore, server: () -> CloudServer) =
+    CloudSaves(Supabase { server().respond(it) }, credentials, this, "Android check")
+
+// A login kept nowhere, as the Swift checks keep theirs.
+internal val forgetful = LoginStore({ null }, {})
+
+// Wait for the queue, then the cloud, then what the cloud queued.
+internal suspend fun Session.settle(cloud: CloudSaves) {
+    waitForInput()
+    cloud.waitForSync()
+    waitForInput()
+    assertNull(error)
+}
+
+// Ports ios/CloudCheck.swift: the login at launch, the backup queue on
+// disk, the sign-in address and the sync against a fake server. The
+// cloud half of ios/CameraSaveCheck.swift is here too.
+class CloudCheck {
+    @Test
+    fun checkCloud() = checking {
+        val store = TownStore(root)
+        // Android has no locked keychain: a login file opens whenever the
+        // app runs. A damaged file stands in for the Swift check's empty data.
+        val reads = listOf<() -> Login?>({ null }, { throw LoginStore.ReadError() }, { error("Damaged") })
+        for ((case, read) in reads.withIndex()) {
+            val cloud = CloudSaves(Supabase(), LoginStore(read) { error("Startup must not write credentials") }, this, "")
+            session(store, cloud)
+            cloud.start()
+            assertNull(cloud.user)
+            assertEquals(case == 0, cloud.notice == null)
+            assertEquals(case != 1, cloud.canSignIn)
+            if (case == 1) assertTrue(cloud.notice!!.contains("Google sign-in is unavailable"))
+        }
+        val alice = UUID.randomUUID()
+        val bob = UUID.randomUUID()
+        val old = store.add(river)
+        val fresh = store.create(StartMap.Classic(ClassicMap.HAMLET), "Rivière", alice)
+        val initial = store.slots()
+        assertNull(initial[1].backup)
+        val first = initial[0]
+        assertTrue(first.pending(alice) && !first.pending(bob))
+        val upload = store.upload(first, alice, "Android check")!!
+        assertTrue(upload.details.title == "Rivière" && upload.details.format == saveVersion())
+        assertNull(store.upload(first, bob, "Android check"))
+        assertNotEquals(fresh.id.lower, upload.details.revision)
+        // An edit, a relink or a stopped backup invalidates an in-flight receipt.
+        val edited = store.rename(fresh, "East")
+        store.confirm(first)
+        val next = store.slots()[0]
+        assertTrue(next.pending(alice) && next.revision != first.revision)
+        assertNull(store.upload(first, alice, "Android check"))
+        store.confirm(next)
+        store.save(edited)
+        val current = store.slots()[0]
+        assertFalse(current.pending(alice))
+        store.setBackup(current.id, bob, enabled = false)
+        assertEquals(current.backup, store.slots()[0].backup)
+        store.setBackup(current.id, alice, enabled = false)
+        store.confirm(next)
+        assertNull(store.slots()[0].backup)
+        assertEquals("East", store.resume()?.name)
+        store.setBackup(old.id, alice, enabled = true)
+        assertTrue(store.slots()[1].pending(alice))
+        assertContentEquals(river, store.raw(old.id))
+        val restored = store.add(upload.body)
+        assertTrue(restored.id != fresh.id && restored.name == "Rivière")
+        assertNull(store.slots()[0].backup)
+
+        val login = GoogleLogin()
+        assertTrue(login.url.startsWith(Supabase.ROOT + "auth/v1/authorize?"))
+        val query = URI(login.url).rawQuery.split("&").map {
+            val (name, value) = it.split("=")
+            name to URLDecoder.decode(value, "UTF-8")
+        }
+        assertTrue(("redirect_to" to GoogleLogin.CALLBACK) in query)
+        assertTrue(("code_challenge_method" to "s256") in query)
+        // Not in the Swift check: the challenge is the hash of the verifier.
+        val hash = MessageDigest.getInstance("SHA-256").digest(login.verifier.encodeToByteArray())
+        assertTrue(("code_challenge" to Base64.getUrlEncoder().withoutPadding().encodeToString(hash)) in query)
+        assertTrue(("provider" to "google") in query)
+        assertFalse(login.url.contains(login.verifier))
+        assertNotEquals(GoogleLogin().verifier, login.verifier)
+        assertEquals("ok", login.code(GoogleLogin.CALLBACK + "?code=ok"))
+        for (invalid in listOf(
+            "https://example.com/?code=ok", "com.playroadwright.dev://auth/other?code=a",
+            GoogleLogin.CALLBACK + "?error=denied&code=ok", GoogleLogin.CALLBACK + "?code=",
+            // Not in the Swift check: two codes, or none.
+            GoogleLogin.CALLBACK + "?code=a&code=b", GoogleLogin.CALLBACK,
+        )) {
+            assertNull(login.code(invalid))
+        }
+    }
+
+    @Test
+    fun checkSync() = checking {
+        val store = TownStore(root)
+        val server = CloudServer()
+        val old = store.add(river)
+        var token: Login? = null
+        val credentials = LoginStore({ token }, { token = it })
+        val cloud = cloud(credentials) { server }
+        val session = session(store, cloud)
+        suspend fun settle() = session.settle(cloud)
+        session.load(Source.Resume)
+        settle()
+        cloud.signIn(session) { throw CancellationException() }
+        settle()
+        assertTrue(cloud.user == null && cloud.notice == null)
+        cloud.signIn(session) { "example" }
+        settle()
+        assertTrue(token?.refreshToken == "rotated" && cloud.history.isEmpty())
+        assertNull(session.slots[0].backup)
+        server.interruptNextUpload()
+        session.setBackup(old.id, enabled = true)
+        settle()
+        assertTrue(cloud.notice != null && session.slots[0].pending(server.owner))
+        cloud.sync(session)
+        settle()
+        assertTrue(server.uploadCount() == 1 && cloud.history.size == 1)
+        assertTrue(cloud.notice == null && !session.slots[0].pending(server.owner))
+        session.load(Source.New(StartMap.Classic(ClassicMap.RIVER), "West"))
+        settle()
+        for (name in listOf("North", "South", "East")) {
+            session.rename(name)
+            settle()
+        }
+        val rows = cloud.history
+        assertTrue(rows.size == 4 && rows.take(3).map { it.details.title } == listOf("East", "South", "North"))
+        assertNotEquals(rows[0].details.id, rows[3].details.id)
+        val games = CloudGame.group(rows)
+        assertTrue(games.size == 2 && games[0].latest.id == rows[0].id)
+        assertEquals(listOf(rows[1].id, rows[2].id), games[0].earlier.map { it.id })
+        assertTrue(games[1].earlier.isEmpty())
+        val slots = session.slots
+        cloud.restore(rows[1], session) { error("Left the library") }
+        assertEquals(rows[1].id, cloud.downloading)
+        cloud.cancelRestore()
+        settle()
+        assertTrue(session.slots == slots && !session.playing && cloud.downloading == null)
+        server.failNextDownload()
+        cloud.restore(rows[0], session) { error("Failed download") }
+        settle()
+        assertTrue(cloud.notice != null && cloud.downloading == null && session.slots == slots)
+        // The Swift check also opens the menu here, which the app keeps.
+        session.play(Playback.Speed.FASTEST)
+        cloud.restore(games[0].earlier[0], session) {}
+        settle()
+        assertTrue(session.playing && session.speed == Playback.Speed.NORMAL)
+        assertTrue(cloud.downloading == null && !session.loading)
+        assertTrue(session.slots.first().title == "South" && session.slots.first().backup == null)
+        assertTrue(session.slots.drop(1) == slots && cloud.history.size == 4)
+        session.playing = false
+        session.load(Source.Restore("damaged".encodeToByteArray()))
+        session.waitForInput()
+        assertTrue(session.error != null && !session.playing && session.slots.first().title == "South")
+        session.error = null
+        // Pending work on this phone remains tied to the account that created it.
+        server.interruptNextUpload()
+        session.load(Source.New(StartMap.Classic(ClassicMap.HAMLET), "Pending"))
+        settle()
+        assertTrue(session.slots[0].pending(server.owner))
+        cloud.signOut()
+        assertTrue(cloud.user == null && token == null && cloud.history.isEmpty())
+        val otherServer = CloudServer()
+        val other = cloud(credentials) { otherServer }
+        val reopened = session(store, other)
+        reopened.load(Source.Resume)
+        reopened.waitForInput()
+        other.signIn(reopened) { "example" }
+        other.waitForSync()
+        assertTrue(otherServer.uploadCount() == 0 && other.history.isEmpty())
+        assertTrue(reopened.slots[0].pending(server.owner))
+        assertEquals(4, store.slots().size)
+    }
+
+    // The cloud half of ios/CameraSaveCheck.swift: a camera save or a
+    // checkpoint waits to upload, and an explicit save syncs at once.
+    @Test
+    fun checkCameraSaves() = checking {
+        val store = TownStore(root)
+        val server = CloudServer()
+        var account = server
+        val cloud = cloud(forgetful) { account }
+        val session = session(store, cloud)
+        suspend fun settle() {
+            session.settle(cloud)
+            assertNull(cloud.notice)
+        }
+        val town = store.add(river, server.owner)
+        session.load(Source.Resume)
+        settle()
+        cloud.signIn(session) { "example" }
+        settle()
+        val original = session.slots[0]
+        val first = Camera(70.0, 80.0, 2.0)
+        val second = Camera(120.0, 100.0, 3.0)
+        fun move(view: Camera) {
+            session.camera = view
+            session.saveCamera()
+        }
+
+        // A burst leaves the input queue free. The first deadline still saves the last view.
+        move(first)
+        val pending = session.cameraSave
+        session.cancelTouch()
+        settle()
+        assertTrue(!session.saved && session.slots[0] == original)
+        move(second)
+        assertTrue(pending != null && session.cameraSave === pending)
+        pending.join()
+        settle()
+        assertTrue(session.saved && session.slots[0].pending(server.owner))
+        assertEquals(second, store.resume()?.camera)
+        assertEquals(1, server.uploadCount())
+
+        // Explicit and background saves still flush and sync immediately.
+        session.save()
+        settle()
+        assertTrue(server.uploadCount() == 2 && !session.slots[0].pending(server.owner))
+
+        // A view saved after signing out stays with the account that made it.
+        move(first)
+        cloud.signOut()
+        account = CloudServer()
+        cloud.signIn(session) { "example" }
+        settle()
+        session.load(Source.New(StartMap.Classic(ClassicMap.HAMLET), "Other"))
+        settle()
+        val old = Town.open(town.id, store.raw(town.id))
+        assertTrue(old.camera == first && session.slots[1].pending(server.owner))
+        assertEquals(listOf("Other"), cloud.history.map { it.details.title })
+
+        // The regular checkpoint absorbs the pending view without forcing a sync.
+        session.play(Playback.Speed.FASTEST)
+        session.play { deadline ->
+            if (session.status?.tick == 99uL) move(second)
+            if (session.status?.tick == 100uL) throw CancellationException()
+            deadline
+        }
+        session.playing = false
+        settle()
+        val checkpoint = store.resume()!!
+        assertTrue(checkpoint.camera == second && checkpoint.game.advance(0u).tick == 100uL)
+        assertTrue(session.saved && session.cameraSave == null && session.slots[0].pending(account.owner))
+        assertNotNull(cloud.user)
+    }
+
+    // Not in the Swift checks: no restore, download, retry, expired login
+    // or sign-out writes over a town on this device or deletes one.
+    @Test
+    fun `the cloud never overwrites or deletes a town on this device`() = checking {
+        val store = TownStore(root)
+        val server = CloudServer()
+        var expired = false
+        val cloud = CloudSaves(
+            Supabase { if (expired) CloudResponse(401, ByteArray(0)) else server.respond(it) }, forgetful, this, "Android check")
+        val session = session(store, cloud)
+        suspend fun settle() = session.settle(cloud)
+        session.load(Source.Import(river))
+        settle()
+        cloud.signIn(session) { "example" }
+        settle()
+        session.load(Source.New(StartMap.Classic(ClassicMap.HAMLET), "Backed up"))
+        settle()
+        session.setBackup(session.slots[1].id, enabled = true)
+        settle()
+        assertEquals(2, cloud.history.size)
+        // Every file on the device, by slot, with what each holds.
+        fun files() = store.slots().associate { it.id to store.raw(it.id).toList() }
+        val before = files()
+
+        // A failed upload and its retry.
+        server.interruptNextUpload()
+        session.rename("Renamed")
+        settle()
+        assertNotNull(cloud.notice)
+        val renamed = files()
+        assertEquals(before.keys, renamed.keys)
+        cloud.sync(session)
+        settle()
+        assertEquals(renamed, files())
+
+        // A failed download, a download left behind and a download that opens.
+        server.failNextDownload()
+        cloud.restore(cloud.history[0], session) { error("Failed download") }
+        settle()
+        cloud.restore(cloud.history[0], session) { error("Left the library") }
+        cloud.cancelRestore()
+        settle()
+        assertEquals(renamed, files())
+        cloud.restore(cloud.history.last(), session) {}
+        settle()
+        session.playing = false
+        val restored = files()
+        assertEquals(renamed.keys + session.slots[0].id, restored.keys)
+        assertEquals(renamed, restored - session.slots[0].id)
+
+        // A sign-in the server refuses, and a login that expires during a
+        // sync, sign out and keep every town. Saving the open town only
+        // writes that town.
+        cloud.signOut()
+        expired = true
+        cloud.signIn(session) { "example" }
+        settle()
+        assertTrue(cloud.user == null && cloud.notice != null)
+        expired = false
+        cloud.signIn(session) { "example" }
+        settle()
+        expired = true
+        session.save()
+        settle()
+        assertTrue(cloud.user == null && cloud.notice == "Sign in again to continue backing up your towns.")
+        val open = session.slots[0].id
+        assertEquals(restored - open, files() - open)
+        expired = false
+        cloud.signIn(session) { "example" }
+        settle()
+        cloud.signOut()
+        assertEquals(restored - open, files() - open)
+        assertEquals(restored.keys, session.slots.map { it.id }.toSet())
+    }
+}
