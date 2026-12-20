@@ -150,7 +150,10 @@ internal fun BusSteps(label: String, value: String, down: Boolean, up: Boolean, 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         StepButton("−", "Less: $label", value, down) { step(-1) }
-        BasicText(value, Modifier.widthIn(min = 44.dp), style = reportBody.copy(textAlign = TextAlign.Center))
+        // The buttons read the value, so TalkBack does not stop on it alone.
+        BasicText(
+            value, Modifier.widthIn(min = 44.dp).clearAndSetSemantics {},
+            style = reportBody.copy(textAlign = TextAlign.Center))
         StepButton("+", "More: $label", value, up) { step(1) }
     }
 }
