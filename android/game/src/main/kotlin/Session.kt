@@ -27,6 +27,9 @@ sealed interface Source {
     // with readTownFile, which stops at TownStore.IMPORT_LIMIT: the size
     // is only checked here once the bytes are in memory.
     class Import(val data: ByteArray) : Source
+    // A cloud backup, downloaded. It opens as a new town that backs up
+    // nowhere, and starts to play.
+    class Restore(val data: ByteArray) : Source
     data object Example : Source
     data class New(val start: StartMap, val name: String) : Source
     // A copy of the open town, named Unlimited buildings, whose deck no
@@ -72,6 +75,9 @@ class Session(
     var sandbox by mutableStateOf(false)
         private set
     private var running by mutableStateOf(false)
+    // Cloud backups, when the app has them. New towns back up to the
+    // signed-in account, and saves send them on.
+    var cloud: CloudSaves? = null
 
     private var playback = Playback()
     var trafficDeadline: Moment? = null
@@ -285,6 +291,7 @@ class Session(
         }
         if (!sandbox && source == Source.ExitSandbox) return
         loading = true
+        val owner = cloud?.user?.id
         watchers.forEach { it.interrupted() }
         stopDrawing()
         playing = false
@@ -297,7 +304,7 @@ class Session(
                 slots = worker.slots()
                 if (map != null && !saved) persist()
             }
-            val (newMap, newStatus, view) = worker.load(source)
+            val (newMap, newStatus, view) = worker.load(source, owner)
             // Rust keeps no history across a load, except for the town
             // that a sandbox hands back.
             val back = if (source == Source.ExitSandbox) aside else null
@@ -314,6 +321,11 @@ class Session(
                 else -> slots = worker.slots()
             }
             saved = !sandbox
+            if (source is Source.Restore) {
+                loading = false
+                play(Playback.Speed.NORMAL)
+            }
+            cloud?.sync(this)
         }.invokeOnCompletion {
             // Also when the load failed, or the session closed before it ran.
             loading = false
@@ -322,7 +334,11 @@ class Session(
 
     fun saveCopy(name: String) {
         if (loading || sandbox || map == null) return
-        enqueue { slots = worker.saveCopy(name, camera) }
+        val owner = cloud?.user?.id
+        enqueue {
+            slots = worker.saveCopy(name, camera, owner)
+            cloud?.sync(this)
+        }
     }
 
     fun deleteLocal(slot: Slot) {
@@ -332,8 +348,31 @@ class Session(
 
     fun rename(name: String) {
         if (loading || sandbox || map == null) return
-        enqueue { slots = worker.rename(name) }
+        enqueue {
+            slots = worker.rename(name)
+            cloud?.sync(this)
+        }
     }
+
+    // Start or stop backing up a town to the signed-in account.
+    fun setBackup(id: UUID, enabled: Boolean) {
+        val owner = cloud?.user?.id
+        if (sandbox || loading || owner == null) return
+        enqueue {
+            if (cloud?.user?.id != owner) return@enqueue
+            if (enabled && id == slots.firstOrNull()?.id && !saved) persist()
+            slots = worker.setBackup(id, owner, enabled)
+            if (enabled) cloud?.sync(this)
+        }
+    }
+
+    // The server holds this revision of the town.
+    fun confirm(slot: Slot) {
+        enqueue { slots = worker.confirm(slot) }
+    }
+
+    // The revision of a town to upload, or null when it no longer waits.
+    suspend fun upload(slot: Slot, owner: UUID, build: String): TownUpload? = worker.upload(slot, owner, build)
 
     fun export(id: UUID) {
         if (loading || sandbox) return
@@ -373,11 +412,18 @@ class Session(
         // A gesture may have ended while the worker was writing.
         saved = cameraSave == null
         // A backed-up town gets a new revision with every save.
-        if (slots.firstOrNull()?.backup != null) slots = worker.slots()
+        if (slots.firstOrNull()?.backup != null) {
+            slots = worker.slots()
+            cloud?.schedule(this)
+        }
     }
 
     fun save() {
-        enqueue { persist() }
+        enqueue {
+            if (sandbox) return@enqueue
+            persist()
+            cloud?.sync(this)
+        }
     }
 
     // The open tool keeps the town still.

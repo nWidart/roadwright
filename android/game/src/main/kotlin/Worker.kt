@@ -20,15 +20,17 @@ internal class Worker(private val store: TownStore, private val example: () -> B
 
     private suspend fun <T> work(block: () -> T): T = withContext(thread) { block() }
 
-    suspend fun load(source: Source): Triple<MapPaths, Status, Camera?> = work { open(source) }
+    // A new game or an import backs up to `owner`, when there is one.
+    suspend fun load(source: Source, owner: UUID? = null): Triple<MapPaths, Status, Camera?> = work { open(source, owner) }
 
-    private fun open(source: Source): Triple<MapPaths, Status, Camera?> {
+    private fun open(source: Source, owner: UUID?): Triple<MapPaths, Status, Camera?> {
         val next = when (source) {
-            Source.Resume -> store.resume() ?: return open(Source.Example)
-            is Source.New -> store.create(source.start, source.name)
+            Source.Resume -> store.resume() ?: return open(Source.Example, owner)
+            is Source.New -> store.create(source.start, source.name, owner)
             Source.Example -> store.add(example() ?: throw TownError(Reason.DAMAGED))
             is Source.Open -> store.open(source.id)
-            is Source.Import -> store.add(source.data)
+            is Source.Import -> store.add(source.data, owner)
+            is Source.Restore -> store.add(source.data)
             Source.Unlimited -> {
                 val current = town ?: throw TownError(Reason.DAMAGED)
                 val copy = Town.open(UUID.randomUUID(), current.export()).copy(name = "Unlimited buildings")
@@ -51,9 +53,9 @@ internal class Worker(private val store: TownStore, private val example: () -> B
         return Triple(MapPaths(next.game.map()), next.game.advance(0u), next.camera)
     }
 
-    suspend fun saveCopy(name: String, camera: Camera?): List<Slot> = work {
+    suspend fun saveCopy(name: String, camera: Camera?, owner: UUID? = null): List<Slot> = work {
         val current = town?.takeIf { original == null } ?: throw TownError(Reason.CHANGED)
-        store.saveCopy(current.copy(camera = camera), name)
+        store.saveCopy(current.copy(camera = camera), name, owner)
         store.slots()
     }
 
@@ -71,6 +73,18 @@ internal class Worker(private val store: TownStore, private val example: () -> B
     suspend fun slots(): List<Slot> = work { store.slots() }
 
     suspend fun raw(id: UUID): ByteArray = work { store.raw(id) }
+
+    suspend fun setBackup(id: UUID, owner: UUID, enabled: Boolean): List<Slot> = work {
+        store.setBackup(id, owner, enabled)
+        store.slots()
+    }
+
+    suspend fun confirm(slot: Slot): List<Slot> = work {
+        store.confirm(slot)
+        store.slots()
+    }
+
+    suspend fun upload(slot: Slot, owner: UUID, build: String): TownUpload? = work { store.upload(slot, owner, build) }
 
     suspend fun save(camera: Camera?) = work {
         if (original != null) return@work
