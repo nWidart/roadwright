@@ -76,6 +76,8 @@ reject ios auto 4
 change native/src/lib.rs 'feat: move buildings'
 change ios/audio.mjs 'fix: quieter music'
 change app/public/sounds/car.wav 'fix: quieter cars'
+change app/src/map/faces.ts 'fix: shared building faces'
+change app/src/map/vehicle-body.ts 'fix: shared vehicle bodies'
 change wasm/lib.rs 'feat: browser exports'
 change sim/graph.rs 'fix(roads): reconnect a road (#22)'
 change sim/mesh.rs 'feat(ios): explore the 3D map'
@@ -99,7 +101,7 @@ git tag web-v0.7.0
 for platform in ios android; do
   release "$platform" auto 11
   test "$(cat target/tag)" = "$platform-v0.2.0-b11"
-  for message in 'move buildings' 'quieter cars' 'quieter music' 'phone only' 'reconnect a road'; do
+  for message in 'shared building faces' 'shared vehicle bodies' 'move buildings' 'quieter cars' 'quieter music' 'phone only' 'reconnect a road'; do
     grep -qi "$message" target/notes.md
   done
   if grep -Ei 'browser|custom web|internal only|paint tunnels|restore bridges' target/notes.md; then exit 1; fi

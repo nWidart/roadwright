@@ -7,10 +7,12 @@ import subprocess
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import NamedTuple
 
 # Approximate source boundary for build 2. See docs/release-notes.md.
 IOS_NOTES_BASE = "375171b9e159e2c6c932896f1df36fe56e665af3"
 PLATFORMS = {"web", "ios", "android"}
+PLAYER_GROUPS = {"Features", "Fixes", "Performance"}
 # Keep these in sync with mobile_web in ci.yml.
 MOBILE_WEB = {
     "app/package.json", "app/package-lock.json", "app/browser/letter-towns.mjs",
@@ -18,7 +20,8 @@ MOBILE_WEB = {
     "app/src/audio/score-pieces.ts", "app/src/audio/score-sound.ts",
     "app/src/map/architecture.ts", "app/src/map/buildings.ts",
     "app/src/map/demand-survey.ts", "app/src/map/draw.ts", "app/src/map/lots.ts",
-    "app/src/map/overlay-bands.ts", "app/src/progress/history.ts", "app/src/theme.ts",
+    "app/src/map/faces.ts", "app/src/map/overlay-bands.ts", "app/src/map/vehicle-body.ts",
+    "app/src/progress/history.ts", "app/src/theme.ts",
     "app/src/towns/file.ts", "app/src/transit/timetable.ts",
 }
 
@@ -50,9 +53,15 @@ def included(commit, paths, platform):
         return platform in selected
     if commit["scope"] in {"site", "tools"}:
         return False
-    return commit["group"] in {"Features", "Fixes", "Performance"} and any(
+    return commit["group"] in PLAYER_GROUPS and any(
         affects(path, platform) for path in paths
     )
+
+
+class ReleaseTag(NamedTuple):
+    name: str
+    version: str
+    build: int
 
 
 def tags_for(platform):
@@ -65,7 +74,7 @@ def tags_for(platform):
             sha = run("git", "rev-parse", tag + "^{commit}").strip()
             if sha in tags:
                 raise SystemExit(f"Two {platform} releases on {sha}")
-            tags[sha] = (tag, match[1], int(match[2]) if suffix else 0)
+            tags[sha] = ReleaseTag(tag, match[1], int(match[2]) if suffix else 0)
     return tags
 
 
@@ -78,7 +87,7 @@ def history(platform, ios_base=IOS_NOTES_BASE):
     log = run("git", "log", "--first-parent", "--no-renames", "--name-only",
               "--format=%x00%H %ct")
     # Preserve the original unfiltered notes through the final legacy web tag.
-    legacy = {sha for sha, tag in tags.items() if tag[0].startswith("v")}
+    legacy = {sha for sha, tag in tags.items() if tag.name.startswith("v")}
     releases = []
     pending = []
     previous = None
@@ -94,7 +103,7 @@ def history(platform, ios_base=IOS_NOTES_BASE):
         if sha in tags:
             legacy.discard(sha)
             previous = tags.pop(sha)
-            releases.append({"version": previous[0], "timestamp": int(timestamp), "commits": pending})
+            releases.append({"version": previous.name, "timestamp": int(timestamp), "commits": pending})
             pending = []
     if tags:
         raise SystemExit("Platform tag outside first-parent history")
@@ -106,7 +115,7 @@ def history(platform, ios_base=IOS_NOTES_BASE):
 def next_version(platform, previous, bump, commits):
     if not previous and platform != "ios":
         return "0.1.0"
-    major, minor, patch = map(int, previous[1].split(".")) if previous else (0, 1, 0)
+    major, minor, patch = map(int, previous.version.split(".")) if previous else (0, 1, 0)
     if bump == "auto":
         if any(c["breaking"] for c in commits):
             bump = "major"
@@ -118,13 +127,15 @@ def next_version(platform, previous, bump, commits):
         return f"{major + 1}.0.0"
     if bump == "minor":
         return f"{major}.{minor + 1}.0"
-    return f"{major}.{minor}.{patch + (bump == 'patch')}"
+    if bump == "patch":
+        patch += 1
+    return f"{major}.{minor}.{patch}"
 
 
 def player_notes(platform, commits):
     lines = []
     for commit in reversed(commits):
-        if commit["group"] not in {"Features", "Fixes", "Performance"}:
+        if commit["group"] not in PLAYER_GROUPS:
             continue
         # A platform feature can touch shared code without shipping its UI elsewhere.
         scope = commit["scope"]
@@ -163,7 +174,7 @@ def main():
     version = next_version(args.platform, previous, args.bump, pending)
     tag = f"{args.platform}-v{version}"
     if args.platform != "web":
-        last = previous[2] if previous else (2 if args.platform == "ios" else 0)
+        last = previous.build if previous else (2 if args.platform == "ios" else 0)
         build = int(args.build) if args.build else last + 1
         if build <= last:
             parser.error(f"Build must be greater than {last}")
