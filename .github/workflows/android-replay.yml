@@ -1,0 +1,89 @@
+# Run the replay check on an x86_64 Android emulator: the towns played on
+# Android must save the same bytes as the WebAssembly build. A Mac with
+# Apple silicon only runs arm64 emulators, so x86_64 runs here. See
+# android/README.md.
+#
+# This is not a required check. Emulator tests in CI start by hand or
+# nightly, and become required only once they prove stable
+# (docs/android-plan.md).
+name: Android replay
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * *'
+  pull_request:
+    paths:
+      - '.github/workflows/android-replay.yml'
+      - 'scripts/android-replay.sh'
+      - 'scripts/replay.mjs'
+      - 'sim/examples/replay.rs'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-replay-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  x86_64:
+    name: Replay on an x86_64 emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # The same versions as the android job in ci.yml.
+      NDK_VERSION: 30.0.16248370
+      CARGO_NDK_VERSION: 4.1.2
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown, x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+
+      # The cache step above keeps the installed command between runs.
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --version "$CARGO_NDK_VERSION" --locked
+
+      # The version must equal the wasm-bindgen crate in wasm/Cargo.toml.
+      - name: Install wasm-bindgen
+        run: |
+          version=$(grep -oP '^wasm-bindgen = "=\K[^"]+' wasm/Cargo.toml)
+          curl -sSL "https://github.com/rustwasm/wasm-bindgen/releases/download/${version}/wasm-bindgen-${version}-x86_64-unknown-linux-musl.tar.gz" \
+            | tar -xz --strip-components=1 -C /usr/local/bin "wasm-bindgen-${version}-x86_64-unknown-linux-musl/wasm-bindgen"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # The runner has the Android SDK and sets ANDROID_HOME. It may not have this NDK.
+      - name: Install the NDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      # Build before the emulator starts, so the emulator waits less.
+      - name: Build the replay for x86_64 Android
+        run: cargo ndk -t x86_64 build -p sim --example replay --release
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # API 36 is the app's targetSdk and the level of the arm64 emulators
+      # the replay runs on by hand. The plain AOSP image is enough: the
+      # replay needs only a shell, not Google services.
+      - name: Compare saves from the emulator with WebAssembly
+        uses: reactivecircus/android-emulator-runner@v2.38.0
+        with:
+          api-level: 36
+          target: default
+          arch: x86_64
+          emulator-port: 5554
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim
+          script: scripts/android-replay.sh emulator-5554
