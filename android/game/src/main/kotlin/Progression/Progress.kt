@@ -32,9 +32,24 @@ class Progress(val session: Session, private val inspection: Inspection) : Sessi
     var reward: LevelReward?
         get() = shownReward
         set(value) {
+            if (value != shownReward) rewardAnnounced = false
             shownReward = value
             if (value != null) daily = null
         }
+
+    // TalkBack has read the reward. Like a day report, it is read once,
+    // so a banner that comes back after a sheet or a tool stays quiet.
+    var rewardAnnounced by mutableStateOf(false)
+        private set
+
+    fun announced(reward: LevelReward) {
+        if (reward == this.reward) rewardAnnounced = true
+    }
+
+    fun announced(notice: DailyNotice) {
+        val current = daily ?: return
+        if (current.id == notice.id && !current.announced) daily = current.copy(announced = true)
+    }
 
     var daily by mutableStateOf<DailyNotice?>(null)
     var commutes by mutableStateOf<CommuteFeedback>(CommuteFeedback.Waiting)

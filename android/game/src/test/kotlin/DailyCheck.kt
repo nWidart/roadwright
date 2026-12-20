@@ -50,6 +50,12 @@ class DailyCheck {
         progress.reward = town.game.progression().mission!!.next
         assertNull(progress.daily)
         assertNull(progress.visibleCommutes)
+        // A reward is read once too, and a new reward is read again.
+        assertFalse(progress.rewardAnnounced)
+        progress.announced(progress.reward!!)
+        assertTrue(progress.rewardAnnounced)
+        progress.reward = progress.reward!!.copy(level = 3u)
+        assertFalse(progress.rewardAnnounced)
         progress.reward = null
         assertEquals(slower, progress.visibleCommutes)
         assertTrue(slower.averages.startsWith("Average 31") && slower.averages.contains("before · 42"))
@@ -64,8 +70,14 @@ class DailyCheck {
         assertEquals(quicker, progress.visibleCommutes)
         progress.daily = notice
         assertEquals(notice.id, progress.visibleDay?.id)
+        // TalkBack reads a report once, even when its banner comes back
+        // after a sheet or a tool.
+        assertFalse(notice.announced)
+        progress.announced(notice)
+        assertTrue(progress.daily!!.announced)
         progress.passDay(3.seconds, notice.id)
         assertEquals(12.seconds, progress.daily?.remaining)
+        assertTrue(progress.daily!!.announced)
         progress.passDay(12.seconds, UUID.randomUUID())
         assertEquals(12.seconds, progress.daily?.remaining)
         progress.passDay(12.seconds, notice.id)

@@ -57,6 +57,8 @@ data class DailyNotice(
     val worst: JunctionDelay?,
     val remaining: Duration = 15.seconds,
     val id: UUID = UUID.randomUUID(),
+    // TalkBack has read it. It reads a report once, as iOS announces it.
+    val announced: Boolean = false,
 ) {
     constructor(report: Midnight, finances: String) : this(
         report.result,

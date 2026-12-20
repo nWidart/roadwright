@@ -81,11 +81,13 @@ private fun RewardBanner(progress: Progress, reward: LevelReward, sheets: Sheets
     }
     val bordered = ink.copy(alpha = 0.1f)
     val title = if (reward.level == 2u) "Level 1 complete · Level 2 unlocked" else "City level ${reward.level}"
+    // TalkBack reads a pane's title when it appears. Give one only to a
+    // reward it has not read yet, while this banner shows.
+    val announce = remember(reward) { !progress.rewardAnnounced }
+    LaunchedEffect(reward) { progress.announced(reward) }
     Column(
-        // TalkBack reads a pane's title when it appears, as iOS announces
-        // a new reward once.
         modifier.widthIn(max = 340.dp).background(sun, RoundedCornerShape(18.dp))
-            .semantics { paneTitle = "$title. ${reward.summary}" }
+            .semantics { if (announce) paneTitle = "$title. ${reward.summary}" }
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -145,12 +147,14 @@ private fun DailyBanner(progress: Progress, notice: DailyNotice, modifier: Modif
     }
     val worst = notice.worst?.takeIf { notice.revision == session.map?.snapshot?.revision }
     val heading = "Day ${day.day} · ${day.attendance}"
+    // Read once when the report first appears, as on iOS.
+    val announce = remember(notice.id) { !notice.announced }
+    LaunchedEffect(notice.id) { progress.announced(notice) }
     ReportBanner(modifier, close = { progress.daily = null }, closeLabel = "Dismiss day results") {
         Column(
             Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
                 .clickable(onClickLabel = "Dismiss day results", role = Role.Button) { progress.daily = null }
-                // Read once when the report appears, as on iOS.
-                .semantics { paneTitle = "$heading. ${day.payment}" },
+                .semantics { if (announce) paneTitle = "$heading. ${day.payment}" },
             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         ) {
             BasicText(heading, style = caption.copy(fontWeight = FontWeight.Bold))
