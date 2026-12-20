@@ -5,6 +5,7 @@ import com.playroadwright.game.Point
 import com.playroadwright.game.Stroke
 import com.playroadwright.game.StreetTool
 import com.playroadwright.game.Town
+import com.playroadwright.game.maxBusLanes
 import com.playroadwright.game.removeRoads
 import com.playroadwright.game.street
 import java.io.File
@@ -104,6 +105,26 @@ class RoadPictures : Pictures() {
     fun roadOptionsLargestFont() = picture("road-options-largest-font") {
         session.street()
         click("Road options")
+    }
+
+    // A narrow phone at a large font: the bus lane choices and their
+    // 44-point rows still fit.
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-port-xhdpi", fontScale = 2f)
+    fun roadOptionsNarrow() = picture("road-options-narrow") {
+        allTools()
+        session.street(StreetTool.roads.first { it.maxBusLanes > 1u })
+        click("Road options")
+        // Scroll the sheet to the bus lanes.
+        drag(160f, 600f, 160f, 160f)
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-port-xhdpi", fontScale = 2f)
+    fun roadsHighwaysNarrow() = picture("roads-highways-narrow") {
+        allTools()
+        click("Roads")
+        click("Highways")
     }
 
     // The bulldozer slides over the bridge.

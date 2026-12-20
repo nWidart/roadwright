@@ -10,11 +10,11 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -95,7 +95,7 @@ private fun RoadOptionsSheet(session: Session, tool: StreetTool, close: () -> Un
             }
         }
         Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
+            Modifier.padding(top = 10.dp).verticalScroll(rememberScrollState()).padding(bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             BasicText(
@@ -196,17 +196,23 @@ fun RoadSegments(titles: List<String>, chosen: Int, name: String, enabled: Boole
     ) {
         for ((index, title) in titles.withIndex()) {
             val selected = index == chosen
-            BasicText(
-                title,
-                Modifier.weight(1f).defaultMinSize(minHeight = 40.dp)
+            Box(
+                Modifier.weight(1f).defaultMinSize(minHeight = 44.dp)
                     .background(if (selected) Color.White else Color.Transparent, segmentShape)
                     .clickable(enabled, role = Role.Tab) { choose(index) }
                     .semantics { this.selected = selected }
-                    .padding(horizontal = 4.dp, vertical = 11.dp),
-                style = caption.copy(
-                    fontSize = 13.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    textAlign = TextAlign.Center),
-                maxLines = 1)
+                    .padding(horizontal = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                // A long choice on a narrow phone shrinks to fit, as in
+                // the iOS picker.
+                BasicText(
+                    title,
+                    style = caption.copy(
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, textAlign = TextAlign.Center),
+                    maxLines = 1,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 13.sp))
+            }
         }
     }
 }
@@ -220,12 +226,13 @@ private fun RadiusStepper(radius: Float, step: (Boolean) -> Unit) {
         BasicText("${Math.round(radius)} m", Modifier.weight(1f), style = heading.copy(fontSize = 14.sp))
         Row(Modifier.background(ink.copy(alpha = 0.07f), RoundedCornerShape(10.dp))) {
             for ((up, label) in listOf(false to "−", true to "+")) {
-                BasicText(
-                    label,
-                    Modifier.width(46.dp).clickable(role = Role.Button) { step(up) }
-                        .semantics { contentDescription = if (up) "Wider radius" else "Tighter radius" }
-                        .padding(vertical = 8.dp),
-                    style = heading.copy(fontSize = 18.sp, textAlign = TextAlign.Center))
+                Box(
+                    Modifier.size(46.dp, 44.dp).clickable(role = Role.Button) { step(up) }
+                        .semantics { contentDescription = if (up) "Wider radius" else "Tighter radius" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(label, style = heading.copy(fontSize = 18.sp))
+                }
             }
         }
     }
