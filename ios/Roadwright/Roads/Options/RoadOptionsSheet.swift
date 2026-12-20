@@ -1,5 +1,38 @@
 import SwiftUI
 
+struct RoadHeightBar: View {
+    @ObservedObject var session: Session
+
+    var body: some View {
+        VStack(spacing: 2) {
+            ForEach([Int32(2), 1, 0], id: \.self) { level in
+                let selected = session.options.level == level
+                Button {
+                    session.chooseRoadHeight(level)
+                } label: {
+                    Text(level == 0 ? "Ground" : "L\(level)")
+                        .font(level == 0 ? .caption.bold() : .subheadline.bold())
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                        .frame(width: 56, height: 44)
+                        .background(selected ? sun : .clear, in: RoundedRectangle(cornerRadius: 13))
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(RoadOptions.name(level))
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityHint(session.start == nil ? "Set the starting height" : "Set the next point's height")
+            }
+        }
+        .buttonStyle(.plain)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .padding(4)
+        .background(paper, in: RoundedRectangle(cornerRadius: 17))
+        .compositingGroup()
+        .shadow(color: ink.opacity(0.2), radius: 4, y: 2)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Road height")
+    }
+}
+
 struct RoadOptionsButton: View {
     @ObservedObject var session: Session
     @State private var open = false
@@ -16,8 +49,8 @@ struct RoadOptionsButton: View {
         } label: {
             VStack(spacing: 1) {
                 Image(systemName: "slider.horizontal.3").font(.subheadline.bold())
-                if options.level > 0 || options.flipped {
-                    Text((options.flipped ? "← " : "") + (options.level > 0 ? "L\(options.level)" : ""))
+                if options.flipped {
+                    Text("←")
                         .font(.caption2.bold()).lineLimit(1)
                 }
             }
@@ -26,7 +59,7 @@ struct RoadOptionsButton: View {
             .contentShape(Rectangle())
         }
         .accessibilityLabel("Road options")
-        .accessibilityValue(RoadOptions.name(options.level) + (options.flipped ? ", reversed" : ""))
+        .accessibilityValue(options.flipped ? "Reversed" : "")
         .sheet(isPresented: $open) { RoadOptionsSheet(session: session) }
     }
 }
@@ -49,8 +82,9 @@ private struct RoadOptionsSheet: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    elevation
-                    Divider()
+                    if !session.canElevate {
+                        Label("Raised roads unlock at city level \(elevationLevel()).", systemImage: "lock.fill").font(.caption)
+                    }
                     Toggle("Snapping", isOn: $session.options.assisted)
                     Picker("Curve from a road end", selection: $session.options.shortTurn) {
                         Text("Short turn").tag(true)
@@ -92,24 +126,7 @@ private struct RoadOptionsSheet: View {
         .presentationBackground(paper).presentationCornerRadius(28)
         .presentationDragIndicator(.visible)
         .presentationDetents(size == .compact || typeSize.isAccessibilitySize
-            ? [.large] : [.height(session.singleOneWay ? 555 : 395), .large])
-    }
-
-    @ViewBuilder private var elevation: some View {
-        Text(session.start == nil ? "Start height" : "Next point from \(RoadOptions.name(session.options.startLevel))")
-            .font(.subheadline.bold())
-        Picker("Road height", selection: $session.options.level) {
-            ForEach(Int32(0)...2, id: \.self) { level in
-                Text(RoadOptions.name(level)).tag(level)
-            }
-        }
-        .pickerStyle(.segmented)
-        .disabled(!session.canElevate)
-        if session.canElevate {
-            hint("Change height after placing the pin to draw a ramp. Roads meet at the same height.")
-        } else {
-            Label("Raised roads unlock at city level \(elevationLevel()).", systemImage: "lock.fill").font(.caption)
-        }
+            ? [.large] : [.height(session.singleOneWay ? 475 : 340), .large])
     }
 
     @ViewBuilder private var radius: some View {

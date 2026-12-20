@@ -10,11 +10,12 @@ struct RoadDetails: View {
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 135), spacing: 8)], spacing: 6) {
             action("Add lane", "road.lanes") { session.editInspectedRoad(.addLane) }
+            action("Remove lane", "minus.circle") { session.editInspectedRoad(.removeLane) }
             action("Upgrade", "arrow.up.circle") { choosingUpgrade = true }
             action("Reshape", "point.topleft.down.to.point.bottomright.curvepath") {
                 session.editInspectedRoad(.reshape)
             }
-            action("Remove", "trash") { session.editInspectedRoad(.remove) }
+            action("Remove road", "trash") { session.editInspectedRoad(.remove) }
                 .foregroundStyle(.red)
         }
         HStack(spacing: 8) {

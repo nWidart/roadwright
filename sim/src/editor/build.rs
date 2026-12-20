@@ -210,6 +210,19 @@ pub(crate) fn remove_bare_nodes(
 pub fn demolish(graph: &mut Graph, segment: SegmentId) -> Edit {
     let road = graph.segment(segment);
     let ends = [road.from, road.to];
+    let cleanup: Vec<_> = ends
+        .into_iter()
+        .flat_map(|node| super::auxiliary_lane(graph, segment, node))
+        .collect();
+    let mut edit = remove_piece(graph, segment);
+    super::trim_lanes(graph, &mut edit, &cleanup);
+    edit
+}
+
+/// A clipboard cut must take exactly the pieces in the selection.
+pub fn remove_piece(graph: &mut Graph, segment: SegmentId) -> Edit {
+    let road = graph.segment(segment);
+    let ends = [road.from, road.to];
     graph.remove_segment(segment);
     let mut edit = Edit {
         removed_segments: vec![segment],

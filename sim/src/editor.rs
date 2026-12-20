@@ -80,6 +80,9 @@ mod highway;
 mod layouts;
 pub(crate) mod motorway;
 mod parallel;
+mod ramp_cleanup;
+pub use ramp_cleanup::auxiliary_lane;
+pub(crate) use ramp_cleanup::trim_lanes;
 mod short_turn;
 mod slip;
 mod snapping;
@@ -87,7 +90,7 @@ mod tool;
 
 pub use bends::hold_step;
 use bends::{held_arc, leaves_along, on_bend_before, shape};
-pub use build::{Built, build, build_with, demolish};
+pub use build::{Built, build, build_with, demolish, remove_piece};
 pub(crate) use build::{add_piece, remove_bare_nodes, try_piece};
 use clearance::{crossings, problem};
 pub use grid::{GRID_MEDIUM, GRID_NARROW, GRID_WIDE, Grid, grid, grid_from_axis};

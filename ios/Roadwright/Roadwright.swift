@@ -116,6 +116,11 @@ struct PlayView: View {
             .padding(.bottom, 6)
             .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: session.bar)
         }
+        .overlay(alignment: .trailing) {
+            if session.showsRoadHeights && !sheetOpen {
+                RoadHeightBar(session: session).padding(.trailing, 10)
+            }
+        }
         .overlay(alignment: .top) {
             VStack(spacing: 0) {
                 if let status = session.status, !session.loading {
@@ -378,7 +383,7 @@ struct PlayView: View {
                     }
                     .frame(width: 52, height: 48).contentShape(Rectangle())
                 }
-                HistoryButtons(session: session)
+                HistoryButtons(session: session, labelled: true)
             }
         }
     }

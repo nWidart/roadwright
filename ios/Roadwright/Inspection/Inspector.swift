@@ -169,5 +169,5 @@ extension Session {
 }
 
 enum InspectedRoadAction: Equatable {
-    case addLane, reshape, upgrade(RoadChoice), remove
+    case addLane, removeLane, reshape, upgrade(RoadChoice), remove
 }

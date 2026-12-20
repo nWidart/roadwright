@@ -330,17 +330,30 @@ impl Sim {
         let graph = self.world.graph();
         let (segment, along, right) = upgrade::road_side_at(graph, Vec2::new(x, y), reach)
             .ok_or("Tap the outer lane of a road.")?;
+        if let Some(selected) = sim::editor::segment_at(graph, Vec2::new(x, y), reach)
+            && selected != segment
+        {
+            return Err("Tap this road away from the crossing.".into());
+        }
         let road = graph.segment(segment);
         let mut lanes = road.lanes();
-        if lanes.added != 0
-            || sim::roundabout::is_ring(graph, segment)
-            || sim::catalogue::area(road.speed_limit).outside_town()
+        if sim::roundabout::is_ring(graph, segment) {
+            return Err("Use Upgrade to change a roundabout.".into());
+        }
+        let auxiliary = lanes.added > 0;
+        if (auxiliary || road.area().outside_town())
+            && [road.from, road.to]
+                .into_iter()
+                .any(|node| graph.is_junction(node))
         {
-            return Err("Use Upgrade for rings, highways and slip roads.".into());
+            return Err("Remove the connecting ramp or junction first.".into());
         }
         let offset = (Vec2::new(x, y) - road.centre.point_at(along))
             .dot(road.centre.direction_at(along).perp());
-        if (!right && lanes.backward == 0) || offset.abs() < 0.5 {
+        // A one-way carriageway has only one outside kerb. A centre tap
+        // selects it too, even when the map is zoomed out.
+        let right = right || lanes.backward == 0;
+        if lanes.backward != 0 && offset.abs() < 0.5 {
             return Err("Tap closer to the right kerb in the direction of travel.".into());
         }
         let (count, edges) = if right {
@@ -366,14 +379,18 @@ impl Sim {
             segment,
             forward: Some(true),
         };
-        let plan = upgrade::plan(
-            graph,
-            &self.town,
-            self.town.level(),
-            &[pick],
-            lanes.kind(),
-            road.speed_limit,
-        );
+        let plan = if auxiliary {
+            upgrade::remove_auxiliary(graph, &self.town, self.town.level(), pick)
+        } else {
+            upgrade::plan(
+                graph,
+                &self.town,
+                self.town.level(),
+                &[pick],
+                lanes.kind(),
+                road.speed_limit,
+            )
+        };
         if let Some(problem) = plan.problem {
             return Err(problem.to_string());
         }

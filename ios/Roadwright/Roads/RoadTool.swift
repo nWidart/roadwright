@@ -75,7 +75,7 @@ extension Session {
         if roadMode == .grid { return grid.hint }
         if roadMode == .clearTraffic { return brush.hint }
         if roadMode.cutting { return "Brush over roads, then tap Cut" }
-        if roadMode == .removeLane { return "Tap a kerb to preview removing one lane" }
+        if roadMode == .removeLane { return "Tap a highway or street edge to preview one lane" }
         if roadMode == .slips { return "Tap the centre of a four-way roundabout" }
         if roadMode == .paint { return "Tap or trace a kerb to reserve or reopen a lane" }
         if roadMode.widening {

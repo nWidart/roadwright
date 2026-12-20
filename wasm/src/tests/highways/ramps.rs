@@ -173,3 +173,129 @@ fn ramp_target_allows_a_standalone_one_way_junction() {
         sim.preview_note()
     );
 }
+
+fn with_ramp(entering: bool) -> (Sim, SegmentId, SegmentId) {
+    let mut sim = eastbound();
+    let (road, _, points) = sim.ramp_kerbs().next().unwrap();
+    let x = if entering { -120. } else { 120. };
+    assert!(sim.guided_ramp(road, &[0., points[1], x, 48.], 5., entering, true));
+    let graph = sim.world.graph();
+    let ramp = graph
+        .live_segments()
+        .find(|&s| graph.segment(s).forward.len() == 1)
+        .unwrap();
+    let wide = graph
+        .live_segments()
+        .find(|&s| graph.segment(s).lanes().added == 1)
+        .unwrap();
+    (sim, ramp, wide)
+}
+
+#[test]
+fn ramp_lane_demolition_restores_width_and_undo_restores_both() {
+    for entering in [false, true] {
+        let (mut sim, ramp, wide) = with_ramp(entering);
+        let before = sim.roads();
+        let refund = sim.demolish_gives(ramp.0);
+        let money = sim.budget();
+        sim.demolish(ramp.0);
+        assert_eq!(sim.budget(), money + refund);
+        let graph = sim.world.graph();
+        assert!(!graph.segment_is_live(wide));
+        assert!(
+            graph
+                .live_segments()
+                .all(|s| graph.segment(s).lanes() == Lanes::one_way(2))
+        );
+        let after = sim.roads();
+        assert!(sim.undo());
+        assert_eq!(sim.roads(), before);
+        assert!(sim.redo());
+        assert_eq!(sim.roads(), after);
+    }
+}
+
+#[test]
+fn ramp_lane_repair_preserves_through_lanes_and_requires_confirmation() {
+    let (mut sim, ramp, wide) = with_ramp(false);
+    let point = sim.world.graph().segment(wide).centre.middle();
+    assert!(sim.narrow_road(wide.0, point.x, point.y, 6., true).is_err());
+    // Reproduce a town saved by the old bulldozer. Save compacts road IDs.
+    sim.world
+        .edit(|graph| (editor::remove_piece(graph, ramp), ()));
+    let mut sim = Sim::from_bytes(&sim.save()).unwrap();
+    let id = sim.road_at(point.x, point.y, 6.) as u32;
+    let remove = |sim: &mut Sim, commit| sim.narrow_road(id, point.x, point.y, 6., commit);
+    let before = sim.roads();
+    let preview = remove(&mut sim, false).unwrap();
+    assert!(preview[2] > LANE_WIDTH);
+    assert_eq!(sim.roads(), before);
+    remove(&mut sim, true).unwrap();
+    assert!(
+        sim.world
+            .graph()
+            .live_segments()
+            .all(|s| sim.world.graph().segment(s).lanes() == Lanes::one_way(2))
+    );
+    assert!(sim.undo());
+    assert_eq!(sim.roads(), before);
+}
+
+#[test]
+fn ramp_lane_cleanup_preserves_a_hand_built_third_lane() {
+    let mut sim = eastbound();
+    assert!(sim.add_lane_build(-350., 3., 350., 3., 5., false).is_some());
+    let (road, _, points) = sim.ramp_kerbs().next().unwrap();
+    assert!(sim.guided_ramp(road, &[0., points[1], 120., 60.], 5., false, true));
+    let ramp = sim
+        .world
+        .graph()
+        .live_segments()
+        .find(|&s| sim.world.graph().segment(s).forward.len() == 1)
+        .unwrap();
+    assert!(sim.removes_auxiliary_lane(ramp.0));
+    sim.demolish(ramp.0);
+    let graph = sim.world.graph();
+    assert!(
+        graph
+            .live_segments()
+            .all(|s| graph.segment(s).lanes() == Lanes::one_way(3))
+    );
+}
+
+#[test]
+fn ramp_lane_web_undo_keeps_the_destination_level() {
+    let mut sim = highway(2);
+    sim.set_highway_pair(false);
+    sim.road_click(-150., 0., 5., false, true, MOTORWAY);
+    sim.set_road_level(1);
+    assert!(sim.road_click(150., 0., 5., false, true, MOTORWAY));
+    assert!(sim.undo());
+    assert_eq!(sim.road_level(), 1);
+    assert!(sim.road_click(180., 0., 5., false, true, MOTORWAY));
+    assert_eq!(sim.road_end_levels(), [0, 1]);
+}
+
+#[test]
+fn ramp_lane_brush_keeps_the_lane_until_the_fork_is_cut() {
+    let (mut sim, ramp, wide) = with_ramp(false);
+    let branch = sim.world.graph().segment(ramp);
+    let end = branch.centre.middle();
+    let fork = sim.world.graph().node(branch.from).pos;
+    let before = sim.roads();
+    assert!(sim.brush(&end.to_array(), 6.));
+    assert!(sim.world.graph().segment_is_live(wide));
+    assert!(sim.undo());
+    let quote = sim.brush_preview(&fork.to_array(), 6.)[0] as i32;
+    let money = sim.budget();
+    assert!(sim.brush(&fork.to_array(), 6.));
+    assert_eq!(sim.budget(), money + quote);
+    let graph = sim.world.graph();
+    assert!(
+        graph
+            .live_segments()
+            .all(|s| graph.segment(s).lanes().added == 0)
+    );
+    assert!(sim.undo());
+    assert_eq!(sim.roads(), before);
+}

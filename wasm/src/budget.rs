@@ -80,6 +80,19 @@ impl Sim {
             .demolition_access_loss(self.world.graph(), SegmentId(road)) as u32
     }
 
+    /// Whether this demolition also takes away a lane beside a ramp.
+    pub fn removes_auxiliary_lane(&self, road: u32) -> bool {
+        let graph = self.world.graph();
+        let road = SegmentId(road);
+        if !graph.segment_is_live(road) {
+            return false;
+        }
+        let piece = graph.segment(road);
+        [piece.from, piece.to]
+            .into_iter()
+            .any(|node| !sim::editor::auxiliary_lane(graph, road, node).is_empty())
+    }
+
     /// The metres of road the crew gets back for taking the piece `road`
     /// away. Zero with free build on, and for a road that is not there.
     pub fn demolish_gives(&self, road: u32) -> i32 {
@@ -87,6 +100,11 @@ impl Sim {
         let road = SegmentId(road);
         if !graph.segment_is_live(road) {
             return 0;
+        }
+        if self.removes_auxiliary_lane(road.0) {
+            let mut trial = graph.clone();
+            let edit = sim::editor::demolish(&mut trial, road);
+            return -self.world.budget().price(budget::cost(&trial, &edit));
         }
         let gone = Edit {
             removed_segments: vec![road],

@@ -130,7 +130,7 @@ impl Sim {
                 sim.world.edit(|graph| {
                     let mut edit = Edit::default();
                     for id in selection.roads {
-                        edit.then(editor::demolish(graph, id));
+                        edit.then(editor::remove_piece(graph, id));
                     }
                     (edit, ())
                 })

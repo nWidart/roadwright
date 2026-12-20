@@ -328,14 +328,16 @@ behind the preview and draws the magnified area at its own scale.
 
 ### Road options
 
-While drawing, tap the sliders beside **Done**. Close the sheet to keep
-drawing from the same pin. Undo and Redo also work inside the sheet.
+At city level 5, tap **Ground**, **L1** (blue) or **L2** (violet) on the
+right of the map while drawing. Set the start, then tap another height to
+draw a ramp. Allow at least 40 m per level. Undo returns to the previous
+pin and keeps the selected destination height. A pin on a road end takes
+its height. A white circle marks a junction. A bridge symbol means the
+roads pass without joining.
 
-- At city level 5, choose **Ground**, **Level 1** (blue) or **Level 2**
-  (violet). Pin the start, then change the height of the next point to
-  draw a ramp. Allow at least 40 m per level. A pin on a road end takes
-  its height. A white circle marks a new junction. A bridge symbol means
-  the roads pass without joining.
+For other settings, tap the sliders beside **Done**. Close the sheet to
+keep drawing from the same pin. Undo and Redo also work inside the sheet.
+
 - **Smooth turns on tap** follows the direction of a road at a dead end.
   Turn it off for straight taps. A short turn or held radius takes priority.
 - With snapping on, look for **Parallel** and the distance between the
@@ -458,7 +460,10 @@ Open **Roads → Tools**. Traffic pauses while you work.
   or tap the start and end separately. The yellow marker points outward.
   Check the stripe and price before tapping **Build**. Green outlines show
   where buildings move, purple marks noise and red blocks demolition.
-- **Remove lane** previews the outer lane on one street segment. Tap
+- **Remove lane** previews the outer lane on one road segment. Tap a
+  highway or a street edge, or choose **Remove lane** in the inspector.
+  Removing a ramp also removes its unshared auxiliary lane. Undo restores
+  both. For leftover lanes in old towns, select the widened stretch and tap
   **Remove** to confirm. Keep one lane each way. Reopen bus lanes first.
   Roads with custom junction rules are protected. Undo restores the lane.
 - **Clear traffic** selects vehicles within 18 m of a tap or stroke.

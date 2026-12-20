@@ -58,7 +58,7 @@ func checkAdvancedRoads(_ session: Session) async throws {
     let oneWay = Session.roads.first { $0.name == "One-way street" }!
     precondition(RoadMode.upgrade.confirmation == "Apply" && RoadMode.removeLane.confirmation == "Remove")
     precondition(RoadMode.smallBrush.confirmation == "Cut" && RoadMode.addLane.confirmation == "Build")
-    for action in [InspectedRoadAction.addLane, .reshape, .upgrade(oneWay), .remove] {
+    for action in [InspectedRoadAction.addLane, .removeLane, .reshape, .upgrade(oneWay), .remove] {
         session.stopDrawing()
         session.inspect(.map(x: 540, y: 683, reach: 8))
         await session.waitForInput()
@@ -72,6 +72,8 @@ func checkAdvancedRoads(_ session: Session) async throws {
             precondition(session.roadPin?.pickX == 540 && session.roadPin?.pickY == 683)
         case .upgrade:
             precondition(session.roadMode == .upgrade && session.pendingRoad != nil)
+        case .removeLane:
+            precondition(session.pendingRoad == nil && session.roadHint.contains("at least one lane"))
         case .remove:
             precondition(session.removal?.road == picked.road)
         }
@@ -83,6 +85,15 @@ func checkAdvancedRoads(_ session: Session) async throws {
             session.confirmRoad()
             await session.waitForInput()
             precondition(session.saved && session.map!.snapshot.roads != intact)
+            session.stopDrawing()
+            session.inspect(.map(x: 590, y: 685, reach: 8))
+            await session.waitForInput()
+            session.editInspectedRoad(.removeLane)
+            await session.waitForInput()
+            precondition(session.roadMode == .removeLane && session.pendingRoad != nil, session.roadHint)
+            session.backRoad()
+            await session.waitForInput()
+            precondition(session.pendingRoad == nil)
             session.undo()
             await session.waitForInput()
         }

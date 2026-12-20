@@ -218,6 +218,16 @@ fn tidy(graph: &Graph, stretches: impl IntoIterator<Item = Stretch>) -> Vec<Stre
 fn cut(graph: &mut Graph, stretches: &[Stretch]) -> (Edit, Vec<(Stretch, SegmentId)>) {
     let mut edit = Edit::default();
     let mut kept = Vec::new();
+    let mut cleanup = Vec::new();
+    for stretch in stretches {
+        let road = graph.segment(stretch.segment);
+        if stretch.from == 0.0 {
+            cleanup.extend(editor::auxiliary_lane(graph, stretch.segment, road.from));
+        }
+        if stretch.to == road.centre.length() {
+            cleanup.extend(editor::auxiliary_lane(graph, stretch.segment, road.to));
+        }
+    }
     let mut ends: Vec<NodeId> = Vec::new();
     for gone in stretches.chunk_by(|a, b| a.segment == b.segment) {
         let segment = gone[0].segment;
@@ -226,6 +236,13 @@ fn cut(graph: &mut Graph, stretches: &[Stretch]) -> (Edit, Vec<(Stretch, Segment
         edit.removed_segments.push(segment);
         ends.extend([road.from, road.to]);
 
+        // A dab at a fork cuts both the ramp and the widened road.
+        // Narrow the pieces we keep as well as any untouched stretches.
+        let lanes = if cleanup.contains(&segment) {
+            road.lanes().without_auxiliary()
+        } else {
+            road.lanes()
+        };
         // The pieces between the stretches, each with a node at a cut.
         let length = road.centre.length();
         let level = graph.node(road.from).level;
@@ -247,13 +264,14 @@ fn cut(graph: &mut Graph, stretches: &[Stretch]) -> (Edit, Vec<(Stretch, Segment
             if to > from {
                 let ends =
                     [from, to].map(|along| (road.centre.param_at(along), node_at(along, graph)));
-                let piece = editor::add_piece(graph, &road, ends[0], ends[1], road.lanes());
+                let piece = editor::add_piece(graph, &road, ends[0], ends[1], lanes);
                 edit.added_segments.push(piece);
                 kept.push((Stretch { segment, from, to }, piece));
             }
             from = next;
         }
     }
+    editor::trim_lanes(graph, &mut edit, &cleanup);
     ends.sort();
     ends.dedup();
     editor::remove_bare_nodes(graph, ends, &mut edit);

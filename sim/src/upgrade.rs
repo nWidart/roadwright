@@ -346,6 +346,37 @@ pub fn plan(
         .iter()
         .filter_map(|&pick| Change::of(graph, pick, lanes, speed_limit))
         .collect();
+    checked_plan(graph, town, most_people, picks, lanes, speed_limit, changes)
+}
+
+/// Unlike an upgrade, removing a marked lane keeps the through lanes in place.
+pub fn remove_auxiliary(graph: &Graph, town: &Town, level: u32, pick: Pick) -> Upgrade {
+    let road = graph.segment(pick.segment);
+    let lanes = road.lanes().without_auxiliary();
+    let kind = lanes.kind();
+    let speed = road.speed_limit;
+    let change = Change {
+        segment: pick.segment,
+        was: kind,
+        kind,
+        lanes,
+        speed,
+        speed_was: speed,
+        reversed: false,
+        bus_lanes_removed: 0,
+    };
+    checked_plan(graph, town, level, &[pick], kind, speed, vec![change])
+}
+
+fn checked_plan(
+    graph: &Graph,
+    town: &Town,
+    most_people: u32,
+    picks: &[Pick],
+    lanes: Lanes,
+    speed_limit: f32,
+    changes: Vec<Change>,
+) -> Upgrade {
     let mut upgrade = Upgrade {
         picked: picks.len(),
         // With no road to change, each road picked is the kind it would

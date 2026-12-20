@@ -222,6 +222,15 @@ impl Lanes {
         self
     }
 
+    /// Drop only an auxiliary lane. Never turn a through lane into one.
+    pub(crate) fn without_auxiliary(mut self) -> Self {
+        if self.added > 0 {
+            self.added -= 1;
+            self.forward -= 1;
+        }
+        self
+    }
+
     /// From the middle of the road to the kerb on the right of the lanes
     /// forward, and to the kerb on the left, m. A road with more lanes one
     /// way than the other is wider on that side. A one-way road has its own
