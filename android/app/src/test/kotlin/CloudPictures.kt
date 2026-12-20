@@ -7,6 +7,7 @@ import java.net.URI
 import java.util.Base64
 import java.util.UUID
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -77,7 +78,7 @@ class CloudPictures : Pictures() {
     fun cloudSettingsLargestFont() = picture("cloud-settings-largest-font") {
         signIn()
         cloudSettingsSheet()
-        find("Sign out")
+        assertOnScreen("Sign out")
     }
 
     @Test fun cloudSignOut() = picture("cloud-sign-out") {
@@ -147,6 +148,10 @@ class CloudPictures : Pictures() {
         repeat(3) { drag(200f, 700f, 200f, 200f) }
         settle()
     }
+
+    // What shows `label` is on screen, not scrolled out of sight.
+    private fun Picture.assertOnScreen(label: String) =
+        assertFalse("\"$label\" is scrolled out of sight", find(label).second.boundsInRoot.isEmpty)
 }
 
 // A server with an account and a few backups, all of them `town`. It
