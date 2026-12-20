@@ -96,8 +96,10 @@ class AreaPlanner internal constructor(private val session: Session) : Tool {
                 refresh(next, if (removing) draft.area.parent else draft.area.id)
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
-                // A disk error can follow an edit that took. Keep the plan
-                // and Undo in step with the town.
+                // Reading the report back can fail after an edit that
+                // took. Keep the plan in step with the town. A disk error
+                // never comes here: the save runs later in the queue, and
+                // the session's own alert shows it, unlike on iOS.
                 if (session.map?.snapshot?.revision != current.revision) {
                     runCatching { session.readAreas() }.getOrNull()?.let { refresh(it, draft.area.id) }
                 }
