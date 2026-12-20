@@ -56,9 +56,8 @@ class StreetTool(private val session: Session, choice: RoadChoice = roads[0], pa
     }
 
     private fun select(choice: RoadChoice, paired: Boolean) = session.enqueue {
-        val oneWay = choice.backward.toInt() == 0 && !paired
         options = options.copy(
-            busLanes = minOf(choice.maxBusLanes, options.busLanes), flipped = oneWay && options.flipped)
+            busLanes = minOf(choice.maxBusLanes, options.busLanes), flipped = choice.oneWay && !paired && options.flipped)
         if (session.ask { it.selectRoad(choice.index, paired) } != true) throw EditError()
     }
 
@@ -67,10 +66,10 @@ class StreetTool(private val session: Session, choice: RoadChoice = roads[0], pa
     override fun touch(stroke: Stroke, ended: Boolean) {
         val request = session.generation
         val contact = session.gesture
+        val median = paired
         session.enqueue {
             if (!ended && request != session.generation) return@enqueue
             if (ended) snapped = false
-            val median = paired
             val point = stroke.point
             // Once Rust has started, show the result until the next one
             // arrives. A fast drag can otherwise starve every preview.

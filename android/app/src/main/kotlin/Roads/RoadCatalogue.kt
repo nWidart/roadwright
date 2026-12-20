@@ -29,10 +29,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.playroadwright.game.RoadRemovalTool
 import com.playroadwright.game.Session
 import com.playroadwright.game.StreetTool
@@ -208,4 +210,16 @@ fun RoadMenuButton(title: String, session: Session, sheets: Sheets) {
         BasicText(title, style = caption.copy(fontWeight = FontWeight.Bold), maxLines = 2)
         GlyphImage(Glyph.MORE, size = 12.dp)
     }
+}
+
+// A button with a word on a coloured pill, as Done, Cancel and Remove.
+@Composable
+fun RoadPill(title: String, colour: Color, text: Color, description: String? = null, onClick: () -> Unit) {
+    BasicText(
+        title,
+        Modifier.defaultMinSize(minHeight = 44.dp).background(colour, CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .then(if (description == null) Modifier else Modifier.clearAndSetSemantics { contentDescription = description })
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        style = heading.copy(fontSize = 14.sp, color = text))
 }

@@ -3,22 +3,11 @@ package com.playroadwright
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.playroadwright.game.Camera
 import com.playroadwright.game.Cue
 import com.playroadwright.game.Point
@@ -58,38 +47,24 @@ class RemovalPartner(private val tool: RoadRemovalTool) : ToolPartner {
     // The magnifier keeps clear of the piece under the finger.
     override fun lines(camera: Camera, center: Point, finger: Point): List<List<Point>> {
         val road = tool.preview ?: return emptyList()
-        return listOf((0 until road.line.size - 1 step 2).map {
-            Point(
-                center.x + (road.line[it] - camera.x) * camera.zoom,
-                center.y + (road.line[it + 1] - camera.y) * camera.zoom)
-        })
+        return listOf(road.line.onScreen(camera, center))
     }
 
     @Composable
     override fun RowScope.Actions(session: Session, sheets: Sheets) {
-        if (tool.removal != null) {
-            BasicText(
-                "Cancel",
-                Modifier.defaultMinSize(minHeight = 44.dp).clickable(role = Role.Button) {
-                    session.cue(Cue.CLOSE)
-                    session.back()
-                }.padding(horizontal = 10.dp, vertical = 12.dp),
-                style = heading.copy(fontSize = 14.sp))
-        } else {
+        if (tool.removal == null) {
             RoadMenuButton("Bulldoze", session, sheets)
+            Spacer(Modifier.weight(1f))
+            DoneButton(session)
+            return
+        }
+        // As on iOS, Cancel beside Remove does what Back does.
+        RoadPill("Cancel", Color.Transparent, ink) {
+            session.cue(Cue.CLOSE)
+            session.back()
         }
         Spacer(Modifier.weight(1f))
-        if (tool.removal != null) {
-            BasicText(
-                "Remove",
-                Modifier.defaultMinSize(minHeight = 44.dp).background(removalRed, CircleShape)
-                    .clickable(role = Role.Button, onClick = tool::remove)
-                    .clearAndSetSemantics { contentDescription = "Confirm road removal" }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                style = heading.copy(fontSize = 14.sp, color = Color.White))
-        } else {
-            DoneButton(session)
-        }
+        RoadPill("Remove", removalRed, Color.White, "Confirm road removal", tool::remove)
     }
 
     private companion object {

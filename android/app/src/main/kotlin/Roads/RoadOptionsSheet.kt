@@ -82,17 +82,14 @@ private fun RoadOptionsSheet(session: Session, tool: StreetTool, close: () -> Un
     fun change(next: RoadOptions) {
         tool.options = next
     }
-    val held = options.holding && options.assisted
+    val held = options.holds
+    val elevates = session.canElevate
     Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             BasicText("Road options", style = heading.copy(fontSize = 17.sp))
             Spacer(Modifier.weight(1f))
             HistoryButtons(session)
-            BasicText(
-                "Done",
-                Modifier.defaultMinSize(minHeight = 44.dp).background(sun, CircleShape)
-                    .clickable(role = Role.Button, onClick = close).padding(horizontal = 14.dp, vertical = 12.dp),
-                style = heading.copy(fontSize = 14.sp))
+            RoadPill("Done", sun, ink, onClick = close)
         }
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
@@ -102,9 +99,9 @@ private fun RoadOptionsSheet(session: Session, tool: StreetTool, close: () -> Un
                 if (tool.start == null) "Start height" else "Next point from ${RoadOptions.name(options.startLevel)}",
                 style = heading.copy(fontSize = 14.sp))
             RoadSegments(
-                (0..2).map(RoadOptions::name), options.level, "Road height", enabled = session.canElevate,
+                (0..2).map(RoadOptions::name), options.level, "Road height", enabled = elevates,
             ) { change(options.copy(level = it)) }
-            if (session.canElevate) {
+            if (elevates) {
                 OptionHint("Change height after placing the pin to draw a ramp. Roads meet at the same height.")
             } else {
                 OptionHint("Raised roads unlock at city level ${elevationLevel()}.")

@@ -9,7 +9,8 @@ import uniffi.roadwright_native.RoadRemoval
 
 // The bulldozer: slide over a road to see which piece would go, lift to
 // select it, then remove it. Ported from the road removal part of the
-// iOS session. It removes roads only.
+// iOS session. It removes roads only. On iOS the same tool also selects
+// buildings, which the buildings track brings.
 class RoadRemovalTool(private val session: Session) : Tool {
     // The piece under the finger while it slides.
     var preview by mutableStateOf<RoadRemoval?>(null)
@@ -19,7 +20,7 @@ class RoadRemovalTool(private val session: Session) : Tool {
         private set
 
     override fun touch(stroke: Stroke, ended: Boolean) {
-        if (removal != null) removal = null
+        removal = null
         val request = session.generation
         val contact = session.gesture
         session.enqueue {
@@ -65,10 +66,7 @@ class RoadRemovalTool(private val session: Session) : Tool {
     }
 
     override val hint: Hint
-        get() {
-            (removal ?: preview)?.let { return Hint(it.summary) }
-            return Hint(session.notice ?: "Tap or slide to select a road")
-        }
+        get() = Hint((removal ?: preview)?.summary ?: session.notice ?: "Tap or slide to select a road")
 }
 
 val RoadRemoval.summary: String
@@ -77,7 +75,7 @@ val RoadRemoval.summary: String
         for (i in 2 until line.size step 2) {
             length += hypot((line[i] - line[i - 2]).toDouble(), (line[i + 1] - line[i - 1]).toDouble())
         }
-        return "Remove ${length.roundToInt()} m of road? · $$refund refund"
+        return "Remove ${length.roundToInt()} m of road? · ${dollars(refund, signed = false)} refund"
     }
 
 // Open the bulldozer.

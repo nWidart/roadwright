@@ -6,22 +6,15 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Shader
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import android.graphics.Rect
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -65,6 +58,7 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
     )
     private var ghosts = emptyList<Ghost>()
     private val plus = Path()
+    private val clip = Rect()
     private val bend = Path()
     // The dashes of the guides and of the bend for the zoom of the map
     // and that of the lens, made again only when a zoom changes.
@@ -179,18 +173,14 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
 
     // The street and the pin. The lens keeps away from them.
     override fun lines(camera: Camera, center: Point, finger: Point): List<List<Point>> {
-        fun screen(x: Double, y: Double) =
-            Point(center.x + (x - camera.x) * camera.zoom, center.y + (y - camera.y) * camera.zoom)
         val draft = preview
         val start = start
-        if (draft == null) return if (start == null) emptyList() else listOf(listOf(screen(start.x, start.y), finger))
+        if (draft == null) return if (start == null) emptyList() else listOf(listOf(camera.screen(start, center), finger))
         val paths = if (draft.paths.isEmpty()) listOf(draft.line) else draft.paths
-        val lines = paths.map { path ->
-            (0 until path.size - 1 step 2).map { screen(path[it].toDouble(), path[it + 1].toDouble()) }
-        }
+        val lines = paths.map { it.onScreen(camera, center) }
         val bend = corner
         if (start == null || bend == null) return lines
-        return lines + listOf(listOf(screen(start.x, start.y), screen(bend.x, bend.y), finger))
+        return lines + listOf(listOf(camera.screen(start, center), camera.screen(bend, center), finger))
     }
 
     // While a street goes on from the end of the last one, Back starts a
@@ -231,7 +221,14 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
     // map shows no lane markings, the arrows show which way one-way roads
     // run.
     private fun targets(canvas: Canvas, shapes: MapShapes, zoom: Float) {
-        if (zoom < MapArtwork.MARKING_ZOOM) for (arrow in shapes.paths.directions) art.direction(canvas, arrow, zoom)
+        if (zoom < MapArtwork.MARKING_ZOOM && canvas.getClipBounds(clip)) {
+            val margin = 20 / zoom
+            for (arrow in shapes.paths.directions) {
+                if (arrow.x + margin < clip.left || arrow.x - margin > clip.right) continue
+                if (arrow.y + margin < clip.top || arrow.y - margin > clip.bottom) continue
+                art.direction(canvas, arrow, zoom)
+            }
+        }
         for (end in shapes.paths.ends) {
             val colour = MapArtwork.deck(end.level, YELLOW)
             val r = 6 / zoom
@@ -321,3 +318,11 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
         val GUIDE = paint(INK, 0.65f)
     }
 }
+
+// A point on the map, on the screen in points.
+internal fun Camera.screen(at: Point, center: Point) =
+    Point(center.x + (at.x - x) * zoom, center.y + (at.y - y) * zoom)
+
+// A line of x and y in metres, on the screen in points.
+internal fun List<Float>.onScreen(camera: Camera, center: Point): List<Point> =
+    (0 until size - 1 step 2).map { camera.screen(Point(this[it].toDouble(), this[it + 1].toDouble()), center) }

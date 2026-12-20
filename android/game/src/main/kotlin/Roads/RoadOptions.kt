@@ -25,10 +25,13 @@ data class RoadOptions(
 ) {
     val continuing: Boolean get() = pinKind != RoadPin.Kind.START
 
+    // A held radius needs snapping.
+    val holds: Boolean get() = holding && assisted
+
     val settings: StreetOptions
         get() = StreetOptions(
             level = level, assisted = assisted, shortTurn = shortTurn,
-            radius = if (holding && assisted) radius else null, flipped = flipped, slipLane = slipLane,
+            radius = if (holds) radius else null, flipped = flipped, slipLane = slipLane,
             busLanes = busLanes)
 
     fun pin(level: Int, kind: RoadPin.Kind = RoadPin.Kind.START) =
@@ -40,12 +43,11 @@ data class RoadOptions(
     fun stop() = copy(flipped = false, pinKind = RoadPin.Kind.START, startLevel = level)
 
     fun shape(stroke: Stroke, start: Point): StreetShape {
-        val hold = holding && assisted
         if (!stroke.dragged) {
-            if (shortTurn || hold) return StreetShape.Follow
+            if (shortTurn || holds) return StreetShape.Follow
             return if (smoothTaps) StreetShape.Automatic else StreetShape.Straight
         }
-        return stroke.shape(start, holdRadius = hold)
+        return stroke.shape(start, holdRadius = holds)
     }
 
     companion object {
