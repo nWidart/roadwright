@@ -1,7 +1,6 @@
 package com.playroadwright.game
 
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import uniffi.roadwright_native.BuildingChoice
@@ -29,8 +28,6 @@ class BuildingTool(private val session: Session, mode: Mode) : Tool {
     // Where the building under the finger would go, and what it would get.
     var site by mutableStateOf<BuildingSite?>(null)
         private set
-    // The tab of the catalogue the player saw last, while the tool is open.
-    var category by mutableIntStateOf(0)
 
     init {
         refresh()

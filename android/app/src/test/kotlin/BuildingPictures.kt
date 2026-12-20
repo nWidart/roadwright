@@ -77,6 +77,31 @@ class BuildingPictures : Pictures() {
         assertNotNull(tool.selection)
     }
 
+    // The catalogue opens on the tab the player saw last, even after the
+    // tool closed, as on iOS. Farm shows only on Production.
+    @Test fun `the catalogue keeps its tab`() = app {
+        unlimited()
+        click("Small home")
+        click("Production")
+        click("Close catalogue")
+        click("Done")
+        click("Buildings")
+        click("Farm")
+        val mode = tool.mode as Mode.Place
+        assertEquals(3u, tool.choices[mode.model.toInt()].kind)
+    }
+
+    // A copy with unlimited buildings starts again on Homes.
+    @Test fun `the copy opens the catalogue on homes`() = app {
+        click("Buildings")
+        click("Production")
+        click("Copy with unlimited buildings")
+        settle()
+        click("Small home")
+        click("Medium home")
+        assertEquals(Mode.Place(1u), tool.mode)
+    }
+
     private val Picture.tool: BuildingTool get() = session.tool as BuildingTool
 
     private fun Picture.unlimited() {

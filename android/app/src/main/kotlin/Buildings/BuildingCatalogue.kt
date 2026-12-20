@@ -65,6 +65,10 @@ private val tabs = listOf(
 
 private val REMOVE = Color(0xFFB82924)
 
+// The tab the player saw last. It outlives the tool and a turn of the
+// phone, as the iOS catalogue keeps it in the root view.
+private var category by mutableIntStateOf(0)
+
 // A building with no cards left keeps only a hint of its colours.
 private val GREY = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.12f) })
 
@@ -74,7 +78,6 @@ private val GREY = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation
 @Composable
 fun BuildingCatalogue(session: Session, close: () -> Unit) {
     val open = session.tool as? BuildingTool
-    var category by remember { mutableIntStateOf(open?.category ?: 0) }
     var choices by remember { mutableStateOf(open?.choices.orEmpty()) }
     // A new building, a new level or new people may change the deck. A
     // new status comes with every step, so read only those two of it.
@@ -86,7 +89,6 @@ fun BuildingCatalogue(session: Session, close: () -> Unit) {
 
     fun pick(mode: Mode) {
         session.buildings(mode)
-        (session.tool as? BuildingTool)?.category = category
         close()
     }
 
@@ -94,10 +96,7 @@ fun BuildingCatalogue(session: Session, close: () -> Unit) {
         title = "Buildings",
         tabs = tabs,
         category = category,
-        choose = {
-            category = it
-            open?.category = it
-        },
+        choose = { category = it },
         close = close,
         info = {
             if (choices.isNotEmpty()) {
@@ -119,6 +118,7 @@ fun BuildingCatalogue(session: Session, close: () -> Unit) {
                     Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
                         .background(if (cards == 0) sun else ink.copy(alpha = 0.06f), CircleShape)
                         .clickable(!session.loading, role = Role.Button) {
+                            category = 0
                             close()
                             session.copyWithUnlimitedBuildings()
                         },
