@@ -472,9 +472,10 @@ class Session(
     // open tool on Undo or Redo. The town is saved after the action that
     // called this, so the tool can move its pin first. When `change`
     // answers false nothing changes, and the queue reports that the town
-    // changed.
-    internal suspend fun commit(note: Any? = null, change: (Game) -> Boolean) =
-        write(change, Edit(tool?.javaClass, note))
+    // changed. A tool passes itself as `by`: it may have closed before
+    // the queue got here.
+    internal suspend fun commit(note: Any? = null, by: Tool? = tool, change: (Game) -> Boolean) =
+        write(change, Edit(by?.javaClass, note))
 
     // Change the town with an edit that Rust's Undo cannot take back, such
     // as a bus stop. It shows and is saved as with `commit`, and Undo and

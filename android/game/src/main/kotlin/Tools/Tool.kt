@@ -7,8 +7,9 @@ package com.playroadwright.game
 // - `session.ask` reads the town. It may change what Rust holds for a
 //   preview or a selection, as `selectRoad` and `cancelStreet` do, but
 //   never the town.
-// - `session.commit(note)` changes the town with an edit that Rust's Undo
-//   can take back, such as a street. `note` comes back in `replayed`.
+// - `session.commit(note, by = this)` changes the town with an edit that
+//   Rust's Undo can take back, such as a street. `note` comes back in
+//   `replayed`, also when the tool closed and opened again in between.
 // - `session.change` changes the town with an edit that Rust's Undo
 //   cannot take back, such as a bus stop. Undo and Redo go on past it.
 //

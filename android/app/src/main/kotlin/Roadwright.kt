@@ -63,6 +63,7 @@ import com.playroadwright.game.Cue
 import com.playroadwright.game.Hint
 import com.playroadwright.game.Session
 import com.playroadwright.game.Tool
+import com.playroadwright.game.showsRoadHeights
 
 val ink = Color(paint(INK))
 val paper = Color(0xFFFFFCF5)
@@ -114,6 +115,9 @@ fun PlayView(model: PlayModel) {
                             Modifier.covering(covers).shadow(4.dp, CircleShape, ambientColor = ink, spotColor = ink))
                     }
                 }
+            }
+            if (session.showsRoadHeights && sheets.shown == null) {
+                RoadHeightBar(session, Modifier.align(Alignment.CenterEnd).padding(end = 10.dp).covering(covers))
             }
             Column(
                 Modifier.align(Alignment.BottomCenter).padding(start = 8.dp, end = 8.dp, bottom = 6.dp),

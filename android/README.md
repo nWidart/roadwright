@@ -348,9 +348,11 @@ A tool has two halves, as on iOS.
      preview or a selection, as `selectRoad` and `cancelStreet` do, but
      never the town. Drop an answer when `session.generation` or
      `session.gesture` has moved on since the touch.
-   - Change the town with `session.commit(note) { game -> ... }` for an
-     edit that Rust's Undo can take back, such as a street. Undo and
-     Redo give the note back to `replayed`, on a tool of the same kind.
+   - Change the town with `session.commit(note, by = this) { game -> ... }`
+     for an edit that Rust's Undo can take back, such as a street. Undo
+     and Redo give the note back to `replayed`, on a tool of the same
+     kind. Pass `by = this`, because the edit may run after the player
+     has closed the tool, and an edit with no tool keeps no note.
      Change it with `session.change { game -> ... }` for an edit that
      Rust's Undo cannot take back, such as a bus stop. Both show the new
      town and save it once the action is over, so move a pin or play a
@@ -604,3 +606,57 @@ turn of the phone keeps their answer. The checks are
 [TownsCheck](game/src/test/kotlin/TownsCheck.kt) and
 [SandboxCheck](game/src/test/kotlin/SandboxCheck.kt), and the pictures
 [TownsPictures](app/src/test/kotlin/TownsPictures.kt).
+
+## Roads
+
+Tap **Roads** to open the road catalogue. **Streets**, **One-way** and
+**Highways** each list their roads with the lanes, the speed and the
+city level that opens them. On Highways, choose **Both ways** or **One
+side** before you tap an expressway or a motorway. Both ways draws
+along the median and builds both carriageways together.
+
+Pick a road to draw it, as with the street. A tap ahead of the pin
+follows the road end smoothly. After a street is built, the pin shows a
+plus: tap ahead to go on from it, or tap **New street** to start
+elsewhere. A one-way road runs the way you draw it, and its arrows show
+which way. Tap the road's name in the bar to switch to another kind. The
+pin stays, except when you switch between a divided highway built both
+ways and a single road: one pins the median, the other a road end.
+
+From city level 5, tap **Ground**, **L1** or **L2** at the right of the
+map while drawing. Pin a start, then tap another height to draw a ramp:
+at least 40 m for each level. Undo puts the pin back and keeps the
+height you chose for the next point.
+
+The sliders beside **Done** open the road options. The sheet turns
+snapping, smooth turns on tap and a held radius on and off, chooses a
+short turn or a wide curve from a road end, adds bus lanes to a street
+with two lanes or more, and reverses a one-way road before its first
+piece. Close the sheet to go on from the same pin. The options last
+while you move to the bulldozer and back. Done on the map resets them.
+The catalogue opens on the tab you used last.
+
+**Bulldoze**, at the foot of the catalogue, removes roads. Slide over a
+road to see which piece would go, in red, with its length and refund.
+Lift to select it, then tap **Remove**. **Cancel** or Back clears the
+selection. Undo brings the road back. The bulldozer removes roads only,
+and picks no road while your finger is on a building. When the piece is
+a ramp, it asks to remove the ramp and its auxiliary lane together.
+
+Not on Android yet, from the iOS road tools: the labelled Undo and Redo
+in the play bar, **Remove lane** and the other road edits, the
+inspector's road actions, and drawing exit and entrance ramps.
+
+For developers: the street tool is
+[StreetTool](game/src/main/kotlin/Roads/StreetTool.kt) and the bulldozer
+[RoadRemovalTool](game/src/main/kotlin/Roads/RoadRemoval.kt), each with a
+partner in [app/src/main/kotlin/Roads](app/src/main/kotlin/Roads). The
+road options are plain data in
+[RoadOptions](game/src/main/kotlin/Roads/RoadOptions.kt), which the sheet
+changes. [RoadMemory](game/src/main/kotlin/Roads/RoadMemory.kt) keeps
+them, the catalogue's tab and its divided highway choice for the
+session, as the iOS session and views do. Each street built notes its
+pins in the session's history, so Undo and Redo put the pin back. The checks are
+`RoadOptionsCheck`, `RemovalCheck` and the road cases of `Check`, ported
+from iOS. `RoadOptionsCheck` writes the ramps that the web game then
+checks in the round trip.
