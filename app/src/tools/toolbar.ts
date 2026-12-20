@@ -290,6 +290,7 @@ export function setupToolbar(app: Application, sim: Sim, catalogue: Model[], sho
     'road-curve',
     CURVE_SHAPES.map(({ icon, ...shape }, at) => ({ ...shape, value: String(at), icon: lineIcon(icon), shortcut: 'curve', steps: true })),
   );
+  if (matchMedia('(pointer: coarse)').matches) choices('road-curve')[1].checked = true;
   sim.set_road_curve_mode(chosen('road-curve'));
   roadCurves.addEventListener('change', () => {
     play('choose');

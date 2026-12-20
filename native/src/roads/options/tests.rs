@@ -235,3 +235,25 @@ fn a_new_avenue_can_reserve_both_kerbs_without_changing_later_roads() {
     assert!(game.build_street(reserved.id));
     assert_eq!(draft(600., 0).cost, ordinary.cost);
 }
+
+#[test]
+fn automatic_taps_follow_forward_turns_without_looping_back() {
+    let game = town();
+    let first = game
+        .preview_street(400., 500., 520., 500., 6., StreetShape::Automatic)
+        .unwrap();
+    assert!(game.build_street(first.id));
+    let tap = |x, y| {
+        game.preview_street(520., 500., x, y, 6., StreetShape::Automatic)
+            .unwrap()
+    };
+    for (x, y) in [(640., 500.), (520., 600.), (450., 600.)] {
+        let road = tap(x, y);
+        assert!(road.allowed, "{}", road.note);
+        assert_eq!(road.line.len(), 4);
+    }
+    let turn = tap(640., 560.);
+    assert!(turn.allowed && turn.line.len() > 4, "{}", turn.note);
+    assert!((turn.line[3] - 500.).abs() < (turn.line[2] - 520.) * 0.15);
+    assert!(game.build_street(turn.id));
+}

@@ -80,6 +80,7 @@
       <div id="tile-pins"></div>
       <div id="letter-pins"></div>
     </div>
+    <div id="continuation" aria-hidden="true" hidden>+</div>
     <div id="aim-marker" hidden>
       <span id="road-snap" role="status"></span>
       <svg aria-hidden="true" viewBox="0 0 40 40"><circle cx="20" cy="20" r="11"/><path d="M20 2v10m0 16v10M2 20h10m16 0h10"/><circle cx="20" cy="20" r="1"/></svg>
@@ -329,7 +330,8 @@
         </button-group>
         <button id="exit-ramp" type="button" data-name="Exit" data-stat="Leave a highway from a highlighted edge">Exit</button>
         <button id="entrance-ramp" type="button" data-name="Entrance" data-stat="Join a highway at a highlighted edge">Entrance</button>
-        <button id="smooth-taps" type="button" aria-pressed="false" data-name="Smooth taps" data-stat="Follow the incoming street when tapping the next point">Smooth taps</button>
+        <button id="new-street" type="button" hidden>New street</button>
+        <button id="smooth-taps" type="button" aria-pressed="true" data-name="Smooth taps" data-stat="Follow the incoming street when tapping the next point">Smooth taps</button>
         <button-group id="road-curves" class="tiles" role="radiogroup" aria-label="Curve shape"></button-group>
         <span role="separator" aria-orientation="vertical"></span>
         <button-group id="road-levels" class="tiles" role="radiogroup" aria-label="Level of the next point"></button-group>
@@ -452,7 +454,7 @@
 
       <div id="touch-edit" class="card" role="group" aria-label="Touch editing" hidden>
         <button type="button" id="step-back" aria-label="Step back">
-          <svg width="18" height="18" viewBox="0 0 24 24"><path d="M10 5 3 12l7 7M3 12h18"/></svg>Back
+          <svg width="18" height="18" viewBox="0 0 24 24"><path d="M10 5 3 12l7 7M3 12h18"/></svg><span>Back</span>
         </button>
         <button type="button" id="aim" aria-pressed="false">
           <svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/></svg>Aim

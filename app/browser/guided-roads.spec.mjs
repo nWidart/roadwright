@@ -128,7 +128,17 @@ test('a hold moves the start, a rejected drag keeps it', { tag: '@interchanges' 
 
 test.describe('finger drawing', () => {
   test.use({ hasTouch: true });
-  test('draw with one finger and opt in to curved taps', { tag: '@interchanges' }, async ({ page, game, map }) => {
+  test('draw with one finger and start a new street after a smooth tap', { tag: '@interchanges' }, async ({ page, game, map }) => {
+    // Match the touch camera before commands or tools change the fitted area.
+    const top = await page.locator('#top .card:not(#bus-panel, #camera-controls, #touch-zoom)').evaluateAll(cards => cards
+      .map(card => card.getBoundingClientRect())
+      .filter(box => box.width > 0 && box.left <= innerWidth / 2 && box.right >= innerWidth / 2)
+      .reduce((top, box) => Math.max(top, box.bottom), 70));
+    const bottom = await page.locator('#dock').evaluate(dock => dock.getBoundingClientRect().top - 8);
+    const room = Math.max(120, bottom - top);
+    map.camera.zoom = Math.min(map.width, room) / (2 * map.TILE.size * 0.42 + 200);
+    map.camera.x = map.width / 2 - map.camera.zoom * map.TILE.x;
+    map.camera.y = top + room / 2 - map.camera.zoom * map.TILE.y;
     await game.commandOnce('unlock');
     await game.commandOnce('free on');
     await map.focus(370, 390, -380);
@@ -142,7 +152,12 @@ test.describe('finger drawing', () => {
     await map.touch('touchEnd', []);
     await expect(page.locator('#announce')).toContainText('Road built');
     await tap(300, 390);
-    await page.locator('#road-curves label').last().tap();
+    await expect(page.locator('input[name=road-curve][value="1"]')).toBeChecked();
+    await map.touch('touchStart', [[420, 460]]);
+    await expect(page.locator('#note')).toContainText('Radius');
+    await game.shot('smooth-turn', 250);
+    await map.touch('touchCancel', []);
+    await page.locator('#smooth-taps').tap();
     await map.touch('touchStart', [[420, 460]]);
     await expect(page.locator('#note')).not.toContainText('Radius');
     await map.touch('touchCancel', []);
@@ -152,6 +167,17 @@ test.describe('finger drawing', () => {
     await expect(page.locator('#note')).toContainText('Radius');
     await map.touch('touchEnd', []);
     await expect(page.locator('#announce')).toContainText('Road built');
+    await expect(page.locator('#step-back')).toHaveText('New street');
+    await expect(page.locator('#continuation')).toBeVisible();
+    await game.shot('continue', 250);
+    await page.locator('#step-back').tap();
+    await expect(page.locator('#step-back')).toHaveText('Back');
+    await tap(180, 465);
+    await map.touch('touchStart', [[300, 465]]);
+    await expect(page.locator('#continuation')).toBeHidden();
+    await expect(page.locator('#note')).toContainText(/Parallel.*(119|120|121) m/);
+    await game.shot('independent', 250);
+    await map.touch('touchCancel', []);
     await page.keyboard.press('Escape');
     await page.keyboard.press('KeyI');
     await page.keyboard.press('Digit6');

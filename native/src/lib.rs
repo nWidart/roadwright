@@ -151,6 +151,7 @@ pub struct StreetTarget {
 
 #[derive(uniffi::Enum)]
 pub enum StreetShape {
+    Automatic,
     Straight,
     Follow,
     Bend { x: f32, y: f32 },

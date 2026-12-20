@@ -132,7 +132,8 @@ test('Clearing traffic, touch gestures and tool hints', { tag: '@town' }, async 
   await page.keyboard.press('KeyR');
   await page.locator('input[name="road-mode"][value="road"]').dispatchEvent('click');
   const roadHint = await page.locator('#help').textContent();
-  expect.soft(roadHint.startsWith('Click to start'), 'the hint of single roads is not worn out by Grid').toBeTruthy();
+  expect.soft(roadHint, 'Grid use keeps the single-road drawing hint available').toMatch(/drag.*(?:draw|bend).*road/i);
+  expect.soft(roadHint).not.toMatch(/grid|corner 1/i);
   await page.keyboard.press('KeyV');
   await shot('town-6');
 });

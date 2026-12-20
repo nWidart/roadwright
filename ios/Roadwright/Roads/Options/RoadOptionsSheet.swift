@@ -60,7 +60,7 @@ private struct RoadOptionsSheet: View {
                     .disabled(session.options.holding && session.options.assisted)
                     Toggle("Smooth turns on tap", isOn: $session.options.smoothTaps)
                         .disabled(session.options.shortTurn || (session.options.holding && session.options.assisted))
-                    hint("Tap to curve smoothly from a dead end.")
+                    hint("Tap ahead to follow a road end. Turn off for straight lines.")
                     radius
                     if session.road.maxBusLanes > 0 {
                         Divider()
@@ -74,8 +74,8 @@ private struct RoadOptionsSheet: View {
                     if session.singleOneWay {
                         Divider()
                         Toggle("Reverse traffic", isOn: $session.options.flipped)
-                            .disabled(session.options.continuing)
-                        hint(session.options.continuing ? "Start a new road to change direction."
+                            .disabled(session.options.pinKind == .open)
+                        hint(session.options.pinKind == .open ? "Start a new road to change direction."
                              : session.options.flipped ? "Traffic runs back towards the pin." : "Traffic follows your finger.")
                         Toggle("Add slip lane", isOn: $session.options.slipLane)
                         hint(session.options.slipLane ? "Add room to slow down or speed up where space allows."

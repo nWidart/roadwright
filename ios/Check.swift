@@ -115,6 +115,7 @@ struct Check {
         await session.waitForInput()
         precondition(session.status?.budget == 2760 && session.saved)
         precondition(session.start == right && session.drawing && session.canUndo)
+        precondition(session.options.continuing && session.options.pinKind == .joined)
         session.export(session.slots[0].id)
         await session.waitForInput()
         let exported = try Town(id: UUID(), data: session.document!.data)

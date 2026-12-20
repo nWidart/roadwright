@@ -306,13 +306,14 @@ behind the preview and draws the magnified area at its own scale.
 - On a town road, drag from the start to the end in one stroke. Trace
   a bow for a curve. Hold still until the lens appears before sliding
   if you only want to place the start. A rejected end keeps the start.
-- Tap to add a straight segment. Each tap carries on from the last end.
+- Tap ahead to continue smoothly from the +. Tap at a right angle for a square corner.
+  Choose **New street** to start elsewhere without joining the two streets.
 - For a curved bridge, touch above the middle of the river, drag to the
   right street and lift. The dashed lines show how the bend is set.
 - Drag from the yellow dot at a dead end for a smooth continuation.
   In open ground you can also trace a bend with your finger.
 - Two fingers move and zoom the map. A second finger cancels the current
-  drag and keeps the start. Tap the dot or press Back to start elsewhere.
+  drag and keeps the start. Tap the pin to clear it.
 - A valid segment is built on release. Check its price while dragging.
   Red means the street cannot be built. **Undo** refunds the last segment
   and puts the dot back at its start while building.
@@ -336,7 +337,7 @@ drawing from the same pin. Undo and Redo also work inside the sheet.
   its height. A white circle marks a new junction. A bridge symbol means
   the roads pass without joining.
 - **Smooth turns on tap** follows the direction of a road at a dead end.
-  Leave it off for straight taps. A short turn or held radius takes priority.
+  Turn it off for straight taps. A short turn or held radius takes priority.
 - With snapping on, look for **Parallel** and the distance between the
   centre lines when drawing alongside a straight street. **Junction**
   means roads meet. An **Overpass** crosses without joining.
