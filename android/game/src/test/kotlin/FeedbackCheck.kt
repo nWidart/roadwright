@@ -10,6 +10,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 
 // Ported from ios/FeedbackCheck.swift. The phone's players are not on this
@@ -50,7 +51,7 @@ class FeedbackCheck {
             val bytes = folder.resolve(song).readBytes()
             assertTrue(bytes.size > 10_000 && bytes.decodeToString(4, 8) == "ftyp", song)
         }
-        for (name in SoundBank.ambience) {
+        for (name in listOf("wind", "river", "traffic", "car", "birds", "night").map { "$it.wav" }) {
             val peak = wavePeak(folder.resolve(name))
             assertTrue(peak > 0.0001 && peak < 1, name)
         }
@@ -60,7 +61,7 @@ class FeedbackCheck {
     // the recordings, gains, pitch and delays a road impact plays, and that
     // a muted mixer plays nothing.
     @Test
-    fun `a road impact asks for its layers and a muted mixer for nothing`() = runTest {
+    fun `a road impact asks for its layers and a muted mixer for nothing`() = runBlocking {
         val speaker = FakeSpeaker(bank)
         val feedback = GameFeedback(speaker, FakeDefaults())
         feedback.load()
@@ -105,7 +106,7 @@ class FeedbackCheck {
     // As on a simulator: with the sounds never loaded, nothing plays, but
     // touches still answer. A call stops both, silent mode only the sound.
     @Test
-    fun `silence holds until the sounds load`() = runTest {
+    fun `silence holds until the sounds load`() = runBlocking {
         val speaker = FakeSpeaker(bank)
         var now = 0.0
         val feedback = GameFeedback(speaker, FakeDefaults(), uptime = { now })
@@ -378,8 +379,6 @@ class FeedbackCheck {
 
         override fun close() {}
     }
-
-    private fun runTest(body: suspend () -> Unit) = kotlinx.coroutines.runBlocking { body() }
 
     // MPEG-1 layer III at 44.1 kHz in one channel, after any ID3 tag.
     private fun mp3IsMono44k(file: File): Boolean {

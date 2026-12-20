@@ -72,7 +72,7 @@ fun FeedbackSettings(feedback: GameFeedback, modifier: Modifier = Modifier) {
     val mix = feedback.mix
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.fillMaxWidth().catalogueCard(false).padding(horizontal = 16.dp, vertical = 4.dp)) {
-            Switch("Mute audio", Glyph.SPEAKER_OFF, mix.muted) { feedback.mix = feedback.mix.copy(muted = it) }
+            Switch("Mute audio", Glyph.SPEAKER_OFF, mix.muted) { feedback.change { copy(muted = it) } }
             Divider()
             Row(
                 Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
@@ -86,7 +86,7 @@ fun FeedbackSettings(feedback: GameFeedback, modifier: Modifier = Modifier) {
                 GlyphImage(Glyph.CHEVRON, size = 14.dp)
             }
             Divider()
-            Switch("Haptic feedback", Glyph.HAPTICS, mix.haptics) { feedback.mix = feedback.mix.copy(haptics = it) }
+            Switch("Haptic feedback", Glyph.HAPTICS, mix.haptics) { feedback.change { copy(haptics = it) } }
         }
         BasicText(
             "Silent mode silences game audio. Haptics work independently.",
@@ -111,9 +111,6 @@ fun FeedbackSettings(feedback: GameFeedback, modifier: Modifier = Modifier) {
 @Composable
 private fun VolumeSettings(feedback: GameFeedback, modifier: Modifier, back: () -> Unit) {
     val mix = feedback.mix
-    fun change(update: SoundMix.() -> SoundMix) {
-        feedback.mix = feedback.mix.update()
-    }
     Column(
         modifier.widthIn(max = 560.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -137,10 +134,10 @@ private fun VolumeSettings(feedback: GameFeedback, modifier: Modifier, back: () 
             Modifier.fillMaxWidth().catalogueCard(false).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Level("Master", mix.master) { change { copy(master = it) } }
-            Level("Effects", mix.effects) { change { copy(effects = it) } }
-            Level("Ambience", mix.environment) { change { copy(environment = it) } }
-            Level("Music", mix.music) { change { copy(music = it) } }
+            Level("Master", mix.master) { feedback.change { copy(master = it) } }
+            Level("Effects", mix.effects) { feedback.change { copy(effects = it) } }
+            Level("Ambience", mix.environment) { feedback.change { copy(environment = it) } }
+            Level("Music", mix.music) { feedback.change { copy(music = it) } }
         }
         Column(
             Modifier.fillMaxWidth().catalogueCard(false).padding(12.dp),
@@ -150,16 +147,22 @@ private fun VolumeSettings(feedback: GameFeedback, modifier: Modifier, back: () 
                 GlyphImage(Glyph.MUSIC)
                 BasicText("Play music", style = setting)
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 for (frequency in SoundMix.Frequency.entries) {
                     val chosen = frequency == mix.frequency
                     BasicText(
                         frequency.title,
                         Modifier.defaultMinSize(minHeight = 40.dp)
                             .background(if (chosen) sun else ink.copy(alpha = 0.06f), CircleShape)
-                            .selectable(chosen, role = Role.RadioButton) { change { copy(frequency = frequency) } }
+                            .selectable(chosen, role = Role.RadioButton) {
+                                feedback.change { copy(frequency = frequency) }
+                            }
                             .padding(horizontal = 14.dp, vertical = 11.dp),
-                        style = caption.copy(fontSize = 14.sp, fontWeight = if (chosen) FontWeight.Bold else FontWeight.Medium))
+                        style = caption.copy(
+                            fontSize = 14.sp, fontWeight = if (chosen) FontWeight.Bold else FontWeight.Medium))
                 }
             }
         }
@@ -170,7 +173,8 @@ private fun VolumeSettings(feedback: GameFeedback, modifier: Modifier, back: () 
 @Composable
 private fun Switch(name: String, glyph: Glyph, on: Boolean, change: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp).toggleable(on, role = Role.Switch, onValueChange = change),
+        Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+            .toggleable(on, role = Role.Switch, onValueChange = change),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -220,7 +224,9 @@ private fun Level(name: String, value: Float, change: (Float) -> Unit) {
         ) {
             Canvas(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(4.dp)) {
                 val middle = size.height / 2
-                drawLine(ink.copy(alpha = 0.15f), Offset(0f, middle), Offset(size.width, middle), size.height, StrokeCap.Round)
+                drawLine(
+                    ink.copy(alpha = 0.15f), Offset(0f, middle), Offset(size.width, middle), size.height,
+                    StrokeCap.Round)
                 drawLine(ink, Offset(0f, middle), Offset(size.width * value, middle), size.height, StrokeCap.Round)
             }
             Box(
@@ -228,6 +234,10 @@ private fun Level(name: String, value: Float, change: (Float) -> Unit) {
                     .background(Color.White, CircleShape))
         }
     }
+}
+
+private fun GameFeedback.change(update: SoundMix.() -> SoundMix) {
+    mix = mix.update()
 }
 
 private val setting = heading.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium)

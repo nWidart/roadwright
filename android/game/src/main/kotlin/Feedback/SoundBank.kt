@@ -8,6 +8,7 @@ import kotlinx.serialization.Serializable
 // from. The app keeps them in the `Audio` folder of its assets. Effects are
 // `.mp3` files, decoded once. Music and ambience play from their files, so
 // they do not fill memory.
+@Serializable
 class SoundBank(val songs: List<String>, val effects: Map<String, Layer>) {
     // One recording of an effect, picked at random from `files`, at this
     // gain and pitch. It starts `delay` seconds after the effect. The
@@ -24,30 +25,23 @@ class SoundBank(val songs: List<String>, val effects: Map<String, Layer>) {
         val all: List<Layer> get() = listOf(this) + layers.orEmpty()
     }
 
-    @Serializable
-    private class Manifest(val songs: List<String>, val effects: Map<String, Layer>)
-
     // The name of every recording that an effect plays.
     val samples: Set<String> get() = effects.values.flatMap { it.all }.flatMap { it.files }.toSet()
 
     companion object {
         const val FOLDER = "Audio"
-        val ambience = listOf("wind", "river", "traffic", "car", "birds", "night").map { "$it.wav" }
 
         // The file of a recording.
         fun sample(name: String) = "$name.mp3"
 
-        fun read(json: String): SoundBank {
-            val manifest = feedbackJson.decodeFromString<Manifest>(json)
-            return SoundBank(manifest.songs, manifest.effects)
-        }
+        fun read(json: String): SoundBank = feedbackJson.decodeFromString(json)
     }
 }
 
 // The name of a cue's sound in the bank, as the web game spells it.
 val Cue.sound: String
-    get() = name.lowercase().split('_').mapIndexed { i, word -> if (i == 0) word else word.replaceFirstChar { it.uppercase() } }
-        .joinToString("")
+    get() = name.lowercase().split('_')
+        .mapIndexed { i, word -> if (i == 0) word else word.replaceFirstChar { it.uppercase() } }.joinToString("")
 
 // One recording to play now: the file, the pitch, the gain of its layer and
 // how long after the effect it starts, in seconds.

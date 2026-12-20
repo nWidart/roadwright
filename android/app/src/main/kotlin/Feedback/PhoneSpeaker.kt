@@ -29,7 +29,6 @@ import kotlinx.coroutines.withContext
 // other apps play, as on iOS, so it takes no audio focus. Use it from the
 // main thread.
 class PhoneSpeaker(private val context: Context) : Speaker {
-    private var bank: SoundBank? = null
     private var pool: SoundPool? = null
     private val sounds = mutableMapOf<String, Int>()
     // The latest streams of the pool, to stop them.
@@ -45,35 +44,30 @@ class PhoneSpeaker(private val context: Context) : Speaker {
         }
 
     override suspend fun load(): SoundBank? {
-        bank?.let { return it }
-        val read = try {
-            withContext(Dispatchers.IO) {
-                context.assets.open("${SoundBank.FOLDER}/bank.json").use { SoundBank.read(it.readBytes().decodeToString()) }
-            }
-        } catch (failure: CancellationException) {
-            throw failure
-        } catch (failure: Exception) {
-            Log.w(TAG, "Cannot load game sounds", failure)
-            return null
-        }
-        bank?.let { return it }
         val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
         val pool = SoundPool.Builder().setMaxStreams(VOICES).setAudioAttributes(attributes).build()
-        try {
-            // The pool keeps its own copy of each file and decodes it on a
-            // thread of its own.
-            for (name in read.samples) {
-                context.assets.openFd("${SoundBank.FOLDER}/${SoundBank.sample(name)}").use { sounds[name] = pool.load(it, 1) }
+        val loaded = mutableMapOf<String, Int>()
+        val read = try {
+            withContext(Dispatchers.IO) {
+                val bank = context.assets.open("${SoundBank.FOLDER}/bank.json")
+                    .use { SoundBank.read(it.readBytes().decodeToString()) }
+                // The pool keeps its own copy of each file and decodes it on
+                // a thread of its own.
+                for (name in bank.samples) {
+                    context.assets.openFd("${SoundBank.FOLDER}/${SoundBank.sample(name)}")
+                        .use { loaded[name] = pool.load(it, 1) }
+                }
+                bank
             }
         } catch (failure: Exception) {
-            Log.w(TAG, "Cannot load game sounds", failure)
             pool.release()
-            sounds.clear()
+            if (failure is CancellationException) throw failure
+            Log.w(TAG, "Cannot load game sounds", failure)
             return null
         }
         this.pool = pool
-        bank = read
+        sounds.putAll(loaded)
         return read
     }
 
@@ -137,7 +131,6 @@ class PhoneSpeaker(private val context: Context) : Speaker {
         pool?.release()
         pool = null
         sounds.clear()
-        bank = null
     }
 
     private companion object {

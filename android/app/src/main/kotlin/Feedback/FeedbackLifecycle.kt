@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 class FeedbackLifecycle(
     private val feedback: GameFeedback,
     private val session: Session,
-    private val launch: Intent?,
+    private val intent: Intent?,
 ) : DefaultLifecycleObserver {
     private var loop: Job? = null
 
@@ -36,7 +36,7 @@ class FeedbackLifecycle(
         feedback.setActive(true)
         loop?.cancel()
         loop = owner.lifecycleScope.launch {
-            if (GameSound.enabled(launch)) feedback.load()
+            if (GameSound.enabled(intent)) feedback.load()
             val audio = activity.getSystemService(AudioManager::class.java)
             while (isActive) {
                 // A call takes the phone's sound. Silent and vibrate mode
@@ -44,10 +44,10 @@ class FeedbackLifecycle(
                 feedback.interruption(
                     interrupted = audio.mode != AudioManager.MODE_NORMAL,
                     silent = audio.ringerMode != AudioManager.RINGER_MODE_NORMAL)
-                val screen = activity.resources.displayMetrics
-                feedback.update(
-                    session, screen.widthPixels / screen.density.toDouble(),
-                    screen.heightPixels / screen.density.toDouble())
+                // The game's window, which split screen makes smaller.
+                val window = activity.window.decorView
+                val density = activity.resources.displayMetrics.density.toDouble()
+                feedback.update(session, window.width / density, window.height / density)
                 delay(500.milliseconds)
             }
         }

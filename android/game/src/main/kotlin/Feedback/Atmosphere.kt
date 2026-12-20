@@ -11,7 +11,7 @@ import kotlin.random.Random
 // Use it from the main thread.
 interface Speaker {
     // Read the bank and decode its effects. Null when the sounds cannot be
-    // read. Loading again gives the same bank.
+    // read.
     suspend fun load(): SoundBank?
 
     // Start sound. False when the phone refuses.
@@ -149,28 +149,27 @@ class Atmosphere(
         soundtrack(mix)
         val level = mix.volume * mix.environment
         if (level <= 0) return
-        val tiles = map.snapshot.tiles
-        val camera = session.camera
-        val x = camera?.x ?: tiles[1].toDouble()
-        val y = camera?.y ?: tiles[2].toDouble()
-        val zoom = max(0.03, camera?.zoom ?: (min(width, height) / tiles[3]))
+        val camera = session.camera ?: Camera.viewing(null, null, map.snapshot.tiles, width, height, Bounds.EMPTY)
+        val x = camera.x
+        val y = camera.y
+        val zoom = max(MIN_ZOOM, camera.zoom)
         val view = Bounds.of(x - width / zoom / 2, y - height / zoom / 2, width / zoom, height / zoom)
         val nearWater = map.terrain.any { it.nearWater(x, y) }
         var moving = 0
         if (session.playing) {
-            val positions = status.positions
-            val motion = status.motion
-            for (i in positions.indices step VehiclePose.STRIDE) {
-                val stands = positions[i] == motion[i] && positions[i + 1] == motion[i + 1]
-                if (!stands && view.contains(Point(positions[i].toDouble(), positions[i + 1].toDouble()))) moving += 1
+            val pose = VehiclePose()
+            for (i in status.positions.indices step VehiclePose.STRIDE) {
+                pose.place(status.positions, status.motion, i, 1f)
+                if (!pose.stopped && view.contains(Point(pose.x.toDouble(), pose.y.toDouble()))) moving += 1
                 if (moving == 16) break
             }
         }
         loop("wind", level * 0.8f)
         loop("river", if (nearWater) level * (if (zoom > 1) 1f else 0.65f) else 0f)
         loop("traffic", level * sqrt(moving / (moving + 4f)))
-        if (clock() < nextDetail) return
-        nextDetail = clock() + random.nextDouble(40.0, 95.0)
+        val now = clock()
+        if (now < nextDetail) return
+        nextDetail = now + random.nextDouble(40.0, 95.0)
         if (!session.playing || zoom < 0.4) return
         val hour = status.clock.takeLast(5).take(2).toIntOrNull() ?: 12
         val file = when {

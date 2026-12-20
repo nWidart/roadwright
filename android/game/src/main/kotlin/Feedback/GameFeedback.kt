@@ -106,6 +106,7 @@ class GameFeedback(
 
         // A setting the game cannot read starts again from the defaults.
         fun read(defaults: Defaults): SoundMix =
-            defaults.string(KEY)?.let { runCatching { feedbackJson.decodeFromString<SoundMix>(it) }.getOrNull() } ?: SoundMix()
+            defaults.string(KEY)?.let { runCatching { feedbackJson.decodeFromString<SoundMix>(it) }.getOrNull() }
+                ?: SoundMix()
     }
 }
