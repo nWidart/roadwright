@@ -772,8 +772,12 @@ connections and removes local signs and lights. It leaves priority roads
 alone. **Done**, Back or a tap beside the panel puts the junction down,
 to choose another.
 
-Not on Android yet: the **Layouts** tab and the **New layouts** button,
-which come with the road catalogue's Layouts tab.
+The **Layouts** tab, first in the panel, previews a new layout on the
+junction. A street junction of three roads or more offers **Add turn
+lanes** and the roundabouts under **Convert to roundabout**; a ring
+offers **Roundabout slips**. The preview takes the place of the panel:
+check it, then tap **Build**. **New layouts** in the bar opens the road
+catalogue on its Layouts tab.
 
 For developers: [JunctionTool](game/src/main/kotlin/Junctions/JunctionTool.kt)
 is the tool. It picks a junction, holds its panel and sends each edit
@@ -781,7 +785,7 @@ through `Session.commit`, so Undo and Redo reach it.
 [JunctionSelection](game/src/main/kotlin/Junctions/JunctionSelection.kt)
 holds what the panel reads from a `JunctionView`. `session.junctions()`
 opens the tool, and `session.junctions(panel)` opens it on a junction;
-the road catalogue's **Edit junctions** should call the first. The
+**Edit junctions** on the road catalogue's Layouts tab calls the first. The
 [partner](app/src/main/kotlin/Junctions/JunctionPartner.kt) rings the
 junctions and keeps the [panel](app/src/main/kotlin/Junctions/JunctionPanel.kt)
 in the sheet while one is picked. `JunctionCheck` ports the junction
@@ -962,7 +966,7 @@ For developers: the tools live in
 folders under [app/src/main/kotlin](app/src/main/kotlin). The checks
 `HighwayCheck`, `LayoutCheck` and `TurnLanesCheck` are ports of the iOS
 ones; `RoundaboutSlipsCheck` covers the slip roads. `HighwayPictures`
-draws the tools and the Layouts tab.
+draws the tools, the Layouts tab and the junction panel's Layouts tab.
 
 The **Tools** tab starts with **Add exit** and **Add entrance**, and shows
 **Roundabout slips** before Clear traffic, from the slip road's level:
@@ -970,7 +974,7 @@ tap the centre of a four-way roundabout to preview a slip lane for each
 right turn, then **Build**. The cards are `rampToolCard` and
 `roundaboutSlipsToolCard` in `roadToolCards`.
 
-Left for other tracks: the junction panel, with its Layouts tab and the
-**Edit junctions** button, which can preview a layout or slips on a
-junction (`layoutCards(atJunction = ...)`, `chooseLayout` and
-`roundaboutSlips`).
+On the Layouts tab, **Edit junctions** opens the junction tool. The
+junction panel's own Layouts tab previews a layout or slips on the
+junction it shows, through `previewJunction` and `previewSlips`; see
+[Edit a junction](#edit-a-junction).
