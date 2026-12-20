@@ -1,8 +1,9 @@
 # Roadwright for Android
 
 This is the start of the Android app. It opens **River crossing**, draws
-the map and plays the town at three speeds. There are no tools yet, so
-the town cannot be changed. See [the plan](../docs/android-plan.md) for
+the map and plays the town at three speeds. The one tool so far draws a
+plain two-way street. The app also opens a town file exported from the
+web game. See [the plan](../docs/android-plan.md) for
 what comes next. [The iOS guide](../ios/README.md) describes the game that
 this app is a port of.
 
@@ -72,14 +73,16 @@ against on the first build.
 
 To open the project in Android Studio, run `scripts/android.sh` first and
 open the `android` folder. Android Studio makes the `app` run configuration
-itself. The [.run](.run) folder adds three more to the same menu:
+itself. The [.run](.run) folder adds four more to the same menu:
 
 - **Prepare Rust and assets** runs `scripts/android.sh`. Run it after a
   change to Rust, the building art or the sounds, then sync Gradle.
 - **Game tests** runs the `game` tests on this machine.
 - **Check the APKs** runs `scripts/build-android.sh`.
+- **Take screenshots** runs `scripts/android-shots.sh`. See
+  [Screenshots](#screenshots).
 
-The two scripts run in the Terminal tool window, so they see what your
+The three scripts run in the Terminal tool window, so they see what your
 shell profile sets: `ANDROID_HOME`, `ANDROID_NDK_HOME`, `cargo` and `node`.
 
 ## Try it
@@ -97,6 +100,24 @@ the budget sit at the top. Tap **Play** or **Pause** at the bottom to start
 or stop the town. Tap the speed beside it to go from **2×** to **4×** to
 **8×** and back. Tapping the speed while paused starts play at the next
 speed.
+
+Tap **Roads** and pick **Street** to draw. Tap two points to build a
+street between them, or drag from one point to another and let go. While
+you drag, a magnifier shows the road under your finger, and the bottom
+bar shows the price. Hold your finger still before you move it to place
+the first point exactly under the magnifier. A street the town cannot
+build shows why in a line above the bar. A second finger cancels the
+stroke and moves the map instead. The clock stops while the tool is
+open and goes on when you tap **Done**. **Undo** and **Redo** sit in the
+bar. While a street goes on from the end of the last one, **New street**
+takes the place of **Back** and starts a new one. System Back first
+closes an open sheet, then drops a placed pin, then leaves the tool.
+
+To open a town from the web game, export it there and open the `.json`
+file on the phone, for example from the Files app. Roadwright loads it
+and saves it as a town of its own. It opens files up to 16 MiB, a quarter
+of what iOS and the web game take, because opening a file holds several
+copies of it in the app's memory. Real towns are far smaller.
 
 Leaving the app pauses the town and saves it. The next launch opens the
 same town with the same view, also with no network. A fresh launch starts
@@ -182,15 +203,198 @@ the end of the run; a failed check prints `Failed:` and ends with code 0.
 The benchmark plays no sound. An emulator on this Mac is faster than a
 mid-range phone, so only a real phone says how fast a phone is.
 
+## Screenshots
+
+Pictures of the app for reviews come from this machine, with no emulator.
+[Robolectric](https://robolectric.org) runs the real activity and draws it
+with Android's own graphics code, and the host Rust library supplies the
+town, as in the `game` tests. [Roborazzi](https://github.com/takahirom/roborazzi)
+writes the screen to a PNG file. After `scripts/android.sh`, run
+
+```sh
+scripts/android-shots.sh
+```
+
+It takes every picture into `target/mobile/android/shots`, one PNG for
+each, and takes about ten seconds. The first run downloads the Android
+code that Robolectric draws with, 225 MB, into `~/.m2/repository`. Extra
+arguments go to Gradle, so `--tests '*TownPictures.river'` takes one.
+
+`scripts/android.sh` notes the commit it ran at. The command warns when
+the code outside `android` changed since, because the pictures would then
+show the old Rust library or the old art.
+
+### Add a picture
+
+The pictures are tests in [app/src/test/kotlin](app/src/test/kotlin).
+Extend [Pictures](app/src/test/kotlin/Pictures.kt) and name each picture:
+
+```kotlin
+class StreetPictures : Pictures() {
+    @Test fun bridge() = picture("bridge") {
+        open(playtest("level-5"))
+        session.camera = Camera(130.0, 400.0, 2.0)
+        click("Playback speed")
+    }
+}
+```
+
+Each picture starts the app afresh, as a first launch: River crossing,
+fitted to the screen, paused. The block sets the scene, and the picture
+is taken once the app shows all of it. In the block:
+
+- `session` is the app's own `Session`. Set its camera or call what a
+  tool would call. `activity` is the running `MainActivity`.
+- `open(town)` opens a town file in place of River crossing.
+  `playtest("level-25")` reads one from the web game's playtests in
+  `app/src/towns/playtests`.
+- `step(steps)` pauses the town, then steps it by exactly that many
+  steps. A town hour is 100 steps and a day 2,400. River crossing
+  has no traffic until a street crosses the river.
+- `tap(x, y)` touches the screen and `drag(fromX, fromY, toX, toY)` moves
+  a finger across it, in dp from the top left, as a player would.
+- `click(label)` taps what Compose shows with that text or content
+  description, such as `"Play"` or `"Playback speed"`, in any window,
+  dialogs included. It fails when two things show the same label.
+- `settle()` runs the app until no town is loading, the session's queue
+  is empty and the map shows the current camera with every picture
+  painted. Every call above settles, so call it yourself only after
+  changing the session directly, before you read what changed.
+
+Name pictures with lower-case letters, digits and dashes. Two pictures of
+one name fail the run. The phone is a Pixel 7 held upright. Add
+`@Config(qualifiers = "+land")` to a test to turn it. Pause the town by
+the end of the block: a town that plays keeps changing, and the picture
+may give up waiting for it.
+
+### Publish pictures to a pull request
+
+Commit the change and run `scripts/android.sh` on it, then name the
+pictures to show:
+
+```sh
+scripts/android-shots.sh review bridge river
+scripts/visual-review.sh publish target/android-review.XXXXXX 123
+```
+
+The first command takes every picture and writes a review of the named
+ones, in the folder it prints. It refuses a tree with changes that are
+not committed, and files from `scripts/android.sh` older than the code.
+Look at `review.md` and its pictures before you publish. The second
+command publishes the review to pull request 123 with `gh pr-artifact`,
+as the web game's visual reviews do.
+
+To show before and after, take the pictures at the base commit first, in
+a clean checkout of its own (`git merge-base origin/main HEAD` names it),
+with `scripts/android.sh` and then `scripts/android-shots.sh`. Pass their
+folder:
+
+```sh
+scripts/android-shots.sh review --before ../base/target/mobile/android/shots bridge river
+```
+
+Each folder of pictures holds a `COMMIT` file. The review refuses a
+"before" folder taken at another commit, from uncommitted changes, or by
+a run that passed extra arguments to Gradle and so may hold only some of
+the pictures. A picture that the base commit did not have shows as
+"after only".
+
+### What to expect
+
+- The pictures are only recorded. Nothing compares them with stored ones
+  yet. Robolectric draws the same picture every time on one machine, but
+  a Mac and Linux need not agree to the pixel, and stored pictures would
+  need updating with every visible change. Compare by eye in the review.
+- They run only on request, not in `scripts/check.sh` or CI. They have
+  not been tried on Linux. `scripts/build-android.sh` compiles them, so a
+  change to the app that breaks them fails there.
+- `android/gradlew -p android test`, and Android Studio's run of all
+  tests, run them too, with the `game` tests. Without the files of
+  `scripts/android.sh` the pictures fail and say to run it. Without a
+  network on the first run, Robolectric fails to download Android.
+- [PicturesTest](app/src/test/kotlin/PicturesTest.kt) checks what the
+  pictures rely on, such as `settle()`. It takes no pictures.
+- Robolectric draws as SDK 36, the level the app targets. The tests fail
+  if the two part.
+- Robolectric gives the window no system bars, so the top of the screen
+  has no status bar and the balance sits nearer the top edge than on a
+  phone. The text is in Roboto, as on most Android phones.
+- Robolectric's main thread runs on a clock of its own: frames come every
+  16 ms of that clock, and only while a picture waits. The map is painted
+  and the town stepped on real threads, which `settle()` waits for.
+
 ## Layout
 
 - [game](game) is plain Kotlin with no Android imports. It holds the
   generated bindings and everything that needs no screen: the town store,
-  the clock, the session that the screens read and the map maths. Tools
-  come later. Its tests run on this machine against the host Rust library,
+  the clock, the session that the screens read, the map maths and the
+  tools. Its tests run on this machine against the host Rust library,
   like the Swift host checks they are ported from. No emulator is needed.
 - [app](app) is the Android application: the map views, touch and the
   Compose screen over them.
+
+### How to add a tool
+
+A tool has two halves, as on iOS.
+
+1. In `game`, write a class that implements
+   [Tool](game/src/main/kotlin/Tools/Tool.kt), as
+   [StreetTool](game/src/main/kotlin/Roads/StreetTool.kt) does.
+   - It gets every stroke of the finger, a cancel when a second finger
+     lands, and Back. A tool that does not draw gets a tap on the map
+     in `tap` instead. It holds what it shows as Compose state.
+   - Do the work inside `session.enqueue`, so it runs in order. Read the
+     town with `session.ask`. It may change what Rust holds for a
+     preview or a selection, as `selectRoad` and `cancelStreet` do, but
+     never the town. Drop an answer when `session.generation` or
+     `session.gesture` has moved on since the touch.
+   - Change the town with `session.commit(note) { game -> ... }` for an
+     edit that Rust's Undo can take back, such as a street. Undo and
+     Redo give the note back to `replayed`, on a tool of the same kind.
+     Change it with `session.change { game -> ... }` for an edit that
+     Rust's Undo cannot take back, such as a bus stop. Both show the new
+     town and save it once the action is over, so move a pin or play a
+     sound first. When Rust's status shows otherwise, the session
+     believes Rust: an edit that leaves Redo standing made no entry.
+   - Report what the player did with `session.cue`, at the points where
+     iOS does.
+   - Where iOS varies by tool, say so: `draws` is false for a tool that
+     lets one finger move the map and tap, `stopsClock` is false for one
+     that lets the town play, and `busy` turns Undo and Redo off during
+     an edit. Keep `busy` in Compose state, and call
+     `session.toolChanged()` when `draws` or `stopsClock` change.
+   - Open the tool with `session.open`. Test it in `game/src/test`
+     against the host library, as [ToolTest](game/src/test/kotlin/ToolTest.kt)
+     does.
+2. In `app`, write a [ToolPartner](app/src/main/kotlin/ToolPartner.kt),
+   as [StreetPartner](app/src/main/kotlin/Roads/StreetPartner.kt) does.
+   It draws the tool over the map and in the magnifier, and fills the
+   tool bar. `Navigation` is the start of the bar, Back or Close and
+   then Undo and Redo unless the tool shows its own there, as the iOS
+   bus tool does. `Actions` is the rest. `lensRoom` says how much room
+   the magnifier leaves for the bar, or null for no magnifier.
+   `Feedback` replaces the line of words above the bar when the tool
+   shows more.
+3. Make a `ToolEntry` with the partner and add it to the list in
+   [Tools.kt](app/src/main/kotlin/Tools.kt). Give it a `ToolButton` for
+   the play bar only if iOS has one, since the bar has room for four.
+   A tool without a button opens from somewhere else with
+   `session.open`, such as a tab of the road catalogue or the menu.
+   Keep the tool's glyphs in its own folder, as
+   [RoadGlyphs](app/src/main/kotlin/Roads/RoadGlyphs.kt) does. A button
+   that opens a choice first can show a sheet through `Sheets` and the
+   shared [Catalogue](app/src/main/kotlin/Shared/Catalogue.kt), as the
+   [road catalogue](app/src/main/kotlin/Roads/RoadCatalogue.kt) does.
+
+The rest follows from the tool. The scene view draws the partner over
+the map for as long as the tool is open, and the traffic goes on
+underneath when `stopsClock` is false. Then the clock shows above the
+tool bar too. While the tool draws, a strip of 200 dp in the middle of
+each side of the screen is kept from the system back swipe, so strokes
+can start there. Android keeps no more than that for an app. The tool
+bar keeps one row on a wide screen and two on a phone, so it never
+moves when Redo turns on. System Back closes an open sheet, then asks
+the tool, then leaves the app.
 
 ### The map
 

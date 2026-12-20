@@ -1,3 +1,5 @@
+import com.android.build.api.variant.HostTestBuilder
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -62,6 +64,57 @@ android {
 
     // The web crate is also a shared library. The bridge already contains it.
     packaging { jniLibs { excludes += "**/libsim_wasm.so" } }
+
+    // The screenshot tests start the real activity, which reads the starter
+    // town and the building art from the assets.
+    testOptions { unitTests { isIncludeAndroidResources = true } }
+}
+
+// The screenshots need one build type. Skip the release one.
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) {
+        it.hostTests[HostTestBuilder.UNIT_TEST_TYPE]?.enable = false
+    }
+}
+
+// Pictures of the app, drawn on this machine by Robolectric with the real
+// Android graphics code. The host Rust library supplies the town, as in
+// the game tests. scripts/android-shots.sh runs them. See android/README.md.
+val hostLibrary = rootDir.resolve("../target/debug")
+val shots = rootDir.resolve("../target/mobile/android/shots")
+val playtests = rootDir.resolve("../app/src/towns/playtests")
+val assets = rootDir.resolve("../target/mobile/android/assets")
+val targetSdk = android.defaultConfig.targetSdk
+
+tasks.withType<Test>().configureEach {
+    systemProperty("jna.library.path", hostLibrary.path)
+    // The tests say what to run when these are missing.
+    systemProperty("roadwright.hostLibrary", hostLibrary.resolve(System.mapLibraryName("roadwright_native")).path)
+    systemProperty("roadwright.assets", assets.path)
+    // Robolectric must draw as the SDK the app targets. The tests check it.
+    systemProperty("roadwright.targetSdk", targetSdk.toString())
+    // JNA loads the Rust library. Newer Java asks to be told.
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    // Draw with Android's own graphics code, and through its hardware
+    // renderer so that shadows show.
+    systemProperty("robolectric.graphicsMode", "NATIVE")
+    systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+    // Robolectric downloads Android itself, to Maven's usual folder. Name
+    // the folder: Robolectric reads ~/.m2/settings.xml but does not expand
+    // the ${user.home} that such a file often holds.
+    systemProperty("maven.repo.local", "${System.getProperty("user.home")}/.m2/repository")
+    // Write every picture. Nothing compares them yet.
+    systemProperty("roborazzi.test.record", "true")
+    systemProperty("roadwright.shots", shots.path)
+    // Start with an empty folder, so that a picture that is no longer
+    // taken cannot linger and two pictures of one name are caught.
+    val folder = shots
+    doFirst { folder.deleteRecursively() }
+    systemProperty("roadwright.playtests", playtests.path)
+    // The pictures are the output, and Gradle does not track them. Take
+    // them again on every run, never from the build cache.
+    outputs.upToDateWhen { false }
+    outputs.cacheIf { false }
 }
 
 dependencies {
@@ -76,4 +129,11 @@ dependencies {
     implementation(libs.lifecycle.viewmodel)
     // The session runs on the main thread, which this finds for coroutines.
     implementation(libs.coroutines.android)
+
+    // The screenshot tests. JNA's jar holds the library for this machine,
+    // which the AAR does not.
+    testImplementation(libs.jna)
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
 }

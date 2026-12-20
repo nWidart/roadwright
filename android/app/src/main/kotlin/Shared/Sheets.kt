@@ -1,0 +1,85 @@
+package com.playroadwright
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+// The one sheet the shell shows at a time, over the map and the bars.
+// System Back closes it. The view model keeps it, so a turn of the phone
+// keeps it open. Use it from the main thread. `opened` runs when a sheet
+// opens over none.
+class Sheets(private val opened: () -> Unit = {}) {
+    var shown by mutableStateOf<(@Composable () -> Unit)?>(null)
+        private set
+
+    fun show(content: @Composable () -> Unit) {
+        if (shown == null) opened()
+        shown = content
+    }
+
+    fun close() {
+        shown = null
+    }
+}
+
+// Shows the open sheet at the bottom of the screen. A tap beside it
+// closes it. It is as tall as its content, up to 490 points, as the iOS
+// sheets open. On a short screen it may use all of it.
+@Composable
+fun SheetHost(sheets: Sheets) {
+    val content = sheets.shown ?: return
+    val short = windowHeight() < 600.dp
+    Box(
+        Modifier.fillMaxSize().background(ink.copy(alpha = 0.22f))
+            .pointerInput(sheets) { detectTapGestures { sheets.close() } },
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        Column(
+            Modifier.widthIn(max = 640.dp).fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .then(if (short) Modifier else Modifier.heightIn(max = 490.dp))
+                .background(paper, shape)
+                // Taps on the sheet stay on the sheet.
+                .pointerInput(Unit) { detectTapGestures { } }
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(Modifier.padding(top = 6.dp).size(36.dp, 5.dp).background(ink.copy(alpha = 0.2f), CircleShape))
+            content()
+        }
+    }
+}
+
+// The height of the app's window.
+@Composable
+fun windowHeight(): Dp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+
+// The width of the app's window.
+@Composable
+fun windowWidth(): Dp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }

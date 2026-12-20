@@ -42,9 +42,13 @@ struct InterchangeRotation: View {
                     Button("\(degrees > 0 ? "+" : "")\(degrees)°") { session.rotateInterchange(by: degrees) }
                 }
             } label: {
-                Image(systemName: "rotate.right").frame(width: 44, height: 44)
+                Image(systemName: "rotate.right")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    .accessibilityHidden(true)
             }
             .accessibilityLabel("Rotate interchange")
+            .accessibilityValue("\(session.interchangeDegrees)°")
         }
     }
 }

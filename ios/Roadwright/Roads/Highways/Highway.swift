@@ -89,23 +89,20 @@ extension Session {
 
 extension Session {
     func rotateInterchange(by degrees: Int) {
-        guard let choice = layoutChoice, choice.interchange, layout.released,
-              let stroke = layout.stroke, layout.preview?.aligned == false else { return }
-        let site = LayoutSite(choice, stroke)
-        let angle = CGFloat(site.angle) + CGFloat(degrees) * .pi / 180
-        var turn = Stroke(site.point, zoom: stroke.zoom)
-        turn.move(CGPoint(x: site.point.x + 40 * cos(angle) / stroke.zoom,
-                          y: site.point.y + 40 * sin(angle) / stroke.zoom))
-        touch(turn, ended: true)
+        guard layoutChoice?.interchange == true, layout.released,
+              let site = layout.site, layout.preview?.aligned == false else { return }
+        interchangeDegrees = (site.degrees + degrees + 360) % 360
+        touch(Stroke(site.point, zoom: site.zoom), ended: true)
     }
 
     func interchangeHint(_ draft: LayoutPreview) -> String {
+        let heading = draft.aligned ? "On highway" : "\(layout.site?.degrees ?? 0)°"
         if let choice = layoutChoice, choice.level > (status?.level ?? 1) {
-            return "Preview only · Unlocks at level \(choice.level) · Drag to rotate"
+            return "\(heading) · Preview only · Unlocks at level \(choice.level)"
         }
         switch draft.note {
         case "On highway": return "Aligned with highway · Through lanes connected"
-        default: return draft.allowed ? "\(draft.note) · Open ends · Tap highway to align" : draft.note
+        default: return draft.allowed ? "\(draft.note) · Open ends · Tap highway to align" : "\(heading) · \(draft.note)"
         }
     }
 }

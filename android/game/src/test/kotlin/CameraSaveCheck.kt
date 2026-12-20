@@ -66,7 +66,9 @@ class CameraSaveCheck {
         assertEquals(first, store.resume()?.camera)
 
         // A queued build includes the camera. Undo and export must each write their own state.
-        session.buildBridge()
+        session.street()
+        session.touch(Stroke(Point(137.0, 400.0), 1.05), ended = true)
+        session.touch(Stroke(Point(370.0, 400.0), 1.05), ended = true)
         move(second)
         session.settle()
         val built = store.resume()!!
@@ -85,6 +87,8 @@ class CameraSaveCheck {
         assertContentEquals(undone.game.save(), exported.game.save())
 
         // An older save must not clear a release that arrives after it took its snapshot.
+        session.stopDrawing()
+        session.settle()
         move(first)
         session.save()
         // The save drops the waiting camera save as it takes its snapshot.

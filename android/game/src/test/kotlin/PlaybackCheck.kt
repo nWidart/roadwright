@@ -108,12 +108,14 @@ class PlaybackCheck {
                 deadline + 60.seconds
             } else {
                 assertEquals(102uL, session.status?.tick)
-                session.playing = false
+                session.street()
                 deadline
             }
         }
         session.waitForInput()
-        assertTrue(restarted && !session.playing && session.status?.tick == 102uL)
+        assertTrue(restarted && session.drawing && session.status?.tick == 102uL)
+        session.stopDrawing()
+        session.waitForInput()
 
         // A cancelled view task must not advance the town after waking.
         session.playing = true

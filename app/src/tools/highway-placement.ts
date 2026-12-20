@@ -191,6 +191,7 @@ export function setupHighways(context: ToolContext, drawing: Drawing, layouts: L
   return {
     reset, cancel, begin, pick, showRamp, showCrossing, stage,
     get ramp() { return !!ramp; },
+    get angle() { return crossing?.[2] ?? 0; },
     get staged() { return !!crossing; },
     refresh() {
       exit.hidden = entrance.hidden = slip.disabled;

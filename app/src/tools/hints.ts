@@ -49,7 +49,8 @@ export function setupToolHints(context: ToolContext, junctions: JunctionTool) {
    *  to hand. */
   function helpInHand(tool: Tool, mode: RoadMode): [string, string] {
     if (tool === 'layout' && isInterchange(chosen('layout'))) {
-      return ['interchange', 'Choose open ground or a straight highway. Drag to rotate, then confirm.'];
+      const pan = matchMedia('(pointer: coarse)').matches ? 'Two fingers to pan' : 'Right-drag to pan';
+      return ['interchange', `Dry land or straight highway · Drag to rotate · ${pan}`];
     }
     if (tool === 'junction') {
       const control = checked('junction').value;

@@ -1,5 +1,6 @@
 package com.playroadwright
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -8,10 +9,16 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -27,22 +34,35 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.node.GlobalPositionAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.playroadwright.game.Cue
+import com.playroadwright.game.Hint
+import com.playroadwright.game.Session
+import com.playroadwright.game.Tool
 
 val ink = Color(paint(INK))
 val paper = Color(0xFFFFFCF5)
@@ -64,8 +84,18 @@ fun PlayView(model: PlayModel) {
     // A new status comes with every step. Only the balance pill reads it,
     // so nothing else is composed again 20 to 80 times a second.
     val ready by remember(session) { derivedStateOf { session.status != null } }
+    // What floats over the map. A stroke that ends there builds nothing.
+    val covers = remember { Covers() }
+    val sheets = model.sheets
+    val partners = model.partners
+    val tool = session.tool
+    // System Back closes the sheet on top. Then it is the tool's Back:
+    // drop the pin, then leave the tool. Then it leaves the app.
+    BackHandler(sheets.shown != null || tool != null) {
+        if (sheets.shown != null) sheets.close() else session.back()
+    }
     Box(Modifier.fillMaxSize()) {
-        TownSurface(session, model.lots, Modifier.fillMaxSize())
+        TownSurface(session, partners, model.lots, covers::contains, Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
             if (ready && !session.loading) {
                 Row(
@@ -74,7 +104,9 @@ fun PlayView(model: PlayModel) {
                     horizontalArrangement = Arrangement.End,
                 ) {
                     BarText {
-                        TownBalance(session, Modifier.shadow(4.dp, CircleShape, ambientColor = ink, spotColor = ink))
+                        TownBalance(
+                            session,
+                            Modifier.covering(covers).shadow(4.dp, CircleShape, ambientColor = ink, spotColor = ink))
                     }
                 }
             }
@@ -84,19 +116,149 @@ fun PlayView(model: PlayModel) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (session.loading) Spinner()
+                tool?.let { CompositionLocalProvider(LocalCovers provides covers) { partners.of(it).Feedback(it) } }
+                // The clock goes on with a tool that does not draw, as on iOS.
+                if (ready && tool != null && !session.drawing) {
+                    PlaybackControls(
+                        session, enabled = !session.loading,
+                        Modifier.covering(covers).shadow(5.dp, CircleShape, ambientColor = ink, spotColor = ink)
+                            .background(paper, CircleShape))
+                }
                 if (ready) {
-                    val bar = RoundedCornerShape(24.dp)
+                    val shape = RoundedCornerShape(24.dp)
+                    val wide = wideBar()
                     Box(
-                        Modifier.shadow(5.dp, bar, ambientColor = ink, spotColor = ink).background(paper, bar)
+                        Modifier.widthIn(max = if (wide && tool == null) 680.dp else 440.dp).covering(covers)
+                            .shadow(5.dp, shape, ambientColor = ink, spotColor = ink).background(paper, shape)
                             .padding(6.dp),
                     ) {
-                        BarText { PlaybackControls(session, enabled = !session.loading) }
+                        BarText {
+                            if (tool == null) {
+                                PlayBar(session, sheets, wide)
+                            } else {
+                                ToolBar(session, partners.of(tool), sheets, wide)
+                            }
+                        }
                     }
                 }
             }
         }
+        SheetHost(sheets)
     }
     session.error?.let { message -> Alert(message) { session.error = null } }
+}
+
+// Whether the play bar has room for one row, as iOS decides: a phone on
+// its side or a wide screen, with text no larger than normal.
+@Composable
+private fun wideBar(): Boolean =
+    (windowHeight() < 480.dp || windowWidth() >= 600.dp) && LocalDensity.current.fontScale <= 1f
+
+// The bar while the town plays, as on iOS: the tools of Tools.kt, then
+// Undo, Redo and the clock. They share one row when the bar is wide, and
+// sit on two rows on a phone held upright.
+@Composable
+private fun PlayBar(session: Session, sheets: Sheets, wide: Boolean) {
+    @Composable
+    fun Tools() = Row(
+        Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (button in tools.mapNotNull { it.button }) {
+            ToolLabel(
+                button.title, button.glyph,
+                Modifier.clickable(!session.loading, role = Role.Button) { button.open(session, sheets) }
+                    .padding(horizontal = 6.dp))
+        }
+    }
+
+    @Composable
+    fun Controls(modifier: Modifier) = Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        HistoryButtons(session)
+        PlaybackControls(session, enabled = !session.loading, Modifier.padding(horizontal = 4.dp))
+    }
+    val rule = ink.copy(alpha = 0.16f)
+    if (wide) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Tools()
+            Box(Modifier.width(1.dp).height(32.dp).background(rule))
+            Controls(Modifier.widthIn(min = 300.dp))
+        }
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Tools()
+            Box(Modifier.fillMaxWidth().height(1.dp).background(rule))
+            Controls(Modifier)
+        }
+    }
+}
+
+// The bar of the open tool: Back or Close, Undo and Redo, then what the
+// tool's partner puts there. As on iOS it keeps one row on a wide screen
+// and two on a phone, so an edit that turns Redo on never moves it.
+@Composable
+private fun ToolBar(session: Session, partner: ToolPartner, sheets: Sheets, wide: Boolean) = with(partner) {
+    if (wide) {
+        Row(Modifier.widthIn(min = 300.dp), verticalAlignment = Alignment.CenterVertically) {
+            Navigation(session, sheets)
+            Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(22.dp).background(ink.copy(alpha = 0.16f)))
+            Actions(session, sheets)
+        }
+    } else {
+        Column(Modifier.widthIn(min = 300.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) { Navigation(session, sheets) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Actions(session, sheets) }
+        }
+    }
+}
+
+// Back or Close at the start of the tool bar. It keeps one size, as on
+// iOS, so the row does not move when its words change. `label` takes the
+// place of the words and the glyph, as the street tool's "New street".
+@Composable
+fun BackButton(session: Session, label: (@Composable () -> Unit)? = null) {
+    val back = session.tool?.canGoBack == true
+    Box(
+        Modifier.size(52.dp, 48.dp).clickable(role = Role.Button) {
+            session.cue(Cue.CLOSE)
+            session.back()
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (label != null) label() else ToolLabel(if (back) "Back" else "Close", if (back) Glyph.BACK else Glyph.CLOSE)
+    }
+}
+
+// Close the tool and go back to the play bar.
+@Composable
+fun DoneButton(session: Session) {
+    BasicText(
+        "Done",
+        Modifier.defaultMinSize(minHeight = 44.dp).background(sun, CircleShape)
+            .clickable(role = Role.Button) {
+                session.cue(Cue.CLOSE)
+                session.stopDrawing()
+            }.padding(horizontal = 16.dp, vertical = 12.dp),
+        style = heading.copy(fontSize = 14.sp))
+}
+
+// The hint of the open tool. It changes with every move of the finger,
+// so only this is composed again then.
+@Composable
+fun ToolHint(tool: Tool) {
+    tool.hint?.let { HintLine(it) }
+}
+
+// The price of a preview, a refusal, or how to use the tool.
+@Composable
+fun HintLine(hint: Hint) {
+    BasicText(
+        hint.text,
+        Modifier.widthIn(max = 288.dp).background(paper, CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
+        style = caption.copy(
+            color = if (hint.refused) Color(0xFF991F1A) else ink, fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center))
 }
 
 // Text in the bars grows with the system font size, up to the size they
@@ -139,5 +301,46 @@ private fun Alert(message: String, dismiss: () -> Unit) {
                 style = heading,
             )
         }
+    }
+}
+
+// The places over the map that float above it, in pixels. A stroke that
+// ends over one builds nothing, as iOS finds with its hit test.
+class Covers {
+    private val boxes = mutableMapOf<Any, Rect>()
+
+    fun contains(x: Float, y: Float) = boxes.values.any { it.contains(Offset(x, y)) }
+
+    internal fun set(key: Any, box: Rect?) {
+        if (box == null) boxes.remove(key) else boxes[key] = box
+    }
+}
+
+// The covers of the screen, for a tool's feedback that takes touches.
+val LocalCovers = staticCompositionLocalOf { Covers() }
+
+// This floats over the map. It stops counting when it leaves the screen.
+fun Modifier.covering(covers: Covers): Modifier = this then CoveringElement(covers)
+
+private data class CoveringElement(val covers: Covers) : ModifierNodeElement<CoveringNode>() {
+    override fun create() = CoveringNode(covers)
+
+    override fun update(node: CoveringNode) {
+        node.covers.set(node, null)
+        node.covers = covers
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "covering"
+    }
+}
+
+private class CoveringNode(var covers: Covers) : Modifier.Node(), GlobalPositionAwareModifierNode {
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        covers.set(this, coordinates.boundsInWindow())
+    }
+
+    override fun onDetach() {
+        covers.set(this, null)
     }
 }

@@ -3,6 +3,7 @@ package com.playroadwright.game
 import com.playroadwright.game.TownError.Reason
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.channels.FileChannel
@@ -46,6 +47,7 @@ class TownError(val reason: Reason) : Exception(reason.message) {
         DAMAGED("This town could not be opened. Check the original file."),
         NEWER("This town needs a newer version of Roadwright."),
         TOO_LARGE("Choose a town file smaller than 64 MiB."),
+        IMPORT_TOO_LARGE("Choose a town file smaller than ${TownStore.IMPORT_LIMIT / MIB} MiB."),
         INVALID_NAME("Enter a town name up to 48 characters long."),
         DUPLICATE_NAME("Choose a name that isn’t already in Towns."),
         CHANGED("This save is active or has changed. Check Towns and try again."),
@@ -174,7 +176,9 @@ class Town private constructor(
         }
 
         // The bytes are already in memory when the size is checked here.
-        // Whoever reads a file must stop at TownStore.LIMIT + 1 bytes.
+        // Whoever reads a file must stop at TownStore.LIMIT + 1 bytes. A
+        // file from another app is read with readTownFile, which stops
+        // at TownStore.IMPORT_LIMIT.
         fun open(id: UUID, data: ByteArray): Town {
             if (data.size > TownStore.LIMIT) throw TownError(Reason.TOO_LARGE)
             val file = TownFile.read(data) ?: throw TownError(Reason.DAMAGED)
@@ -364,7 +368,15 @@ class TownStore(val directory: File) {
     private fun writeIndex(all: List<Slot>) = index.replace(json.encodeToString(all).encodeToByteArray())
 
     companion object {
-        const val LIMIT = 64 * 1024 * 1024
+        // The largest town the app saves and opens from its own files, as
+        // on iOS and the web.
+        const val LIMIT = 64 * MIB
+
+        // The largest town file the app takes from another app. Reading
+        // one holds about four copies of it at once, and many phones give
+        // an app less than 256 MiB: the emulator the app is tested on
+        // gives 192. The largest playtest town, level 100, is under 1 MiB.
+        const val IMPORT_LIMIT = 16 * MIB
 
         // Leave out empty fields and ignore new ones, as the iOS index does.
         private val json = Json {
@@ -392,4 +404,36 @@ class TownStore(val directory: File) {
             }
         }
     }
+}
+
+private const val MIB = 1024 * 1024
+
+// Read a town file of `size` bytes, or of a size nobody knows. Stop as
+// soon as it holds more than `limit` bytes and throw IMPORT_TOO_LARGE,
+// so a huge file never fills the memory. The parts are joined once at
+// the end, so the reader never holds more than twice the file.
+fun readTownFile(input: InputStream, size: Long? = null, limit: Int = TownStore.IMPORT_LIMIT): ByteArray {
+    if (size != null && size > limit) throw TownError(Reason.IMPORT_TOO_LARGE)
+    val parts = mutableListOf<ByteArray>()
+    var total = 0
+    while (true) {
+        val part = ByteArray(64 * 1024)
+        var filled = 0
+        while (filled < part.size) {
+            val count = input.read(part, filled, part.size - filled)
+            if (count < 0) break
+            filled += count
+        }
+        total += filled
+        if (total > limit) throw TownError(Reason.IMPORT_TOO_LARGE)
+        parts += if (filled == part.size) part else part.copyOf(filled)
+        if (filled < part.size) break
+    }
+    val data = ByteArray(total)
+    var at = 0
+    for (part in parts) {
+        part.copyInto(data, at)
+        at += part.size
+    }
+    return data
 }

@@ -1,16 +1,26 @@
 package com.playroadwright
 
 import android.app.Application
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
+import com.playroadwright.game.Cue
 import com.playroadwright.game.Session
 import com.playroadwright.game.Source
+import com.playroadwright.game.TownError
 import com.playroadwright.game.TownStore
+import com.playroadwright.game.readTownFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 // Holds the town for as long as the app is open, so a turn of the phone
 // does not load it again. The session lives on the main thread.
@@ -22,6 +32,11 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
     val session = Session(TownStore(app.filesDir.resolve("towns")), scope) {
         app.assets.open("River.json").use { it.readBytes() }
     }
+    // The sheet over the map, kept through a turn of the phone.
+    val sheets = Sheets { session.cue(Cue.TOOL) }
+    val partners = Partners()
+    // Town files sent to the app open one at a time.
+    private val opening = Mutex()
     val lots = LotArt { app.assets.open("lots.json").use { it.readBytes().decodeToString() } }
 
     init {
@@ -38,6 +53,42 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
             }
         }
         scope.launch(Dispatchers.Default) { lots.warm() }
+    }
+
+    // A town file sent to the app, such as a web export opened from Files.
+    // It becomes a new town in the list and opens. A town that is still
+    // on its way in goes first, and files sent quickly one after another
+    // each open in turn.
+    fun open(file: Uri) {
+        scope.launch {
+            opening.withLock {
+                val data = try {
+                    withContext(Dispatchers.IO) { read(file) }
+                } catch (failure: TownError) {
+                    session.error = failure.message
+                    return@withLock
+                } catch (_: Exception) {
+                    null
+                }
+                if (data == null) {
+                    session.error = TownError(TownError.Reason.DAMAGED).message
+                    return@withLock
+                }
+                snapshotFlow { session.loading }.first { !it }
+                session.load(Source.Import(data))
+                snapshotFlow { session.loading }.first { !it }
+            }
+        }
+    }
+
+    // The size the sending app gives, when it gives one, lets a file that
+    // is too large be refused before it is read.
+    private fun read(file: Uri): ByteArray? {
+        val resolver = getApplication<Application>().contentResolver
+        val size = resolver.query(file, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { row ->
+            if (row.moveToFirst() && !row.isNull(0)) row.getLong(0).takeIf { it >= 0 } else null
+        }
+        return resolver.openInputStream(file)?.use { readTownFile(it, size) }
     }
 
     // The app left the screen, and Android may end it at any time. Pause
@@ -60,9 +111,11 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private companion object {
+    internal companion object {
         // The save of the last model that closed. Only the main thread
-        // reads and writes it.
+        // reads and writes it. The screenshot tests wait for it.
         var closing: Job? = null
+            private set
     }
 }
+

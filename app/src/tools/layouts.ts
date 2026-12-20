@@ -102,10 +102,11 @@ export class LayoutTool {
       const fit = note === 'On highway' ? 'On highway · Through lanes connected' : note + ' · Open ends · Aim at a highway to align';
       return [priced(this.sim, [name, fit], this.sim.preview_cost()), false];
     }
+    const heading = this.sim.interchange_aligned() ? 'On highway' : `${(Math.round(angle * 180 / Math.PI) % 360 + 360) % 360}°`;
     if (note.includes('still locked')) {
-      return [[name, `Preview only · Unlocks at City Level ${this.sim.interchange_unlocks_at()}`, `${(Math.round(angle * 180 / Math.PI) % 360 + 360) % 360}°`], true];
+      return [[name, `Preview only · Unlocks at City Level ${this.sim.interchange_unlocks_at()}`, heading], true];
     }
-    return [[note], true];
+    return [[heading, note], true];
   }
 
   /** Builds the layout of button `value` where a click at `x`, `y` on the
