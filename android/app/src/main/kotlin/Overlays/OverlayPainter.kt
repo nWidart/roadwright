@@ -17,7 +17,6 @@ import kotlin.math.PI
 import kotlin.math.hypot
 import kotlin.math.log2
 import uniffi.roadwright_native.FreightMap
-import uniffi.roadwright_native.parkRadius
 
 // Paints a reading of a map layer in metres, on a canvas that looks at
 // the map. Ported from the drawing of the iOS TrafficOverlay and
@@ -47,7 +46,7 @@ class OverlayPainter {
             if (park != null) {
                 for (base in buildings.indices step 6) {
                     if (buildings[base + 3] == park) {
-                        parks.addCircle(buildings[base], buildings[base + 1], PARK_REACH, Path.Direction.CW)
+                        parks.addCircle(buildings[base], buildings[base + 1], overlay.geometry.parkReach, Path.Direction.CW)
                     }
                 }
             }
@@ -227,6 +226,5 @@ class OverlayPainter {
         val WHITE = paint(0xffffff)
         // The green of a park's reach.
         const val PARK = 0x1a8c33
-        val PARK_REACH = parkRadius()
     }
 }

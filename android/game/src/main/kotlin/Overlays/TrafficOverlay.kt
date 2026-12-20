@@ -3,6 +3,7 @@ package com.playroadwright.game
 import uniffi.roadwright_native.FreightMap
 import uniffi.roadwright_native.Game
 import uniffi.roadwright_native.TrafficLayer
+import uniffi.roadwright_native.parkRadius
 
 // Read shapes only when a layer opens or the map changes. Keep the
 // simulation's index for each line, even when a bridge has to be drawn out
@@ -21,6 +22,8 @@ class OverlayGeometry(game: Game, layer: MapLayer, val map: MapPaths) {
     val buildings: List<Float> = map.snapshot.buildings
     // The model of a park, whose reach the happiness layer shows.
     val park: UInt? = if (layer == MapLayer.MOOD) game.buildingCatalogue().firstOrNull { it.name == "Park" }?.model else null
+    // How far a park reaches, in metres.
+    val parkReach: Float = if (park != null) parkRadius() else 0f
 
     init {
         val levels: List<Float>
