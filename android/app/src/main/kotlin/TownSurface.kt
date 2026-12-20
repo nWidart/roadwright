@@ -8,6 +8,7 @@ import android.view.WindowInsets
 import android.widget.FrameLayout
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
@@ -34,6 +35,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+// The test tag of the map's place in the Compose screen.
+const val MAP_TAG = "Map"
+
 // The map under the Compose screen. `refresh` reads what the session
 // shows, so Compose runs it again whenever any of that changes.
 // `covered` says whether a point of the screen, in pixels, is under the
@@ -48,8 +52,12 @@ fun TownSurface(
     layers: MapLayers? = null,
 ) {
     val lots = LocalLots.current
+    // The tag comes first, so that what `modifier` hides from a screen
+    // reader cannot hide the tag, and a check can find the map's place in
+    // what TalkBack reads.
     AndroidView(
-        factory = { MapView(it, session, partners, inspection, lots, covered, layers) }, modifier = modifier,
+        factory = { MapView(it, session, partners, inspection, lots, covered, layers) },
+        modifier = Modifier.testTag(MAP_TAG).then(modifier),
         update = { it.refresh() })
 }
 
@@ -79,6 +87,8 @@ class MapView(
     private val overlay = OverlayView(context)
     // The card the camera last made room for.
     private var shownSheet: Bounds? = null
+    // The town the map is named for, for a screen reader.
+    private var namedFor: String? = null
     private var shapes: MapShapes? = null
     // The map whose shapes are being built, and the work that builds them.
     private var building: MapPaths? = null
@@ -107,19 +117,17 @@ class MapView(
         traffic.above = marks::draw
         scene.layer = overlay::drawLayer
         // A screen reader reads the map as one place, named in `refresh`.
-        // It passes two-finger moves and pinches on to the map, and a
-        // double tap taps where the finger last touched. These zoom
-        // without a pinch, as the iOS 3D camera's buttons do.
+        // These actions zoom and fit it without a pinch, as the iOS 3D
+        // camera's buttons do. They do nothing while no town shows.
         ViewCompat.addAccessibilityAction(this, "Zoom in") { _, _ -> zoom(1 / 0.7) }
         ViewCompat.addAccessibilityAction(this, "Zoom out") { _, _ -> zoom(0.7) }
-        ViewCompat.addAccessibilityAction(this, "Fit town") { _, _ ->
-            session.camera = null
-            session.save()
-            true
-        }
+        ViewCompat.addAccessibilityAction(this, "Fit town") { _, _ -> showsTown.also { if (it) session.fitTown() } }
     }
 
+    private val showsTown: Boolean get() = session.map != null && !session.loading
+
     private fun zoom(scale: Double): Boolean {
+        if (!showsTown) return false
         session.camera = viewCamera.zoomed(scale, center, center)
         refresh()
         session.saveCamera()
@@ -176,9 +184,12 @@ class MapView(
         if (pins.isVisible) pins.update(camera, center)
         if (!session.loading) revealSelection(camera)
         guardEdges(session.drawing)
+        // Name it again only when the town changes, not at every step.
         val town = session.slots.firstOrNull()?.title?.takeIf { paths != null && !session.loading }
-        val name = if (town == null) "Map" else "Map of $town"
-        if (contentDescription != name) contentDescription = name
+        if (contentDescription == null || town != namedFor) {
+            namedFor = town
+            contentDescription = if (town == null) "Map" else "Map of $town"
+        }
     }
 
     // Move the camera once when the card appears or grows, so it does not
