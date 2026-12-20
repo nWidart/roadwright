@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -73,6 +74,7 @@ fun BuildingDetails(inspection: Inspection, building: BuildingReport, lots: LotA
 
 @Composable
 private fun Needs(inspection: Inspection, building: BuildingReport) {
+    val locale = LocalConfiguration.current.locales[0]
     val supplied = building.supplied
     if (supplied != null) {
         CardWords("${supplied.size} of ${building.takes.size} products supplied", bold)
@@ -95,7 +97,7 @@ private fun Needs(inspection: Inspection, building: BuildingReport) {
                 when (need.state) {
                     "pending" -> "Pending"
                     "met" -> "Met"
-                    else -> "−${String.format(Locale.getDefault(), "%.1f", need.cost * 100)} pts"
+                    else -> "−${String.format(locale, "%.1f", need.cost * 100)} pts"
                 },
                 style = cardText)
         }
@@ -119,6 +121,7 @@ private fun Needs(inspection: Inspection, building: BuildingReport) {
 
 @Composable
 private fun ResidentsAndWorkers(inspection: Inspection, building: BuildingReport) {
+    val locale = LocalConfiguration.current.locales[0]
     val list = building.people
     when {
         list.isEmpty() -> CardWords(if (building.residents) "Nobody lives here yet." else "Nobody works here yet.")
@@ -126,7 +129,7 @@ private fun ResidentsAndWorkers(inspection: Inspection, building: BuildingReport
         else -> CardWords("${list.count { it.here }} at work now")
     }
     val drives = list.mapNotNull { it.drive }
-    if (drives.isNotEmpty()) CardWords("Mean commute · ${ratio(drives.average().toFloat())}")
+    if (drives.isNotEmpty()) CardWords("Mean commute · ${ratio(drives.average().toFloat(), locale)}")
     for (person in list) {
         Divider()
         Row(
@@ -139,9 +142,9 @@ private fun ResidentsAndWorkers(inspection: Inspection, building: BuildingReport
                 BasicText(person.name, style = bold)
                 BasicText(person.doing, style = cardText)
                 val feeling = person.feeling.split("-").joinToString(" ") { word ->
-                    word.replaceFirstChar { it.titlecase(Locale.getDefault()) }
+                    word.replaceFirstChar { it.titlecase(locale) }
                 }
-                BasicText(feeling + (person.drive?.let { " · " + ratio(it) } ?: ""), style = cardText)
+                BasicText(feeling + (person.drive?.let { " · " + ratio(it, locale) } ?: ""), style = cardText)
             }
             if (person.letter) {
                 GlyphImage(Glyph.ENVELOPE, Modifier.semantics { contentDescription = "Open letter" }, size = 16.dp)
@@ -151,4 +154,4 @@ private fun ResidentsAndWorkers(inspection: Inspection, building: BuildingReport
     }
 }
 
-private fun ratio(value: Float) = String.format(Locale.getDefault(), "%.1f", value) + "× empty roads"
+private fun ratio(value: Float, locale: Locale) = String.format(locale, "%.1f", value) + "× empty roads"
