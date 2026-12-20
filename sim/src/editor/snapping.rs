@@ -552,7 +552,7 @@ pub(super) fn guides(graph: &Graph, start: Option<Vec2>, pointer: Vec2) -> Vec<G
         let straight = |road: SegmentId| graph.segment(road).curve.is_straight();
         if let [a, b] = roads[..]
             && !(straight(a) && straight(b))
-            && graph.carries_on(node, a) == Some(b)
+            && graph.bend(node).is_some()
         {
             continue;
         }

@@ -425,7 +425,9 @@ fn the_preview_says_how_to_cross_over_where_a_road_crosses_nearly_head_on_but_to
         assert!(
             steep
                 .summary()
-                .contains("cross at 60° or less to make a crossover")
+                .ends_with(" · crosses at 70°: cross at less than 60° to make a crossover"),
+            "{}",
+            steep.summary()
         );
         // Shallow enough is a crossover; square across, a plain junction;
         // and a two-way road no crossover at all.
@@ -443,6 +445,22 @@ fn the_preview_says_how_to_cross_over_where_a_road_crosses_nearly_head_on_but_to
         one_way(1),
     );
     assert_eq!(same_way.near_crossover, None);
+    // Nor at a steep exit to the left, which starts on the road and
+    // crosses nothing.
+    for degrees in [65.0_f32, 75.0] {
+        let on_road = Anchor::Road {
+            segment: graph.segments_at(west)[0],
+            along: 200.0,
+        };
+        let exit = plan(
+            &graph,
+            on_road,
+            None,
+            -crate::curve::unit_vector(degrees.to_radians()) * 100.0,
+            one_way(1),
+        );
+        assert_eq!(exit.near_crossover, None, "{degrees}°");
+    }
 }
 
 #[test]

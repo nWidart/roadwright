@@ -645,7 +645,7 @@ impl Plan {
         }
         if let Some((_, degrees)) = self.near_crossover {
             summary += &format!(
-                " · Crosses at {degrees:.0}°: cross at {:.0}° or less to make a crossover",
+                " · crosses at {degrees:.0}°: cross at less than {:.0}° to make a crossover",
                 junction::CROSSOVER
             );
         }
@@ -1006,22 +1006,25 @@ fn finish_with(
 
 /// Where the one-way road of `plan` crosses or meets a one-way road coming
 /// the other way too steeply to cross over, but not by much: the place and
-/// the angle, in degrees. See `Plan::near_crossover`.
+/// the angle, in degrees. See `Plan::near_crossover`. Not where it starts:
+/// its traffic leaves the road there, as at an exit, and meets none.
 fn near_crossover(graph: &Graph, plan: &Plan) -> Option<(Vec2, f32)> {
-    let ends = [(plan.start, 0.0), (plan.end, plan.line.length())];
+    let end = (plan.end, plan.line.length());
     let crossings = plan
         .crossings
         .iter()
         .map(|crossing| (crossing.on, crossing.along));
-    ends.into_iter().chain(crossings).find_map(|(on, along)| {
-        let traffic = one_way_traffic_at(graph, on)?;
-        let degrees = traffic
-            .angle_to(-plan.line.direction_at(along))
-            .abs()
-            .to_degrees();
-        (junction::CROSSOVER < degrees && degrees <= NEAR_CROSSOVER)
-            .then(|| (plan.line.point_at(along), degrees))
-    })
+    std::iter::once(end)
+        .chain(crossings)
+        .find_map(|(on, along)| {
+            let traffic = one_way_traffic_at(graph, on)?;
+            let degrees = traffic
+                .angle_to(-plan.line.direction_at(along))
+                .abs()
+                .to_degrees();
+            (junction::CROSSOVER < degrees && degrees <= NEAR_CROSSOVER)
+                .then(|| (plan.line.point_at(along), degrees))
+        })
 }
 
 /// Try the joins on a copy to check motorway turns and show which lanes
