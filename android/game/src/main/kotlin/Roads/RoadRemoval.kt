@@ -59,7 +59,7 @@ class RoadRemovalTool(private val session: Session) : Tool {
         val selected = removal ?: return
         removal = null
         session.enqueue {
-            session.commit { it.removeRoad(selected.road, selected.revision) }
+            session.commit(by = this) { it.removeRoad(selected.road, selected.revision) }
             session.cue(Cue.DEMOLISH)
             session.notice = null
         }

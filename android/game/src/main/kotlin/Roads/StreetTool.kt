@@ -153,7 +153,7 @@ class StreetTool(private val session: Session, choice: RoadChoice = roads[0], pa
                 return@enqueue
             }
             val segment = StreetSegment.of(draft, origin, median, options.pinKind)
-            session.commit(segment) { it.buildStreet(draft.id) }
+            session.commit(segment, by = this) { it.buildStreet(draft.id) }
             start = segment.end.point
             options = options.restore(segment.end, oneWay = singleOneWay)
             session.cue(Cue.ROAD_BUILT)
