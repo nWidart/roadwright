@@ -13,6 +13,7 @@ import androidx.core.graphics.withTranslation
 import com.playroadwright.game.Camera
 import com.playroadwright.game.TrafficRefresh
 import com.playroadwright.game.VehiclePose
+import com.playroadwright.game.VehicleSprites
 import kotlin.math.roundToInt
 import uniffi.roadwright_native.Status
 
@@ -155,7 +156,7 @@ class VehicleLayer {
     // One vehicle's body, filled and outlined, in metres.
     private fun drawBody(canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, bus: Boolean) {
         fill.color = if (bus) BUS else CAR
-        line.strokeWidth = 0.3f * (bottom - top)
+        line.strokeWidth = VehicleSprites.OUTLINE.toFloat() * (bottom - top)
         canvas.drawRect(left, top, right, bottom, fill)
         canvas.drawRect(left, top, right, bottom, line)
     }
