@@ -200,6 +200,15 @@ class HighwayPictures : Pictures() {
         click("Layouts")
     }
 
+    // New layouts in the junction tool's bar opens the road catalogue on
+    // its Layouts tab.
+    @Test fun junctionNewLayouts() = picture("junction-new-layouts") {
+        crossroads()
+        click("Junctions")
+        click("New layouts")
+        find("Edit junctions")
+    }
+
     // A roundabout card previews on the junction in place of the panel.
     @Test fun junctionLayoutPreview() = picture("junction-layout-preview") {
         junctionLayouts()

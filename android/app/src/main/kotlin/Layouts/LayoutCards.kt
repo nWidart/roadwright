@@ -46,6 +46,8 @@ import com.playroadwright.game.interchange
 import com.playroadwright.game.junctions
 import com.playroadwright.game.layoutMemory
 import com.playroadwright.game.reachedLayout
+import com.playroadwright.game.roadMemory
+import com.playroadwright.game.ROAD_LAYOUTS_TAB
 import uniffi.roadwright_native.LayoutChoice
 
 // The Layouts tab of the road catalogue.
@@ -210,4 +212,16 @@ private fun Modifier.layoutGreyed() = drawWithContent {
         drawContent()
         canvas.restore()
     }
+}
+
+// In the junction tool's bar: the road catalogue on its Layouts tab, as
+// the iOS bar offers it.
+@Composable
+fun NewLayoutsButton(session: Session, sheets: Sheets) {
+    ToolLabel(
+        "New layouts", Glyph.LAYOUT_ROUNDABOUTS,
+        Modifier.clickable(role = Role.Button) {
+            session.roadMemory.group = ROAD_LAYOUTS_TAB
+            showRoads(session, sheets)
+        }.padding(horizontal = 8.dp))
 }
