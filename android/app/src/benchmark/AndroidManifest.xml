@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Lets adb start the benchmark inside this app's own process. See
-     android/README.md. -->
+<!-- Lets adb start the benchmark inside this app's own process, and lets
+     simpleperf and Perfetto profile it. See android/README.md. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <profileable android:shell="true" />
+    </application>
 
     <instrumentation
         android:name="com.playroadwright.BenchmarkRunner"
