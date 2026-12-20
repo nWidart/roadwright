@@ -75,10 +75,11 @@ class JunctionTool(private val session: Session) : Tool {
 
     // Change the junction the panel shows. Rust refuses an edit made on a
     // town that changed since the panel read it, and one that breaks a
-    // rule, such as taking the last way out of a road.
-    fun change(edit: JunctionEdit) {
-        val current = panel ?: return
-        if (busy || session.tool !== this) return
+    // rule, such as taking the last way out of a road. Answers whether
+    // the edit was sent: none is while another edit, Undo or Redo runs.
+    fun change(edit: JunctionEdit): Boolean {
+        val current = panel ?: return false
+        if (busy || session.tool !== this) return false
         busy = true
         session.enqueue {
             try {
@@ -102,6 +103,7 @@ class JunctionTool(private val session: Session) : Tool {
                 busy = false
             }
         }
+        return true
     }
 
     private fun refused(edit: JunctionEdit, junction: JunctionView) {
@@ -111,10 +113,18 @@ class JunctionTool(private val session: Session) : Tool {
     }
 
     // Undo and Redo change the junction under the panel, or take it away.
-    // Read it again next in the queue.
-    override fun replayed(redo: Boolean, note: Any?) {
+    // Hold the panel and read the junction again straight after them, as
+    // iOS does, so no edit is sent to the junction as it was.
+    override fun replaying(redo: Boolean) {
         val node = panel?.node ?: return
-        session.enqueue { refresh(node) }
+        busy = true
+        session.enqueue {
+            try {
+                refresh(node)
+            } finally {
+                busy = false
+            }
+        }
     }
 
     private suspend fun refresh(node: UInt) = show(node, session.ask { it.junction(node) })

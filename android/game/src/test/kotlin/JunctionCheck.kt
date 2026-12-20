@@ -276,6 +276,38 @@ class JunctionCheck {
         assertTrue(!tool.busy && session.canUndo && tool.panel!!.lit)
     }
 
+    // Undo holds the panel until it has read the junction back, as iOS
+    // does, so an edit tapped in between is not sent to a town that
+    // changed under it and refused.
+    @Test
+    fun `undo holds the panel until the junction is read back`() = checking {
+        val session = bridged("Replay")
+        val cues = mutableListOf<Cue>()
+        session.cue = { cues += it }
+        session.junctions()
+        session.tap(left)
+        session.settle()
+        val tool = session.junction!!
+        val road = tool.panel!!.approaches.first().road
+        tool.change(JunctionEdit.Sign(road, 2u))
+        session.settle()
+        cues.clear()
+        session.undo()
+        assertTrue(tool.busy && !session.canUndo && !session.canRedo)
+        assertFalse(tool.change(JunctionEdit.Sign(road, 1u)))
+        session.settle()
+        assertFalse(Cue.REFUSED in cues)
+        assertTrue(!tool.busy && session.canRedo)
+        val undone = tool.panel!!
+        assertEquals(0u, undone.approaches.first { it.road == road }.sign)
+        // Redo holds it the same way.
+        session.redo()
+        assertTrue(tool.busy)
+        session.settle()
+        assertEquals(2u, tool.panel!!.approaches.first { it.road == road }.sign)
+        assertNotEquals(undone.revision, tool.panel!!.revision)
+    }
+
     // An edit from a panel whose tool has closed changes nothing, as the
     // iOS panel edits only while the junction bar is open.
     @Test
