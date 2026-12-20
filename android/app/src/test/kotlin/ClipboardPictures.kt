@@ -100,8 +100,7 @@ class ClipboardPictures : Pictures() {
             tool.pasteArea()
             Picture.frames(Duration.ofMillis(100))
             check(tool.busy) { "the paste did not wait" }
-            val shot = File(checkNotNull(System.getProperty("roadwright.shots")), "clipboard-busy.png")
-            captureScreenRoboImage(shot.path)
+            takeNow("clipboard-busy")
             press("Back")
             check(Cue.CLOSE !in cues) { "Back played its sound while the paste waited" }
         }
@@ -139,6 +138,15 @@ class ClipboardPictures : Pictures() {
         } finally {
             release.countDown()
         }
+    }
+
+    // Take a picture as take() does, but without waiting for the town,
+    // which waits for the worker.
+    private fun takeNow(name: String) {
+        require(Regex("[a-z0-9-]+").matches(name)) { "Name pictures with lower-case letters, digits and dashes: $name" }
+        val file = File(checkNotNull(System.getProperty("roadwright.shots")), "$name.png")
+        check(!file.exists()) { "Two pictures are named $name" }
+        captureScreenRoboImage(file.path)
     }
 
     // Tap what shows this label without waiting for the town, as click()
