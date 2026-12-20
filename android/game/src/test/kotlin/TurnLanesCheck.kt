@@ -24,7 +24,7 @@ class TurnLanesCheck {
         suspend fun confirm() {
             val before = session.map!!.snapshot.roads
             val money = session.status!!.budget
-            val draft = session.layoutPreview!!
+            val draft = session.layoutDraft!!
             assertTrue(session.layoutCanBuild && draft.cost > 0, draft.note)
             session.buildLayout()
             session.buildLayout()
@@ -54,15 +54,15 @@ class TurnLanesCheck {
         session.chooseLayout(turns[0])
         tap(560.0, 640.0)
         session.settle()
-        assertTrue(!session.layoutCanBuild && session.layoutPreview!!.note.contains("road"))
+        assertTrue(!session.layoutCanBuild && session.layoutDraft!!.note.contains("road"))
         tap(560.0, 681.0)
         session.settle()
-        assertEquals(4, session.layoutPreview!!.lanes.size)
+        assertEquals(4, session.layoutDraft!!.lanes.size)
         confirm()
         session.chooseLayout(turns[1])
         session.touch(Stroke(Point(680.0, 676.0), 2.0).moved(Point(680.0, 684.0)), ended = true)
         session.settle()
-        assertEquals(2, session.layoutPreview!!.lanes.size)
+        assertEquals(2, session.layoutDraft!!.lanes.size)
         confirm()
     }
 }

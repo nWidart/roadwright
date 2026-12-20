@@ -14,9 +14,9 @@ import uniffi.roadwright_native.LayoutChoice
 import uniffi.roadwright_native.LayoutPreview
 import uniffi.roadwright_native.layoutCatalogue
 
-// The group of the road catalogue that shows the layouts, numbered as on
-// iOS, where 3 is Tools.
-const val ROAD_LAYOUTS_TAB = 4
+// The group of the road catalogue that shows the layouts, after Tools,
+// as on iOS.
+const val ROAD_LAYOUTS_TAB = ROAD_TOOLS_TAB + 1
 
 // An interchange is drawn in its catalogue card from its own roads.
 val LayoutChoice.interchange: Boolean get() = illustration.isNotEmpty()

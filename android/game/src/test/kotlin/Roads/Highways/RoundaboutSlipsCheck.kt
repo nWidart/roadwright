@@ -30,7 +30,7 @@ class RoundaboutSlipsCheck {
         session.chooseLayout(LayoutTool.choices[0])
         tap(610.0, 680.0)
         session.settle()
-        assertTrue(session.layoutCanBuild, session.layoutPreview?.note)
+        assertTrue(session.layoutCanBuild, session.layoutDraft?.note)
         session.buildLayout()
         session.settle()
         val ring = session.map!!.snapshot.roads

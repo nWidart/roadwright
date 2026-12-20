@@ -21,8 +21,7 @@ class LayoutCheck {
         val budget = session.status!!.budget
         val choices = LayoutTool.choices
         assertTrue(choices.first { it.turn == 1u }.hint.contains("on the road"))
-        session.roadMemory.group = ROAD_LAYOUTS_TAB
-        assertEquals(ROAD_LAYOUTS_TAB, session.roadCatalogueGroup())
+        assertEquals(ROAD_LAYOUTS_TAB, openRoadGroup(ROAD_LAYOUTS_TAB, 1u))
         val dry = Stroke(Point(130.0, 230.0), 1.0)
         val wet = Stroke(Point(250.0, 400.0), 1.0)
         session.chooseLayout(choices[3])
@@ -32,19 +31,19 @@ class LayoutCheck {
         session.chooseLayout(choices[0])
         session.touch(wet, ended = true)
         session.settle()
-        assertTrue(session.start == null && session.layoutPreview?.allowed == false)
+        assertTrue(session.start == null && session.layoutDraft?.allowed == false)
         session.buildLayout()
         session.touch(dry, ended = false)
         session.settle()
-        assertTrue(session.layoutPreview?.allowed == true && !session.layoutCanBuild)
+        assertTrue(session.layoutDraft?.allowed == true && !session.layoutCanBuild)
         session.buildLayout()
         session.cancelTouch()
         session.settle()
-        assertTrue(session.layoutPreview == null && session.map!!.snapshot.roads == before)
+        assertTrue(session.layoutDraft == null && session.map!!.snapshot.roads == before)
         session.touch(dry, ended = true)
         session.settle()
         assertTrue(session.layoutCanBuild && session.status!!.budget == budget)
-        val cost = session.layoutPreview!!.cost
+        val cost = session.layoutDraft!!.cost
         session.buildLayout()
         session.buildLayout()
         session.settle()
@@ -55,7 +54,7 @@ class LayoutCheck {
         session.touch(dry, ended = true)
         session.undo()
         session.settle()
-        assertTrue(session.layoutPreview == null && session.status!!.budget == budget)
+        assertTrue(session.layoutDraft == null && session.status!!.budget == budget)
         assertTrue(session.map!!.snapshot.roads == before && !session.canUndo)
         session.redo()
         session.settle()
@@ -70,7 +69,7 @@ class LayoutCheck {
         session.buildLayout()
         session.touch(Stroke(Point(130.0, 400.0), 1.0), ended = true)
         session.settle()
-        assertTrue(session.layoutPreview == null && session.removal != null)
+        assertTrue(session.layoutDraft == null && session.removal != null)
         session.chooseLayout(choices[0])
         session.removeSelectedRoad()
         session.settle()
@@ -88,11 +87,11 @@ class LayoutCheck {
         assertTrue(session.start == null && session.layoutCanBuild)
         session.chooseLayout(choices[4])
         session.settle()
-        assertTrue(session.layoutPreview == null && session.map!!.snapshot.roads == before)
+        assertTrue(session.layoutDraft == null && session.map!!.snapshot.roads == before)
         val hillside = Stroke(Point(600.0, -400.0), 1.0).moved(Point(700.0, -338.0))
         session.touch(hillside, ended = true)
         session.settle()
-        assertTrue(!session.layoutCanBuild && session.layoutPreview!!.note.contains("water"))
+        assertTrue(!session.layoutCanBuild && session.layoutDraft!!.note.contains("water"))
 
         // The unlocked copy keeps its original budget. On clear land a
         // diamond fits, but the four loops of a cloverleaf cost too much.
@@ -100,7 +99,7 @@ class LayoutCheck {
         assertEquals(turn.point, LayoutSite(choices[0], turn).point)
         session.touch(turn, ended = true)
         session.settle()
-        assertTrue(!session.layoutCanBuild && session.layoutPreview!!.cost > budget)
+        assertTrue(!session.layoutCanBuild && session.layoutDraft!!.cost > budget)
         session.chooseLayout(choices[3])
         session.touch(Stroke(turn.origin, 1.0), ended = true)
         session.settle()
@@ -111,7 +110,7 @@ class LayoutCheck {
         assertEquals(30, session.layoutSite?.degrees)
         session.touch(Stroke(turn.origin, 1.0), ended = true)
         session.settle()
-        val diamond = session.layoutPreview!!
+        val diamond = session.layoutDraft!!
         assertTrue(session.layoutCanBuild && diamond.note == "30°" && diamond.roads.isNotEmpty())
         session.buildLayout()
         session.settle()
@@ -124,7 +123,7 @@ class LayoutCheck {
         session.touch(turn, ended = true)
         session.stopDrawing()
         session.settle()
-        assertTrue(session.layoutPreview == null && !session.drawing)
+        assertTrue(session.layoutDraft == null && !session.drawing)
         assertNull(session.tool)
     }
 }

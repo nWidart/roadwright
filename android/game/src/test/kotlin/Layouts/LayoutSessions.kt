@@ -5,7 +5,7 @@ import uniffi.roadwright_native.LayoutPreview
 // What the Swift layout checks read from their session. Here the layout
 // tool holds its own.
 private val Session.layoutTool: LayoutTool? get() = tool as? LayoutTool
-internal val Session.layoutPreview: LayoutPreview? get() = layoutTool?.preview
+internal val Session.layoutDraft: LayoutPreview? get() = layoutTool?.preview
 internal val Session.layoutCanBuild: Boolean get() = layoutTool?.canBuild == true
 internal val Session.layoutSite: LayoutSite? get() = layoutTool?.site
-internal val Session.interchangeHint: String get() = layoutTool!!.interchangeHint(layoutPreview!!)
+internal val Session.interchangeHint: String get() = layoutTool!!.interchangeHint(layoutDraft!!)
