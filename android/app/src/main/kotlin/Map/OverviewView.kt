@@ -77,6 +77,13 @@ class OverviewView(context: Context, lots: LotArt) : View(context), ComponentCal
     internal fun settled(paths: MapPaths?): Boolean =
         paths != null && source?.paths === paths && base != null && pending == null
 
+    // What this view shows now, for the map benchmark. Reading it changes
+    // nothing.
+    internal fun showing() = OverviewShowing(
+        source?.paths, camera, width / density.toDouble(), height / density.toDouble(), density.toDouble(),
+        base?.region, shown?.region, pending != null,
+        base?.image?.allocationByteCount?.toLong() ?: 0, details.sumOf { it.image.allocationByteCount.toLong() })
+
     // Paint the whole town, off the main thread.
     private fun prepare() {
         baseWork?.cancel()
@@ -251,3 +258,21 @@ class OverviewView(context: Context, lots: LotArt) : View(context), ComponentCal
         val queue = Dispatchers.Default.limitedParallelism(1)
     }
 }
+
+// What the map view shows, as `OverviewView.showing` reads it. `paths` is
+// the map it draws, `camera` and the size in points what it shows of it.
+// `town` is the picture of the whole town, `picture` the one on screen,
+// null while it draws fresh. `pending` is a sharper picture on its way.
+// The bytes are those of the whole-town picture and the sharper ones.
+internal class OverviewShowing(
+    val paths: MapPaths?,
+    val camera: Camera,
+    val width: Double,
+    val height: Double,
+    val density: Double,
+    val town: MapImageRegion?,
+    val picture: MapImageRegion?,
+    val pending: Boolean,
+    val townBytes: Long,
+    val detailBytes: Long,
+)
