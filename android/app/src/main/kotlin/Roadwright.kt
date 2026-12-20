@@ -206,14 +206,17 @@ private fun PlayScreen(model: PlayModel) {
     session.error?.let { message -> Alert(message) { session.error = null } }
 }
 
-// Whether the play bar has room for one row, as iOS decides for a phone
-// on its side or a wide screen, with text no larger than normal. Every
-// phone on its side is 600 points wide or more, and a short window that
-// is narrower, as a phone upright in split screen, has no room for the
-// row. Beside the fold of a foldable held like a book, only half the
-// screen counts.
+// Whether the play bar has room for one row, as iOS decides: a phone on
+// its side, or a wide screen, with text no larger than normal. A phone on
+// its side may be narrower than 600 points with a larger display size,
+// but a short window narrower than 480 points, as a phone upright in
+// split screen, has no room for the row. Beside the fold of a foldable
+// held like a book, only half the screen counts.
 @Composable
-private fun wideBar(): Boolean = barRoomWidth() >= 600.dp && LocalDensity.current.fontScale <= 1f
+private fun wideBar(): Boolean {
+    val width = barRoomWidth()
+    return LocalDensity.current.fontScale <= 1f && (width >= 600.dp || (windowHeight() < 480.dp && width >= 480.dp))
+}
 
 // The bar while the town plays, as on iOS: the tools of Tools.kt, then
 // Menu, Undo, Redo and the clock. They share one row when the bar is
@@ -253,7 +256,9 @@ private fun PlayBar(model: PlayModel, ready: Boolean, wide: Boolean) {
     if (wide) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (showTools) {
-                Tools()
+                // The tools scroll in the room the controls leave, so the
+                // controls show whole on a narrow phone on its side.
+                Box(Modifier.weight(1f, fill = false)) { Tools() }
                 Box(Modifier.width(1.dp).height(32.dp).background(rule))
             }
             Controls(Modifier.widthIn(min = 300.dp))
