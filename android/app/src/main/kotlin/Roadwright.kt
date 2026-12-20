@@ -136,7 +136,7 @@ fun PlayView(model: PlayModel) {
             ) {
                 if (session.loading) Spinner()
                 // A level reward, the day report or the commute comparison.
-                ProgressBanner(model.progress, sheets, Modifier.covering(covers))
+                BarText { ProgressBanner(model.progress, sheets, Modifier.covering(covers)) }
                 tool?.let { CompositionLocalProvider(LocalCovers provides covers) { partners.of(it).Feedback(it) } }
                 // The clock goes on with a tool that does not draw, as on iOS.
                 if (ready && tool != null && !session.drawing) {
