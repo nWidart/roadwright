@@ -34,10 +34,9 @@ class SceneView(context: Context, private val session: Session, private val part
     private val lensClip = Path()
     private var shapes: MapShapes? = null
     private var camera = Camera(0.0, 0.0, 1.0)
+    // The last status. Every reader shares its float arrays, so never
+    // write to them.
     private var status: Status? = null
-    private var positions = FloatArray(0)
-    private var motion = FloatArray(0)
-    private var lights = FloatArray(0)
     private var lensSide: Magnifier.Side? = null
     // The middle of the view, in points.
     private var center = Point(0.0, 0.0)
@@ -59,12 +58,7 @@ class SceneView(context: Context, private val session: Session, private val part
     fun update(shapes: MapShapes?, camera: Camera, status: Status?) {
         this.shapes = shapes
         this.camera = camera
-        if (this.status !== status) {
-            this.status = status
-            positions = status?.positions?.toFloatArray() ?: FloatArray(0)
-            motion = status?.motion?.toFloatArray() ?: FloatArray(0)
-            lights = status?.lamps?.toFloatArray() ?: FloatArray(0)
-        }
+        this.status = status
         partner = session.tool?.let(partners::of)
         partner?.read()
         invalidate()
@@ -106,8 +100,10 @@ class SceneView(context: Context, private val session: Session, private val part
             art.landBoundary(this, shapes, zoom)
             signs.controls(shapes.paths.signs, this, zoom)
             // The clock stands still while a tool is open.
-            signs.controls(lights, this, zoom)
-            vehicles.draw(this, positions, motion, scale, 1f)
+            status?.let {
+                signs.controls(it.lamps, this, zoom)
+                vehicles.draw(this, it.positions, it.motion, scale, 1f)
+            }
             tool.draw(this, shapes, zoom)
         }
         ring.color = Color.WHITE
