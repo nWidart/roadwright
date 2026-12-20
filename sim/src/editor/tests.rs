@@ -186,10 +186,16 @@ fn a_one_way_street_runs_the_way_it_was_drawn_and_leaves_crossed_roads_two_way()
     assert!(can_drive(graph, south, east) && can_drive(graph, south, west));
 }
 
+/// The node at `at`.
 fn node_at(graph: &Graph, at: Vec2) -> NodeId {
-    graph
-        .live_nodes()
-        .find(|&node| graph.node(node).pos.distance(at) < 1.0)
+    node_near(graph, at, 1.0)
+}
+
+/// The node nearest `at`, no further than `reach` from it.
+fn node_near(graph: &Graph, at: Vec2, reach: f32) -> NodeId {
+    let off = |node: &NodeId| graph.node(*node).pos.distance(at);
+    let node = (graph.live_nodes()).min_by(|a, b| off(a).total_cmp(&off(b)));
+    node.filter(|node| off(node) <= reach)
         .expect("a node is there")
 }
 

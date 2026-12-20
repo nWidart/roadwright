@@ -4,9 +4,28 @@ use glam::Vec2;
 
 use std::f32::consts::PI;
 
+use crate::catalogue::Area;
 use crate::curve::{Bezier, unit_vector};
 use crate::graph::{EdgeId, Graph, Lanes, NodeId};
 use crate::junction::Movement;
+
+/// The loose ends of a layout's arms: where traffic comes in, and where it
+/// leaves.
+pub fn arm_ends(graph: &Graph) -> (Vec<NodeId>, Vec<NodeId>) {
+    let ends: Vec<_> = graph
+        .live_nodes()
+        .filter(|&n| graph.segments_at(n).len() == 1)
+        .collect();
+    let entering = ends.iter().filter(|&&n| !graph.out_edges(n).is_empty());
+    let leaving = ends.iter().filter(|&&n| !graph.in_edges(n).is_empty());
+    (entering.copied().collect(), leaving.copied().collect())
+}
+
+/// Whether a lane is on a motorway, to tell the ramps of an interchange
+/// from its street.
+pub fn on_motorway(graph: &Graph) -> impl Fn(&EdgeId) -> bool + Copy + '_ {
+    |&lane| graph.area_of(lane) == Area::Motorway
+}
 
 /// A straight road from `a` to `b` with `lanes` and a 14 m/s limit, and its
 /// lanes each way, from the kerb out.

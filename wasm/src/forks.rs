@@ -871,15 +871,17 @@ pub(crate) mod tests {
     }
 
     /// Two one-way carriageways with `lanes` that cross over at the
-    /// origin at `degrees`, as in a diverging diamond, 100 m out each way.
-    fn crossover(degrees: f32, lanes: u8) -> (Graph, NodeId) {
+    /// origin at `degrees`, as in a diverging diamond, 100 m out each way,
+    /// and the direction of each.
+    fn crossover(degrees: f32, lanes: u8) -> (Graph, NodeId, [Vec2; 2]) {
         let mut graph = Graph::new();
         let middle = graph.add_node(0.0, 0.0);
         let half = (degrees / 2.0).to_radians();
-        for heading in [
+        let headings = [
             Vec2::new(half.cos(), -half.sin()),
             Vec2::new(-half.cos(), -half.sin()),
-        ] {
+        ];
+        for heading in headings {
             let [start, end] = [-100.0, 100.0].map(|far| {
                 let at = heading * far;
                 graph.add_node(at.x, at.y)
@@ -889,21 +891,16 @@ pub(crate) mod tests {
                 graph.add_segment_with(a, b, curve, 14.0, Lanes::one_way(lanes));
             }
         }
-        (graph, middle)
+        (graph, middle, headings)
     }
 
     #[test]
     fn the_two_roads_of_a_crossover_cross_in_an_x_with_no_patch_round_it() {
-        let (graph, node) = crossover(44.0, 1);
+        let (graph, node, roads) = crossover(44.0, 1);
         let patches = crate::surfaces::junction_patches(&graph, node);
         // A patch for each road, along it and no wider than it.
         assert_eq!(patches.len(), 2);
         let half_width = Lanes::one_way(1).half_width();
-        let half = (44.0_f32 / 2.0).to_radians();
-        let roads = [
-            Vec2::new(half.cos(), -half.sin()),
-            Vec2::new(-half.cos(), -half.sin()),
-        ];
         for (corners, ..) in &patches {
             let wide = |along: Vec2| {
                 (corners.iter())
@@ -918,7 +915,7 @@ pub(crate) mod tests {
     #[test]
     fn dashed_lane_guides_run_through_a_crossover() {
         for lanes in [1, 2] {
-            let (graph, node) = crossover(40.0, lanes);
+            let (graph, node, _) = crossover(40.0, lanes);
             let ahead =
                 |way: &Movement| lanes::turning(&graph, way.entry, way.exit) == Turning::Ahead;
             let paths: Vec<&Path> = (junction::ways(&graph, node).into_iter())

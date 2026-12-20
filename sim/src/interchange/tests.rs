@@ -1,20 +1,9 @@
 use super::*;
 use crate::catalogue::Area;
 use crate::graph::EdgeId;
+use crate::testing::{arm_ends, on_motorway};
 use crate::world::World;
 use crate::{elevation, route::shortest_route, terrain::Tiles};
-
-/// The loose ends of a layout's arms: where traffic comes in, and where it
-/// leaves.
-fn arm_ends(graph: &Graph) -> (Vec<NodeId>, Vec<NodeId>) {
-    let ends: Vec<_> = graph
-        .live_nodes()
-        .filter(|&n| graph.segments_at(n).len() == 1)
-        .collect();
-    let entering = ends.iter().filter(|&&n| !graph.out_edges(n).is_empty());
-    let leaving = ends.iter().filter(|&&n| !graph.in_edges(n).is_empty());
-    (entering.copied().collect(), leaving.copied().collect())
-}
 
 #[test]
 fn every_arm_can_reach_every_other_without_turning_round() {
@@ -40,7 +29,7 @@ fn every_arm_can_reach_every_other_without_turning_round() {
                 // A turn leaves the motorway or the street for the other,
                 // by a ramp. One-way roads are no sign of a ramp: a
                 // diverging diamond splits its street in two.
-                let on_motorway = |&id: &EdgeId| graph.area_of(id) == Area::Motorway;
+                let on_motorway = on_motorway(&graph);
                 let ramps = route.iter().any(on_motorway) && !route.iter().all(on_motorway);
                 assert_eq!(ramps, !straight, "{shape:?} {:?} to {:?}", from.pos, to.pos);
                 assert!(

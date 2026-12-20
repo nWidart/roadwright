@@ -2,8 +2,7 @@
 //! on its own.
 
 use super::*;
-use crate::catalogue::Area;
-use crate::interchange::{self, Shape};
+use crate::interchange::Shape;
 
 /// What became of the traffic sent through a layout.
 #[derive(Debug)]
@@ -20,18 +19,15 @@ struct Load {
 
 /// Drives `world` for `seconds`. `send` puts traffic on the road before
 /// each step, and says how many got on. Checks every step that no two
-/// vehicles in a junction are in each other's way.
+/// vehicles in a junction are in each other's way, as `run_for` does.
 fn run(world: &mut World, seconds: f32, mut send: impl FnMut(&mut World) -> usize) -> Load {
-    let (mut sent, mut through, mut total) = (0, 0, 0.0);
+    let (mut sent, mut times) = (0, Vec::new());
     while world.time() < seconds {
         sent += send(world);
-        world.step();
-        assert_no_conflict_in_junctions(world);
-        for arrival in world.arrivals() {
-            through += 1;
-            total += arrival.travel_time;
-        }
+        times.extend(run_for(world, DT).0);
     }
+    let through = times.len();
+    let total: f32 = times.iter().sum();
     let mut trips = world.entities().query::<&Trip>();
     let oldest = trips
         .iter()
@@ -61,24 +57,9 @@ fn send(world: &mut World, every: f32, route: &[EdgeId]) -> usize {
 /// onto or off the motorway every 10 s, in turn by each ramp, for ten
 /// minutes. As the morning rush through a diverging diamond in a town.
 fn rush_hour(shape: Shape) -> Load {
-    let mut graph = Graph::new();
-    let plan = interchange::plan(&graph, Vec2::ZERO, 10., shape, 0.);
-    assert_eq!(plan.problem, None);
-    plan.build(&mut graph);
-    let ends: Vec<_> = graph
-        .live_nodes()
-        .filter(|&n| graph.segments_at(n).len() == 1)
-        .collect();
-    let route = |from: NodeId, to: NodeId| {
-        let far = graph.node(from).pos.distance(graph.node(to).pos) > 40.;
-        let ways = !graph.out_edges(from).is_empty() && !graph.in_edges(to).is_empty();
-        (far && ways)
-            .then(|| shortest_route(&graph, from, to, |e| graph.free_flow_time(e)).unwrap())
-    };
-    let routes = ends
-        .iter()
-        .flat_map(|&a| ends.iter().filter_map(move |&b| route(a, b)));
-    let on_motorway = |&id: &EdgeId| graph.area_of(id) == Area::Motorway;
+    let (graph, arms) = interchange_routes(shape);
+    let routes = arms.into_iter().flatten();
+    let on_motorway = testing::on_motorway(&graph);
     let (mut north, mut south, mut ramps) = (None, None, Vec::new());
     for route in routes {
         if route.iter().all(on_motorway) {

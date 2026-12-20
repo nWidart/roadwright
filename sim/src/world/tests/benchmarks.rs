@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::controls::Sign;
-use crate::interchange::{self, Shape};
+use crate::interchange::Shape;
 use crate::town::{self, DAY, Model, Town};
 
 #[derive(Default)]
@@ -95,30 +95,7 @@ fn town_sample(name: &str, mut world: World, mut town: Town, days: u32) {
 // Feed each arm in turn from every other arm. Include heavy freight.
 // Stop adding traffic after three minutes and give the last queue time to clear.
 fn interchange_sample(shape: Shape, code: RoadCode) -> Sample {
-    let mut graph = Graph::new();
-    let plan = interchange::plan(&graph, Vec2::ZERO, 10., shape, 0.);
-    assert_eq!(plan.problem, None);
-    plan.build(&mut graph);
-    let ends: Vec<_> = graph
-        .live_nodes()
-        .filter(|&n| graph.segments_at(n).len() == 1)
-        .collect();
-    let mut arms = Vec::new();
-    for &from in &ends {
-        if graph.out_edges(from).is_empty() {
-            continue;
-        }
-        let mut routes = Vec::new();
-        for &to in &ends {
-            if graph.in_edges(to).is_empty()
-                || graph.node(from).pos.distance(graph.node(to).pos) < 40.
-            {
-                continue;
-            }
-            routes.push(shortest_route(&graph, from, to, |e| graph.free_flow_time(e)).unwrap());
-        }
-        arms.push(routes);
-    }
+    let (graph, arms) = interchange_routes(shape);
     let mut world = World::new(graph);
     world.code = code;
     world.sign_every_junction();

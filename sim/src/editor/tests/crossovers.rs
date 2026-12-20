@@ -270,19 +270,20 @@ fn along(x: f32, y: f32) -> Click {
 
 /// The node nearest `at`, within the reach of `HELP`.
 fn nearest_node(graph: &Graph, at: Vec2) -> NodeId {
-    let off = |node: &NodeId| graph.node(*node).pos.distance(at);
-    let node = (graph.live_nodes()).min_by(|a, b| off(a).total_cmp(&off(b)));
-    node.filter(|node| off(node) <= HELP.reach)
-        .expect("a node is there")
+    node_near(graph, at, HELP.reach)
+}
+
+/// A one-way road with `lanes`, 400 m east along the x axis.
+fn eastbound(lanes: Lanes) -> Graph {
+    let mut graph = Graph::new();
+    let [west, east] = [-200.0, 200.0].map(|x| graph.add_node(x, 0.0));
+    straight(&mut graph, west, east, lanes);
+    graph
 }
 
 #[test]
 fn a_one_way_road_clicked_onto_one_that_comes_at_it_head_on_goes_on_across() {
-    // Eastbound, 400 m along the x axis.
-    let mut graph = Graph::new();
-    let [west, east] = [-200.0, 200.0].map(|x| graph.add_node(x, 0.0));
-    straight(&mut graph, west, east, Lanes::one_way(1));
-    let mut world = World::new(graph);
+    let mut world = World::new(eastbound(Lanes::one_way(1)));
     // Westbound, clicked onto it and on past, bending as it goes.
     let mut tool = RoadTool::default();
     for (x, y) in [(150.0, -60.0), (0.0, 0.0)] {
@@ -364,12 +365,6 @@ fn a_road_drawn_from_the_end_of_a_road_of_the_other_kind_carries_it_on() {
 fn a_one_way_road_that_is_no_crossover_stops_where_it_is_clicked_on() {
     // Eastbound one-way, 400 m along the x axis, and a street down from
     // its middle, which makes a junction there.
-    let eastbound = || {
-        let mut graph = Graph::new();
-        let [west, east] = [-200.0, 200.0].map(|x| graph.add_node(x, 0.0));
-        straight(&mut graph, west, east, Lanes::one_way(1));
-        graph
-    };
     let mut junction = Graph::new();
     let [west, middle, east, south] = [(-200.0, 0.0), (0.0, 0.0), (200.0, 0.0), (0.0, 200.0)]
         .map(|(x, y)| junction.add_node(x, y));
@@ -380,9 +375,13 @@ fn a_one_way_road_that_is_no_crossover_stops_where_it_is_clicked_on() {
         |degrees: f32| -crate::curve::unit_vector((180.0 - degrees).to_radians()) * 150.0;
     for (graph, from, case) in [
         // The same way as its traffic, at a shallow angle.
-        (eastbound(), point(-150.0, -70.0), "the same way"),
+        (
+            eastbound(Lanes::one_way(1)),
+            point(-150.0, -70.0),
+            "the same way",
+        ),
         // Nearly head-on, but steeper than a crossover.
-        (eastbound(), head_on_at(65.0), "65 degrees"),
+        (eastbound(Lanes::one_way(1)), head_on_at(65.0), "65 degrees"),
         // Onto a junction.
         (junction.clone(), point(150.0, -60.0), "a junction"),
     ] {
@@ -401,9 +400,7 @@ fn a_one_way_road_that_is_no_crossover_stops_where_it_is_clicked_on() {
 
 #[test]
 fn the_preview_says_how_to_cross_over_where_a_road_crosses_nearly_head_on_but_too_steeply() {
-    let mut graph = Graph::new();
-    let [west, east] = [-200.0, 200.0].map(|x| graph.add_node(x, 0.0));
-    straight(&mut graph, west, east, Lanes::one_way(1));
+    let graph = eastbound(Lanes::one_way(1));
     // A road through the origin, at `degrees` from head-on with eastbound.
     let across = |degrees: f32, options: Options, to_origin: bool| {
         let towards = -crate::curve::unit_vector(degrees.to_radians());
@@ -449,7 +446,7 @@ fn the_preview_says_how_to_cross_over_where_a_road_crosses_nearly_head_on_but_to
     // crosses nothing.
     for degrees in [65.0_f32, 75.0] {
         let on_road = Anchor::Road {
-            segment: graph.segments_at(west)[0],
+            segment: graph.live_segments().next().expect("the road"),
             along: 200.0,
         };
         let exit = plan(
@@ -473,10 +470,7 @@ fn a_road_clicked_onto_one_it_can_turn_onto_stops_there() {
         (one_way(1), Lanes::one_way(1), (0.0, -100.0)),
         (one_way(1), Lanes::two_way(1), (150.0, -60.0)),
     ] {
-        let mut graph = Graph::new();
-        let [west, east] = [-200.0, 200.0].map(|x| graph.add_node(x, 0.0));
-        straight(&mut graph, west, east, street);
-        let mut world = World::new(graph);
+        let mut world = World::new(eastbound(street));
         let mut tool = RoadTool::default();
         tool.click(&mut world, point(from.0, from.1), lanes, STREET);
         assert!(tool.click(&mut world, Vec2::ZERO, lanes, STREET));

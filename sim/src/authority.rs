@@ -359,6 +359,19 @@ mod tests {
         (at.x, at.y)
     }
 
+    /// Two one-way streets that cross over at the origin, 40 degrees
+    /// apart, and the node where they cross.
+    fn crossed_carriageways() -> (World, NodeId) {
+        let mut world = World::new(Graph::new());
+        let one_way = Lanes::one_way(1);
+        for (from, to) in [(200.0, 20.0), (-20.0, 160.0)] {
+            let (from, to) = (heading(from, 150.0), heading(to, 150.0));
+            road_with(&mut world, from, to, STREET, one_way);
+        }
+        let node = node_at(&world, (0.0, 0.0));
+        (world, node)
+    }
+
     #[test]
     fn a_crossover_gets_lights_that_go_with_the_road_that_made_it() {
         // One one-way carriageway runs north-east through the origin.
@@ -408,23 +421,7 @@ mod tests {
 
     #[test]
     fn lights_the_player_took_down_at_a_crossover_stay_down() {
-        let mut world = World::new(Graph::new());
-        let one_way = Lanes::one_way(1);
-        road_with(
-            &mut world,
-            heading(200.0, 150.0),
-            heading(20.0, 150.0),
-            STREET,
-            one_way,
-        );
-        road_with(
-            &mut world,
-            heading(-20.0, 150.0),
-            heading(160.0, 150.0),
-            STREET,
-            one_way,
-        );
-        let node = node_at(&world, (0.0, 0.0));
+        let (mut world, node) = crossed_carriageways();
         assert!(world.controls().has_lights(world.graph(), node));
         world.set_lights(node, false, 0.0);
         world.sign_every_junction();
@@ -437,23 +434,7 @@ mod tests {
 
     #[test]
     fn lights_taken_down_stay_down_when_a_road_there_is_cut_in_two() {
-        let mut world = World::new(Graph::new());
-        let one_way = Lanes::one_way(1);
-        road_with(
-            &mut world,
-            heading(200.0, 150.0),
-            heading(20.0, 150.0),
-            STREET,
-            one_way,
-        );
-        road_with(
-            &mut world,
-            heading(-20.0, 150.0),
-            heading(160.0, 150.0),
-            STREET,
-            one_way,
-        );
-        let node = node_at(&world, (0.0, 0.0));
+        let (mut world, node) = crossed_carriageways();
         let arm = road_toward(&world, node, heading(20.0, 150.0));
         world.set_lights(node, false, 0.0);
         // A street that joins one arm halfway cuts it in two.
@@ -471,28 +452,13 @@ mod tests {
 
     #[test]
     fn a_crossover_built_again_where_the_player_took_its_lights_down_gets_lights() {
-        let mut world = World::new(Graph::new());
-        let one_way = Lanes::one_way(1);
-        road_with(
-            &mut world,
-            heading(200.0, 150.0),
-            heading(20.0, 150.0),
-            STREET,
-            one_way,
-        );
-        road_with(
-            &mut world,
-            heading(-20.0, 150.0),
-            heading(160.0, 150.0),
-            STREET,
-            one_way,
-        );
-        let node = node_at(&world, (0.0, 0.0));
+        let (mut world, node) = crossed_carriageways();
         world.set_lights(node, false, 0.0);
         // Bulldoze half of the second carriageway, then draw it again.
         let half = road_toward(&world, node, heading(-20.0, 150.0));
         world.edit(|graph| (editor::demolish(graph, half), ()));
         assert!(!junction::is_crossover(world.graph(), node));
+        let one_way = Lanes::one_way(1);
         road_with(
             &mut world,
             heading(-20.0, 150.0),
