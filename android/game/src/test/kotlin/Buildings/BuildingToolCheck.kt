@@ -78,6 +78,26 @@ class BuildingToolCheck {
         assertNull(session.tool)
     }
 
+    // Lifting the finger where Rust refuses the building shows why in
+    // the bar. It is no error, and the clock is not stopped for it.
+    @Test
+    fun `a refused site shows a notice`() = checking {
+        val session = session(store("Refused"))
+        session.load(Source.Import(river))
+        session.settle()
+        session.copyWithUnlimitedBuildings()
+        session.settle()
+        session.playing = true
+        val count = session.map!!.lots.size
+        session.touch(Stroke(Point(250.0, 400.0), 1.0), ended = true)
+        session.settle()
+        assertEquals("Put it beside a road.", session.notice)
+        assertEquals(count, session.map!!.lots.size)
+        // The tool holds the clock. Closed, it lets the town play again.
+        session.stopDrawing()
+        assertTrue(session.playing)
+    }
+
     // An edit that was queued before the copy changes the town, then the
     // copy fails to save. No building tool opens on the original town.
     @Test

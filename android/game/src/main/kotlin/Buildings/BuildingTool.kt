@@ -66,20 +66,23 @@ class BuildingTool(private val session: Session, mode: Mode) : Tool {
                     return@enqueue
                 }
             }
-            val result = session.ask { it.buildingSite(x, y, model, source, false) }
             if (!ended) {
-                if (request == session.generation) site = result
+                val preview = session.ask { it.buildingSite(x, y, model, source, false) }
+                if (request == session.generation) site = preview
                 return@enqueue
             }
-            if (result == null || !result.allowed) {
+            // One call checks the site and builds, as on iOS. A site that
+            // Rust refuses changes nothing, and says why in the bar.
+            var result: BuildingSite? = null
+            try {
+                session.commit { game -> game.buildingSite(x, y, model, source, true).also { result = it }.allowed }
+            } catch (refused: EditError) {
                 if (request == session.generation) {
                     session.cue(Cue.REFUSED)
                     session.notice = result?.note ?: "Choose another spot"
                 }
                 return@enqueue
             }
-            // Nothing runs between the check and the edit, so the edit takes.
-            session.commit { it.buildingSite(x, y, model, source, true).allowed }
             finish(Cue.PLACE)
         }
     }
