@@ -144,22 +144,23 @@ class RemovalCheck {
     }
 
     // Not in the Swift checks: the question names the refund, or says there
-    // is none, and warns about buildings left without a road.
+    // is none, warns about buildings left without a road, and says when a
+    // ramp takes its auxiliary lane with it.
     @Test
     fun `The question names the refund and the buildings cut off`() {
+        val line = listOf(0f, 0f, 0f, 1500f)
+        fun question(refund: Int, lostAccess: UInt = 0u, auxiliaryLane: Boolean = false) = RoadRemoval(
+            road = 1u, revision = 1u, line = line, width = 8f,
+            refund = refund, lostAccess = lostAccess, auxiliaryLane = auxiliaryLane).summary
         // The money groups its digits by the language, as DollarsTest shows.
         val before = Locale.getDefault()
         Locale.setDefault(Locale.US)
         try {
-            val line = listOf(0f, 0f, 0f, 1500f)
-            assertEquals("Remove 1500 m of road? · \$1,234 refund", RoadRemoval(1u, 1u, line, 8f, 1234, 0u).summary)
-            assertEquals("Remove 1500 m of road? · No refund", RoadRemoval(1u, 1u, line, 8f, 0, 0u).summary)
-            assertEquals(
-                "Remove 1500 m of road? · \$5 refund\n1 building will lose road access",
-                RoadRemoval(1u, 1u, line, 8f, 5, 1u).summary)
-            assertEquals(
-                "Remove 1500 m of road? · No refund\n3 buildings will lose road access",
-                RoadRemoval(1u, 1u, line, 8f, 0, 3u).summary)
+            assertEquals("Remove 1500 m of road? · \$1,234 refund", question(1234))
+            assertEquals("Remove 1500 m of road? · No refund", question(0))
+            assertEquals("Remove 1500 m of road? · \$5 refund\n1 building will lose road access", question(5, 1u))
+            assertEquals("Remove 1500 m of road? · No refund\n3 buildings will lose road access", question(0, 3u))
+            assertEquals("Remove ramp and auxiliary lane? · \$96 refund", question(96, auxiliaryLane = true))
         } finally {
             Locale.setDefault(before)
         }
