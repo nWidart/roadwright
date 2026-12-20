@@ -43,6 +43,7 @@ import com.playroadwright.game.Session
 import com.playroadwright.game.chooseLayout
 import com.playroadwright.game.group
 import com.playroadwright.game.interchange
+import com.playroadwright.game.junctions
 import com.playroadwright.game.layoutMemory
 import com.playroadwright.game.reachedLayout
 import uniffi.roadwright_native.LayoutChoice
@@ -58,13 +59,26 @@ private fun layoutGroupHint(group: Int) = when (group) {
     else -> "Add left-turn lanes to a road or junction"
 }
 
-// Above the layout cards: the group and what its layouts do. The iOS
-// catalogue also has Edit junctions here, which opens the junction tool.
+// Above the layout cards: the group, what its layouts do and Edit
+// junctions, which opens the junction tool.
 @Composable
-fun LayoutOptions(session: Session) {
+fun LayoutOptions(session: Session, close: () -> Unit) {
     val memory = session.layoutMemory
     RoadSegments(layoutGroups, memory.group, "Junction layouts") { memory.group = it }
-    BasicText(layoutGroupHint(memory.group), style = heading.copy(fontWeight = FontWeight.Normal))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        BasicText(
+            layoutGroupHint(memory.group), Modifier.weight(1f).padding(end = 8.dp),
+            style = heading.copy(fontWeight = FontWeight.Normal))
+        BasicText(
+            "Edit junctions",
+            Modifier.defaultMinSize(minHeight = 44.dp).background(ink.copy(alpha = 0.06f), CircleShape)
+                .clickable(role = Role.Button) {
+                    session.junctions()
+                    close()
+                }
+                .padding(horizontal = 10.dp, vertical = 12.dp),
+            style = heading)
+    }
 }
 
 // The layout cards of the group the catalogue shows. A card the town has

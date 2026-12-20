@@ -2,6 +2,7 @@ package com.playroadwright
 
 import com.playroadwright.game.Camera
 import com.playroadwright.game.Inspection
+import com.playroadwright.game.JunctionTool
 import com.playroadwright.game.LayoutTool
 import com.playroadwright.game.Point
 import com.playroadwright.game.RampMode
@@ -30,6 +31,16 @@ class HighwayPictures : Pictures() {
     @Test fun layoutsRoundabouts() = picture("layouts-roundabouts") {
         click("Roads")
         click("Layouts")
+    }
+
+    // Edit junctions, beside the hint, opens the junction tool and its
+    // rings.
+    @Test fun layoutsEditJunctions() = picture("layouts-edit-junctions") {
+        crossroads()
+        click("Roads")
+        click("Layouts")
+        click("Edit junctions")
+        assertTrue(session.tool is JunctionTool)
     }
 
     // Before level 5 an interchange can only be previewed.

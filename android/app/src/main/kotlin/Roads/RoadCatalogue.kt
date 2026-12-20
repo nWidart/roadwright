@@ -96,7 +96,7 @@ fun RoadCatalogue(session: Session, close: () -> Unit) {
         },
         options = {
             if (layouts) {
-                LayoutOptions(session)
+                LayoutOptions(session, close)
             } else if (category != ROAD_TOOLS_TAB) RoadModePicker(session, mode, close) {
                 if (category == 2) {
                     RoadSegments(
