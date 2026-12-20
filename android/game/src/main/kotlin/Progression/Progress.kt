@@ -122,9 +122,10 @@ class Progress(val session: Session, private val inspection: Inspection) : Sessi
     // The inspector's card or a letter covers the map.
     private val covered: Boolean get() = inspecting || inspection.letters.reading != null
 
-    // The level of the button at the top, or null while it hides.
+    // The level of the button at the top, or null while it hides. It
+    // shows with the menu open too, but never in a sandbox.
     val visibleLevel: UInt?
-        get() = if (playBar && missions && !covered && reward == null) session.status?.level else null
+        get() = if (playBar && !session.sandbox && missions && !covered && reward == null) session.status?.level else null
 
     val visibleReward: LevelReward? get() = if (playBar) reward else null
 

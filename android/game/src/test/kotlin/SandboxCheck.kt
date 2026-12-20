@@ -30,7 +30,7 @@ class SandboxCheck {
         val free = store.resume()!!
         assertTrue(free.game.progression().freeBuild && free.game.progression().mission != null)
         assertTrue(session.status?.freeBuild == true && session.status?.level == 1u)
-        // `visibleLevel` comes with the level button of the progress track.
+        assertEquals(1u, progress.visibleLevel)
         val bytes = store.raw(original.id)
         session.saveCopy("  River copy  ")
         session.waitForInput()
@@ -180,7 +180,7 @@ class SandboxCheck {
         session.waitForInput()
         session.load(Source.Sandbox)
         session.waitForInput()
-        // `visibleLevel` comes with the level button of the progress track.
+        assertNull(progress.visibleLevel)
         assertEquals(Game(42u).map().terrain, session.map?.snapshot?.terrain)
         assertTrue(session.error == null && session.sandbox)
     }

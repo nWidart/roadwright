@@ -557,7 +557,9 @@ test the tool, and `BuildingPictures` takes its pictures.
 
 ## Towns and saves
 
-Tap **Menu** at the start of the play bar. **Fit town** brings the whole
+Tap **Menu** at the start of the play bar. **Town overview** opens the
+town, its goals and its traffic results; a goal step taken there closes
+the menu too. **Fit town** brings the whole
 town back on screen. **Saved games** opens **Towns**, the towns on this
 phone. **Settings** shows once the sound or cloud settings land; until
 then the sheet would be empty. **All-tools copy** and **Start sandbox**
@@ -669,7 +671,8 @@ for the goals of this level, the next reward and the level guide. The
 yellow action opens the suggested tool, picks the building to place,
 opens the card of a building or a commuter, shows a problem on the map or
 runs the clock. Steps that need a map layer have no button yet. The button
-hides while a tool or a card is open.
+stays while the menu is open, hides while a tool or a card is open, and
+never shows in a sandbox.
 
 A banner above the tools shows, in this order, a level reward, the report
 at midnight and the comparison of commutes after a road edit. The reward
@@ -696,8 +699,6 @@ The checks are ports of the iOS ones: `ProgressionCheck`, `DailyCheck` and
 
 Left for other tracks, as the iOS rules have them:
 
-- The play menu opens the overview with `showOverview(progress, sheets)`,
-  and the level button shows with the menu open but not in a sandbox.
 - The commute banner also hides under a map layer. The Access and
   Logistics steps, Show congestion and the queue's Lane delay open map
   layers.

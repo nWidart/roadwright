@@ -42,9 +42,10 @@ import uniffi.roadwright_native.QueueAdvice
 import uniffi.roadwright_native.TownProgress
 
 // Open the town overview. The play menu's "Town overview" opens it, and
-// the commute banner opens it with the traffic results first.
-fun showOverview(progress: Progress, sheets: Sheets, trafficFirst: Boolean = false) =
-    sheets.show { TownOverview(progress, sheets, trafficFirst = trafficFirst) }
+// the commute banner opens it with the traffic results first. `leaving`
+// runs when a step it takes leads to the map.
+fun showOverview(progress: Progress, sheets: Sheets, trafficFirst: Boolean = false, leaving: () -> Unit = {}) =
+    sheets.show { TownOverview(progress, sheets, trafficFirst = trafficFirst, leaving = leaving) }
 
 // Open the goals of the level, from the level button or a reward.
 fun showGoals(progress: Progress, sheets: Sheets) = sheets.show { TownOverview(progress, sheets, goalsOnly = true) }
@@ -53,7 +54,13 @@ fun showGoals(progress: Progress, sheets: Sheets) = sheets.show { TownOverview(p
 // land and the goals. The goals sheet shows only what concerns the
 // level. Ported from the iOS TownOverview.
 @Composable
-private fun TownOverview(progress: Progress, sheets: Sheets, goalsOnly: Boolean = false, trafficFirst: Boolean = false) {
+private fun TownOverview(
+    progress: Progress,
+    sheets: Sheets,
+    goalsOnly: Boolean = false,
+    trafficFirst: Boolean = false,
+    leaving: () -> Unit = {},
+) {
     val session = progress.session
     val hints = levelHints()
     val scope = rememberCoroutineScope()
@@ -80,9 +87,9 @@ private fun TownOverview(progress: Progress, sheets: Sheets, goalsOnly: Boolean 
     }
     LaunchedEffect(session.error) { if (session.error != null) sheets.close() }
     // Come back here from a page that opened from this one.
-    val reopen = { sheets.show { TownOverview(progress, sheets, goalsOnly, trafficFirst) } }
+    val reopen = { sheets.show { TownOverview(progress, sheets, goalsOnly, trafficFirst, leaving) } }
     val guide = { step: NextStep ->
-        survey?.let { progress.guide(step, it) }
+        if (survey?.let { progress.guide(step, it) } == true) leaving()
         sheets.close()
     }
     // Centre the queue and open its junction.
@@ -115,7 +122,12 @@ private fun TownOverview(progress: Progress, sheets: Sheets, goalsOnly: Boolean 
             val compact = windowHeight() < 480.dp
             MissionCard(crossing, mission, current::step) { goal ->
                 val map = survey ?: return@MissionCard
-                scope.launch { if (progress.guide(goal, current.level, map, compact)) sheets.close() }
+                scope.launch {
+                    if (progress.guide(goal, current.level, map, compact)) {
+                        leaving()
+                        sheets.close()
+                    }
+                }
             }
             Rewards(mission.next)
             ReportToggle("Show map hints", hints.shown, hints::show)

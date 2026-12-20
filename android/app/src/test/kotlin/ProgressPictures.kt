@@ -11,7 +11,9 @@ import com.playroadwright.game.Point
 import com.playroadwright.game.Stroke
 import com.playroadwright.game.street
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -68,8 +70,26 @@ class ProgressPictures : Pictures() {
     }
 
     @Test fun overview() = picture("progress-overview") {
-        showOverview(model.progress, model.sheets)
+        click("Menu")
+        click("Town overview")
         waitFor("City level 1")
+    }
+
+    // The level button stays with the menu open, and a goal step taken in
+    // the overview closes the menu with the sheet, as on iOS.
+    // Run the clock opens no tool, so only the step closes the menu.
+    @Test fun overviewStepClosesMenu() = app {
+        session.playing = false
+        bridge()
+        click("Menu")
+        assertEquals(1u, model.progress.visibleLevel)
+        click("Town overview")
+        waitFor("Run the clock")
+        click("Run the clock")
+        settle()
+        assertTrue(session.playing)
+        assertNull(model.sheets.shown)
+        assertFalse(model.menu)
     }
 
     @Test
