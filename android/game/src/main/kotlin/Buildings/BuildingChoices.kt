@@ -14,7 +14,7 @@ val BuildingChoice.shortName: String
     get() = name.replace(" residential", " home").replace(" commercial", " shop")
 
 // Shops have two capacities. Producers show terrain and workers, or
-// workers and the recipe. Keep the full facts for TalkBack.
+// workers and the recipe. TalkBack reads the full facts.
 val BuildingChoice.summary: String
     get() = facts.split(" · ").take(if (kind == 1u || kind == 3u) 2 else 1).joinToString("\n")
 

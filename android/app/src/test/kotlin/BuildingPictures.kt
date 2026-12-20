@@ -7,6 +7,7 @@ import com.playroadwright.game.Point
 import com.playroadwright.game.Stroke
 import com.playroadwright.game.buildings
 import com.playroadwright.game.copyWithUnlimitedBuildings
+import com.playroadwright.game.shortName
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -100,6 +101,17 @@ class BuildingPictures : Pictures() {
         click("Small home")
         click("Medium home")
         assertEquals(Mode.Place(1u), tool.mode)
+    }
+
+    // TalkBack hears a card's name with all its facts, not only the
+    // summary on the card.
+    @Test fun `a card tells TalkBack all its facts`() = app {
+        unlimited()
+        val farm = tool.choices.first { it.kind == 3u }
+        click("Small home")
+        click("Production")
+        click("${farm.shortName}, ${farm.facts}")
+        assertEquals(Mode.Place(farm.model), tool.mode)
     }
 
     private val Picture.tool: BuildingTool get() = session.tool as BuildingTool

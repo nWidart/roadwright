@@ -34,7 +34,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -150,7 +151,12 @@ fun BuildingCatalogue(session: Session, deck: List<BuildingChoice>, close: () ->
             BuildingCard(
                 choice, lots, selected = open?.mode == Mode.Place(choice.model),
                 Modifier.clickable(choice.available && !session.loading, role = Role.Button) { pick(Mode.Place(choice.model)) }
-                    .semantics { stateDescription = choice.remaining?.let { "$it left" } ?: "Unlimited" })
+                    // TalkBack reads the name with all its facts, then the
+                    // count once, as VoiceOver reads the iOS card.
+                    .clearAndSetSemantics {
+                        contentDescription = "${choice.shortName}, ${choice.facts}"
+                        stateDescription = choice.remaining?.let { "$it left" } ?: "Unlimited"
+                    })
         }
     }
 }
