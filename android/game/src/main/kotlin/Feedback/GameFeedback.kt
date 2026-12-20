@@ -33,7 +33,9 @@ class GameFeedback(
     private val gate = CueGate()
     private var effects: Effects? = null
     private var atmosphere: Atmosphere? = null
-    private var active = false
+    // Whether the game is on the screen.
+    var active = false
+        private set
     private var interrupted = false
     private var silent = false
     private var running = false
@@ -48,7 +50,6 @@ class GameFeedback(
         applyMix()
     }
 
-    // Whether the game is on the screen.
     fun setActive(value: Boolean) {
         if (active == value) return
         active = value

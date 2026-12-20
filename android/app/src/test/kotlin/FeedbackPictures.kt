@@ -10,11 +10,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.playroadwright.game.SoundMix
+import android.content.Intent
+import android.media.AudioManager
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.Robolectric
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 // The sound settings in a sheet over the map, in a scrolling column as the
@@ -97,4 +104,83 @@ class FeedbackPictures : Pictures() {
         assertTrue(saved.contains("\"haptics\":false"))
         assertEquals(false, GameSound.enabled(activity.intent))
     }
+}
+
+// The rules that decide when the game may sound. None of these plays a
+// sound: the app never loads its sounds under test.
+class FeedbackPhoneCheck : Pictures() {
+    // A turn of the phone keeps the sound going. Leaving the app stops it.
+    // The probe looks once each activity has stopped, after `onPause`.
+    @Test fun pause() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val feedback = controller.get().model.feedback
+        val active = mutableListOf<Boolean>()
+        val probe = object : DefaultLifecycleObserver {
+            override fun onStop(owner: LifecycleOwner) {
+                active += feedback.active
+            }
+        }
+        controller.get().lifecycle.addObserver(probe)
+        RuntimeEnvironment.setQualifiers("+land")
+        controller.recreate()
+        controller.get().lifecycle.addObserver(probe)
+        assertTrue(feedback.active)
+        controller.pause().stop().destroy()
+        assertEquals(listOf(true, false), active)
+        Picture.run("the town to save") { PlayModel.closing?.isActive != true }
+    }
+
+    // A call, a ringing phone or a voice chat interrupts the game. Silent
+    // and vibrate mode silence it.
+    @Test fun interruptions() {
+        assertFalse(inCall(AudioManager.MODE_NORMAL))
+        for (mode in listOf(
+            AudioManager.MODE_RINGTONE, AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION,
+            AudioManager.MODE_CALL_SCREENING,
+        )) assertTrue(inCall(mode))
+        assertFalse(silences(AudioManager.RINGER_MODE_NORMAL))
+        assertTrue(silences(AudioManager.RINGER_MODE_VIBRATE))
+        assertTrue(silences(AudioManager.RINGER_MODE_SILENT))
+    }
+
+    // Only "0" and "1" count, and an extra of another type is no extra.
+    @Test fun launchExtra() {
+        assertEquals("0", launchAudio(launch("0")))
+        assertEquals("1", launchAudio(launch("1")))
+        assertEquals(null, launchAudio(launch("yes")))
+        assertEquals(null, launchAudio(Intent().putExtra("ROADWRIGHT_AUDIO", 1)))
+        assertEquals(null, launchAudio(Intent()))
+        assertEquals(null, launchAudio(null))
+    }
+
+    // The process decides once, and the launch extra changes the answer.
+    @Test fun decidedOnce() {
+        val none = emptyMap<String, String>()
+        try {
+            GameSound.forget()
+            assertTrue(GameSound.enabled(launch("1"), "ranchu", test = false, none))
+            assertTrue(GameSound.enabled(launch("0"), "qcom", test = false, none))
+            GameSound.forget()
+            assertFalse(GameSound.enabled(launch("0"), "qcom", test = false, none))
+            GameSound.forget()
+            assertTrue(GameSound.enabled(null, "qcom", test = false, none))
+            GameSound.forget()
+            assertFalse(GameSound.enabled(null, "ranchu", test = false, none))
+            GameSound.forget()
+            assertFalse(GameSound.enabled(launch("1"), "qcom", test = true, none))
+        } finally {
+            GameSound.forget()
+        }
+        assertTrue(underTest())
+    }
+
+    // Only the emulator's own hardware names make an emulator.
+    @Test fun emulator() {
+        assertTrue(emulator("ranchu"))
+        assertTrue(emulator("goldfish"))
+        assertFalse(emulator("qcom"))
+        assertFalse(emulator("sdk_gphone64_arm64"))
+    }
+
+    private fun launch(audio: String) = Intent().putExtra("ROADWRIGHT_AUDIO", audio)
 }
