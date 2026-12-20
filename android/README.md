@@ -644,6 +644,11 @@ turn of the phone keeps their answer. The checks are
 [TownsCheck](game/src/test/kotlin/TownsCheck.kt) and
 [SandboxCheck](game/src/test/kotlin/SandboxCheck.kt), and the pictures
 [TownsPictures](app/src/test/kotlin/TownsPictures.kt).
+[BadFileCheck](game/src/test/kotlin/BadFileCheck.kt) and
+[BadFilePictures](app/src/test/kotlin/BadFilePictures.kt) open bad town
+files from every way in: Import, a file sent from another app, Upload
+file, Download & Play and the last town at launch. Each one shows its
+message and leaves the open town, Towns and the cloud as they were.
 
 ## Roads
 
