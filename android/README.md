@@ -981,9 +981,10 @@ junction it shows, through `previewJunction` and `previewSlips`; see
 
 ## Copy, cut and paste an area
 
-**Copy area**, in the Tools tab of the road catalogue, opens the
-clipboard. Drag a box over the map, or tap two opposite corners. The box
-takes whole roads and whole buildings only: blue shows what it holds.
+**Copy area** opens the clipboard. The card comes with the Tools tab
+of the road catalogue, which is not on Android yet. Drag a box over the
+map, or tap two opposite corners. The box takes whole roads and whole
+buildings only: blue shows what it holds.
 **Roads** and **Buildings** under the line above the bar choose what it
 takes, with how many of each. **Copy** keeps the original. **Cut** asks
 first, then removes what the box holds and refunds the roads; residents
