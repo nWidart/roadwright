@@ -32,7 +32,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -107,37 +109,45 @@ private fun InspectionSheet(
         }.card().verticalScroll(scroll, enabled = scroll.maxValue > 0).padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            inspector.back?.let { back ->
-                CardButton(Glyph.BACK, "Back to ${back.name}", inspection::backToBuilding)
-            }
-            Row(
-                Modifier.weight(1f).defaultMinSize(minHeight = 44.dp)
-                    .clickable(role = Role.Button, onClickLabel = if (expanded) "Collapse details" else "Expand details") {
-                        inspection.inspector = inspection.inspector.copy(expanded = !expanded)
-                    }.padding(start = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                GlyphImage(if (expanded) Glyph.LESS else Glyph.MORE, size = 12.dp)
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Line(road?.name ?: detail.title, heading)
-                    if (road != null) {
-                        Line(
-                            "${road.forward} forward · ${road.backward} reverse · ${road.speed} km/h",
-                            caption.copy(fontWeight = FontWeight.Bold))
-                    }
-                    detail.summary?.let { Line(it, caption) }
+        // When Follow goes below the title, TalkBack still reads it before
+        // Close, as the two sit side by side at other sizes.
+        val followBelow = detail.canFollow && large
+        Column(Modifier.semantics { isTraversalGroup = true }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                inspector.back?.let { back ->
+                    CardButton(Glyph.BACK, "Back to ${back.name}", inspection::backToBuilding)
                 }
+                Row(
+                    Modifier.weight(1f).defaultMinSize(minHeight = 44.dp)
+                        .clickable(role = Role.Button, onClickLabel = if (expanded) "Collapse details" else "Expand details") {
+                            inspection.inspector = inspection.inspector.copy(expanded = !expanded)
+                        }.padding(start = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    GlyphImage(if (expanded) Glyph.LESS else Glyph.MORE, size = 12.dp)
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Line(road?.name ?: detail.title, heading)
+                        if (road != null) {
+                            Line(
+                                // A no-break space keeps the unit with its number.
+                                "${road.forward} forward · ${road.backward} reverse · ${road.speed}\u00A0km/h",
+                                caption.copy(fontWeight = FontWeight.Bold))
+                        }
+                        detail.summary?.let { Line(it, caption) }
+                    }
+                }
+                if (detail.canFollow && !large) FollowButton(inspection)
+                CardButton(
+                    Glyph.CLOSE, "Close inspection", inspection::dismiss,
+                    if (followBelow) Modifier.semantics { traversalIndex = 1f } else Modifier)
             }
-            if (detail.canFollow && !large) FollowButton(inspection)
-            CardButton(Glyph.CLOSE, "Close inspection", inspection::dismiss)
-        }
-        // Past the font size the bars stop at, Follow goes below the title,
-        // which keeps the width of the card to wrap in.
-        if (detail.canFollow && large) {
-            Row(Modifier.fillMaxWidth().padding(end = 6.dp), horizontalArrangement = Arrangement.End) {
-                FollowButton(inspection)
+            // Past the font size the bars stop at, Follow goes below the title,
+            // which keeps the width of the card to wrap in.
+            if (followBelow) {
+                Row(Modifier.fillMaxWidth().padding(end = 6.dp), horizontalArrangement = Arrangement.End) {
+                    FollowButton(inspection)
+                }
             }
         }
         if (detail.building != null) {
@@ -149,8 +159,11 @@ private fun InspectionSheet(
         }
         if (expanded) {
             Divider()
+            // On a phone on its side at a large font the whole card scrolls,
+            // so the details do not scroll inside it as well.
             Column(
-                Modifier.heightIn(max = if (short) 120.dp else 250.dp).verticalScroll(rememberScrollState())
+                (if (short && large) Modifier else Modifier.heightIn(max = if (short) 120.dp else 250.dp)
+                    .verticalScroll(rememberScrollState()))
                     .padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -222,9 +235,9 @@ fun CardWords(text: String, style: TextStyle = cardText) = BasicText(text, Modif
 
 // A glyph to tap, with a name for screen readers.
 @Composable
-fun CardButton(glyph: Glyph, name: String, action: () -> Unit) {
+fun CardButton(glyph: Glyph, name: String, action: () -> Unit, modifier: Modifier = Modifier) {
     Box(
-        Modifier.size(44.dp).clickable(role = Role.Button, onClick = action).semantics { contentDescription = name },
+        modifier.size(44.dp).clickable(role = Role.Button, onClick = action).semantics { contentDescription = name },
         contentAlignment = Alignment.Center,
     ) {
         GlyphImage(glyph, size = 16.dp)
