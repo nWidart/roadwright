@@ -1,0 +1,209 @@
+package com.playroadwright.game
+
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import uniffi.roadwright_native.Game
+
+// Ports the parts of ios/SandboxCheck.swift that need no cloud:
+// `checkSandbox`. `checkCopySync` comes with the cloud. The named copy
+// that the web game opens is written by Check.kt, which ported the start
+// of this check first.
+class SandboxCheck {
+    // Free build is switched in the town overview, which is the progress
+    // track's. This stands in for the session's switch, with its guards.
+    private fun Session.setFreeBuild(on: Boolean) {
+        if (loading || sandbox || drawing || status == null) return
+        enqueue { change { it.setFreeBuild(on); true } }
+    }
+
+    @Test
+    fun checkSandbox() = checking {
+        val store = TownStore(root)
+        val original = store.add(river)
+        val session = session(store)
+        session.load(Source.Resume)
+        session.waitForInput()
+        val slot = session.slots[0]
+        session.setFreeBuild(true)
+        session.waitForInput()
+        val free = store.resume()!!
+        assertTrue(free.game.progression().freeBuild && free.game.progression().mission != null)
+        assertTrue(session.status?.freeBuild == true && session.status?.level == 1u)
+        // `visibleLevel` comes with the level button of the progress track.
+        val bytes = store.raw(original.id)
+        session.saveCopy("  River copy  ")
+        session.waitForInput()
+        val copy = session.slots[1]
+        assertEquals("River copy 2", session.slots.suggestedName("River", copy = true))
+        val long = session.slots.suggestedName("🚘".repeat(24), copy = true)
+        assertTrue(long.length <= Town.NAME_LIMIT && long.endsWith(" copy"))
+        assertTrue(copy.id != original.id && copy.title == "River copy" && copy.backup == null)
+        assertTrue(session.slots.first() == slot && store.raw(original.id).contentEquals(bytes))
+        for (bad in listOf(" ", " river COPY ", "🚘".repeat(25))) {
+            session.saveCopy(bad)
+            session.waitForInput()
+            assertTrue(session.error != null && session.slots == listOf(slot, copy))
+            session.error = null
+        }
+        session.setFreeBuild(false)
+        session.waitForInput()
+        assertEquals(false, store.resume()?.game?.progression()?.freeBuild)
+        session.street()
+        for (x in listOf(137.0, 370.0)) {
+            session.touch(Stroke(Point(x, 400.0), 1.05), ended = true)
+        }
+        session.waitForInput()
+        assertTrue(session.canUndo && session.status?.budget == 2760)
+        session.stopDrawing()
+        val view = Camera(150.0, 300.0, 2.0)
+        session.camera = view
+        session.saveCamera()
+        assertNotNull(session.cameraSave)
+
+        // If saving the original fails, keep playing it. Retry after recovering the index.
+        val index = root.resolve("towns.json")
+        val contents = index.readBytes()
+        index.writeText("[]")
+        session.load(Source.Sandbox)
+        session.waitForInput()
+        assertTrue(!session.sandbox && session.canUndo && session.error != null)
+        session.error = null
+        index.writeBytes(contents)
+        session.load(Source.Sandbox)
+        session.waitForInput()
+        val before = store.raw(original.id)
+        assertTrue(session.sandbox && session.status?.freeBuild == true && session.camera == null)
+        assertNull(session.cameraSave)
+        session.camera = view
+        session.saveCamera()
+        assertNull(session.cameraSave)
+        assertTrue(session.map?.roads?.size == 2 && !session.canUndo)
+        // iOS reads the mission from the town overview and the deck from
+        // the building catalogue. Ask the town for both.
+        assertNull(session.read { it.progression() }?.mission)
+        assertEquals(false, session.campaign())
+        assertTrue(session.map?.snapshot?.unlockable?.isEmpty() == true)
+        assertEquals(view, store.resume()?.camera)
+
+        session.setFreeBuild(false)
+        session.saveCopy("Leak")
+        session.rename("Leak")
+        session.load(Source.AllTools("All tools", freeBuild = false))
+        session.load(Source.Open(copy.id))
+        session.save()
+        session.waitForInput()
+        assertTrue(session.sandbox && session.slots == listOf(slot, copy) && session.status?.freeBuild == true)
+        session.load(Source.ExitSandbox)
+        session.waitForInput()
+        assertTrue(!session.sandbox && session.camera == view && session.canUndo)
+        assertTrue(session.status?.budget == 2760 && session.status?.freeBuild == false)
+        assertContentEquals(before, store.raw(original.id))
+        assertEquals(listOf(slot, copy), store.slots())
+        session.deleteLocal(slot)
+        session.waitForInput()
+        assertTrue(store.resume()?.id == original.id && session.slots.size == 2)
+        session.error = null
+        // A bad file path must leave the slot recoverable and the original intact.
+        val path = root.resolve("${copy.file.text}.json")
+        val copyData = path.readBytes()
+        path.delete()
+        assertTrue(path.mkdir())
+        session.deleteLocal(copy)
+        session.waitForInput()
+        assertTrue(session.error != null && store.slots() == listOf(slot, copy))
+        session.error = null
+        path.delete()
+        path.writeBytes(copyData)
+        session.load(Source.Open(copy.id))
+        session.waitForInput()
+        assertTrue(session.status?.freeBuild == true && session.status?.budget == 3000)
+        assertFailsWith<TownError> { store.deleteLocal(copy) }
+        session.rename("Renamed")
+        session.waitForInput()
+        val renamed = session.slots[0]
+        session.load(Source.New(StartMap.Seed(42u), ""))
+        session.waitForInput()
+        assertEquals(false, session.status?.freeBuild)
+        assertFailsWith<TownError> { store.deleteLocal(copy) }
+        session.deleteLocal(renamed)
+        session.waitForInput()
+        assertFalse(root.resolve("${renamed.file.text}.json").exists())
+        assertContentEquals(before, store.raw(original.id))
+        val campaign = session.slots[0]
+        val campaignData = store.raw(campaign.id)
+        session.load(Source.AllTools("  Practice  ", freeBuild = true))
+        session.waitForInput()
+        val practice = session.slots[0]
+        assertTrue(practice.id != campaign.id && practice.title == "Practice")
+        assertTrue(session.status?.freeBuild == true && session.status?.level == 5u)
+        assertTrue(!session.sandbox && session.saved)
+        val reopened = store.resume()!!
+        assertTrue(reopened.id == practice.id && reopened.game.progression().freeBuild)
+        assertNull(reopened.game.progression().mission)
+        session.load(Source.Open(campaign.id))
+        session.waitForInput()
+        session.load(Source.AllTools("practice", freeBuild = true))
+        session.waitForInput()
+        assertTrue(session.error != null && session.slots.first() == campaign)
+        session.error = null
+        assertTrue(session.status?.freeBuild == false && session.status?.level == 1u)
+        assertContentEquals(campaignData, store.raw(campaign.id))
+        session.load(Source.Open(practice.id))
+        session.waitForInput()
+        assertTrue(session.status?.freeBuild == true && session.status?.level == 5u)
+        session.load(Source.Open(campaign.id))
+        session.waitForInput()
+        session.load(Source.Sandbox)
+        session.waitForInput()
+        // `visibleLevel` comes with the level button of the progress track.
+        assertEquals(Game(42u).map().terrain, session.map?.snapshot?.terrain)
+        assertTrue(session.error == null && session.sandbox)
+    }
+
+    // Not in the Swift check: the sandbox saves nothing while it plays,
+    // exports nothing, and a relaunch opens the town it left.
+    @Test
+    fun `the sandbox lives only in memory`() = checking {
+        val store = TownStore(root)
+        val session = session(store)
+        session.load(Source.Import(river))
+        session.settle()
+        val slot = session.slots.single()
+        assertEquals(true, session.campaign())
+        session.load(Source.Sandbox)
+        session.settle()
+        // Entering saved the town once, as Kotlin writes it.
+        val bytes = store.raw(slot.id)
+        assertTrue(session.sandbox && !session.saved)
+        session.step(Playback.SAVE_INTERVAL.toInt())
+        session.save()
+        session.settle()
+        assertTrue(session.status!!.tick >= Playback.SAVE_INTERVAL)
+        session.export(slot.id)
+        session.settle()
+        assertNull(session.document)
+        session.flush()
+        assertContentEquals(bytes, store.raw(slot.id))
+        assertEquals(listOf(slot), store.slots())
+        val relaunch = session(store)
+        relaunch.load(Source.Resume)
+        relaunch.settle()
+        assertTrue(!relaunch.sandbox && relaunch.status?.tick == 0uL && relaunch.slots == listOf(slot))
+        // A second sandbox waits until the player leaves the first.
+        session.load(Source.Sandbox)
+        session.settle()
+        assertTrue(session.sandbox && session.status!!.tick >= Playback.SAVE_INTERVAL)
+        session.load(Source.ExitSandbox)
+        session.settle()
+        assertTrue(!session.sandbox && session.status?.tick == 0uL)
+        session.load(Source.ExitSandbox)
+        session.settle()
+        assertTrue(!session.sandbox && session.slots == listOf(slot))
+    }
+}
