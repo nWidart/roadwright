@@ -81,5 +81,7 @@ val RoadRemoval.summary: String
 // Open the bulldozer.
 fun Session.removeRoads() {
     if (loading || status == null) return
-    if (tool !is RoadRemovalTool) open(RoadRemovalTool(this))
+    if (tool is RoadRemovalTool) return
+    keepRoadOptions()
+    open(RoadRemovalTool(this))
 }

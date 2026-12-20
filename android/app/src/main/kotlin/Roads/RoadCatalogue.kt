@@ -16,11 +16,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -40,6 +36,8 @@ import com.playroadwright.game.Session
 import com.playroadwright.game.StreetTool
 import com.playroadwright.game.budgetLabel
 import com.playroadwright.game.removeRoads
+import com.playroadwright.game.roadCatalogueGroup
+import com.playroadwright.game.roadMemory
 import com.playroadwright.game.street
 import uniffi.roadwright_native.RoadChoice
 
@@ -66,18 +64,21 @@ private val roadTabs = listOf("Streets" to Glyph.TWO_WAY, "One-way" to Glyph.ONE
 fun RoadCatalogue(session: Session, close: () -> Unit) {
     val level = session.status?.level ?: 1u
     val open = session.tool as? StreetTool
-    // Open on the group of the road being drawn, or on a group with a road
-    // the town can build.
-    var category by rememberSaveable {
-        val group = open?.road?.group?.toInt() ?: 0
-        mutableIntStateOf(if (StreetTool.roads.any { it.group.toInt() == group && it.level <= level }) group else 0)
+    // The tab and the choice for divided highways outlast the sheet, as
+    // they do on iOS. Pick the tab once as the sheet opens, not again when
+    // the phone turns.
+    val memory = session.roadMemory
+    rememberSaveable {
+        memory.group = session.roadCatalogueGroup()
+        true
     }
-    var bothWays by rememberSaveable { mutableStateOf(open?.takeIf { it.road.divided }?.paired ?: true) }
+    val category = memory.group
+    val bothWays = memory.bothWays
     Catalogue(
         title = "Roads",
         tabs = roadTabs,
         category = category,
-        choose = { category = it },
+        choose = { memory.group = it },
         close = close,
         info = {
             BasicText(
@@ -88,7 +89,7 @@ fun RoadCatalogue(session: Session, close: () -> Unit) {
             if (category == 2) {
                 RoadSegments(
                     listOf("Both ways", "One side"), if (bothWays) 0 else 1, "Divided highways",
-                ) { bothWays = it == 0 }
+                ) { memory.bothWays = it == 0 }
             }
         },
         footer = {

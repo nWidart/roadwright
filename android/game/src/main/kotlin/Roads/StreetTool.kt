@@ -20,8 +20,14 @@ class StreetTool(private val session: Session, choice: RoadChoice = roads[0], pa
         private set
     var paired by mutableStateOf(paired)
         private set
-    // The road options sheet changes these while the tool is open.
-    var options by mutableStateOf(RoadOptions())
+    private val memory = session.roadMemory
+    // The road options sheet changes these while the tool is open. They
+    // outlast the tool until Done.
+    var options: RoadOptions
+        get() = memory.options
+        set(value) {
+            memory.options = value
+        }
     var start by mutableStateOf<Point?>(null)
         private set
     var preview by mutableStateOf<StreetPreview?>(null)
@@ -56,6 +62,7 @@ class StreetTool(private val session: Session, choice: RoadChoice = roads[0], pa
     }
 
     private fun select(choice: RoadChoice, paired: Boolean) = session.enqueue {
+        memory.group = choice.group.toInt()
         options = options.copy(
             busLanes = minOf(choice.maxBusLanes, options.busLanes), flipped = choice.oneWay && !paired && options.flipped)
         if (session.ask { it.selectRoad(choice.index, paired) } != true) throw EditError()
@@ -231,5 +238,8 @@ class StreetTool(private val session: Session, choice: RoadChoice = roads[0], pa
 fun Session.street(choice: RoadChoice = StreetTool.roads[0], paired: Boolean = false) {
     val level = status?.level ?: return
     if (loading || choice.level > level || (paired && !choice.divided)) return
-    (tool as? StreetTool)?.choose(choice, paired) ?: open(StreetTool(this, choice, paired))
+    (tool as? StreetTool)?.choose(choice, paired) ?: run {
+        keepRoadOptions()
+        open(StreetTool(this, choice, paired))
+    }
 }
