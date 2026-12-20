@@ -110,7 +110,8 @@ impl Game {
                 }
                 let radius = if *large { 18. } else { 6. };
                 let data = sim.brush_preview(path, radius);
-                let (&refund, mut rest) = data.split_first()?;
+                let (&refund, rest) = data.split_first()?;
+                let (&lost, mut rest) = rest.split_first()?;
                 plan.cost = -(refund as i32);
                 while let [count, width, tail @ ..] = rest {
                     let (line, next) = tail.split_at_checked(*count as usize * 2)?;
@@ -122,12 +123,16 @@ impl Game {
                     rest = next;
                 }
                 plan.allowed = !plan.roads.is_empty() && (!commit || sim.brush(path, radius));
-                plan.note = if plan.allowed {
-                    "Cut road"
+                plan.note = if !plan.allowed {
+                    "Brush over a road.".into()
+                } else if lost > 0. {
+                    format!(
+                        "{} will lose road access",
+                        sim::town::count(lost as usize, "building")
+                    )
                 } else {
-                    "Brush over a road."
-                }
-                .into();
+                    "Cut road".into()
+                };
                 return Some(plan);
             }
             &RoadEdit::Slips { x, y } => {

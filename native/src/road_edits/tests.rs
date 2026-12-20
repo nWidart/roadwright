@@ -427,6 +427,26 @@ fn adjacent_grid_shares_the_existing_edge() {
 }
 
 #[test]
+fn piece_and_brush_warn_about_the_same_lost_driveway() {
+    let game = streets(false);
+    game.allow_all_buildings();
+    assert!(game.select_road(0, false));
+    assert!(game.building_site(150., 12., 0, None, true).allowed);
+    let road = game.road_removal(150., 0., 5.).unwrap();
+    assert_eq!(road.lost_access, 1);
+    let cut = RoadEdit::Brush {
+        path: vec![80., 0., 220., 0.],
+        large: false,
+    };
+    let plan = game.change_road(cut, 5., false).unwrap();
+    assert!(plan.allowed && plan.note.contains("1 building will lose road access"));
+    assert!(game.remove_road(road.road, road.revision));
+    assert!(game.undo());
+    assert_eq!(game.road_removal(150., 0., 5.).unwrap().lost_access, 1);
+    assert!(!game.remove_road(road.road, road.revision));
+}
+
+#[test]
 fn road_brush_quotes_only_the_cut_and_undo_restores_the_street() {
     let game = streets(false);
     assert!(game.select_road(0, false));

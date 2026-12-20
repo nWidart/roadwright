@@ -369,6 +369,8 @@ struct PlayView: View {
                             Text("New\nstreet").font(.caption.bold()).lineLimit(2)
                                 .multilineTextAlignment(.center)
                                 .accessibilityLabel("Start a new street")
+                        } else if session.bar == .removeRoad && hasSelection {
+                            ToolLabel(title: "Cancel", icon: "xmark")
                         } else {
                             ToolLabel(title: hasSelection ? "Back" : "Close",
                                       icon: hasSelection ? "chevron.left" : "xmark")
@@ -487,11 +489,7 @@ struct PlayView: View {
     }
 
     @ViewBuilder private var removalActions: some View {
-        if session.selection != nil || session.removal != nil {
-            Button { session.cue(.close); session.backRoad() } label: {
-                Text("Cancel").control()
-            }
-        } else {
+        if session.selection == nil && session.removal == nil {
             Button { roads = true } label: {
                 HStack(spacing: 4) {
                     Text("Bulldoze")
@@ -553,7 +551,7 @@ struct PlayView: View {
     private func removalHint(_ selected: BuildingTarget) -> String {
         let choice = session.choices[Int(selected.plot.model)]
         let consequence = choice.kind == 0 ? "Residents will leave town." : "Workers will lose their jobs."
-        return "Remove \(choice.name.lowercased())? \(consequence)"
+        return "Remove \(choice.name.lowercased())? Free. \(consequence)"
     }
 
     private func quote(_ note: String, _ cost: Int32, _ allowed: Bool) -> some View {

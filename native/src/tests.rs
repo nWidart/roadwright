@@ -72,6 +72,7 @@ fn road_removal_previews_the_web_refund_and_saves_only_the_committed_town() {
     let budget = game.advance(0).budget;
     let map = game.map();
     let target = game.road_removal(480., 504., 6.).unwrap();
+    assert_eq!(target.lost_access, 0);
     assert_eq!(target.line, street.line);
     assert_eq!(target.width, map.roads[2]);
     assert_eq!(target.revision, map.revision);

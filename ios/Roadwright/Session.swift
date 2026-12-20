@@ -315,6 +315,7 @@ final class Session: ObservableObject {
     @Published private(set) var selection: BuildingTarget?
     @Published private(set) var site: BuildingSite?
     @Published private(set) var plotPreview: BuildingTarget?
+    private var inspectedRemoval: (id: String, expanded: Bool, people: Bool)?
     @Published private(set) var removalPreview: RoadRemoval?
     @Published private(set) var removal: RoadRemoval?
     private var pins = RoadPins()
@@ -849,6 +850,7 @@ final class Session: ObservableObject {
         if brush.released { brush = TrafficBrush() }
         let removing = bar == .removeRoad
         if removing {
+            inspectedRemoval = nil
             if removal != nil { removal = nil }
             if selection != nil { selection = nil }
         }
@@ -1093,7 +1095,12 @@ final class Session: ObservableObject {
     }
 
     func backRoad() {
-        if bar == .street && roadMode == .grid && grid.axis != nil {
+        if bar == .removeRoad, let origin = inspectedRemoval {
+            stopDrawing()
+            inspect(.entity(id: origin.id))
+            inspector.expanded = origin.expanded
+            inspector.people = origin.people
+        } else if bar == .street && roadMode == .grid && grid.axis != nil {
             cancelTouch()
             enqueue { [self] in grid.axis = nil }
         } else {
@@ -1243,6 +1250,7 @@ final class Session: ObservableObject {
 
     func demolishInspectedBuilding() {
         guard bar == .play, let building = inspector.detail?.building else { return }
+        let origin = (building.id, inspector.expanded, inspector.people)
         removeRoads()
         let request = generation
         enqueue { [self] in
@@ -1252,12 +1260,14 @@ final class Session: ObservableObject {
                 notice = "Building changed. Select it again."
                 return
             }
+            inspectedRemoval = origin
             selection = target
         }
     }
 
     func removeSelected() {
         guard bar == .building(.remove) || bar == .removeRoad, let selected = selection else { return }
+        inspectedRemoval = nil
         selection = nil
         enqueue { [self] in
             try await worker.remove(selected)
@@ -1277,6 +1287,7 @@ final class Session: ObservableObject {
     }
 
     func cancelTouch() {
+        inspectedRemoval = nil
         if roadMode.ramp { ramp = RampTool() }
         snapped = false
         if bar == .removeRoad && selection != nil { selection = nil }

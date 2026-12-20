@@ -112,7 +112,7 @@ export function setupEditor(
         if (sim.building_key_at(...at) !== id) return [['Building changed. Select it again.'], true];
         brushes.highlightBuilding(sim.building_at(...at));
         const consequence = kind === 'home' ? 'Residents will leave town.' : 'Workers will lose their jobs.';
-        return [[`${consequence} Undo restores the building empty.`], false];
+        return [[`Free. ${consequence} Undo restores the building empty.`], false];
       }, () => {
         if (!sim.demolish_building(...at)) return false;
         report(`${name} removed`, 'demolish');
@@ -157,7 +157,7 @@ export function setupEditor(
     roadsChanged();
   });
   const buses = setupBuses(context, look, townChanged, showHistory);
-  const brushes = setupBrushes(context, drawing.drawFootprint);
+  const brushes = setupBrushes(context, drawing.drawFootprint, edits);
   const junctions = new JunctionTool(sim, view, report, roadsChanged, previewJunction, toolbar.slip);
   const layouts = new LayoutTool(sim, report);
   const hints = setupToolHints(context, junctions);

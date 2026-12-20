@@ -74,6 +74,12 @@ impl Sim {
         self.shown.cost
     }
 
+    /// How many buildings would have no street left within reach.
+    pub fn demolish_access_loss(&self, road: u32) -> u32 {
+        self.town
+            .demolition_access_loss(self.world.graph(), SegmentId(road)) as u32
+    }
+
     /// The metres of road the crew gets back for taking the piece `road`
     /// away. Zero with free build on, and for a road that is not there.
     pub fn demolish_gives(&self, road: u32) -> i32 {
@@ -288,6 +294,22 @@ mod tests {
     }
 
     #[test]
+    fn road_and_brush_previews_count_only_newly_stranded_buildings() {
+        let mut sim = open_ground();
+        assert!(draw(&mut sim, (0., 0.), (200., 0.)));
+        assert!(sim.build_place(100., 12., 0));
+        sim.build_end();
+        let road = sim.road_at(100., 0., REACH) as u32;
+        assert_eq!(sim.demolish_access_loss(road), 1);
+        assert_eq!(sim.brush_preview(&[25., 0.], 6.)[1], 0.);
+        assert_eq!(sim.brush_preview(&[40., 0., 160., 0.], 6.)[1], 1.);
+        sim.demolish(road);
+        assert_eq!(sim.demolish_access_loss(road), 0);
+        assert!(sim.undo());
+        assert_eq!(sim.demolish_access_loss(road), 1);
+    }
+
+    #[test]
     fn the_brush_gives_back_a_share_of_the_road_it_takes() {
         let mut sim = open_ground();
         assert!(draw(&mut sim, (0.0, 0.0), (200.0, 0.0)));
@@ -299,11 +321,11 @@ mod tests {
         assert_eq!(shown[0] as i32, given_back);
         // One stretch, 10 m long, as wide as the road.
         assert_eq!(
-            shown[2],
+            shown[3],
             sim.road_width(sim.road_at(50.0, 0.0, REACH) as u32)
         );
-        let points = &shown[3..];
-        assert_eq!(points.len(), 2 * shown[1] as usize);
+        let points = &shown[4..];
+        assert_eq!(points.len(), 2 * shown[2] as usize);
         assert!((points[points.len() - 2] - points[0] - 10.0).abs() < 0.1);
 
         assert!(sim.brush(&dab, 5.0));
@@ -311,7 +333,7 @@ mod tests {
         assert!(sim.road_at(100.0, 0.0, 1.0) < 0, "the gap is open");
         assert!(sim.road_at(90.0, 0.0, 1.0) >= 0 && sim.road_at(110.0, 0.0, 1.0) >= 0);
         // Off the road, the brush takes nothing.
-        assert_eq!(sim.brush_preview(&[100.0, 50.0], 5.0), [0.0]);
+        assert_eq!(sim.brush_preview(&[100.0, 50.0], 5.0), [0.0, 0.0]);
         assert!(!sim.brush(&[100.0, 50.0], 5.0));
 
         assert!(sim.undo());

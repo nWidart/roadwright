@@ -118,6 +118,9 @@ extension Check {
         await session.waitForInput()
         precondition(session.selection == nil && session.map!.snapshot.buildings == intact.buildings)
 
+        precondition(session.bar == .play && session.inspector.detail?.building?.id == building.id)
+        precondition(!session.inspector.expanded && !session.inspector.people)
+        session.removeRoads()
         // At this zoom the street next to the home is also within reach.
         let plot = Stroke(home, zoom: 0.5)
         precondition(town.game.roadRemoval(x: 115, y: 305, reach: plot.reach) != nil)
@@ -131,10 +134,17 @@ extension Check {
         session.touch(plot, ended: true)
         await session.waitForInput()
         precondition(session.selection?.key == building.id && session.removal == nil)
+        session.backRoad()
+        await session.waitForInput()
+        precondition(session.bar == .removeRoad && session.selection == nil && session.inspector.detail == nil)
+        session.touch(plot, ended: true)
+        await session.waitForInput()
+        let budget = session.status!.budget
         session.removeSelected()
         session.removeSelected()
         await session.waitForInput()
         precondition(session.map!.snapshot.buildings.count == intact.buildings.count - 6)
+        precondition(session.status!.budget == budget)
         precondition(session.map!.snapshot.roads == intact.roads && session.bar == .removeRoad)
         session.touch(Stroke(road, zoom: 1), ended: true)
         await session.waitForInput()
