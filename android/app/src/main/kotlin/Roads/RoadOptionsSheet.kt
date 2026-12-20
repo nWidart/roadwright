@@ -187,13 +187,16 @@ fun RoadSegments(titles: List<String>, chosen: Int, name: String, enabled: Boole
                 contentAlignment = Alignment.Center,
             ) {
                 // A long choice on a narrow phone shrinks to fit, as in
-                // the iOS picker.
+                // the iOS picker: to 9 sp at the normal font, and to 7 sp
+                // past it, so it still fits at the largest font and
+                // display size.
+                val least = if (fontAboveNormal()) 7.sp else 9.sp
                 BasicText(
                     title,
                     style = caption.copy(
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, textAlign = TextAlign.Center),
                     maxLines = 1,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 13.sp))
+                    autoSize = TextAutoSize.StepBased(minFontSize = least, maxFontSize = 13.sp))
             }
         }
     }

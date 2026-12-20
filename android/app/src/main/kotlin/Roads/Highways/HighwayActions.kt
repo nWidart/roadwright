@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -17,8 +18,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.playroadwright.game.Inspection
 import com.playroadwright.game.Point
 import com.playroadwright.game.RampMode
@@ -98,8 +99,12 @@ fun HighwayLinks(session: Session, close: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        BasicText(title, style = heading.copy(textAlign = TextAlign.Center), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        BasicText(detail, style = caption.copy(textAlign = TextAlign.Center), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // On a narrow phone at a large font the title shrinks to keep to
+        // one line, so no word breaks, and the detail wraps.
+        BasicText(
+            title, style = heading.copy(textAlign = TextAlign.Center), maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = heading.fontSize))
+        BasicText(detail, style = caption.copy(textAlign = TextAlign.Center))
     }
 
     val links = buildList<@Composable (Modifier) -> Unit> {

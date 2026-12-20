@@ -9,7 +9,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -178,8 +177,13 @@ private fun PlayScreen(model: PlayModel) {
                             .background(paper, CircleShape))
                 }
                 if (ready && tool == null && !menuFills) {
-                    CompositionLocalProvider(LocalRoadEditSheets provides sheets) {
-                        InspectionCards(inspection, Modifier.covering(covers))
+                    // The card takes the room the bars leave, so at large
+                    // fonts on a short screen it scrolls and the bar stays.
+                    // An open menu takes that room first.
+                    Box(if (model.menu) Modifier else Modifier.weight(1f, fill = false)) {
+                        CompositionLocalProvider(LocalRoadEditSheets provides sheets) {
+                            InspectionCards(inspection, Modifier.covering(covers))
+                        }
                     }
                 }
                 // The menu takes the room above the bar, over the level and
@@ -223,7 +227,7 @@ private fun PlayScreen(model: PlayModel) {
 @Composable
 private fun wideBar(): Boolean {
     val width = barRoomWidth()
-    return LocalDensity.current.fontScale <= 1f && (width >= 600.dp || (windowHeight() < 480.dp && width >= 480.dp))
+    return !fontAboveNormal() && (width >= 600.dp || (windowHeight() < 480.dp && width >= 480.dp))
 }
 
 // The bar while the town plays, as on iOS: the tools of Tools.kt, then
@@ -235,27 +239,32 @@ private fun PlayBar(model: PlayModel, ready: Boolean, wide: Boolean) {
     val session = model.session
     val sheets = model.sheets
     val showTools = ready && !model.menu
+    // The tools share the row. On a narrow phone at a large font each
+    // name shrinks to fit its share, so no tool hides past the edge.
     @Composable
     fun Tools() = Row(
-        Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         for (button in tools.mapNotNull { it.button }) {
             ToolLabel(
                 button.title, button.glyph,
-                Modifier.clickable(!session.loading, role = Role.Button) { button.open(session, sheets) }
+                Modifier.weight(1f, fill = false)
+                    .clickable(!session.loading, role = Role.Button) { button.open(session, sheets) }
                     .padding(horizontal = 6.dp))
         }
     }
 
+    // Menu and Layers share what Undo, Redo and the clock leave, so on a
+    // narrow phone at a large font their names shrink in place of Layers
+    // running past the edge.
     @Composable
     fun Controls(modifier: Modifier) = Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        MenuButton(model)
+        Box(Modifier.weight(1f, fill = false)) { MenuButton(model) }
         if (ready) {
             HistoryButtons(session)
             PlaybackControls(session, enabled = !session.loading, Modifier.padding(horizontal = 4.dp))
-            LayerButton(model.progress, sheets)
+            Box(Modifier.weight(1f, fill = false)) { LayerButton(model.progress, sheets) }
         } else {
             SavedGamesButton(model)
         }
@@ -264,7 +273,7 @@ private fun PlayBar(model: PlayModel, ready: Boolean, wide: Boolean) {
     if (wide) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (showTools) {
-                // The tools scroll in the room the controls leave, so the
+                // The tools share the room the controls leave, so the
                 // controls show whole on a narrow phone on its side.
                 Box(Modifier.weight(1f, fill = false)) { Tools() }
                 Box(Modifier.width(1.dp).height(32.dp).background(rule))
@@ -363,6 +372,17 @@ fun BarText(content: @Composable () -> Unit) {
 
 // The largest font scale of the bars, the iOS xxxLarge.
 const val BAR_FONT_SCALE = 1.35f
+
+// Whether the font is past the size the bars stop at, as iOS's
+// accessibility sizes are. Screens change their layout from here on.
+// Inside BarText it is never true.
+@Composable
+fun largeFont(): Boolean = LocalDensity.current.fontScale > BAR_FONT_SCALE
+
+// Whether the font is past the normal size. Short names may shrink
+// further from here on, and lines that end in dots wrap instead.
+@Composable
+fun fontAboveNormal(): Boolean = LocalDensity.current.fontScale > 1f
 
 // A town is on its way in.
 @Composable

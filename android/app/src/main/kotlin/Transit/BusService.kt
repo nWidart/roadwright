@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -122,13 +123,31 @@ private fun Period(tool: BusTool, draft: BusDraft, i: Int, seconds: Double?) {
     val count = periods[i][1]
     fun change(slot: Int, value: Int) = tool.schedule(
         draft.copy(periods = periods.mapIndexed { k, row -> if (k == i) row.toMutableList().also { it[slot] = value } else row }))
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        BusSteps("Start hour", "%02d:00".format(hour), hour > start, hour < end) { change(0, hour + it) }
-        Column(Modifier.weight(1f)) {
-            BasicText("$count bus${if (count == 1) "" else "es"}", style = reportBody)
-            if (seconds != null && seconds > 0) BasicText(gap(draft, seconds, count), style = caption)
+    @Composable
+    fun Buses(modifier: Modifier = Modifier) = Column(modifier) {
+        BasicText("$count bus${if (count == 1) "" else "es"}", style = reportBody)
+        if (seconds != null && seconds > 0) BasicText(gap(draft, seconds, count), style = caption)
+    }
+    @Composable
+    fun Hour() = BusSteps("Start hour", "%02d:00".format(hour), hour > start, hour < end) { change(0, hour + it) }
+    @Composable
+    fun Count() = BusSteps("Buses", "$count", count > 0, count < 6) { change(1, count + it) }
+    // Past the font size the bars stop at, the buses go above the two
+    // steppers, which leave them too little room beside.
+    if (largeFont()) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Buses()
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Hour()
+                Count()
+            }
         }
-        BusSteps("Buses", "$count", count > 0, count < 6) { change(1, count + it) }
+    } else {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Hour()
+            Buses(Modifier.weight(1f))
+            Count()
+        }
     }
 }
 

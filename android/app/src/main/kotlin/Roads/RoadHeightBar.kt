@@ -31,10 +31,11 @@ import com.playroadwright.game.chooseRoadHeight
 
 // The road heights at the right of the map while drawing, highest at
 // the top, as on iOS. Tap one before the pin to set the start height,
-// or after it to draw a ramp to that height.
+// or after it to draw a ramp to that height. Its text stops growing
+// where the bars do, as on iOS, so "Ground" fits its button.
 @Composable
-fun RoadHeightBar(session: Session, modifier: Modifier = Modifier) {
-    val tool = session.tool as? StreetTool ?: return
+fun RoadHeightBar(session: Session, modifier: Modifier = Modifier) = BarText {
+    val tool = session.tool as? StreetTool ?: return@BarText
     val shape = RoundedCornerShape(17.dp)
     Column(
         modifier.shadow(4.dp, shape, ambientColor = ink, spotColor = ink).background(paper, shape).padding(4.dp)

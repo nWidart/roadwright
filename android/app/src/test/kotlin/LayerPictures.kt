@@ -103,6 +103,19 @@ class LayerPictures : Pictures() {
         click("Find next")
     }
 
+    // On a narrow phone the key wraps beside its buttons rather than end
+    // in dots.
+    @Test
+    @Config(qualifiers = "w300dp-h703dp-port-xxhdpi")
+    fun filterNarrow() = picture("layers-find-next-narrow") {
+        millbrook()
+        show(MapLayer.ACCESS)
+        click("Has route")
+        click("Find next")
+        assertWhole("Trip access · Has route")
+        assertWhole("Routes for needed trips · 40 plots")
+    }
+
     // One commute traced on the bus map.
     @Test fun corridor() = picture("layers-corridor") {
         millbrook()

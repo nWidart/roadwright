@@ -73,7 +73,7 @@ class Sheets(private val opened: () -> Unit = {}) {
 fun SheetHost(sheets: Sheets) {
     val content = sheets.shown ?: return
     val short = windowHeight() < 600.dp
-    val large = LocalDensity.current.fontScale > BAR_FONT_SCALE
+    val large = largeFont()
     val highest = if (windowWidth() >= 600.dp) maxOf(490.dp, windowHeight() * 2 / 3) else 490.dp
     Box(
         Modifier.fillMaxSize().background(ink.copy(alpha = 0.22f))

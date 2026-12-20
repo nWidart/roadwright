@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -107,7 +108,11 @@ fun GlyphImage(glyph: Glyph, modifier: Modifier = Modifier, size: Dp = 20.dp, co
 }
 
 // A picture over a short name, as in the iOS bars. The selected one sits
-// on yellow.
+// on yellow. A name with too little room shrinks to fit: to 75% at most at
+// the normal font, as iOS's ToolCaption does, and to 65% past it, so the
+// play bar still fits a narrow phone at the largest font and display size.
+// Each name shrinks on its own, so the names in one row can end up at
+// different sizes.
 @Composable
 fun ToolLabel(title: String, glyph: Glyph, modifier: Modifier = Modifier, selected: Boolean = false) {
     Column(
@@ -117,6 +122,10 @@ fun ToolLabel(title: String, glyph: Glyph, modifier: Modifier = Modifier, select
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         GlyphImage(glyph, Modifier.height(23.dp))
-        BasicText(title, style = caption.copy(fontWeight = FontWeight.Bold), maxLines = 1)
+        BasicText(title, style = caption.copy(fontWeight = FontWeight.Bold), maxLines = 1,
+            autoSize = if (fontAboveNormal()) LARGE_LABEL_SIZE else LABEL_SIZE)
     }
 }
+
+private val LABEL_SIZE = TextAutoSize.StepBased(minFontSize = caption.fontSize * 0.75f, maxFontSize = caption.fontSize)
+private val LARGE_LABEL_SIZE = TextAutoSize.StepBased(minFontSize = caption.fontSize * 0.65f, maxFontSize = caption.fontSize)

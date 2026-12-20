@@ -155,7 +155,7 @@ private fun ManagerPage(tool: BusTool, session: Session, transit: Transit) {
 // The clock changes every step, so only this row reads it.
 @Composable
 private fun ArrivalsHeader(session: Session) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) { ReportHeader("Arrivals · ${session.status?.clock.orEmpty()}") }
         BusLink(if (session.playing) "Pause" else "Play") { session.playing = !session.playing }
     }

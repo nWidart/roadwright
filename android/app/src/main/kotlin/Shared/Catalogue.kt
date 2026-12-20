@@ -25,7 +25,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -91,7 +90,7 @@ fun Catalogue(
 // The narrowest a card may be. iOS widens the cards at its accessibility
 // sizes, which start past the size the bars stop at.
 @Composable
-fun catalogueCardWidth(): Dp = if (LocalDensity.current.fontScale > BAR_FONT_SCALE) 155.dp else 98.dp
+fun catalogueCardWidth(): Dp = if (largeFont()) 155.dp else 98.dp
 
 @Composable
 private fun CloseButton(close: () -> Unit) {
@@ -122,16 +121,21 @@ private fun Categories(tabs: List<Pair<String, Glyph>>, category: Int, choose: (
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 GlyphImage(tab.second, size = 18.dp)
-                // A long name shrinks a little, as on iOS, then ends in dots.
+                // A long name shrinks, then ends in dots. At the normal
+                // font it stops at 78%, as on iOS. Past it, it goes to 60%,
+                // so the tab names still fit a phone at the largest font
+                // and display size.
                 BasicText(
                     tab.first, style = caption.copy(fontWeight = FontWeight.Bold), maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, autoSize = TAB_SIZE)
+                    overflow = TextOverflow.Ellipsis,
+                    autoSize = if (fontAboveNormal()) LARGE_TAB_SIZE else TAB_SIZE)
             }
         }
     }
 }
 
 private val TAB_SIZE = TextAutoSize.StepBased(minFontSize = caption.fontSize * 0.78f, maxFontSize = caption.fontSize)
+private val LARGE_TAB_SIZE = TextAutoSize.StepBased(minFontSize = caption.fontSize * 0.6f, maxFontSize = caption.fontSize)
 
 // The frame of a card. The chosen one is yellow with a dark edge.
 fun Modifier.catalogueCard(selected: Boolean): Modifier {
