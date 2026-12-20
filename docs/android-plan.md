@@ -367,6 +367,83 @@ Fastest still miss it, at 20 to 24 ms.
 
 No real mid-range phone has run the benchmark yet.
 
+#### Wave 3: Alderhaven on a low-end emulator
+
+Track P measured on 20 and 21 December 2026. No real phone was
+available, so no phone has run either benchmark: a run on a real
+low-end phone is left for track R, through Play internal testing. The
+target was `Roadwright_Builder_P_Low_API_36`, an emulator shaped like a
+low-end phone (720 × 1280 at 320 dpi, 2 cores, 2 GB, Android 16, the
+Mac's graphics card; [how to make it](../android/README.md#a-low-end-emulator)).
+An emulator on this Mac is faster than a cheap phone, so each figure is
+a floor and the aim was to stay well under each budget there. The
+one-minute load of the Mac is given for each run.
+
+**Frames** ([the map benchmark](../android/README.md#the-map-on-a-phone),
+evening town, 2,200 to 3,200 vehicles). Drawing the vehicles one by one
+was most of each zoomed-out frame: a build that skipped them drew the
+whole town in 17 to 41 ms instead of 77 to 204 ms, under a load of 40 to
+210. #184 draws small vehicles from a sprite atlas in one call. Two runs
+of each, alternated, at a load of 5 to 8, p50:
+
+| Trial | Before #184 | After #184 |
+| --- | --- | --- |
+| Whole town, Normal: frame, render-thread commands | 26.3 ms, 6.4 to 6.6 ms | 19.7 to 19.8 ms, 0.6 ms |
+| Whole town, Fastest: frame, commands | 28.5 to 44.6 ms, 8.5 to 8.8 ms | 16.9 to 17.0 ms, 0.7 ms |
+| Zoom sweep: frame, commands | 17.0 to 23.3 ms, 3.7 to 4.0 ms | 16.9 to 17.2 ms, 1.6 to 1.7 ms |
+| Pan at 0.3× and 4×, close view | 16.9 to 22.7 ms | 16.9 to 19.6 ms |
+
+The emulator's own graphics take 12 to 18 ms of every frame, so frame
+p50 cannot fall much below 17 ms there; the commands are the app's work.
+Close up, where brake lights show, vehicles are still drawn one by one,
+and the close view's commands stay under 1 ms.
+
+**Zoom.** A pinch to each zoom from 0.03× to 4×, paused and at Normal,
+turned sharp in 33 to 192 ms, with at most two coarse frames and no
+blank or stale frame, under a load of 8 to 60.
+
+**Memory.** Opened at 104 MiB PSS, of which 77 MiB native heap and 25
+MiB the picture of the whole town. Zooming in and out three times took
+it to 141 MiB with 15 MiB of sharper pictures; a trim let go of them and
+a collection brought it back to 100 MiB. Over an hour at Normal, under a
+load of 8 to 16, the Java heap rose and fell between 13 and 58 MiB with
+no growth (its mean by quarter hour: 27, 37, 36, 34 MiB). Native memory
+rose 6.5 MiB over the hour, more slowly each quarter. No run ran out of
+memory.
+
+**Steps** ([the step benchmark](../android/README.md#on-a-phone), two
+runs on the low-end emulator at a load of 24 to 37). The live evening
+step at Fastest took 5.7 to 9.2 ms at p50 against its 12.5 ms budget,
+with p95 at 8 to 25 ms; a few steps missed the budget in the noisier
+run. Garbage took 4.4 to 4.5% of the Fastest evening phase. The miss was
+the autosave every 100 steps: a batch with an autosave took 14 to 46 ms
+at every speed, because the worker encoded the town and wrote it, with
+an fsync, before the next step. The autosave change writes it on
+another thread, in order with every other file call. On a copy of the
+same emulator, `Roadwright_Builder_P_Save_API_36`, three runs of each,
+alternated, at a load of 10 to 36, p50:
+
+| Batch with an autosave | Before | After |
+| --- | --- | --- |
+| Fastest from 09:00 | 13.0 to 14.6 ms | 5.3 to 7.2 ms |
+| Fastest from 22:00 | 18.9 to 21.6 ms | 10.1 to 14.3 ms |
+| Fast from 22:00 | 20.6 to 21.4 ms | 9.9 to 11.7 ms |
+| Normal from 22:00 | 20.8 to 21.5 ms | 11.6 to 11.8 ms |
+
+**What is left.**
+
+- The evening batch with an autosave at Fastest sits near its budget,
+  not well under it. About 2 to 4 ms of it is Rust's `game.save()`,
+  which must read the town at that tick on the worker. A cheaper save
+  needs a Rust change, out of this wave.
+- The evening step itself, 5 to 9 ms at p50 on the emulator, is the
+  simulation's own work in Rust, with no single hot spot: give-way
+  checks, lane lookups and route choices each take under a tenth. A
+  phone several times slower than this Mac would miss Fastest in the
+  evening. Making the step cheaper is simulation work for a later wave,
+  under the rule that no per-junction data is cached.
+- No real low-end phone has run either benchmark (track R).
+
 ## Order of work
 
 ### Foundation: one builder, in order
