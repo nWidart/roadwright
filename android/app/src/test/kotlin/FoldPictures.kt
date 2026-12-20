@@ -67,6 +67,15 @@ class FoldPictures : Pictures() {
         click("Rename town")
     }
 
+    // With a larger display size, the half is narrower than the dialog
+    // would be. It keeps a margin on both sides.
+    @Test @Config(qualifiers = LARGE) fun bookDialogLarge() = picture("fold-book-dialog-large") {
+        book()
+        click("Menu")
+        click("Saved games")
+        click("Rename town")
+    }
+
     @Test @Config(qualifiers = BOOK) fun bookAreas() = picture("fold-book-areas") {
         book()
         click("Menu")
@@ -98,5 +107,7 @@ class FoldPictures : Pictures() {
         const val BOOK = "w841dp-h701dp-land-420dpi"
         // The same, turned to lie on a table with the hinge across.
         const val TABLE = "w701dp-h841dp-port-420dpi"
+        // The book, with the display size two steps up.
+        const val LARGE = "w673dp-h561dp-land-525dpi"
     }
 }
