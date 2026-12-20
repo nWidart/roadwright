@@ -136,8 +136,18 @@ func checkDivergingDiamond(input: Data, directory: URL) async throws {
     precondition(ddi.name == "Diverging diamond" && ddi.level == 5)
     precondition(Session.layouts.filter { $0.index > ddi.index }.map(\.turn) == [0, 1])
     let before = session.map!.snapshot.roads
-    let guides = { session.map!.markings.count { $0.kind == 2 } }
     let lamps = { session.status!.lamps.count / JunctionControl.stride }
+    // The guides through a crossover are short dashed lines of kind 0, as
+    // every centre line is, so only short ones beside a light count.
+    let guides = {
+        let lights = session.status!.lamps
+        let spots = stride(from: 0, to: lights.count, by: JunctionControl.stride)
+            .map { JunctionControl(lights, at: $0).point }
+        return session.map!.markings.count { mark in
+            mark.kind == 0 && max(mark.bounds.width, mark.bounds.height) < 50
+                && spots.contains { mark.bounds.insetBy(dx: -10, dy: -10).contains($0) }
+        }
+    }
     let (paint, lit) = (guides(), lamps())
 
     session.chooseLayout(ddi)
