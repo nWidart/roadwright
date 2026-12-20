@@ -60,9 +60,10 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private companion object {
+    internal companion object {
         // The save of the last model that closed. Only the main thread
-        // reads and writes it.
+        // reads and writes it. The screenshot tests wait for it.
         var closing: Job? = null
+            private set
     }
 }

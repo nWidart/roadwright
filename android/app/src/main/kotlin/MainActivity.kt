@@ -7,9 +7,13 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.lifecycle.ViewModelProvider
 
 class MainActivity : ComponentActivity() {
-    private val model: PlayModel by viewModels()
+    // A factory of its own for each activity. The shared one keeps the
+    // first app it sees for good, which breaks the screenshot tests: each
+    // of them starts an app of its own.
+    internal val model: PlayModel by viewModels { ViewModelProvider.AndroidViewModelFactory(application) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

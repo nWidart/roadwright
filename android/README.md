@@ -72,14 +72,16 @@ against on the first build.
 
 To open the project in Android Studio, run `scripts/android.sh` first and
 open the `android` folder. Android Studio makes the `app` run configuration
-itself. The [.run](.run) folder adds three more to the same menu:
+itself. The [.run](.run) folder adds four more to the same menu:
 
 - **Prepare Rust and assets** runs `scripts/android.sh`. Run it after a
   change to Rust, the building art or the sounds, then sync Gradle.
 - **Game tests** runs the `game` tests on this machine.
 - **Check the APKs** runs `scripts/build-android.sh`.
+- **Take screenshots** runs `scripts/android-shots.sh`. See
+  [Screenshots](#screenshots).
 
-The two scripts run in the Terminal tool window, so they see what your
+The three scripts run in the Terminal tool window, so they see what your
 shell profile sets: `ANDROID_HOME`, `ANDROID_NDK_HOME`, `cargo` and `node`.
 
 ## Try it
@@ -181,6 +183,126 @@ shows the same lines. The last line before `INSTRUMENTATION_CODE: -1` is
 the end of the run; a failed check prints `Failed:` and ends with code 0.
 The benchmark plays no sound. An emulator on this Mac is faster than a
 mid-range phone, so only a real phone says how fast a phone is.
+
+## Screenshots
+
+Pictures of the app for reviews come from this machine, with no emulator.
+[Robolectric](https://robolectric.org) runs the real activity and draws it
+with Android's own graphics code, and the host Rust library supplies the
+town, as in the `game` tests. [Roborazzi](https://github.com/takahirom/roborazzi)
+writes the screen to a PNG file. After `scripts/android.sh`, run
+
+```sh
+scripts/android-shots.sh
+```
+
+It takes every picture into `target/mobile/android/shots`, one PNG for
+each, and takes about ten seconds. The first run downloads the Android
+code that Robolectric draws with, 225 MB, into `~/.m2/repository`. Extra
+arguments go to Gradle, so `--tests '*TownPictures.river'` takes one.
+
+`scripts/android.sh` notes the commit it ran at. The command warns when
+the code outside `android` changed since, because the pictures would then
+show the old Rust library or the old art.
+
+### Add a picture
+
+The pictures are tests in [app/src/test/kotlin](app/src/test/kotlin).
+Extend [Pictures](app/src/test/kotlin/Pictures.kt) and name each picture:
+
+```kotlin
+class StreetPictures : Pictures() {
+    @Test fun bridge() = picture("bridge") {
+        open(playtest("level-5"))
+        session.camera = Camera(130.0, 400.0, 2.0)
+        click("Playback speed")
+    }
+}
+```
+
+Each picture starts the app afresh, as a first launch: River crossing,
+fitted to the screen, paused. The block sets the scene, and the picture
+is taken once the app shows all of it. In the block:
+
+- `session` is the app's own `Session`. Set its camera or call what a
+  tool would call. `activity` is the running `MainActivity`.
+- `open(town)` opens a town file in place of River crossing.
+  `playtest("level-25")` reads one from the web game's playtests in
+  `app/src/towns/playtests`.
+- `step(steps)` pauses the town, then steps it by exactly that many
+  steps. A town hour is 100 steps and a day 2,400. River crossing
+  has no traffic until a street crosses the river.
+- `tap(x, y)` touches the screen and `drag(fromX, fromY, toX, toY)` moves
+  a finger across it, in dp from the top left, as a player would.
+- `click(label)` taps what Compose shows with that text or content
+  description, such as `"Play"` or `"Playback speed"`, in any window,
+  dialogs included. It fails when two things show the same label.
+- `settle()` runs the app until no town is loading, the session's queue
+  is empty and the map shows the current camera with every picture
+  painted. Every call above settles, so call it yourself only after
+  changing the session directly, before you read what changed.
+
+Name pictures with lower-case letters, digits and dashes. Two pictures of
+one name fail the run. The phone is a Pixel 7 held upright. Add
+`@Config(qualifiers = "+land")` to a test to turn it. Pause the town by
+the end of the block: a town that plays keeps changing, and the picture
+may give up waiting for it.
+
+### Publish pictures to a pull request
+
+Commit the change and run `scripts/android.sh` on it, then name the
+pictures to show:
+
+```sh
+scripts/android-shots.sh review bridge river
+scripts/visual-review.sh publish target/android-review.XXXXXX 123
+```
+
+The first command takes every picture and writes a review of the named
+ones, in the folder it prints. It refuses a tree with changes that are
+not committed, and files from `scripts/android.sh` older than the code.
+Look at `review.md` and its pictures before you publish. The second
+command publishes the review to pull request 123 with `gh pr-artifact`,
+as the web game's visual reviews do.
+
+To show before and after, take the pictures at the base commit first, in
+a clean checkout of its own (`git merge-base origin/main HEAD` names it),
+with `scripts/android.sh` and then `scripts/android-shots.sh`. Pass their
+folder:
+
+```sh
+scripts/android-shots.sh review --before ../base/target/mobile/android/shots bridge river
+```
+
+Each folder of pictures holds a `COMMIT` file. The review refuses a
+"before" folder taken at another commit, from uncommitted changes, or by
+a run that passed extra arguments to Gradle and so may hold only some of
+the pictures. A picture that the base commit did not have shows as
+"after only".
+
+### What to expect
+
+- The pictures are only recorded. Nothing compares them with stored ones
+  yet. Robolectric draws the same picture every time on one machine, but
+  a Mac and Linux need not agree to the pixel, and stored pictures would
+  need updating with every visible change. Compare by eye in the review.
+- They run only on request, not in `scripts/check.sh` or CI. They have
+  not been tried on Linux. `scripts/build-android.sh` compiles them, so a
+  change to the app that breaks them fails there.
+- `android/gradlew -p android test`, and Android Studio's run of all
+  tests, run them too, with the `game` tests. Without the files of
+  `scripts/android.sh` the pictures fail and say to run it. Without a
+  network on the first run, Robolectric fails to download Android.
+- [PicturesTest](app/src/test/kotlin/PicturesTest.kt) checks what the
+  pictures rely on, such as `settle()`. It takes no pictures.
+- Robolectric draws as SDK 36, the level the app targets. The tests fail
+  if the two part.
+- Robolectric gives the window no system bars, so the top of the screen
+  has no status bar and the balance sits nearer the top edge than on a
+  phone. The text is in Roboto, as on most Android phones.
+- Robolectric's main thread runs on a clock of its own: frames come every
+  16 ms of that clock, and only while a picture waits. The map is painted
+  and the town stepped on real threads, which `settle()` waits for.
 
 ## Layout
 

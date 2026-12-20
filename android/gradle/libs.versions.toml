@@ -8,6 +8,10 @@ core = "1.19.0"
 lifecycle = "2.10.0"
 jna = "5.19.1"
 serialization = "1.13.0"
+# Screenshots on this machine. Robolectric 4.18 draws up to SDK 37.
+robolectric = "4.18.1"
+roborazzi = "1.82.0"
+junit = "4.13.2"
 
 [libraries]
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose-bom" }
@@ -20,6 +24,9 @@ core-ktx = { module = "androidx.core:core-ktx", version.ref = "core" }
 lifecycle-viewmodel = { module = "androidx.lifecycle:lifecycle-viewmodel", version.ref = "lifecycle" }
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+roborazzi = { module = "io.github.takahirom.roborazzi:roborazzi", version.ref = "roborazzi" }
+junit = { module = "junit:junit", version.ref = "junit" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

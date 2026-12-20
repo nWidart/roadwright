@@ -13,6 +13,7 @@ import androidx.core.graphics.createBitmap
 import com.playroadwright.game.Bounds
 import com.playroadwright.game.Camera
 import com.playroadwright.game.MapImageRegion
+import com.playroadwright.game.MapPaths
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -70,6 +71,11 @@ class OverviewView(context: Context, lots: LotArt) : View(context), ComponentCal
         choose()
         invalidate()
     }
+
+    // True once this view shows `paths` and has no picture left to paint.
+    // The screenshot tests wait for it.
+    internal fun settled(paths: MapPaths?): Boolean =
+        paths != null && source?.paths === paths && base != null && pending == null
 
     // Paint the whole town, off the main thread.
     private fun prepare() {
