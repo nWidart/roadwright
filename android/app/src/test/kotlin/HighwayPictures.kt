@@ -1,0 +1,198 @@
+package com.playroadwright
+
+import com.playroadwright.game.Camera
+import com.playroadwright.game.Inspection
+import com.playroadwright.game.LayoutTool
+import com.playroadwright.game.Point
+import com.playroadwright.game.RampMode
+import com.playroadwright.game.StreetTool
+import com.playroadwright.game.Stroke
+import com.playroadwright.game.Town
+import com.playroadwright.game.beginRamp
+import com.playroadwright.game.buildLayout
+import com.playroadwright.game.chooseLayout
+import com.playroadwright.game.roundaboutSlips
+import com.playroadwright.game.street
+import java.io.File
+import java.util.UUID
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.robolectric.annotation.Config
+import uniffi.roadwright_native.InspectionRequest
+import uniffi.roadwright_native.StreetShape
+
+// The highway tools and the layouts: the Layouts tab and the highway
+// links of the road catalogue, exits and entrances, roundabouts,
+// interchanges, turn lanes and roundabout slips. Points are in metres on
+// the map.
+class HighwayPictures : Pictures() {
+    @Test fun layoutsRoundabouts() = picture("layouts-roundabouts") {
+        click("Roads")
+        click("Layouts")
+    }
+
+    // Before level 5 an interchange can only be previewed.
+    @Test fun layoutsInterchangesLocked() = picture("layouts-interchanges-locked") {
+        click("Roads")
+        click("Layouts")
+        click("Interchanges")
+    }
+
+    @Test fun layoutsTurnLanes() = picture("layouts-turn-lanes") {
+        allTools()
+        click("Roads")
+        click("Layouts")
+        click("Turn lanes")
+    }
+
+    @Test
+    @Config(qualifiers = "+land")
+    fun layoutsLandscape() = picture("layouts-landscape") {
+        allTools()
+        click("Roads")
+        click("Layouts")
+        click("Interchanges")
+    }
+
+    // The Highways tab links to the exits, the slip road and the
+    // interchanges.
+    @Test fun highwayLinks() = picture("highway-links") {
+        allTools()
+        click("Roads")
+        click("Highways")
+    }
+
+    // A roundabout on open ground, released, with Build on.
+    @Test fun layoutRoundabout() = picture("layout-roundabout") {
+        session.camera = Camera(150.0, 260.0, 2.0)
+        session.chooseLayout(LayoutTool.choices[1])
+        tap(Point(130.0, 230.0))
+    }
+
+    // In the river: red, and the line above the bar says why.
+    @Test fun layoutRefused() = picture("layout-refused") {
+        session.camera = Camera(250.0, 400.0, 2.0)
+        session.chooseLayout(LayoutTool.choices[0])
+        tap(Point(250.0, 400.0))
+    }
+
+    // A diamond turned by a drag, with the rotation menu open.
+    @Test fun interchangeRotation() = picture("interchange-rotation") {
+        highways()
+        session.camera = Camera(610.0, 300.0, 0.9)
+        session.chooseLayout(LayoutTool.choices[3])
+        session.touch(Stroke(Point(610.0, 330.0), 0.9).moved(Point(700.0, 360.0)), ended = true)
+        settle()
+        click("Rotate interchange")
+    }
+
+    // A diamond lined up with the motorway joins its through lanes.
+    @Test fun interchangeOnHighway() = picture("interchange-on-highway") {
+        highways()
+        session.camera = Camera(610.0, 680.0, 0.9)
+        session.chooseLayout(LayoutTool.choices[3])
+        tap(Point(610.0, 680.0))
+    }
+
+    // Before level 5 a diamond shows where it would go and why it waits.
+    @Test fun interchangeLocked() = picture("interchange-locked") {
+        session.camera = Camera(610.0, 200.0, 0.9)
+        session.chooseLayout(LayoutTool.choices[3], previewOnly = true)
+        tap(Point(610.0, 200.0))
+    }
+
+    // Yellow stripes show the new left-turn lanes.
+    @Test fun turnLanes() = picture("turn-lanes") {
+        allTools()
+        session.camera = Camera(560.0, 680.0, 3.0)
+        street(Point(470.0, 680.0), Point(750.0, 680.0))
+        session.chooseLayout(LayoutTool.choices.first { it.turn == 0u })
+        tap(Point(560.0, 681.0))
+    }
+
+    // Add exit picks the kerb, suggests the first curve and connects to
+    // the town road below.
+    @Test fun rampExit() = picture("ramp-exit") {
+        highways()
+        session.camera = Camera(470.0, 710.0, 2.0)
+        session.beginRamp(RampMode.EXIT)
+        tap(Point(400.0, 680.0))
+        tap(Point(520.0, 740.0))
+    }
+
+    // Kerbs that take a ramp are green, with arrows the way traffic runs.
+    @Test fun rampKerbs() = picture("ramp-kerbs") {
+        highways()
+        session.camera = Camera(610.0, 700.0, 1.2)
+        session.beginRamp(RampMode.ENTRANCE)
+    }
+
+    // An entrance aimed the wrong way: red, with the reason.
+    @Test fun rampRefused() = picture("ramp-refused") {
+        highways()
+        session.camera = Camera(470.0, 680.0, 2.0)
+        session.beginRamp(RampMode.EXIT)
+        tap(Point(400.0, 680.0))
+        tap(Point(370.0, 755.0))
+    }
+
+    // An inspected motorway offers an exit and an entrance.
+    @Test fun inspectHighway() = picture("inspect-highway") {
+        highways()
+        session.camera = Camera(400.0, 700.0, 1.6)
+        val inspection: Inspection = model.inspection
+        inspection.inspect(InspectionRequest.Map(400f, 680f, 8f))
+        settle()
+        assertNotNull(inspection.inspector.detail)
+        inspection.inspector = inspection.inspector.copy(expanded = true)
+        settle()
+    }
+
+    // Matching slips round a small roundabout.
+    @Test fun roundaboutSlips() = picture("roundabout-slips") {
+        allTools()
+        session.camera = Camera(610.0, 680.0, 2.4)
+        street(Point(470.0, 680.0), Point(750.0, 680.0))
+        street(Point(610.0, 600.0), Point(610.0, 760.0))
+        session.chooseLayout(LayoutTool.choices[0])
+        tap(Point(610.0, 680.0))
+        session.buildLayout()
+        settle()
+        session.roundaboutSlips()
+        tap(Point(610.0, 680.0))
+    }
+}
+
+private fun Picture.allTools(build: Town.() -> Unit = {}) {
+    val town = Town.open(UUID.randomUUID(), File(System.getProperty("roadwright.assets"), "River.json").readBytes())
+    town.game.unlockTools()
+    town.build()
+    open(town.export())
+}
+
+// River crossing with every tool and free roads, a motorway east of the
+// river and a town road beside it, as the Swift highway check builds them.
+private fun Picture.highways() = allTools {
+    game.setFreeBuild(true)
+    fun road(name: String, ax: Float, ay: Float, bx: Float, by: Float) {
+        assertTrue(game.selectRoad(StreetTool.roads.first { it.name == name }.index, false))
+        val plan = game.previewStreet(ax, ay, bx, by, 12f, StreetShape.Straight)!!
+        assertTrue(plan.note, plan.allowed && game.buildStreet(plan.id))
+    }
+    road("Motorway", 320f, 680f, 900f, 680f)
+    road(StreetTool.roads[0].name, 520f, 740f, 700f, 740f)
+}
+
+private fun Picture.street(from: Point, to: Point) {
+    session.street()
+    tap(from)
+    tap(to)
+    session.stopDrawing()
+    settle()
+}
+
+private fun Picture.tap(point: Point) {
+    session.touch(Stroke(point, session.camera?.zoom ?: 1.0), ended = true)
+    settle()
+}
