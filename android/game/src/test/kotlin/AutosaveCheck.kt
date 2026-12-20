@@ -39,13 +39,14 @@ class AutosaveCheck {
             private set
 
         init {
-            session.worker.beforeAutosave = {
+            session.autosaveWrite = { write ->
                 started.countDown()
                 if (!gate.await(5, TimeUnit.SECONDS)) {
                     timedOut = true
                     throw IllegalStateException("An autosave was held for 5 s")
                 }
                 failure?.let { throw it }
+                write()
             }
         }
 

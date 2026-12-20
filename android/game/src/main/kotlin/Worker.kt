@@ -31,10 +31,10 @@ internal class Worker(private val store: TownStore, private val example: () -> B
     private val files = Mutex()
     // Where autosaves write. Closing the session does not stop a write.
     private val writes = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    // Runs on an autosave's own thread before it writes. Tests hold the
-    // write open here, or make it fail.
+    // Runs each autosave write, on the write's own thread. Tests hold a
+    // write open here, make it fail, or note that it landed.
     @Volatile
-    var beforeAutosave: () -> Unit = {}
+    internal var autosaveWrite: (write: () -> Unit) -> Unit = { it() }
 
     private suspend fun <T> work(block: () -> T): T = withContext(thread) { block() }
 
@@ -133,8 +133,7 @@ internal class Worker(private val store: TownStore, private val example: () -> B
         files.lock()
         return writes.async {
             try {
-                beforeAutosave()
-                store.save(snapshot)
+                autosaveWrite { store.save(snapshot) }
                 null
             } catch (failure: Exception) {
                 failure
