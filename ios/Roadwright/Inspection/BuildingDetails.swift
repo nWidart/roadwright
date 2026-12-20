@@ -15,10 +15,6 @@ struct BuildingDetails: View {
                     Text("\(building.shopping) here now")
                 }
             }
-            Spacer()
-            Button("Move") { session.moveInspectedBuilding() }
-                .fontWeight(.bold).frame(minWidth: 44, minHeight: 44)
-                .accessibilityLabel("Move this building")
         }
         let score = building.satisfaction.formatted(.percent.precision(.fractionLength(0)))
         Text("Satisfaction · \(score)\(building.provisional ? " · Provisional" : "")").bold()

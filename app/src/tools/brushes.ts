@@ -10,15 +10,16 @@ import type { Drawing, ToolContext } from './context';
 const DOOMED = [mix(REFUSED, INK, 0.45), mix(REFUSED, 0xffffff, 0.3)] as const;
 
 export function setupBrushes(context: ToolContext, drawFootprint: Drawing['drawFootprint']) {
-  const { sim, scene: { map, preview }, view: { toMap }, input, catalogue, showChips, reach, report } = context;
-  /** The piece of road the bulldozer is over, or -1, and whether it is over
-   *  a building instead. */
+  const { sim, scene: { map, preview }, input, catalogue, showChips, reach, report } = context;
+  // Commit only the target shown in the preview.
+  let brushReady = false;
   let doomedRoad = -1;
-  let doomedBuilding = false;
+  let doomedBuilding: [number, number] | null = null;
 
   function reset() {
+    brushReady = false;
     doomedRoad = -1;
-    doomedBuilding = false;
+    doomedBuilding = null;
   }
 
   /** Shows the brush of `radius` m at x, y, and the roads that a stroke of
@@ -38,6 +39,7 @@ export function setupBrushes(context: ToolContext, drawFootprint: Drawing['drawF
     }
     drawBrushTip(x, y, radius);
     if (length === 0) return showChips([]);
+    brushReady = true;
     return showChips(priced(sim, [`Remove ${Math.max(1, Math.round(length))} m of road`], -shown[0]), true);
   }
 
@@ -71,20 +73,22 @@ export function setupBrushes(context: ToolContext, drawFootprint: Drawing['drawF
     if (input.press) input.press.cleared += cleared;
   }
 
+  function highlightBuilding([x, y, facing, width, depth]: Float32Array) {
+    drawFootprint(x, y, facing, width, depth, REFUSED, 1 / map.scale.x);
+  }
+
   function showBulldozer(x: number, y: number) {
     const { traffic, radius } = bulldozeMode();
     if (traffic) return showClearBrush(x, y, radius);
     const { press } = input;
-    const pixel = 1 / map.scale.x;
-    // A click takes a building, but a stroke of the brush that starts on
-    // one takes only roads.
-    const plot = !press?.dragged && context.scene.pickPlot([x, y], context.view.projection);
-    const building = press?.dragged ? [] : plot ? sim.building_at(...plot) : sim.building_at(x, y);
+    if (radius > 0 && press?.dragged) return showBrush(press.path!, radius, x, y);
+    const plot = context.scene.pickPlot([x, y], context.view.projection);
+    const building = plot ? sim.building_at(...plot) : sim.building_at(x, y);
     if (building.length > 0) {
-      doomedBuilding = true;
-      const [siteX, siteY, facing, width, depth, model] = building;
-      drawFootprint(siteX, siteY, facing, width, depth, REFUSED, pixel);
-      return showChips([`Remove ${catalogue[model].name}`], true);
+      if (radius > 0) return showChips(['Choose Piece to remove a building']);
+      doomedBuilding = [building[0], building[1]];
+      highlightBuilding(building);
+      return showChips([`Remove ${catalogue[building[5]].name}`], true);
     }
     if (radius > 0) return showBrush(press?.path ?? [x, y], radius, x, y);
     doomedRoad = sim.road_at(x, y, reach());
@@ -100,19 +104,17 @@ export function setupBrushes(context: ToolContext, drawFootprint: Drawing['drawF
       if (cleared > 0) report(`${cleared} ${cleared === 1 ? 'vehicle' : 'vehicles'} cleared`, 'demolish');
       return;
     }
-    const pointer = input.point;
-    if (!dragged && doomedBuilding && pointer) {
-      const ground = toMap(pointer);
-      const [x, y] = context.scene.pickPlot(ground, context.view.projection) ?? ground;
+    if (!dragged && doomedBuilding) {
+      const [x, y] = doomedBuilding;
       const name = catalogue[sim.building_at(x, y)[5]]?.name;
       if (sim.demolish_building(x, y)) report(`${name} removed`, 'demolish');
     } else if (!dragged && doomedRoad >= 0) {
       sim.demolish(doomedRoad);
       report('Road removed', 'demolish');
-    } else if (path && sim.brush(new Float32Array(path), radius)) {
+    } else if (brushReady && path && sim.brush(new Float32Array(path), radius)) {
       report('Road removed', 'demolish');
     }
   }
 
-  return { reset, showBulldozer, clearUnder, demolish };
+  return { reset, highlightBuilding, showBulldozer, clearUnder, demolish };
 }

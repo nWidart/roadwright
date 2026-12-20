@@ -101,6 +101,21 @@ export function setupEditor(
   const { showDeck, deckLeft } = deck;
   const inspection = setupInspector(sim, scene, view, input, modelIconUrls, {
     activeTool, look, closePanels, showPreview, report,
+    previewOpen: () => edits.open,
+    demolish({ at, id, name, kind }) {
+      edits.confirm(`Demolish ${name}?`, () => {
+        if (sim.building_key_at(...at) !== id) return [['Building changed. Select it again.'], true];
+        brushes.highlightBuilding(sim.building_at(...at));
+        const consequence = kind === 'home' ? 'Residents will leave town.' : 'Workers will lose their jobs.';
+        return [[`${consequence} Undo restores the building empty.`], false];
+      }, () => {
+        if (!sim.demolish_building(...at)) return false;
+        report(`${name} removed`, 'demolish');
+        choose('bulldoze-mode', { index: 0 });
+        setTool('bulldoze');
+        return true;
+      });
+    },
     road: point => roadActions(point),
     openStop(id) {
       setTool('bus');

@@ -470,6 +470,6 @@
 #edit-preview p { margin: 6px 0; }
 #edit-preview button:last-child:enabled { background: var(--sun); }
 
-body:has(#edit-preview[open]) :is(#dock, #inspector, #junction-panel, #note, #aim-marker) {
+body:has(#edit-preview[open]) :is(#dock, #inspector, #building-panel, #junction-panel, #note, #aim-marker) {
   visibility: hidden;
 }

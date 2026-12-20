@@ -193,6 +193,40 @@ test('Shift doubles camera speed only while held', { tag: '@desktop' }, async ({
   expect(Math.abs(restored - normal)).toBeLessThanOrEqual(1);
 });
 
+test('demolish an inspected home and keep bulldozing', { tag: ['@desktop', '@demolition'] }, async ({ page, game }) => {
+  await page.setViewportSize({ width: 1280, height: 773 });
+  await loadSave(page, game, 'west');
+  const home = () => page.mouse.click(487, 380);
+  const demolish = page.getByRole('button', { name: 'Demolish this building' });
+  const preview = page.locator('#edit-preview');
+  await home();
+  await expect(demolish).toBeVisible();
+  await game.shot('demolish-inspector');
+  await demolish.click();
+  await expect(preview).toContainText('Residents');
+  await game.shot('demolish-preview');
+  await preview.getByText('Cancel').click();
+  await expect(demolish).toBeVisible();
+  await demolish.click();
+  await preview.getByText('Apply').click();
+  await expect(page.locator('button[data-tool="bulldoze"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#glance-people')).toContainText('12');
+  await game.shot('demolish-done');
+  await page.keyboard.press('Control+KeyZ');
+  await expect(page.locator('#glance-people')).toContainText('12');
+  await page.mouse.move(487, 380);
+  await expect.poll(game.chips).toContain('Remove');
+  await game.shot('demolish-undo');
+  // A dab on the plot must not cut the street beside it.
+  await page.keyboard.press('Digit3');
+  await home();
+  await expect(page.locator('#redo')).toHaveAttribute('aria-disabled', 'false');
+  await page.keyboard.press('Digit1');
+  await home();
+  await page.mouse.move(487, 380);
+  await expect(page.locator('#redo')).toHaveAttribute('aria-disabled', 'true');
+});
+
 test('inspect a stranded household, letters and history', { tag: '@desktop' }, async ({ page, game }) => {
   test.setTimeout(90_000);
   // These screen coordinates refer to the fitted camera of the saved town.

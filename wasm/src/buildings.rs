@@ -264,10 +264,8 @@ impl Sim {
             .map(|(at, _)| at as u32)
             .collect()
     }
-}
 
-// Native moves must still refer to the same building when the finger lifts.
-impl Sim {
+    /// Check that a move or demolition still targets the building in the preview.
     pub fn building_key_at(&self, x: f32, y: f32) -> Option<String> {
         self.town
             .building_at(Vec2::new(x, y))

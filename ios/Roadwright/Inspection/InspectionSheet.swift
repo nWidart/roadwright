@@ -49,6 +49,19 @@ struct InspectionSheet: View {
                 }.accessibilityLabel("Close inspection")
             }
             .font(.subheadline.bold())
+            if detail.building != nil {
+                HStack {
+                    Button(action: session.moveInspectedBuilding) {
+                        Text("Move").frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                    }.accessibilityLabel("Move this building")
+                    Divider().frame(height: 22)
+                    Button(role: .destructive, action: session.demolishInspectedBuilding) {
+                        Text("Demolish").foregroundStyle(Color(red: 0.72, green: 0.16, blue: 0.14))
+                            .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                    }.accessibilityLabel("Demolish this building")
+                }
+                .font(.subheadline.bold())
+            }
             if expanded {
                 Divider()
                 ScrollView {

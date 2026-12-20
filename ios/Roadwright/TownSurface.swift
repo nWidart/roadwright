@@ -448,7 +448,11 @@ final class MapView: UIView {
         defer { ctx.restoreGState() }
         transform(ctx, camera: c, center: center)
         if session.bar == .removeRoad {
-            (session.removal ?? session.removalPreview)?.draw(in: ctx, zoom: c.zoom)
+            if let target = session.selection ?? session.plotPreview {
+                art.building(ctx, target.plot, zoom: c.zoom, outline: paint(0xf24b44))
+            } else {
+                (session.removal ?? session.removalPreview)?.draw(in: ctx, zoom: c.zoom)
+            }
             return
         }
         if session.bar == .clipboard {

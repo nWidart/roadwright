@@ -513,6 +513,10 @@ Tap the model name in the bar to switch tools.
 
 - **Move building** highlights the building you tap. Tap a new site or
   drag and lift to move it. Back cancels the selection.
+- Tap a building and choose **Demolish** beside **Move** to select it
+  directly. **Bulldoze** also selects buildings and roads. Check the red
+  outline and the warning, then tap **Remove** or **Cancel**.
+  Bulldoze stays active so you can select the next target.
 - **Remove building** highlights the plot in red. Check the selection
   before pressing **Remove**. Removing a home causes its residents to
   leave town. Undo can restore the structure.

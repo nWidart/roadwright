@@ -458,15 +458,23 @@ struct PlayView: View {
     }
 
     @ViewBuilder private var removalActions: some View {
-        Button { roads = true } label: {
-            HStack(spacing: 4) {
-                Text("Bulldoze")
-                Image(systemName: "chevron.up")
+        if session.selection != nil || session.removal != nil {
+            Button { session.cue(.close); session.backRoad() } label: {
+                Text("Cancel").control()
             }
-            .font(.caption.bold()).frame(minHeight: 44).contentShape(Rectangle())
+        } else {
+            Button { roads = true } label: {
+                HStack(spacing: 4) {
+                    Text("Bulldoze")
+                    Image(systemName: "chevron.up")
+                }
+                .font(.caption.bold()).frame(minHeight: 44).contentShape(Rectangle())
+            }
         }
         Spacer(minLength: 0)
-        if session.removal != nil {
+        if session.selection != nil {
+            removeButton(action: session.removeSelected).accessibilityLabel("Confirm building removal")
+        } else if session.removal != nil {
             removeButton(action: session.removeSelectedRoad).accessibilityLabel("Confirm road removal")
         } else {
             doneButton
@@ -509,10 +517,14 @@ struct PlayView: View {
             return session.selection == nil ? "Tap a building to move" : "Choose a new spot beside a road"
         case .remove:
             guard let selected = session.selection else { return "Tap a building to inspect it before removal" }
-            let choice = session.choices[Int(selected.plot.model)]
-            let consequence = choice.kind == 0 ? "Residents will leave town." : "Workers will lose their jobs."
-            return "Remove \(choice.name.lowercased())? \(consequence)"
+            return removalHint(selected)
         }
+    }
+
+    private func removalHint(_ selected: BuildingTarget) -> String {
+        let choice = session.choices[Int(selected.plot.model)]
+        let consequence = choice.kind == 0 ? "Residents will leave town." : "Workers will lose their jobs."
+        return "Remove \(choice.name.lowercased())? \(consequence)"
     }
 
     private func quote(_ note: String, _ cost: Int32, _ allowed: Bool) -> some View {
@@ -522,10 +534,12 @@ struct PlayView: View {
 
     @ViewBuilder private var feedback: some View {
         if session.bar == .removeRoad {
-            if let road = session.removal ?? session.removalPreview {
+            if let plot = session.selection ?? session.plotPreview {
+                Text(removalHint(plot))
+            } else if let road = session.removal ?? session.removalPreview {
                 Text(road.summary)
             } else {
-                Text(session.notice ?? "Tap or slide to select a road")
+                Text(session.notice ?? "Tap or slide to select a building or road")
             }
         } else if let choice = session.layoutRequest {
             if let draft = session.layout.preview {

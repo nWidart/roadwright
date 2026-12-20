@@ -70,7 +70,7 @@ struct RoadCatalogue: View {
                         .frame(minHeight: 44).contentShape(Rectangle())
                         .foregroundStyle(Color(red: 0.72, green: 0.16, blue: 0.14))
                 }
-                .accessibilityLabel("Bulldoze roads")
+                .accessibilityLabel("Bulldoze buildings and roads")
                 Spacer(minLength: 0)
                 if Session.roads.contains(where: { $0.level > level }) {
                     PracticeButton(session: session, load: session.load) {
