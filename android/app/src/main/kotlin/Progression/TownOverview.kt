@@ -106,9 +106,11 @@ private fun TownOverview(progress: Progress, sheets: Sheets, goalsOnly: Boolean 
         val mission = current.mission
         if (mission != null) {
             val crossing = current.level == 1u && current.scenario == "river" && mission.challenge?.done == false
+            // A phone on its side moves an opened card to the left.
+            val compact = windowHeight() < 480.dp
             MissionCard(crossing, mission, current::step) { goal ->
                 val map = survey ?: return@MissionCard
-                scope.launch { if (progress.guide(goal, current.level, map)) sheets.close() }
+                scope.launch { if (progress.guide(goal, current.level, map, compact)) sheets.close() }
             }
             Rewards(mission.next)
             ReportToggle("Show map hints", hints.shown, hints::show)

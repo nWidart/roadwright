@@ -11,6 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import uniffi.roadwright_native.BuildingChoice
 import uniffi.roadwright_native.CommuteSample
+import uniffi.roadwright_native.InspectionRequest
 import uniffi.roadwright_native.LevelReward
 import uniffi.roadwright_native.NextStep
 import uniffi.roadwright_native.QueueAdvice
@@ -114,18 +115,23 @@ class Progress(val session: Session, private val inspection: Inspection) : Sessi
     // The town plays, with no tool open.
     private val playBar: Boolean get() = session.tool == null && !session.loading
 
+    // No card of the inspector or the letters shows over the map.
+    private val inspecting: Boolean get() = inspection.inspector.request != null
+
+    private val reading: Boolean get() = inspection.letters.reading != null
+
     // The level of the button at the top, or null while it hides.
     val visibleLevel: UInt?
-        get() = if (playBar && missions && reward == null) session.status?.level else null
+        get() = if (playBar && missions && !inspecting && !reading && reward == null) session.status?.level else null
 
     val visibleReward: LevelReward? get() = if (playBar) reward else null
 
-    val visibleDay: DailyNotice? get() = if (playBar && reward == null) daily else null
+    val visibleDay: DailyNotice? get() = if (playBar && reward == null && !inspecting) daily else null
 
     val visibleCommutes: CommuteSample?
         get() {
             val sample = (commutes as? CommuteFeedback.Showing)?.sample ?: return null
-            return if (playBar && reward == null && daily == null) sample else null
+            return if (playBar && reward == null && daily == null && !inspecting && !reading) sample else null
         }
 
     // Time the day report was on screen while the town played. A cancelled
@@ -150,6 +156,11 @@ class Progress(val session: Session, private val inspection: Inspection) : Sessi
         if (session.loading || survey !== session.map || session.tool != null || !guides(step)) return false
         when (step) {
             NextStep.Road -> session.street()
+            is NextStep.Inspect -> {
+                inspection.focus(Point(step.x.toDouble(), step.y.toDouble()))
+                inspection.inspect(InspectionRequest.Map(step.x, step.y, 1f))
+            }
+            is NextStep.Resident -> inspection.inspect(InspectionRequest.Entity(step.id))
             is NextStep.Locate -> inspection.focus(Point(step.x.toDouble(), step.y.toDouble()))
             NextStep.Run, NextStep.Wait -> session.play(session.speed)
             else -> {}
@@ -159,11 +170,36 @@ class Progress(val session: Session, private val inspection: Inspection) : Sessi
 
     // Read the goals again, since playback can finish a trip or change
     // the worst junction while the sheet is open, and take the step of
-    // one of them.
-    suspend fun guide(goal: MissionGoal, level: UInt, survey: MapPaths): Boolean {
+    // one of them. A card that opens is moved clear of the map's middle:
+    // to the left on a phone on its side, up otherwise.
+    suspend fun guide(goal: MissionGoal, level: UInt, survey: MapPaths, compactHeight: Boolean = false): Boolean {
         val town = townProgress() ?: return false
         if (town.level != level) return false
-        return guide(town.step(goal) ?: return false, survey)
+        val step = town.step(goal) ?: return false
+        if (!guide(step, survey)) return false
+        when (step) {
+            is NextStep.Inspect ->
+                inspection.inspector = inspection.inspector.copy(expanded = true, people = goal.showPeople)
+            is NextStep.Resident -> {
+                val request = inspection.inspector.request
+                session.waitForInput()
+                val status = session.status
+                if (inspection.inspector.request != request || status == null) return false
+                inspection.focus(inspection.inspector.detail?.position(status, 1f) ?: return false)
+                // The first commuter of the river town is followed on the way.
+                if (goal == MissionGoal.Challenge && town.level == 1u && town.scenario == "river") {
+                    if (!inspection.inspector.following) inspection.toggleFollowing()
+                    return true
+                }
+            }
+            else -> return true
+        }
+        // Leave half of the open card's width or height clear, in points.
+        session.camera?.let { view ->
+            session.camera =
+                if (compactHeight) view.copy(x = view.x + 160 / view.zoom) else view.copy(y = view.y + 150 / view.zoom)
+        }
+        return true
     }
 
     suspend fun townProgress(): TownProgress? {
@@ -207,8 +243,11 @@ class Progress(val session: Session, private val inspection: Inspection) : Sessi
 
     companion object {
         // The steps Android can take so far. The others wait for the tools
-        // they open: placing a building, inspecting and the map layers.
-        fun guides(step: NextStep): Boolean =
-            step == NextStep.Road || step is NextStep.Locate || step == NextStep.Run || step == NextStep.Wait
+        // they open: placing a building and the map layers.
+        fun guides(step: NextStep): Boolean = when (step) {
+            NextStep.Road, NextStep.Run, NextStep.Wait -> true
+            is NextStep.Inspect, is NextStep.Resident, is NextStep.Locate -> true
+            else -> false
+        }
     }
 }

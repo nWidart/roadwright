@@ -13,9 +13,9 @@ import uniffi.roadwright_native.NextStep
 import uniffi.roadwright_native.StreetShape
 
 // Ports ios/ProgressionCheck.swift. Android has no play menu, building
-// tool, inspector or map layers yet, so the cases that open them are left
-// out. Where a goal leads to one of them, the check makes sure Android
-// does not take the step yet.
+// tool or map layers yet, so the cases that open them are left out. Where
+// a goal leads to one of them, the check makes sure Android does not take
+// the step yet.
 class ProgressionCheck {
     @Test
     fun checkProgression() = checking {
@@ -130,18 +130,32 @@ class ProgressionCheck {
             if (game.progression().step(MissionGoal.Challenge) != null) break
         }
         val session = session(store)
-        val progress = Progress(session, Inspection(session))
+        val inspection = Inspection(session)
+        val progress = Progress(session, inspection)
         session.load(Source.Import(town.export()))
         session.waitForInput()
         val map = session.map!!
         val waiting = progress.townProgress()!!.mission!!.waiting
         val people = waiting.first { MissionGoal.Waiting(it.reason).showPeople }
-        // Showing the people at a building and following a commuter come
-        // with the inspector.
-        assertTrue(people.action is NextStep.Inspect)
-        assertFalse(progress.guide(MissionGoal.Waiting(people.reason), 1u, map))
-        assertTrue(progress.townProgress()!!.step(MissionGoal.Challenge) is NextStep.Resident)
-        assertFalse(progress.guide(MissionGoal.Challenge, 1u, map))
+        // A goal about the people at a building opens its card on its people.
+        val building = people.action as NextStep.Inspect
+        assertTrue(progress.guide(MissionGoal.Waiting(people.reason), 1u, map))
+        assertTrue(inspection.inspector.request != null && inspection.inspector.expanded && inspection.inspector.people)
+        val zoom = session.camera!!.zoom
+        assertEquals(Camera(building.x.toDouble(), building.y + 150 / zoom, zoom), session.camera)
+        assertNull(progress.visibleLevel)
+        // The commuter goal opens the commuter's card and shows them,
+        // clear of the card.
+        val resident = progress.townProgress()!!.step(MissionGoal.Challenge) as NextStep.Resident
+        session.camera = null
+        assertTrue(progress.guide(MissionGoal.Challenge, 1u, map, compactHeight = true))
+        session.waitForInput()
+        val detail = inspection.inspector.detail!!
+        val point = detail.position(session.status!!, 1f)!!
+        assertEquals(Camera(point.x + 160 / 1.5, point.y, 1.5), session.camera)
+        assertTrue(resident.id.isNotEmpty() && !inspection.inspector.following)
+        inspection.dismiss()
+
         game.advance(3600u)
         val after = game.progression()
         assertTrue(after.mission?.challenge?.done == true && after.step(MissionGoal.Challenge) == null)
@@ -149,7 +163,8 @@ class ProgressionCheck {
 
     private suspend fun Checking.checkGoalNavigation(store: TownStore) {
         val session = session(store)
-        val progress = Progress(session, Inspection(session))
+        val inspection = Inspection(session)
+        val progress = Progress(session, inspection)
         session.load(Source.Resume)
         session.waitForInput()
         val map = session.map!!
@@ -161,11 +176,18 @@ class ProgressionCheck {
         assertNotNull(town.step(MissionGoal.Penalty(mission.penalties[0].reason)))
 
         session.play(Playback.Speed.FAST)
-        // Inspecting the building comes with the inspector.
-        assertFalse(progress.guide(MissionGoal.Waiting("No route"), town.level, map))
+        // A building with no route opens its card.
+        assertTrue(progress.guide(MissionGoal.Waiting("No route"), town.level, map))
+        assertTrue(inspection.inspector.request != null && inspection.inspector.expanded)
+        assertFalse(inspection.inspector.people)
         val gone = progress.guide(MissionGoal.Waiting("Trip underway"), town.level, map)
         val stale = progress.guide(MissionGoal.Trips, town.level + 1u, map)
         assertTrue(!gone && !stale && session.tool == null && session.playing)
+        inspection.dismiss()
+        // The clock goal runs the clock.
+        session.playing = false
+        assertTrue(progress.guide(NextStep.Run, map))
+        assertTrue(session.playing)
 
         // A step never runs on the map of a town that has since closed.
         session.load(Source.Resume)
