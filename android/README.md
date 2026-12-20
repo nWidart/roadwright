@@ -697,9 +697,9 @@ Left for other tracks, as the iOS rules have them:
 - The reward banner's Buildings button and the goal steps that place a
   building wait for the building tool. Its deck should then replace
   `Progress.choices`.
-- The commute banner also hides under a map layer or a junction panel.
-  The Access and Logistics steps and Show congestion open map layers,
-  and the overview's queue buttons open a junction.
+- The commute banner also hides under a map layer. The Access and
+  Logistics steps, Show congestion and the queue's Lane delay open map
+  layers.
 - The overview links to the letters, the statistics, the sandbox note and
   Try all in a copy.
 - A step that was mid-tick when a load began, and the load then failed,
@@ -745,3 +745,43 @@ screen reader then skips, and draws its own map in
 check and writes the plan that the round trip gives the web game.
 `AreaPlannerCheck` tests the planner, and `AreaPictures` takes its
 pictures.
+
+## Edit a junction
+
+Tap **Junctions** on the play bar. The clock stops, and every junction
+shows a yellow ring. Tap a ring, or slide to it with the magnifier, to
+open its panel; the ring turns white. On a new River crossing map, build
+the bridge first to get a junction at each end. In the town overview,
+**Open junction** beside the worst queue centres it and opens its panel.
+
+- **Signs**. Pick the direction traffic comes from in the diagram or
+  the row below. Choose None, Yield or Stop. Priority applies along the
+  whole road. Local signs override it. Working lights suspend the signs.
+- **Lights**. Turn lights on for automatic phases. Pick a phase and use
+  minus or plus to change its duration. Tap an incoming lane to change
+  its light. Dashed green turns give way. Scroll for phase order, adding
+  or deleting phases and restoring automatic phases.
+- **Lanes**. Choose an incoming lane and tap a destination to change
+  where drivers may go. Lanes are numbered from the kerb. Each road
+  must keep a way out.
+
+Edits save at once, and Undo and Redo in the panel take them back. While
+an edit is on its way, they wait. **Reset junction** restores automatic
+connections and removes local signs and lights. It leaves priority roads
+alone. **Done**, Back or a tap beside the panel puts the junction down,
+to choose another.
+
+Not on Android yet: the **Layouts** tab and the **New layouts** button,
+which come with the road catalogue's Layouts tab.
+
+For developers: [JunctionTool](game/src/main/kotlin/Junctions/JunctionTool.kt)
+is the tool. It picks a junction, holds its panel and sends each edit
+through `Session.commit`, so Undo and Redo reach it.
+[JunctionSelection](game/src/main/kotlin/Junctions/JunctionSelection.kt)
+holds what the panel reads from a `JunctionView`. `session.junctions()`
+opens the tool, and `session.junctions(panel)` opens it on a junction;
+the road catalogue's **Edit junctions** should call the first. The
+[partner](app/src/main/kotlin/Junctions/JunctionPartner.kt) rings the
+junctions and keeps the [panel](app/src/main/kotlin/Junctions/JunctionPanel.kt)
+in the sheet while one is picked. `JunctionCheck` ports the junction
+cases of the iOS `Check`, and `JunctionPictures` takes the pictures.
