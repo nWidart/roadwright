@@ -101,8 +101,7 @@ fun PlayMenu(model: PlayModel, modifier: Modifier = Modifier) {
             }
             MenuRow(model, "Towns & districts", AreaGlyphs.MAP, hint = "Compare jobs, markets and visits") { openAreas(model) }
             MenuRow(model, "Fit town", Glyph.SCOPE) {
-                session.camera = null
-                session.save()
+                session.fitTown()
                 model.menu = false
             }
             Divider()
