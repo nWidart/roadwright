@@ -106,6 +106,12 @@ class Session(
         // before it, as the load may fail and leave its town open.
         fun shown(previous: Status?, status: Status) {}
 
+        // A new status is about to show, with `map`. This runs in the
+        // queue after `stepping`, so a watcher can read Rust for what
+        // draws over that map. Keep what it reads until `shown`.
+        // `previous` is as in `shown`. A failure here still lets it show.
+        suspend fun showing(previous: Status?, status: Status, map: MapPaths?) {}
+
         // The player turned to something else: a tool, another town, Undo
         // or Redo.
         fun interrupted() {}
@@ -245,6 +251,17 @@ class Session(
         return item.done
     }
 
+    // Show a new status, and a new map with it, once the watchers have read
+    // what goes with them. `opened` is as in `display`.
+    private suspend fun show(changed: MapPaths?, frame: Status, opened: Boolean = false) {
+        try {
+            val previous = if (opened) null else status
+            watchers.forEach { it.showing(previous, frame, changed ?: map) }
+        } finally {
+            display(changed, frame, opened)
+        }
+    }
+
     // `opened` is true for the first status of a town.
     internal fun display(changed: MapPaths?, frame: Status, opened: Boolean = false) {
         if (changed != null) map = changed
@@ -283,7 +300,7 @@ class Session(
             done.clear()
             undone.clear()
             back?.let { (old, redone) -> done += old; undone += redone }
-            display(newMap, newStatus, opened = true)
+            show(newMap, newStatus, opened = true)
             camera = view
             cameraAtSave = view
             when (source) {
@@ -416,7 +433,7 @@ class Session(
         try {
             watchers.forEach { it.stepping(current, frame) }
         } finally {
-            display(changed, frame)
+            show(changed, frame)
             saved = false
         }
     }
@@ -500,7 +517,7 @@ class Session(
     private suspend fun write(change: (Game) -> Boolean, edit: Edit?) {
         val before = status
         val (changed, frame) = worker.edit(change)
-        display(changed, frame)
+        show(changed, frame)
         saved = false
         // Trust what Rust shows over what the tool said.
         if (entered(before, frame) ?: (edit != null)) {
@@ -537,7 +554,7 @@ class Session(
             val current = status ?: return@enqueue
             if (!(if (redo) current.canRedo else current.canUndo)) return@enqueue
             val (changed, frame) = worker.replay(redo)
-            display(changed, frame)
+            show(changed, frame)
             cue(Cue.UNDO)
             // An edit from before this session has no entry.
             val (from, to) = if (redo) undone to done else done to undone
