@@ -269,8 +269,8 @@ ticks on, the evening town of the other benchmark. Then:
   trial at Normal or Fastest fails if the town did not play. When the
   runner falls behind, Android drops some frame times. A line then says
   how many are missing. Android tells of a lost time only with the next
-  time it sends, so at the start and end of a trial the count may be one
-  trial off. Under the frame times, a "Parts" line shows where
+  time it sends, so the count can be a little off at the start and end
+  of a trial. Under the frame times, a "Parts" line shows where
   the time went: the main thread (input, animation, layout and drawing),
   then sync, commands and swap on the render thread, and the graphics
   card's own time from Android 12. The JSON holds each part of each frame.
