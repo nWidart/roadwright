@@ -23,6 +23,7 @@ class MainActivity : ComponentActivity() {
         val clear = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(clear, clear)
         setContent { PlayView(model) }
+        lifecycle.addObserver(FeedbackLifecycle(model.feedback, model.session, intent))
         // A turn of the phone brings the same intent again, and so does a
         // launch from Recents after Back closed the app. Open it once.
         val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
