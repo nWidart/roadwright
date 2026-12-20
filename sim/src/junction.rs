@@ -8,7 +8,7 @@
 use glam::Vec2;
 
 use crate::catalogue::Area;
-use crate::graph::{EdgeId, Graph, NodeId, SLIP_ANGLE, SegmentId};
+use crate::graph::{EdgeId, Graph, NodeId, SegmentId, within_slip_angle};
 use crate::lanes::{Turning, mouth, turning};
 
 /// One way through a junction: in on `entry`, out on `exit`. The entry must
@@ -124,11 +124,11 @@ pub fn merges_into_lane(graph: &Graph, node: NodeId, road: SegmentId) -> bool {
     if slip.to != node || !slip.backward.is_empty() {
         return false;
     }
-    let close = libm::cosf(SLIP_ANGLE.to_radians());
     slip.forward.iter().any(|&entry| {
         graph.turns(entry).iter().any(|turn| {
             let exit = graph.edge(turn.exit);
-            let alongside = |lane| arriving(graph, lane).dot(exit.path.start_direction()) >= close;
+            let alongside =
+                |lane| within_slip_angle(arriving(graph, lane), exit.path.start_direction());
             if !alongside(entry) {
                 return false;
             }

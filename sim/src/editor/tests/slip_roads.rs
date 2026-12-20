@@ -39,6 +39,16 @@ fn a_one_way_road_drawn_off_the_side_of_a_road_leaves_it_by_a_new_lane() {
     for &lane in &on.backward {
         assert!(!exits(graph, lane).contains(&slip[0]));
     }
+    // Nobody turns round where it meets the road, nor where the lane
+    // beside it starts.
+    for node in [node_at(graph, point(0.0, 0.0)), node_at(graph, lane_from)] {
+        for &entry in graph.in_edges(node) {
+            for exit in exits(graph, entry) {
+                let back = crate::lanes::turning(graph, entry, exit) == crate::lanes::Turning::Back;
+                assert!(!back, "{node:?}");
+            }
+        }
+    }
     assert!(can_drive(
         graph,
         node_at(graph, point(-300.0, 0.0)),

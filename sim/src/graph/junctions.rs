@@ -10,6 +10,27 @@ use crate::lanes::Turning;
 use std::f32::consts::{PI, TAU};
 
 impl Graph {
+    /// Shapes the junctions at `nodes` again, and each node along the roads
+    /// that run on from them with the same lanes each way where a road only
+    /// runs on: whether drivers turn round there depends on a slip road at
+    /// the end of that stretch of road (`lanes::turns_round`). Gives every
+    /// node shaped.
+    pub(super) fn shape_junctions(&mut self, nodes: &[NodeId]) -> Vec<NodeId> {
+        let graph: &Graph = self;
+        let mut shaped = nodes.to_vec();
+        for &node in nodes {
+            for road in graph.segments_at(node) {
+                let (passed, end, _) = lanes::stretch(graph, node, road);
+                let along = passed.into_iter().chain([end]);
+                shaped.extend(along.filter(|&node| graph.segments_at(node).len() == 2));
+            }
+        }
+        shaped.sort();
+        shaped.dedup();
+        shaped.iter().for_each(|&node| self.shape_junction(node));
+        shaped
+    }
+
     /// Works out how much room the junction at `node` takes from each road
     /// that meets there, and the turns through it.
     pub(super) fn shape_junction(&mut self, node: NodeId) {

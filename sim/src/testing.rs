@@ -25,6 +25,15 @@ pub fn exits(graph: &Graph, entry: EdgeId) -> Vec<EdgeId> {
     graph.turns(entry).iter().map(|turn| turn.exit).collect()
 }
 
+/// Joins lane `entry` to lane `exit` at the junction between them by hand,
+/// as the player does in the junction panel, and keeps the other links.
+pub fn also_join(graph: &mut Graph, entry: EdgeId, exit: EdgeId) {
+    let node = graph.edge(entry).to;
+    let mut links = crate::lanes::links(graph, node);
+    links.push((entry, exit));
+    graph.set_connections(node, Some(links));
+}
+
 /// A road with `lanes` 600 m east along the x axis, and a one-way slip
 /// road with one lane that leaves it at the origin for the south-east if
 /// `leaving`, else joins it there from the south-west. The road has a lane

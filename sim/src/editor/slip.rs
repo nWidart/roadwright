@@ -2,7 +2,7 @@
 
 use super::snapping::kerb_toward;
 use super::{Anchor, SHORTEST_SLIP_LANE, SLIP_ACCEL, STREET_ROOM};
-use crate::graph::{Graph, Lanes, MOST_LANES, NodeId, SLIP_ANGLE, SegmentId, runs_on};
+use crate::graph::{Graph, Lanes, MOST_LANES, NodeId, SegmentId, runs_on, within_slip_angle};
 use glam::Vec2;
 
 /// Why a slip road has no lane beside it.
@@ -187,8 +187,7 @@ pub(super) fn slip_way(
     let travel = travel.try_normalize()?;
     let point = anchor.point(graph);
     let fits = |heading: Vec2| {
-        heading.perp().dot(other - point) > 0.0
-            && heading.dot(travel) >= libm::cosf(SLIP_ANGLE.to_radians())
+        heading.perp().dot(other - point) > 0.0 && within_slip_angle(heading, travel)
     };
     match anchor {
         Anchor::Free(_) => None,

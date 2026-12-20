@@ -703,3 +703,49 @@ fn a_wide_corner_does_not_make_drivers_crawl_for_half_a_minute() {
         }
     }
 }
+
+#[test]
+fn saved_arrows_that_no_longer_fit_a_slip_road_give_way_to_the_rule() {
+    // Arrows painted on the lane west past a slip road that leaves to the
+    // south-east, when it was a way the lane offered: left into it, and
+    // ahead. Saved and loaded, they no longer fit, and the lane goes as
+    // the rule says.
+    let mut graph = Graph::new();
+    let [west, middle, east, far] = [(-300.0, 0.0), (0.0, 0.0), (300.0, 0.0), (100.0, 100.0)]
+        .map(|(x, y)| graph.add_node(x, y));
+    straight(&mut graph, west, middle, Lanes::two_way(1));
+    let (_, into) = straight(&mut graph, middle, east, Lanes::two_way(1));
+    straight(&mut graph, middle, far, Lanes::one_way(1));
+    let lane = into[0];
+    let rule = crate::testing::exits(&graph, lane);
+    let painted = Arrows::LEFT | Arrows::AHEAD;
+    graph.arrows.insert(lane, (painted, painted));
+    let mut bytes = Vec::new();
+    crate::save::Saved::write(&graph, &mut bytes);
+    let graph =
+        <Graph as crate::save::Saved>::read(&mut crate::save::Reader::current(&bytes)).unwrap();
+    assert_eq!(graph.arrows_set(lane), None);
+    assert_eq!(crate::testing::exits(&graph, lane), rule);
+}
+
+#[test]
+fn reshaping_a_slip_road_shapes_again_where_the_lane_beside_it_starts() {
+    // Whether drivers turn round where the lane starts depends on the slip
+    // road, so a reshape must work that node out again, and say so, for
+    // the check that the lanes through it stay joined as they were.
+    let (mut graph, fork) = crate::testing::slip_road(Lanes::two_way(1), true);
+    let roads = graph.segments_at(fork);
+    let slip = *roads
+        .iter()
+        .find(|&&road| graph.segment(road).backward.is_empty())
+        .unwrap();
+    let wider = *roads
+        .iter()
+        .find(|&&road| graph.segment(road).forward.len() == 2)
+        .unwrap();
+    let start = graph.segment(wider).from;
+    let mut curve = graph.segment(slip).curve;
+    curve.0[2] += Vec2::new(0.0, 10.0);
+    let shaped = graph.reshape(&[(slip, curve)], None);
+    assert!(shaped.contains(&start), "{shaped:?}");
+}
