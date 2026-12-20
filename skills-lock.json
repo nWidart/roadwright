@@ -1,12 +1,5 @@
 {
   "skills": {
-    "android-profiler": {
-      "commit": "8e780adf75c24cefcd8d0f239c4b9cd0a4227724",
-      "computedHash": "f9f3e7952702016e55cdb6d7c3c045d6a9fe1cbdcfd7cca378f6289bc43e7472",
-      "skillPath": "profilers/android-profiler/SKILL.md",
-      "source": "android/skills",
-      "sourceType": "github"
-    },
     "compose-ui-testing-patterns": {
       "commit": "63bde7b55e7b7ea72bdb34b3c5be22264b026506",
       "computedHash": "f7841e1c98e3499ed6a33ef99dbc416c9b5a7f71222ecfd800a0cae9b9a494bf",
@@ -25,13 +18,6 @@
       "commit": "10301b24639e4f768d009b2edda9315cb2149712",
       "computedHash": "d2ac05dbcd9ba054ac2331576f77b1f1148522c6a2c3ec0f943e5c061354ffee",
       "skillPath": "skills/gplay-gradle-build/SKILL.md",
-      "source": "tamtom/gplay-cli-skills",
-      "sourceType": "github"
-    },
-    "gplay-iap-setup": {
-      "commit": "10301b24639e4f768d009b2edda9315cb2149712",
-      "computedHash": "6eaae82004ce1a4ff68230c0924ff6e0c625e0d25357229c3817131a9febfcf9",
-      "skillPath": "skills/gplay-iap-setup/SKILL.md",
       "source": "tamtom/gplay-cli-skills",
       "sourceType": "github"
     },
@@ -63,13 +49,6 @@
       "source": "tamtom/gplay-cli-skills",
       "sourceType": "github"
     },
-    "gplay-purchase-verification": {
-      "commit": "10301b24639e4f768d009b2edda9315cb2149712",
-      "computedHash": "5f01072ca0c3c2f6da1463ed9df9348a5ef2348bd92f27dac8cff4e87896a013",
-      "skillPath": "skills/gplay-purchase-verification/SKILL.md",
-      "source": "tamtom/gplay-cli-skills",
-      "sourceType": "github"
-    },
     "gplay-release-flow": {
       "commit": "10301b24639e4f768d009b2edda9315cb2149712",
       "computedHash": "4cb4dd60e0570d895a02b80180db7a2cda2dd2f16f59bd7408e8d6edad08b4d0",
@@ -81,13 +60,6 @@
       "commit": "10301b24639e4f768d009b2edda9315cb2149712",
       "computedHash": "116e65b778b94dc487d98fa27ccac69edf95ed3fe8d202e0fd9205c098e8e368",
       "skillPath": "skills/gplay-reports-download/SKILL.md",
-      "source": "tamtom/gplay-cli-skills",
-      "sourceType": "github"
-    },
-    "gplay-review-management": {
-      "commit": "10301b24639e4f768d009b2edda9315cb2149712",
-      "computedHash": "d14586ba6b233b2664536dacd565b4d8a98ba047960433e33ecadf960524755a",
-      "skillPath": "skills/gplay-review-management/SKILL.md",
       "source": "tamtom/gplay-cli-skills",
       "sourceType": "github"
     },
@@ -105,20 +77,6 @@
       "source": "tamtom/gplay-cli-skills",
       "sourceType": "github"
     },
-    "gplay-submission-checks": {
-      "commit": "10301b24639e4f768d009b2edda9315cb2149712",
-      "computedHash": "f595b0309d7fbfc8fe35c58d688d9dd1ee2371518d6903f5ede0e90d707d6d3c",
-      "skillPath": "skills/gplay-submission-checks/SKILL.md",
-      "source": "tamtom/gplay-cli-skills",
-      "sourceType": "github"
-    },
-    "gplay-testers-orchestration": {
-      "commit": "10301b24639e4f768d009b2edda9315cb2149712",
-      "computedHash": "c9d1a85a64ffd8858174e2d4f3587fff6a4a8f5601de7eaed6339e2c0241b1af",
-      "skillPath": "skills/gplay-testers-orchestration/SKILL.md",
-      "source": "tamtom/gplay-cli-skills",
-      "sourceType": "github"
-    },
     "gplay-user-management": {
       "commit": "10301b24639e4f768d009b2edda9315cb2149712",
       "computedHash": "6ec7ab6dba79456d52e66886b09371b92caead7480a06e79590e36031bacc96f",
@@ -131,34 +89,6 @@
       "computedHash": "2ee1ced47702d775d54d02c928ed10321813195c1b2ec10563af72463ded0e90",
       "skillPath": "skills/gplay-vitals-monitoring/SKILL.md",
       "source": "tamtom/gplay-cli-skills",
-      "sourceType": "github"
-    },
-    "ios-to-android": {
-      "commit": "8e780adf75c24cefcd8d0f239c4b9cd0a4227724",
-      "computedHash": "54d46a3b0a613f4c342af283730c4b26005efbd7c1854294957855ad41988a07",
-      "skillPath": "migration/ios-to-android/SKILL.md",
-      "source": "android/skills",
-      "sourceType": "github"
-    },
-    "jetpack-compose-performance": {
-      "commit": "8e780adf75c24cefcd8d0f239c4b9cd0a4227724",
-      "computedHash": "22e1854b3bd77e3619c1ccc72137bc13b338b474839e8e81409707933411b61a",
-      "skillPath": "jetpack-compose/jetpack-compose-performance/SKILL.md",
-      "source": "android/skills",
-      "sourceType": "github"
-    },
-    "mobile-android-design": {
-      "commit": "ec7a90c03fcb6a453bf79e14de611b23d04c1c53",
-      "computedHash": "55efd53301a7dedb208b426587aa66672e3450449c59f4729340f5fa1b96f7ff",
-      "skillPath": "plugins/ui-design/skills/mobile-android-design/SKILL.md",
-      "source": "wshobson/agents",
-      "sourceType": "github"
-    },
-    "play-policy-insights": {
-      "commit": "8e780adf75c24cefcd8d0f239c4b9cd0a4227724",
-      "computedHash": "4c86f15e9147f2227073d0bea8098432a7c0973f3428675d43bfc8c321f44e3e",
-      "skillPath": "play/play-policy-insights/SKILL.md",
-      "source": "android/skills",
       "sourceType": "github"
     }
   },
