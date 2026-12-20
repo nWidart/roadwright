@@ -48,6 +48,7 @@ import com.playroadwright.game.buildings
 import com.playroadwright.game.copyWithUnlimitedBuildings
 import com.playroadwright.game.shortName
 import com.playroadwright.game.summary
+import com.playroadwright.game.withBuildingChoices
 import uniffi.roadwright_native.BuildingChoice
 
 // The Buildings button of the play bar opens the building catalogue.
@@ -57,7 +58,11 @@ val buildings = ToolEntry(
     button = ToolButton("Buildings", Glyph.HOUSE, ::showBuildings),
 )
 
-fun showBuildings(session: Session, sheets: Sheets) = sheets.show { BuildingCatalogue(session, sheets::close) }
+// The catalogue opens once the deck is read, so it opens at its full
+// size and does not grow under the finger.
+fun showBuildings(session: Session, sheets: Sheets) = session.withBuildingChoices { deck ->
+    sheets.show { BuildingCatalogue(session, deck, sheets::close) }
+}
 
 private val tabs = listOf(
     "Homes" to Glyph.HOUSE, "Shops" to Glyph.SHOP, "Offices" to Glyph.OFFICE, "Production" to Glyph.FACTORY,
@@ -76,9 +81,9 @@ private val GREY = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation
 // are left, and one with none left cannot be picked. Ported from the iOS
 // BuildingCatalogue.
 @Composable
-fun BuildingCatalogue(session: Session, close: () -> Unit) {
+fun BuildingCatalogue(session: Session, deck: List<BuildingChoice>, close: () -> Unit) {
     val open = session.tool as? BuildingTool
-    var choices by remember { mutableStateOf(open?.choices.orEmpty()) }
+    var choices by remember { mutableStateOf(deck) }
     // A new building, a new level or new people may change the deck. A
     // new status comes with every step, so read only those two of it.
     val town by remember(session) { derivedStateOf { session.status?.let { it.people to it.level } } }

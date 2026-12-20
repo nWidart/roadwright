@@ -32,6 +32,11 @@ suspend fun Session.buildingChoices(): List<BuildingChoice> {
     return choices
 }
 
+// The same, handed to `then` once read, so a sheet can open with it.
+fun Session.withBuildingChoices(then: (List<BuildingChoice>) -> Unit) {
+    enqueue { then(catalogue()) }
+}
+
 // The same, read in the queue.
 internal suspend fun Session.catalogue(): List<BuildingChoice> = ask { it.buildingCatalogue() }.orEmpty()
 
