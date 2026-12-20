@@ -1,0 +1,64 @@
+package com.playroadwright.game
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+// Roundabout slips, which no Swift check covers: a tap beside the ring
+// builds nothing, a tap on its centre previews the slips, Build adds them
+// and one Undo takes them back.
+class RoundaboutSlipsCheck {
+    @Test
+    fun checkRoundaboutSlips() = checking {
+        val store = store("Slips")
+        store.add(river)
+        val session = session(store)
+        session.load(Source.Resume)
+        session.settle()
+        // Open the empty tiles east of River crossing, keeping its budget.
+        session.load(Source.AllTools("All tools", freeBuild = false))
+        session.settle()
+        fun tap(x: Double, y: Double) = session.touch(Stroke(Point(x, y), 2.0), ended = true)
+        session.street()
+        tap(470.0, 680.0)
+        tap(750.0, 680.0)
+        session.settle()
+        session.back()
+        tap(610.0, 600.0)
+        tap(610.0, 760.0)
+        session.settle()
+        session.chooseLayout(LayoutTool.choices[0])
+        tap(610.0, 680.0)
+        session.settle()
+        assertTrue(session.layoutCanBuild, session.layoutPreview?.note)
+        session.buildLayout()
+        session.settle()
+        val ring = session.map!!.snapshot.roads
+        val money = session.status!!.budget
+
+        session.roundaboutSlips()
+        val slips = session.tool as RoundaboutSlipsTool
+        assertEquals("Tap the centre of a four-way roundabout", slips.hint.text)
+        tap(520.0, 600.0)
+        session.settle()
+        assertTrue(!slips.canBuild && slips.hint.refused)
+        slips.build()
+        session.settle()
+        assertEquals(ring, session.map!!.snapshot.roads)
+        tap(610.0, 680.0)
+        session.settle()
+        val plan = slips.plan!!
+        assertTrue(slips.canBuild && plan.allowed && plan.roads.isNotEmpty(), plan.note)
+        assertTrue(slips.back() && !slips.canBuild && slips.plan == null)
+        tap(610.0, 680.0)
+        session.settle()
+        slips.build()
+        slips.build()
+        session.settle()
+        assertTrue(session.map!!.snapshot.roads != ring && session.status!!.budget == money - plan.cost)
+        assertTrue(session.saved && slips.plan == null && !slips.canBuild)
+        session.undo()
+        session.settle()
+        assertTrue(session.map!!.snapshot.roads == ring && session.status!!.budget == money)
+    }
+}
