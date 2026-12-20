@@ -16,6 +16,8 @@ import androidx.core.util.Consumer
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.playroadwright.game.CloudError
+import com.playroadwright.game.CloudRequest
+import com.playroadwright.game.CloudResponse
 import com.playroadwright.game.CloudSaves
 import com.playroadwright.game.GoogleLogin
 import com.playroadwright.game.Session
@@ -33,10 +35,17 @@ fun phoneCloud(app: Application, session: Session, scope: CoroutineScope): Cloud
         null
     }
     val logins = keystoreLogins(app.noBackupFilesDir.resolve("google-login"))
-    return CloudSaves(Supabase(), logins, scope, "Android ${version ?: "dev"}").also {
+    val api = (app as? CloudNetwork)?.let { Supabase(it::send) } ?: Supabase()
+    return CloudSaves(api, logins, scope, "Android ${version ?: "dev"}").also {
         session.cloud = it
         it.start()
     }
+}
+
+// An application that answers for Supabase itself, as the tests' one does,
+// so that no test needs an account or a network. The app's own does not.
+interface CloudNetwork {
+    suspend fun send(request: CloudRequest): CloudResponse
 }
 
 // Google sign-in in a Custom Tab. The view model keeps it, so a turn of

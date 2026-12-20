@@ -2,6 +2,9 @@ package com.playroadwright
 
 import android.app.Application
 import android.security.keystore.KeyGenParameterSpec
+import com.playroadwright.game.CloudRequest
+import com.playroadwright.game.CloudResponse
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.Key
@@ -17,15 +20,21 @@ import javax.crypto.KeyGeneratorSpi
 import javax.crypto.SecretKey
 import javax.crypto.spec.SecretKeySpec
 
-// Robolectric has no Android Keystore, so the app's real login file could
-// not be sealed and Towns would say that sign-in is unavailable. This app
-// adds a keystore that keeps its keys in memory, for as long as the tests
-// run. robolectric.properties names it.
-class KeystoreApp : Application() {
+// The app as every Robolectric test runs it. robolectric.properties names
+// it. Robolectric has no Android Keystore, so the app's real login file
+// could not be sealed and Towns would say that sign-in is unavailable:
+// this app adds a keystore that keeps its keys in memory, for as long as
+// the tests run. Its cloud calls reach `server`, or fail as offline.
+class CloudTestApp : Application(), CloudNetwork {
+    var server: ((CloudRequest) -> CloudResponse)? = null
+
     override fun onCreate() {
         super.onCreate()
         if (Security.getProvider(KEYSTORE) == null) Security.addProvider(MemoryKeystore())
     }
+
+    override suspend fun send(request: CloudRequest): CloudResponse =
+        server?.invoke(request) ?: throw IOException("No network in the tests")
 }
 
 private const val KEYSTORE = "AndroidKeyStore"

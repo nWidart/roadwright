@@ -23,7 +23,7 @@ import kotlinx.coroutines.withContext
 // Ported from the iOS CloudSaves. The app watches the network and calls
 // `sync` when it comes back.
 class CloudSaves(
-    val api: Supabase,
+    private val api: Supabase,
     private val credentials: LoginStore,
     private val scope: CoroutineScope,
     private val build: String,

@@ -49,7 +49,7 @@ class Login(
 // The cloud saves of the web game: Supabase sign-in, the private `towns`
 // bucket and the `town_backups` call. `send` makes each call. The checks
 // put a fake server there, so they need no account or network.
-class Supabase(var send: suspend (CloudRequest) -> CloudResponse = ::http) {
+class Supabase(private val send: suspend (CloudRequest) -> CloudResponse = ::http) {
     private suspend fun request(
         path: String, login: Login? = null, method: String = "POST", body: ByteArray? = null,
         metadata: BackupDetails? = null,

@@ -116,7 +116,7 @@ class CloudPictures : Pictures() {
     private fun Picture.signIn(backups: List<CloudPictureServer.Backup> = emptyList()): CloudPictureServer {
         val town = activity.assets.open("River.json").use { it.readBytes() }
         val server = CloudPictureServer(backups, town)
-        model.cloud.api.send = server::respond
+        (activity.application as CloudTestApp).server = server::respond
         model.cloud.signIn(session) { "example" }
         waitForCloud()
         settle()
