@@ -3,13 +3,11 @@ package com.playroadwright
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
 import com.playroadwright.game.ClipboardTool
 import com.playroadwright.game.Point
-import com.playroadwright.game.RoadArrow
 import com.playroadwright.game.Session
 import com.playroadwright.game.Tool
 import uniffi.roadwright_native.ClipboardPreview
@@ -35,10 +33,10 @@ class ClipboardPartner(private val tool: ClipboardTool) : ToolPartner {
     private var first: Point? = null
     private var pasting = false
     private var preview: ClipboardPreview? = null
-    // One road of the preview, made once for each preview.
-    // Ground roads first, then raised ones over them.
-    private class Ghost(val path: Path, val width: Float, val arrow: RoadArrow?)
-    private var layers = emptyList<List<Ghost>>()
+    // The roads of the preview, made once for each preview, and drawn as
+    // the layouts draw theirs.
+    private val map = LayoutMap()
+    private var roads: LayoutMap.Roads? = null
 
     override fun read() {
         val selection = tool.selection
@@ -47,15 +45,7 @@ class ClipboardPartner(private val tool: ClipboardTool) : ToolPartner {
         first = tool.first
         pasting = tool.pasting
         val draft = tool.preview
-        if (draft !== preview) {
-            val (raised, ground) = draft?.roads.orEmpty().partition { it.raised }
-            layers = listOf(ground, raised).map { roads ->
-                roads.map {
-                    val points = it.points.toFloatArray()
-                    Ghost(points.path(), it.width, if (it.oneWay) RoadArrow.of(points) else null)
-                }
-            }
-        }
+        if (draft !== preview) roads = draft?.let { LayoutMap.Roads(it.roads) }
         preview = draft
     }
 
@@ -71,7 +61,7 @@ class ClipboardPartner(private val tool: ClipboardTool) : ToolPartner {
             stroke(canvas, box, Color.WHITE, 2 / zoom)
         }
         preview?.let { draft ->
-            roads(canvas, art, zoom, paint(colour))
+            roads?.let { map.ramps(canvas, it, zoom, paint(colour), art = art) }
             for (plot in draft.plots) art.building(canvas, plot, zoom, colour)
         }
         first?.let { corner ->
@@ -83,22 +73,6 @@ class ClipboardPartner(private val tool: ClipboardTool) : ToolPartner {
             line.strokeWidth = 2 / zoom
             canvas.drawCircle(x, y, 6 / zoom, line)
         }
-    }
-
-    // Each layer of roads with a dark edge under its colour and the
-    // arrows of one-way roads on top.
-    private fun roads(canvas: Canvas, art: MapArtwork, zoom: Float, colour: Int) {
-        for (layer in layers) {
-            for (road in layer) stroke(canvas, road, MapArtwork.OUTLINE, maxOf(road.width, 1.6f / zoom) + 2 / zoom)
-            for (road in layer) stroke(canvas, road, colour, maxOf(road.width, 1.6f / zoom))
-            for (road in layer) road.arrow?.let { art.direction(canvas, it, zoom) }
-        }
-    }
-
-    private fun stroke(canvas: Canvas, road: Ghost, colour: Int, width: Float) {
-        line.color = colour
-        line.strokeWidth = width
-        canvas.drawPath(road.path, line)
     }
 
     private fun stroke(canvas: Canvas, edge: RectF, colour: Int, width: Float) {
