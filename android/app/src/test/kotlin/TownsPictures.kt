@@ -1,6 +1,8 @@
 package com.playroadwright
 
+import androidx.compose.ui.semantics.SemanticsProperties
 import com.playroadwright.game.Source
+import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -16,6 +18,20 @@ class TownsPictures : Pictures() {
     @Test
     @Config(qualifiers = "+land")
     fun menuLandscape() = picture("menu-landscape") { click("Menu") }
+
+    // The Menu button waits while a town loads, as the iOS bar does. A long
+    // run of steps keeps the town's worker busy, so the load waits behind
+    // it while the screen draws a frame.
+    @Test fun menuWaitsForLoad() = app {
+        session.playing = false
+        session.step(UShort.MAX_VALUE.toInt())
+        session.load(Source.Resume)
+        Picture.frames(Duration.ofMillis(16))
+        assertTrue(session.loading)
+        assertTrue(SemanticsProperties.Disabled in find("Menu").second.config)
+        settle()
+        assertFalse(SemanticsProperties.Disabled in find("Menu").second.config)
+    }
 
     // Fit town forgets the view, and the town fits the screen again.
     @Test fun fitTown() = app {
