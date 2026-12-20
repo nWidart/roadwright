@@ -10,34 +10,29 @@ use crate::lanes::Turning;
 use std::f32::consts::{PI, TAU};
 
 impl Graph {
-    /// Works out how much room the junction at `node` takes from each road
-    /// that meets there, and the turns through it.
-    /// Shapes the junctions at `nodes` again, and then each node one road
-    /// away from them where a road only runs on: whether drivers turn round
-    /// where the lane beside a slip road starts or ends depends on the slip
-    /// road at the far end of its road (`lanes::turns_round`).
-    pub(super) fn shape_junctions(&mut self, nodes: &[NodeId]) {
-        nodes.iter().for_each(|&node| self.shape_junction(node));
+    /// Shapes the junctions at `nodes` again, and each node along the roads
+    /// that run on from them with the same lanes each way where a road only
+    /// runs on: whether drivers turn round there depends on a slip road at
+    /// the end of that stretch of road (`lanes::turns_round`). Gives every
+    /// node shaped.
+    pub(super) fn shape_junctions(&mut self, nodes: &[NodeId]) -> Vec<NodeId> {
         let graph: &Graph = self;
-        let mut near: Vec<NodeId> = (nodes.iter())
-            .flat_map(|&node| {
-                let roads = graph.segments_at(node).into_iter();
-                roads.map(move |road| {
-                    let road = graph.segment(road);
-                    if road.from == node {
-                        road.to
-                    } else {
-                        road.from
-                    }
-                })
-            })
-            .filter(|node| !nodes.contains(node) && graph.segments_at(*node).len() == 2)
-            .collect();
-        near.sort();
-        near.dedup();
-        near.into_iter().for_each(|node| self.shape_junction(node));
+        let mut shaped = nodes.to_vec();
+        for &node in nodes {
+            for road in graph.segments_at(node) {
+                let (passed, end, _) = lanes::stretch(graph, node, road);
+                let along = passed.into_iter().chain([end]);
+                shaped.extend(along.filter(|&node| graph.segments_at(node).len() == 2));
+            }
+        }
+        shaped.sort();
+        shaped.dedup();
+        shaped.iter().for_each(|&node| self.shape_junction(node));
+        shaped
     }
 
+    /// Works out how much room the junction at `node` takes from each road
+    /// that meets there, and the turns through it.
     pub(super) fn shape_junction(&mut self, node: NodeId) {
         // The roads in order round the node, by the angle they leave it at.
         let mut arms: Vec<Arm> = self

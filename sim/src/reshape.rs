@@ -100,7 +100,7 @@ impl Shape {
             }
         }
         let mut trial = graph.clone();
-        let ends = trial.reshape(&self.roads, self.junction);
+        let shaped = trial.reshape(&self.roads, self.junction);
         for &(id, _) in &self.roads {
             if town
                 .gates()
@@ -110,7 +110,7 @@ impl Shape {
                 return Err("Keep the road under the town gate.".into());
             }
         }
-        let lights = Self::check_junctions(world, &trial, ends)?;
+        let lights = Self::check_junctions(world, &trial, shaped)?;
         let doors = town.frontages(graph, &trial, &self.roads, &self.doors)?;
         let traffic = world.fit_traffic(&trial, town, &doors)?;
         let cost = budget::difference(self.price(&trial) - self.price(graph));
@@ -164,11 +164,11 @@ impl Shape {
     fn check_junctions(
         world: &World,
         trial: &Graph,
-        ends: Vec<NodeId>,
+        shaped: Vec<NodeId>,
     ) -> Result<Vec<(NodeId, Kept)>, &'static str> {
         let graph = world.graph();
         let mut changed = Vec::new();
-        for node in ends {
+        for node in shaped {
             if editor::motorway::problem(trial, node).is_some() {
                 return Err("Keep motorway traffic moving ahead through the join.");
             }

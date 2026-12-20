@@ -727,3 +727,25 @@ fn saved_arrows_that_no_longer_fit_a_slip_road_give_way_to_the_rule() {
     assert_eq!(graph.arrows_set(lane), None);
     assert_eq!(crate::testing::exits(&graph, lane), rule);
 }
+
+#[test]
+fn reshaping_a_slip_road_shapes_again_where_the_lane_beside_it_starts() {
+    // Whether drivers turn round where the lane starts depends on the slip
+    // road, so a reshape must work that node out again, and say so, for
+    // the check that the lanes through it stay joined as they were.
+    let (mut graph, fork) = crate::testing::slip_road(Lanes::two_way(1), true);
+    let roads = graph.segments_at(fork);
+    let slip = *roads
+        .iter()
+        .find(|&&road| graph.segment(road).backward.is_empty())
+        .unwrap();
+    let wider = *roads
+        .iter()
+        .find(|&&road| graph.segment(road).forward.len() == 2)
+        .unwrap();
+    let start = graph.segment(wider).from;
+    let mut curve = graph.segment(slip).curve;
+    curve.0[2] += Vec2::new(0.0, 10.0);
+    let shaped = graph.reshape(&[(slip, curve)], None);
+    assert!(shaped.contains(&start), "{shaped:?}");
+}

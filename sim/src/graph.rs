@@ -720,6 +720,7 @@ impl Graph {
 
     /// Keep every lane and its rules. Rebuild the turns only after all
     /// the arms have moved, including those at the far ends of the arms.
+    /// Gives every node whose turns were rebuilt.
     pub(crate) fn reshape(
         &mut self,
         roads: &[(SegmentId, Bezier)],
@@ -749,8 +750,7 @@ impl Graph {
         }
         ends.sort();
         ends.dedup();
-        self.shape_junctions(&ends);
-        ends
+        self.shape_junctions(&ends)
     }
 
     /// Adds a straight one-way street.
