@@ -58,6 +58,27 @@ class FoldPictures : Pictures() {
     @Test @Config(qualifiers = BOOK) fun bookRoads() = picture("fold-book-roads") { book(); click("Roads") }
     @Test @Config(qualifiers = BOOK) fun bookStreet() = picture("fold-book-street") { street(); book() }
 
+    // A dialog and Towns & districts keep off the hinge too.
+    @Test @Config(qualifiers = BOOK) fun bookDialog() = picture("fold-book-dialog") {
+        book()
+        click("Menu")
+        click("Saved games")
+        click("Rename town")
+    }
+
+    @Test @Config(qualifiers = BOOK) fun bookAreas() = picture("fold-book-areas") {
+        book()
+        click("Menu")
+        click("Towns & districts")
+    }
+
+    @Test @Config(qualifiers = TABLE) fun tabletopDialog() = picture("fold-tabletop-dialog") {
+        tabletop()
+        click("Menu")
+        click("Saved games")
+        click("Rename town")
+    }
+
     @Test @Config(qualifiers = TABLE) fun tabletopMap() = picture("fold-tabletop-map") { tabletop() }
     @Test @Config(qualifiers = TABLE) fun tabletopCard() = picture("fold-tabletop-card") { tabletop(); card() }
     @Test @Config(qualifiers = TABLE) fun tabletopMenu() = picture("fold-tabletop-menu") { tabletop(); click("Menu") }
