@@ -110,7 +110,9 @@ private fun TownStatistics(progress: Progress, sheets: Sheets, back: () -> Unit)
             }
         }
         if (history.isEmpty()) {
-            Box(Modifier.fillMaxWidth().height(120.dp))
+            Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
+                Spinner("Reading the town")
+            }
             return@Column
         }
         val range = remember(history, hours, selection) { ReadingWindow(history, hours, selection) }
