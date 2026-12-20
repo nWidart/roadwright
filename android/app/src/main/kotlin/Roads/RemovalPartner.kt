@@ -9,7 +9,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import com.playroadwright.game.Camera
-import com.playroadwright.game.Cue
 import com.playroadwright.game.Point
 import com.playroadwright.game.RoadRemovalTool
 import com.playroadwright.game.Session
@@ -58,13 +57,15 @@ class RemovalPartner(private val tool: RoadRemovalTool) : ToolPartner {
             DoneButton(session)
             return
         }
-        // As on iOS, Cancel beside Remove does what Back does.
-        RoadPill("Cancel", Color.Transparent, ink) {
-            session.cue(Cue.CLOSE)
-            session.back()
-        }
         Spacer(Modifier.weight(1f))
         RoadPill("Remove", removalRed, Color.White, "Confirm road removal", tool::remove)
+    }
+
+    // With a road selected, the tool's own button drops it, as on iOS.
+    @Composable
+    override fun RowScope.Navigation(session: Session, sheets: Sheets) {
+        BackButton(session, if (tool.removal != null) ({ ToolLabel("Cancel", Glyph.CLOSE) }) else null)
+        HistoryButtons(session)
     }
 
     private companion object {
