@@ -237,10 +237,9 @@ export function setupToolbar(app: Application, sim: Sim, catalogue: Model[], sho
     return `${speed} km/h · ${forward}+${backward} lanes`;
   }
 
-  /** The key of each of `things` in its group: 1 for the first of the group,
-   *  and so on. */
-  function keysInGroups<Thing>(things: Thing[], groupOf: (thing: Thing) => number): string[] {
-    return things.map((thing, at) => String(1 + things.slice(0, at).filter((other) => groupOf(other) === groupOf(thing)).length));
+  /** Restart numbering in each group, after any keys reserved for elevation. */
+  function keysInGroups<Thing>(things: Thing[], groupOf: (thing: Thing) => number, offset = 0): string[] {
+    return things.map((thing, at) => String(offset + 1 + things.slice(0, at).filter((other) => groupOf(other) === groupOf(thing)).length));
   }
 
   /** Fills a group of radio buttons named `name` with a button for each item,
@@ -252,7 +251,7 @@ export function setupToolbar(app: Application, sim: Sim, catalogue: Model[], sho
 
   // The choices of roads and of buildings, from what the simulation says can
   // be built.
-  const roadKeys = keysInGroups(roads, (road) => road.group);
+  const roadKeys = keysInGroups(roads, (road) => road.group, LEVEL_ITEMS.length);
   fill(
     roadGroups,
     'road-group',
@@ -313,8 +312,7 @@ export function setupToolbar(app: Application, sim: Sim, catalogue: Model[], sho
       ...level,
       value: String(at),
       icon: lineIcon(icon, hex(LEVELS[at])),
-      shortcut: 'raise lower',
-      steps: true,
+      key: String(at + 1),
     })),
   );
   const modelKeys = keysInGroups(catalogue, (model) => model.kind);

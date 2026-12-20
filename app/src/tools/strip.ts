@@ -15,7 +15,7 @@ export interface Item {
   stat: string;
   /** The key that picks it. */
   key?: string;
-  shortcut?: Action | 'raise lower';
+  shortcut?: Action;
   /** Whether `key` steps through the group, as the key of a tool does
    *  through its tabs, rather than picking this one. */
   steps?: boolean;

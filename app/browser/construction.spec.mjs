@@ -24,7 +24,7 @@ test('Starting budget, building deck and locked roads', { tag: '@town' }, async 
   await page.keyboard.press('KeyV');
   // Roads and levels that wait for a bigger town say when they unlock.
   await page.keyboard.press('KeyR');
-  await page.keyboard.press('Digit3');
+  await page.keyboard.press('Digit6');
   const announcement = page.locator('#announce');
   await expect(announcement).toContainText(/Unlocks at City Level \d/);
   await page.keyboard.press('PageUp');

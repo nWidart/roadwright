@@ -26,7 +26,7 @@ test('Slip roads, yield signs and lane connections', { tag: '@town' }, async ({ 
   // carries on, before and after it is built.
   await page.keyboard.press('KeyR');
   await page.keyboard.press('KeyR');
-  await page.keyboard.press('Digit1');
+  await page.keyboard.press('Digit4');
   // Keep the test streets at their measured offsets from nearby guides.
   await move(330, 570);
   await click(330, 570, map.ALT);
@@ -47,7 +47,7 @@ test('Slip roads, yield signs and lane connections', { tag: '@town' }, async ({ 
   /** Picks the first road of the group, two-way or one-way. */
   const firstRoad = async group => {
     await roadGroup(page, group);
-    await page.keyboard.press('Digit1');
+    await page.keyboard.press('Digit4');
   };
   await firstRoad('Two-way');
   await click(395, 612, map.ALT);
@@ -171,7 +171,7 @@ test('Slip roads, yield signs and lane connections', { tag: '@town' }, async ({ 
   expect.soft((await chips()).includes('Take down the yield sign'), 'undo puts the slip road sign back').toBeTruthy();
   await zoomAt(421, 571, 300);
   await page.keyboard.press('KeyR');
-  await page.keyboard.press('Digit1');
+  await page.keyboard.press('Digit4');
   await page.keyboard.press('KeyV');
   await page.locator('input[name="road-curve"][value="0"]').dispatchEvent('click');
 
@@ -418,7 +418,7 @@ test('Traffic lights, signs and junction layouts', { tag: '@town' }, async ({ pa
   // U turns the upgrade mode on, or off if it is on already.
   const mode = page.locator('input[name="road-mode"]:checked');
   if ((await mode.inputValue()) !== 'upgrade') await page.keyboard.press('KeyU');
-  await page.keyboard.press('Digit2');
+  await page.keyboard.press('Digit5');
   await map.hold(ring);
   expect.soft(await chips(), 'a ring made of avenues stays one-way').toMatch(/one-way, 1 lane → one-way, 2 lanes/);
   await shot('junction-6-ring-avenue-preview');

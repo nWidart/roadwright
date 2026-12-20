@@ -14,7 +14,7 @@ import { setupTouch } from '../input/touch';
 import { setupPointer, type Point, type Press } from '../input/pointer';
 import { JunctionTool } from '../junctions/junction';
 import { setupDeck, DECK_EMPTY } from '../progress/deck';
-import { setupToolbar, ROAD_MODES, bulldozeMode } from './toolbar';
+import { setupToolbar, LEVEL_ITEMS, ROAD_MODES, bulldozeMode } from './toolbar';
 import { setupToolHints } from './hints';
 import { setupBuses } from '../transit/buses';
 import { setupBrushes } from './brushes';
@@ -680,21 +680,17 @@ export function setupEditor(
 
   buildModels.addEventListener('change', () => showDeck());
 
-  /** Raises the next point of the road `steps` levels, or lowers it, or says
-   *  why it cannot go up yet. */
-  function raise(steps: number) {
-    const levels = choices('road-level');
-    const next = levels[chosen('road-level') + steps];
+  function selectLevel(index: number) {
+    if (!clickByClick() || highways.ramp) return;
+    const next = choices('road-level')[index];
     if (!next) return;
     if (next.disabled) return refuseLocked(next);
-    choose('road-level', { index: levels.indexOf(next) });
+    choose('road-level', { index });
     announce(next.parentElement!.dataset.name!);
   }
 
-  /** Picks the thing at `number` in the group chosen, or says why it cannot
-   *  be picked yet. */
-  function pickNumber(picker: Picker, number: number) {
-    const item = itemsOfGroup(picker)[number - 1];
+  function pickOption(picker: Picker, index: number) {
+    const item = itemsOfGroup(picker)[index];
     if (!item) return;
     if (!item.disabled) return choose(picker.items, { index: choices(picker.items).indexOf(item) });
     refuseLocked(item);
@@ -718,14 +714,17 @@ export function setupEditor(
     } else if (mode) {
       setRoadMode(mode.value);
     } else if (tool === 'road' && (action === 'raise' || action === 'lower')) {
-      raise(action === 'raise' ? 1 : -1);
+      selectLevel(chosen('road-level') + (action === 'raise' ? 1 : -1));
     } else if (action && toolButtons.some(button => button.dataset.tool === action)) {
       setTool(action as Tool, 'shortcut');
     } else if (picker && optionKeys.includes(action)) {
-      pickNumber(picker, optionKeys.indexOf(action) + 1);
+      const index = optionKeys.indexOf(action);
+      const offset = tool === 'road' ? LEVEL_ITEMS.length : 0;
+      if (index < offset) selectLevel(index);
+      else pickOption(picker, index - offset);
     } else if (action === 'hints') {
       find('#reference-button').click();
-    } else {
+    } else if (tool === 'road') {
       controls.shortcut(action);
     }
   }

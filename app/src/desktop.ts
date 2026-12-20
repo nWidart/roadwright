@@ -35,10 +35,10 @@ mapTips.addEventListener('change', save);
 pinned.addEventListener('change', save);
 export const helpPinned = () => pinned.checked;
 
-find('#guide-close').addEventListener('click', () => {
+find('#guide-close').addEventListener('click', event => {
   dismissed = true;
   guide.hidden = true;
-  find('#mission-toggle').focus();
+  if (event.detail === 0) find('#mission-toggle').focus();
   save();
 });
 

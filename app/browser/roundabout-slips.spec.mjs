@@ -9,7 +9,7 @@ test('Slip roads around a diagonal roundabout in one click', { tag: '@town' }, a
   const { zoomTo, road } = await freeHamlet(page, game, map);
   await zoomTo(x, y, 1.15);
   await roadGroup(page, 'Two-way');
-  await page.keyboard.press('Digit2');
+  await page.keyboard.press('Digit5');
   await road([[x - 165, y - 140, map.SHIFT], [x + 165, y + 140, map.SHIFT]]);
   await road([[x - 165, y + 140, map.SHIFT], [x + 165, y - 140, map.SHIFT]]);
   await page.keyboard.press('KeyI');
@@ -18,7 +18,7 @@ test('Slip roads around a diagonal roundabout in one click', { tag: '@town' }, a
   await expect.poll(game.chips).toContain('Roundabout here');
   await click(x, y);
   await roadGroup(page, 'One-way');
-  await page.keyboard.press('Digit2');
+  await page.keyboard.press('Digit5');
   await expect(page.locator('#help')).toContainText('centre of a four-way roundabout');
   await zoomTo(x, y, 2.15);
   const previous = await page.locator('#announce').textContent();
@@ -38,7 +38,7 @@ test('Slip roads around a diagonal roundabout in one click', { tag: '@town' }, a
   await game.shot('roundabout-slips-built');
   await page.keyboard.press('Control+KeyZ');
   await roadGroup(page, 'One-way');
-  await page.keyboard.press('Digit2');
+  await page.keyboard.press('Digit5');
   await move(x, y);
   await expect.poll(game.chips).toContain('[4 slip roads]');
   await page.keyboard.press('Control+Shift+KeyZ');

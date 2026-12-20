@@ -80,12 +80,11 @@ export function showGroup(picker: Picker) {
 /** Chooses the next group that is unlocked, or the next choice of a picker
  *  with no tabs. */
 export function nextGroup(picker: Picker) {
-  if (!picker.tabs) {
-    const items = choices(picker.items);
-    return choose(picker.items, { index: (items.findIndex((item) => item.checked) + 1) % items.length });
+  const group = picker.tabs ?? picker.items;
+  const items = choices(group);
+  const at = items.findIndex(item => item.checked);
+  for (let step = 1; step < items.length; step++) {
+    const index = (at + step) % items.length;
+    if (!items[index].disabled) return choose(group, { index });
   }
-  const tabs = choices(picker.tabs);
-  const at = tabs.findIndex((tab) => tab.checked);
-  const next = [...tabs.slice(at + 1), ...tabs.slice(0, at)].find((tab) => !tab.disabled);
-  if (next) choose(picker.tabs, { index: tabs.indexOf(next) });
 }

@@ -209,7 +209,7 @@ test('Traffic growth and street upgrades', { tag: '@town' }, async ({ page, game
   ]);
   await roadGroup(page, 'Two-way');
   await page.keyboard.press('KeyU');
-  await page.keyboard.press('Digit2');
+  await page.keyboard.press('Digit5');
   await move(200, 488);
 
   // With free build off for a moment, the upgrade shows what it costs: the
@@ -245,7 +245,7 @@ test('Traffic growth and street upgrades', { tag: '@town' }, async ({ page, game
   // The main street made one-way, west, with its traffic on it.
   await focus(250, 480, -300);
   await page.keyboard.press('KeyR');
-  await page.keyboard.press('Digit1');
+  await page.keyboard.press('Digit4');
   await map.hold(mainStreet.toReversed());
   await shot('upgrade-3-one-way-preview');
   await pointer.up();
@@ -270,13 +270,13 @@ test('Highways and motorway restrictions', { tag: '@town' }, async ({ page, game
   // road to join it.
   await page.keyboard.press('KeyR');
   await roadGroup(page, 'Highways');
-  await page.keyboard.press('Digit4');
+  await page.keyboard.press('Digit7');
   await page.locator('#highway-direction').getByText('One side').click();
   await expect(page.locator('#flip')).toBeVisible();
   await shot('highways-one-way-menu');
   const outOfTown = [
-    ['4', [-150, 780], [600, 780]],
-    ['4', [600, 810], [-150, 810]],
+    ['7', [-150, 780], [600, 780]],
+    ['7', [600, 810], [-150, 810]],
   ];
   for (const [road, from, to] of outOfTown) {
     await page.keyboard.press(`Digit${road}`);
@@ -286,7 +286,7 @@ test('Highways and motorway restrictions', { tag: '@town' }, async ({ page, game
     await expect(page.locator('#announce'), `an out-of-town road goes up from ${from} to ${to}`).toHaveText(/^Road built/);
     await page.keyboard.press('Escape');
   }
-  await page.keyboard.press('Digit1');
+  await page.keyboard.press('Digit4');
   await click(-60, 690, SHIFT);
   await move(-60, 780, SHIFT);
   const blocked = await chips();
@@ -420,7 +420,7 @@ test.describe('Aiming roads', () => {
     await game.commandOnce('free on');
     await page.keyboard.press('KeyR');
     await roadGroup(page, 'Highways');
-    await page.keyboard.press('Digit4');
+    await page.keyboard.press('Digit7');
     await page.locator('#highway-direction input[value="2"]').dispatchEvent('click');
     await page.locator('#aim').tap();
     const place = page.locator('#place');

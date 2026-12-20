@@ -22,7 +22,6 @@ export function setupKeyboard(
   const { stopInspecting, notes } = editor.inspection;
   const { levelUpModal } = editor.deck;
   const { track } = input;
-  const statsButton = find<HTMLButtonElement>('#stats-button');
   const tilesButton = find<HTMLButtonElement>('#tiles-button');
   const panning = new Map<string, [number, number]>();
   const holds = new Map<string, 'shift' | 'alt'>();
@@ -95,7 +94,6 @@ export function setupKeyboard(
       if (action === 'stepBack' || (action === 'watch' && !event.repeat)) {
         event.preventDefault();
         document.body.removeAttribute('data-watch');
-        statsButton.focus();
       }
       return;
     }
@@ -145,8 +143,12 @@ export function setupKeyboard(
       return;
     }
     event.preventDefault();
+    // Holding a tool key must not cycle its groups or toggle a mode repeatedly.
+    if (event.repeat && !['raise', 'lower', 'smaller', 'larger'].includes(action)) return;
     if (action === 'stepBack') {
       if (!closePopup()) stepBack();
+      // A popup can return focus from a clicked choice to its opener.
+      else if (target === clicked) clicked = document.activeElement;
     } else if (action === 'pause') {
       playback.togglePause();
     } else if (action === 'tiles' && !tilesButton.hidden) {

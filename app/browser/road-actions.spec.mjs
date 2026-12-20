@@ -9,7 +9,7 @@ test('Inspect a road and preview changes in place', async ({ page, game, map }) 
   const { x, y } = map.TILE;
   await zoomTo(x, y, 2);
   await roadGroup(page, 'Two-way');
-  await page.keyboard.press('Digit2');
+  await page.keyboard.press('Digit5');
   await road([[x - 160, y], [x + 160, y]]);
   await page.keyboard.press('KeyV');
   const panel = page.locator('#inspector');
@@ -109,7 +109,7 @@ test.describe('Phone road actions', () => {
     const { x, y } = map.TILE;
     await zoomTo(x, y, 1.6);
     await roadGroup(page, 'Two-way');
-    await page.keyboard.press('Digit2');
+    await page.keyboard.press('Digit5');
     await road([[x - 90, y], [x + 90, y]]);
     await page.keyboard.press('KeyV');
     await map.touch('touchStart', [[x, y - 4]]);
