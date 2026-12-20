@@ -1,6 +1,8 @@
 package com.playroadwright.game
 
 import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 // Where one vehicle is between two steps. Rust pairs each vehicle with its
 // own previous pose, even when other vehicles disappear or the order
@@ -41,12 +43,44 @@ class VehiclePose {
         return this
     }
 
+    // Place this pose on each vehicle in turn whose point lies inside
+    // `left`, `top`, `right` and `bottom`, and run `action` for it.
+    inline fun each(
+        positions: FloatArray, motion: FloatArray, blend: Float,
+        left: Float, top: Float, right: Float, bottom: Float, action: () -> Unit,
+    ) {
+        for (i in 0..positions.size - STRIDE step STRIDE) {
+            place(positions, motion, i, blend)
+            if (x < left || x > right || y < top || y > bottom) continue
+            action()
+        }
+    }
+
     // Use the two simulation poses so the lights stay steady between ticks
     // and on pause. They only show close up.
-    fun brakes(zoom: Double) = zoom >= 3 && stopped
+    fun brakes(zoom: Double) = showsBrakes(zoom) && stopped
+
+    // Where the corners of a rectangle in the vehicle's own metres, as
+    // `body` gives them, land on the map: top left, top right, bottom right
+    // and bottom left, as x and y from `at` in `out`.
+    fun corners(out: FloatArray, at: Int, left: Float, top: Float, right: Float, bottom: Float) {
+        val cos = cos(heading)
+        val sin = sin(heading)
+        out[at] = x + left * cos - top * sin
+        out[at + 1] = y + left * sin + top * cos
+        out[at + 2] = x + right * cos - top * sin
+        out[at + 3] = y + right * sin + top * cos
+        out[at + 4] = x + right * cos - bottom * sin
+        out[at + 5] = y + right * sin + bottom * cos
+        out[at + 6] = x + left * cos - bottom * sin
+        out[at + 7] = y + left * sin + bottom * cos
+    }
 
     companion object {
         const val STRIDE = 5
+
+        // Brake lights show only this close.
+        fun showsBrakes(zoom: Double) = zoom >= 3
 
         // Grow around the vehicle centre at town scale. Cap the footprint in dense queues.
         fun body(zoom: Double): Bounds {
