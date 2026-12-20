@@ -29,10 +29,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -57,27 +54,22 @@ import com.playroadwright.game.GameFeedback
 import com.playroadwright.game.SoundMix
 import kotlin.math.roundToInt
 
-// The sound settings, as the "Sound & haptics" part of the iOS settings:
-// mute, the way to the four volumes and the music, haptics, and a button
-// to try a road impact. "Volume & music" opens in place, and Back comes
-// out of it. Every change is saved at once.
+// The sound settings, as the "Sound & haptics" section of the iOS
+// settings: mute, the way to the four volumes and the music, haptics, and
+// a button to try a road impact. The section does not scroll: the settings
+// sheet holds it in its own scrolling column. "Volume & music" opens as a
+// page of its own in the same sheet, and Back returns to the settings.
+// Every change is saved at once.
 @Composable
-fun FeedbackSettings(feedback: GameFeedback, modifier: Modifier = Modifier) {
-    var volumes by rememberSaveable { mutableStateOf(false) }
-    BackHandler(volumes) { volumes = false }
-    if (volumes) {
-        VolumeSettings(feedback, modifier) { volumes = false }
-        return
-    }
+fun FeedbackSettings(feedback: GameFeedback, sheets: Sheets, modifier: Modifier = Modifier) {
     val mix = feedback.mix
-    // At the largest font the page is taller than the sheet.
-    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.fillMaxWidth().catalogueCard(false).padding(horizontal = 16.dp, vertical = 4.dp)) {
             Switch("Mute audio", Glyph.SPEAKER_OFF, mix.muted) { feedback.change { copy(muted = it) } }
             Divider()
             Row(
                 Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
-                    .clickable(role = Role.Button) { volumes = true },
+                    .clickable(role = Role.Button) { showVolumes(feedback, sheets) },
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -107,13 +99,24 @@ fun FeedbackSettings(feedback: GameFeedback, modifier: Modifier = Modifier) {
     }
 }
 
+// Opens the volume page in place of the sheet that is open. Back, from the
+// page or from the system, shows that sheet again.
+private fun showVolumes(feedback: GameFeedback, sheets: Sheets) {
+    val settings = sheets.shown
+    val back = { if (settings == null) sheets.close() else sheets.show(settings) }
+    sheets.show {
+        BackHandler(onBack = back)
+        VolumeSettings(feedback, back)
+    }
+}
+
 // The four levels and how often music plays. The levels can change while
-// the game is muted.
+// the game is muted. The page scrolls, as it fills the sheet alone.
 @Composable
-private fun VolumeSettings(feedback: GameFeedback, modifier: Modifier, back: () -> Unit) {
+private fun VolumeSettings(feedback: GameFeedback, back: () -> Unit) {
     val mix = feedback.mix
     Column(
-        modifier.widthIn(max = 560.dp).verticalScroll(rememberScrollState()),
+        Modifier.widthIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(

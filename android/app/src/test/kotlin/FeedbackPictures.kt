@@ -1,23 +1,54 @@
 package com.playroadwright
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.playroadwright.game.SoundMix
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
 
-// The sound settings on their own, in a sheet over the map. The settings
-// sheet of the menu will hold them.
+// The sound settings in a sheet over the map, in a scrolling column as the
+// settings sheet of the menu holds them.
 class FeedbackPictures : Pictures() {
     private fun Picture.settings() {
-        model.sheets.show { FeedbackSettings(model.feedback, Modifier.padding(18.dp)) }
+        model.sheets.show {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp)) {
+                FeedbackSettings(model.feedback, model.sheets)
+            }
+        }
         settle()
     }
 
     @Test fun sound() = picture("sound-settings") { settings() }
+
+    // As in the settings sheet of the menu: a scrolling column, another
+    // block above, and the sound settings below it. "Volume & music" opens
+    // a page of its own, and Back comes back to the settings.
+    @Test fun inSettings() = picture("sound-in-settings") {
+        val settings: @Composable () -> Unit = {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp)) {
+                BasicText("Cloud saves", Modifier.height(240.dp), style = heading)
+                FeedbackSettings(model.feedback, model.sheets)
+            }
+        }
+        model.sheets.show(settings)
+        settle()
+        click("Volume & music")
+        assertNotSame(settings, model.sheets.shown)
+        activity.onBackPressedDispatcher.onBackPressed()
+        settle()
+        assertSame(settings, model.sheets.shown)
+    }
 
     // Haptics off and muted: there is nothing to try.
     @Test fun soundMuted() = picture("sound-settings-muted") {

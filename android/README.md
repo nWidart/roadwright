@@ -478,8 +478,10 @@ sound. A song that was playing goes on when you come back.
 The sound settings hold **Mute audio**, **Volume & music** with the four
 levels and how often music plays, **Haptic feedback** and **Try road
 feedback**. The levels can change while the game is muted. The choices
-stay on this device when you switch towns. They will sit in the settings
-sheet of the menu.
+stay on this device when you switch towns. They are a section with no
+scroll of its own, for the scrolling settings sheet of the menu.
+**Volume & music** opens as a page of its own in the same sheet, and Back
+returns to the settings, as on iOS.
 
 The app plays the sounds that `scripts/android.sh` bakes into the `Audio`
 folder of its assets: the effects with a `SoundPool` of ten voices, the
