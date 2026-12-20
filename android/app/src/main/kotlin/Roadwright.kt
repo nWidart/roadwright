@@ -114,9 +114,10 @@ private fun PlayScreen(model: PlayModel) {
             session, partners, inspection, covers::contains, Modifier.fillMaxSize().underAreaPlanner(session),
             layers = model.progress.layers)
         Box(Modifier.fillMaxSize().safeDrawingPadding().underAreaPlanner(session)) {
-            // In a short window the open menu takes the room of the level
-            // and the balance, which do nothing while it is open.
-            if (ready && !session.loading && !(model.menu && windowHeight() < 480.dp)) Column(
+            // In a short window the open menu takes the room of the level,
+            // the balance and the card, which do nothing while it is open.
+            val menuFills = model.menu && windowHeight() < 480.dp
+            if (ready && !session.loading && !menuFills) Column(
                 Modifier.align(Alignment.TopCenter), horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // The level on the left and the balance on the right. The
@@ -160,15 +161,14 @@ private fun PlayScreen(model: PlayModel) {
                         Modifier.covering(covers).shadow(5.dp, CircleShape, ambientColor = ink, spotColor = ink)
                             .background(paper, CircleShape))
                 }
-                // A card left open hides while the menu shows, to leave it room.
-                if (ready && tool == null && !model.menu) {
+                if (ready && tool == null && !menuFills) {
                     CompositionLocalProvider(LocalRoadEditSheets provides sheets) {
                         InspectionCards(inspection, Modifier.covering(covers))
                     }
                 }
                 // The menu takes the room above the bar, over the level and
                 // the balance if it needs to, and scrolls what does not fit.
-                PlayMenu(model, Modifier.weight(1f, fill = false).covering(covers))
+                PlayMenu(model, Modifier.weight(1f, fill = false).padding(top = 6.dp).covering(covers))
                 // With no town open, the bar still offers the menu and saved games.
                 if (ready || (tool == null && !session.loading)) {
                     val shape = RoundedCornerShape(24.dp)
