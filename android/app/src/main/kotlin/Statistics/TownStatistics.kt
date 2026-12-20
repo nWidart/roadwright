@@ -35,15 +35,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -51,6 +54,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.playroadwright.game.HistoryPlot
@@ -58,6 +62,7 @@ import com.playroadwright.game.MapLayer
 import com.playroadwright.game.Progress
 import com.playroadwright.game.ReadingWindow
 import com.playroadwright.game.dollars
+import com.playroadwright.game.townReadings
 import java.text.NumberFormat
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -85,14 +90,13 @@ fun StatisticsLink(progress: Progress, sheets: Sheets, back: () -> Unit) {
 @Composable
 private fun TownStatistics(progress: Progress, sheets: Sheets, back: () -> Unit) {
     BackHandler(onBack = back)
-    val layers = progress.layers
     var history by remember { mutableStateOf(emptyList<TownReading>()) }
     var hours by rememberSaveable { mutableStateOf(24) }
     var selection by remember { mutableStateOf<Int?>(null) }
     // Keep the selected reading still while the day rolls forward.
     LaunchedEffect(selection == null) {
         if (selection != null) return@LaunchedEffect
-        progress.refreshReport { history = layers.statistics() }
+        progress.refreshReport { history = progress.session.townReadings() }
     }
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -104,13 +108,13 @@ private fun TownStatistics(progress: Progress, sheets: Sheets, back: () -> Unit)
             Box(Modifier.fillMaxWidth().height(120.dp))
             return@Column
         }
-        val range = ReadingWindow(history, hours, selection)
+        val range = remember(history, hours, selection) { ReadingWindow(history, hours, selection) }
         val clock = range.samples[range.index].clock
         Row(verticalAlignment = Alignment.CenterVertically) {
             BasicText(clock, Modifier.weight(1f), style = heading)
             val spans = listOf(6, 12, 24)
             Box(Modifier.widthIn(max = 210.dp)) {
-                LayerSegments(spans.map { "$it h" }, spans.indexOf(hours), "Time range") {
+                RoadSegments(spans.map { "$it h" }, spans.indexOf(hours), "Time range") {
                     hours = spans[it]
                     selection = null
                 }
@@ -134,15 +138,16 @@ private fun TownStatistics(progress: Progress, sheets: Sheets, back: () -> Unit)
                     "Every 30 game minutes this session. Tap a chart or move the slider to compare."
                 },
                 style = caption)
-            Grid(240, Metric.entries) { ReadingChart(it, range) { index -> selection = index } }
+            val numbers = remember(LocalConfiguration.current) { NumberFormat.getNumberInstance() }
+            Grid(240, Metric.entries) { ReadingChart(it, range, numbers) { index -> selection = index } }
             BasicText("Trips include deliveries. Queues count vehicles below 1 m/s with a turn ahead.", style = caption)
-            BasicText("View on map", Modifier.semantics { heading() }, style = reportHeadline)
+            ReportHeader("View on map")
             Grid(122, listOf(MapLayer.FLOW, MapLayer.USAGE, MapLayer.MOOD, MapLayer.DEMAND)) { layer ->
                 BasicText(
                     layer.title,
                     Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp).background(sun, CircleShape)
                         .clickable(role = Role.Button) {
-                            layers.showLayer(layer)
+                            progress.layers.showLayer(layer)
                             sheets.close()
                         }
                         .padding(vertical = 12.dp),
@@ -184,17 +189,7 @@ private fun ReadingSlider(range: ReadingWindow, clock: String, choose: (Int) -> 
                     true
                 }
             }
-            .pointerInput(last) {
-                val thumb = 12.dp.toPx()
-                fun pick(x: Float) = choose(range.nearest(((x - thumb) / maxOf(1f, size.width - 2 * thumb)).toDouble()))
-                detectTapGestures { pick(it.x) }
-            }
-            .pointerInput(last) {
-                val thumb = 12.dp.toPx()
-                detectHorizontalDragGestures { change, _ ->
-                    choose(range.nearest(((change.position.x - thumb) / maxOf(1f, size.width - 2 * thumb)).toDouble()))
-                }
-            },
+            .scrubbing(range, 12.dp, choose),
         contentAlignment = Alignment.CenterStart,
     ) {
         val travel = maxWidth - 24.dp
@@ -206,6 +201,17 @@ private fun ReadingSlider(range: ReadingWindow, clock: String, choose: (Int) -> 
             Modifier.offset(x = travel * range.fraction.toFloat()).size(24.dp)
                 .shadow(2.dp, CircleShape, ambientColor = ink, spotColor = ink).background(Color.White, CircleShape))
     }
+}
+
+// Tap or drag across to pick the nearest reading. `inset` is the room at
+// each end before the first and after the last reading.
+private fun Modifier.scrubbing(range: ReadingWindow, inset: Dp, choose: (Int) -> Unit): Modifier {
+    fun PointerInputScope.pick(x: Float) {
+        val edge = inset.toPx()
+        choose(range.nearest(((x - edge) / maxOf(1f, size.width - 2 * edge)).toDouble()))
+    }
+    return pointerInput(range.last) { detectTapGestures { pick(it.x) } }
+        .pointerInput(range.last) { detectHorizontalDragGestures { change, _ -> pick(change.position.x) } }
 }
 
 // What each chart shows, with the web chart colours so each series is
@@ -229,9 +235,9 @@ private enum class Metric(val title: String, val rgb: Int) {
         VEHICLES -> sample.vehicles.toDouble()
     }
 
-    fun format(value: Double?): String {
+    fun format(value: Double?, numbers: NumberFormat): String {
         if (value == null) return if (this == TRIPS) "No completed trips" else "No residents"
-        val number = NumberFormat.getNumberInstance().format(value)
+        val number = numbers.format(value)
         return when (this) {
             TRIPS -> "$number s"
             QUEUES -> number + if (value == 1.0) " vehicle" else " vehicles"
@@ -243,9 +249,9 @@ private enum class Metric(val title: String, val rgb: Int) {
 }
 
 @Composable
-private fun ReadingChart(metric: Metric, range: ReadingWindow, choose: (Int) -> Unit) {
-    val values = range.samples.map(metric::value)
-    val graph = HistoryPlot(values)
+private fun ReadingChart(metric: Metric, range: ReadingWindow, numbers: NumberFormat, choose: (Int) -> Unit) {
+    val values = remember(range.samples) { range.samples.map(metric::value) }
+    val graph = remember(values) { HistoryPlot(values) }
     val low = graph.low
     val high = graph.high
     Column(
@@ -255,14 +261,14 @@ private fun ReadingChart(metric: Metric, range: ReadingWindow, choose: (Int) -> 
     ) {
         BasicText(metric.title, style = heading.copy(fontSize = 14.sp))
         BasicText(
-            metric.format(values[range.index]),
+            metric.format(values[range.index], numbers),
             style = heading.copy(fontSize = 20.sp, color = metric.colour, fontWeight = FontWeight.Bold))
         if (low != null && high != null) {
             Plot(metric, graph, range, choose)
             val words = when {
                 range.last == 0 -> "First reading"
                 low == high && null !in values -> "Steady"
-                else -> "Low ${metric.format(low)} · High ${metric.format(high)}"
+                else -> "Low ${metric.format(low, numbers)} · High ${metric.format(high, numbers)}"
             }
             BasicText(words, style = caption)
         } else {
@@ -276,16 +282,7 @@ private fun Plot(metric: Metric, graph: HistoryPlot, range: ReadingWindow, choos
     val colour = metric.colour
     Canvas(
         Modifier.fillMaxWidth().height(60.dp)
-            .pointerInput(range.last) {
-                val inset = 5.dp.toPx()
-                detectTapGestures { choose(range.nearest(((it.x - inset) / maxOf(1f, size.width - 2 * inset)).toDouble())) }
-            }
-            .pointerInput(range.last) {
-                val inset = 5.dp.toPx()
-                detectHorizontalDragGestures { change, _ ->
-                    choose(range.nearest(((change.position.x - inset) / maxOf(1f, size.width - 2 * inset)).toDouble()))
-                }
-            },
+            .scrubbing(range, 5.dp, choose),
     ) {
         val inset = 5.dp.toPx()
         val left = inset
@@ -293,7 +290,7 @@ private fun Plot(metric: Metric, graph: HistoryPlot, range: ReadingWindow, choos
         val width = size.width - 2 * inset
         val height = size.height - 2 * inset
         for (y in listOf(top, top + height / 2, top + height)) {
-            drawRect(ink.copy(alpha = 0.18f), Offset(left, y), androidx.compose.ui.geometry.Size(width, 1.dp.toPx()))
+            drawRect(ink.copy(alpha = 0.18f), Offset(left, y), Size(width, 1.dp.toPx()))
         }
         val x = left + range.fraction.toFloat() * width
         drawLine(

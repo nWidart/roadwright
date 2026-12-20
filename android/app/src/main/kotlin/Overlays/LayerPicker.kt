@@ -32,6 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -49,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import com.playroadwright.game.Inspection
 import com.playroadwright.game.MapLayer
 import com.playroadwright.game.MapLayers
+import com.playroadwright.game.MapPaths
 import com.playroadwright.game.Progress
 import com.playroadwright.game.TrafficOverlay
 import com.playroadwright.game.wholeNumber
@@ -72,7 +75,7 @@ internal object OverlayGlyphs {
 fun LayerButton(progress: Progress, sheets: Sheets) {
     val layers = progress.layers
     val session = layers.session
-    val active = layers.overlay?.layer
+    val active = layers.shownLayer
     ToolLabel(
         "Layers", OverlayGlyphs.LAYERS,
         Modifier.clickable(session.map != null, role = Role.Button) { showLayerPicker(progress, sheets) }
@@ -82,6 +85,21 @@ fun LayerButton(progress: Progress, sheets: Sheets) {
             }
             .padding(horizontal = 4.dp),
         selected = active != null)
+}
+
+// The overview's way to the congestion layer, for the map it was read
+// from. It closes the overview once the layer shows.
+@Composable
+fun ShowCongestionButton(progress: Progress, survey: MapPaths?, sheets: Sheets) {
+    Row(
+        Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp).background(sun, CircleShape)
+            .clickable(role = Role.Button) { if (survey?.let(progress::showCongestion) == true) sheets.close() },
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        GlyphImage(Glyph.ROAD, size = 18.dp)
+        BasicText("Show congestion", style = heading)
+    }
 }
 
 fun showLayerPicker(progress: Progress, sheets: Sheets) = sheets.show { LayerPicker(progress, sheets) }
@@ -136,15 +154,16 @@ fun MapLayerKey(layers: MapLayers, inspection: Inspection, covers: Covers) {
 // The key of the layer over the map: its title, how many fall in each band,
 // a filter for one band with Find next, All and ×, and a fold.
 @Composable
-fun LayerKey(layers: MapLayers, inspection: Inspection, overlay: TrafficOverlay, modifier: Modifier = Modifier) {
+private fun LayerKey(layers: MapLayers, inspection: Inspection, overlay: TrafficOverlay, modifier: Modifier) {
     var collapsed by rememberSaveable(overlay.layer) { mutableStateOf(false) }
     val layer = overlay.layer
     val bands = layer.scale.bands
     val density = LocalDensity.current
     // Where the key starts on the screen. Find next fits a match into
-    // what lies below it, above the bar.
+    // what lies below it, above the bar. Only a tap reads it, so moving
+    // the key never draws it again.
     var top by remember { mutableFloatStateOf(0f) }
-    val room = windowHeight().value - top
+    val tall = windowHeight().value
     val wide = windowWidth().value
     val small = caption.copy(fontSize = 11.sp)
     Column(
@@ -189,7 +208,7 @@ fun LayerKey(layers: MapLayers, inspection: Inspection, overlay: TrafficOverlay,
                         .clickable(found, role = Role.Button) {
                             collapsed = true
                             inspection.dismiss()
-                            layers.findNext(wide.toDouble(), maxOf(60.0, room - 132.0))
+                            layers.findNext(wide.toDouble(), maxOf(60.0, tall - top - 132.0))
                         }
                         .padding(horizontal = 8.dp, vertical = 8.dp),
                     style = caption.copy(fontWeight = FontWeight.Bold), maxLines = 1)
@@ -205,7 +224,7 @@ fun LayerKey(layers: MapLayers, inspection: Inspection, overlay: TrafficOverlay,
         if (collapsed) return@Column
         if (layer.isDemand) {
             val choices = listOf(MapLayer.DEMAND, MapLayer.LIVE)
-            LayerSegments(choices.map { it.measure }, choices.indexOf(layer), "Bus demand") {
+            RoadSegments(choices.map { it.measure }, choices.indexOf(layer), "Bus demand") {
                 layers.showLayer(choices[it])
             }
             BasicText(
@@ -218,8 +237,7 @@ fun LayerKey(layers: MapLayers, inspection: Inspection, overlay: TrafficOverlay,
             var x = 0f
             for ((i, count) in overlay.counts.withIndex()) {
                 val width = size.width * count / total
-                drawRect(Color(paint(bands[i].rgb)), androidx.compose.ui.geometry.Offset(x, 0f),
-                    androidx.compose.ui.geometry.Size(width, size.height))
+                drawRect(Color(paint(bands[i].rgb)), Offset(x, 0f), Size(width, size.height))
                 x += width
             }
         }
@@ -262,26 +280,4 @@ private fun detail(overlay: TrafficOverlay): String {
     val count = overlay.counts.sum()
     val measure = if (overlay.freight?.grouped == true) "Districts · worst supply" else overlay.layer.measure
     return "$measure · ${wholeNumber(count.toLong())} ${overlay.layer.unit}" + if (count == 1) "" else "s"
-}
-
-// A row of choices, one of them chosen, as the iOS segmented picker.
-@Composable
-internal fun LayerSegments(options: List<String>, chosen: Int, name: String, pick: (Int) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().background(ink.copy(alpha = 0.07f), RoundedCornerShape(9.dp)).padding(2.dp)
-            .semantics { contentDescription = name },
-    ) {
-        for ((i, option) in options.withIndex()) {
-            val on = i == chosen
-            BasicText(
-                option,
-                Modifier.weight(1f).defaultMinSize(minHeight = 32.dp)
-                    .background(if (on) Color.White else Color.Transparent, RoundedCornerShape(7.dp))
-                    .semantics { selected = on }
-                    .clickable(role = Role.Tab) { pick(i) }
-                    .padding(vertical = 8.dp),
-                style = caption.copy(fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, textAlign = TextAlign.Center),
-                maxLines = 1)
-        }
-    }
 }

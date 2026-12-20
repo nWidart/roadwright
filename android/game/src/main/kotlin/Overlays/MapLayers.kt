@@ -1,21 +1,24 @@
 package com.playroadwright.game
 
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import uniffi.roadwright_native.Status
-import uniffi.roadwright_native.TownReading
 
-// The map layer over the town and the town statistics, beside the tools.
-// Ported from the layer parts of the iOS Session. Make one with the
-// session and use it from the session's thread. Layers, filters and
-// readings stay out of saves, and the layer stays on in another town.
+// The map layer over the town, beside the tools. Ported from the layer
+// parts of the iOS Session. Make one with the session and use it from the
+// session's thread. Layers and filters stay out of saves, and the layer
+// stays on in another town.
 class MapLayers(val session: Session) : Session.Watcher {
     // The layer the map shows, or null with none. A new reading is always
     // a change: never compare their long lists.
     var overlay by mutableStateOf<TrafficOverlay?>(null, referentialEqualityPolicy())
         private set
+
+    // The layer shown, which changes far less often than its readings.
+    val shownLayer by derivedStateOf { overlay?.layer }
 
     // The zoom the map shows, which sets how close marks of bus demand join.
     private var overlayZoom = 1.0
@@ -27,6 +30,10 @@ class MapLayers(val session: Session) : Session.Watcher {
     private suspend fun read(
         layer: MapLayer, map: MapPaths, size: Double, filter: Int? = null, previous: TrafficOverlay? = null,
     ): TrafficOverlay? = session.ask { TrafficOverlay.read(it, layer, map, previous, filter, size) }
+
+    // Read the shown layer again with its filter, keeping what it can.
+    private suspend fun reread(current: TrafficOverlay, map: MapPaths, size: Double = current.surveySize(overlayZoom)) =
+        read(current.layer, map, size, current.filter, current)
 
     // The map view tells the zoom it shows. Bus demand marks join or part
     // when the zoom crosses a district size.
@@ -40,7 +47,7 @@ class MapLayers(val session: Session) : Session.Watcher {
             val map = session.map ?: return@enqueue
             val size = current.surveySize(overlayZoom)
             if (size == survey.size) return@enqueue
-            overlay = read(current.layer, map, size, current.filter, current)
+            overlay = reread(current, map, size)
         }
     }
 
@@ -77,23 +84,16 @@ class MapLayers(val session: Session) : Session.Watcher {
     }
 
     // Read the layer again once the clock stops, so a paused map shows the
-    // step it stopped on. The screen calls this when play stops.
+    // step it stopped on. The screen calls this when play stops, since the
+    // session tells its watchers of steps and not of a pause.
     fun clockStopped() {
         if (session.loading || overlay == null) return
         session.enqueue {
             val current = overlay ?: return@enqueue
             val map = session.map ?: return@enqueue
             if (session.playing) return@enqueue
-            overlay = read(current.layer, map, current.surveySize(overlayZoom), current.filter, current)
+            overlay = reread(current, map)
         }
-    }
-
-    // The town's readings this session, one every 30 game minutes, after
-    // what is queued before.
-    suspend fun statistics(): List<TownReading> {
-        var readings = emptyList<TownReading>()
-        session.enqueue { readings = session.ask { it.statistics() }.orEmpty() }.join()
-        return readings
     }
 
     // The reading for steps under way, and whether the steps kept the map.
@@ -110,7 +110,7 @@ class MapLayers(val session: Session) : Session.Watcher {
         kept = true
         if (session.playing && from.tick != to.tick && !current.layer.needsRefresh(from.tick, to.tick)) return
         val map = session.map ?: return
-        answer = read(current.layer, map, current.surveySize(overlayZoom), current.filter, current)
+        answer = reread(current, map)
     }
 
     // Never reuse a survey across an edit or a change of town. A new town

@@ -1,11 +1,5 @@
 package com.playroadwright
 
-import android.view.View
-import android.view.ViewGroup
-import androidx.compose.ui.platform.ViewRootForTest
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getAllSemanticsNodes
-import androidx.compose.ui.semantics.getOrNull
 import com.playroadwright.game.Camera
 import com.playroadwright.game.MapLayer
 import com.playroadwright.game.MapLayers
@@ -33,19 +27,8 @@ class LayerPictures : Pictures() {
     // The statistics read the town on the worker's thread, which settle()
     // does not wait for. Wait until the sheet shows these words.
     private fun Picture.waitFor(text: String) {
-        Picture.run("\"$text\" to show") { shows(activity.window.decorView, text) }
+        Picture.run("\"$text\" to show") { runCatching { find(text) }.isSuccess }
         settle()
-    }
-
-    private fun shows(view: View, text: String): Boolean = when (view) {
-        is ViewRootForTest -> {
-            view.updateSemanticsForTest()
-            view.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false).any { node ->
-                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true
-            }
-        }
-        is ViewGroup -> (0 until view.childCount).any { shows(view.getChildAt(it), text) }
-        else -> false
     }
 
     @Test fun picker() = picture("layers-picker") {

@@ -83,7 +83,7 @@ class TrafficOverlay private constructor(
         val next = TrafficOverlay(layer, geometry, groups, counts, filter, i, survey, freight)
         val box = when {
             survey != null -> survey.corridors[i].members.values.fold(Bounds.EMPTY) { box, marker ->
-                box.union(Bounds(marker.at.x, marker.at.y, marker.at.x, marker.at.y))!!
+                box.union(Bounds.around(marker.at.x, marker.at.y, 0.0))!!
             }
             freight != null -> {
                 val from = freight.links.point(i * 5)
@@ -96,7 +96,7 @@ class TrafficOverlay private constructor(
             }
         }
         val fit = minOf(width / maxOf(1.0, box.width), height / maxOf(1.0, box.height))
-        return next to Camera(box.midX, box.midY, maxOf(0.03, minOf(3.0, fit * 0.75)))
+        return next to Camera(box.midX, box.midY, maxOf(MIN_ZOOM, minOf(3.0, fit * 0.75)))
     }
 
     // Where a road, a lane or a plot sits: the middle of its line, or the

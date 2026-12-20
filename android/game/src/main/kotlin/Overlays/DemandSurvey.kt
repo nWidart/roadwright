@@ -82,11 +82,13 @@ class DemandSurvey(
             val key = Route(Cell.of(home, reach), Cell.of(work, reach), band)
             val corridor = found[routes.getOrPut(key) { found.size.also { found += Corridor(key, home, work) } }]
             corridor.count += 1
-            for ((at, isHome) in listOf(home to true, work to false)) {
+            fun visit(at: Point, isHome: Boolean) {
                 corridor.members.getOrPut(Site(Cell.of(at, 0.0), isHome)) { Marker(isHome) }.add(at, band)
                 val area = Site(Cell.of(at, size), isHome)
                 marks[sites.getOrPut(area) { marks.size.also { marks += Marker(isHome) } }].add(at, band)
             }
+            visit(home, true)
+            visit(work, false)
         }
         markers = marks
         corridors = found.sortedByDescending { it.count }

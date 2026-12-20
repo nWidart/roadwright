@@ -25,6 +25,8 @@ import uniffi.roadwright_native.parkRadius
 class OverlayPainter {
     private var geometry: OverlayGeometry? = null
     private var paths: List<Path> = emptyList()
+    // How far parks reach, the same for every reading of one geometry.
+    private val parks = Path()
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -39,6 +41,16 @@ class OverlayPainter {
         if (geometry !== overlay.geometry) {
             geometry = overlay.geometry
             paths = overlay.geometry.lines.map { it.points.path() }
+            parks.rewind()
+            val park = overlay.geometry.park?.toFloat()
+            val buildings = overlay.geometry.buildings
+            if (park != null) {
+                for (base in buildings.indices step 6) {
+                    if (buildings[base + 3] == park) {
+                        parks.addCircle(buildings[base], buildings[base + 1], PARK_REACH, Path.Direction.CW)
+                    }
+                }
+            }
         }
         canvas.getClipBounds(clip)
         val survey = overlay.survey
@@ -70,23 +82,24 @@ class OverlayPainter {
         val edge = maxOf(0.9, 1.0 / zoom)
         // Outline the whole deck first. When lanes overlap at low zoom,
         // leave the slowest or busiest one visible.
+        fun shows(i: Int): Boolean {
+            if (!overlay.visible(i)) return false
+            val bounds = lines[i].bounds
+            val reach = lines[i].strokeWidth(zoom.toDouble()) / 2 + edge
+            return bounds.maxX + reach >= clip.left && bounds.minX - reach <= clip.right &&
+                bounds.maxY + reach >= clip.top && bounds.minY - reach <= clip.bottom
+        }
         for (deck in overlay.geometry.decks) {
-            val fills = List(bands.size) { mutableListOf<Int>() }
             for (i in deck) {
-                if (!overlay.visible(i)) continue
-                val width = lines[i].strokeWidth(zoom.toDouble())
-                val reach = lines[i].bounds.inset(-(width / 2 + edge), -(width / 2 + edge))
-                if (reach.maxX < clip.left || reach.minX > clip.right || reach.maxY < clip.top || reach.minY > clip.bottom) {
-                    continue
-                }
-                line(OUTLINE, (width + 2 * edge).toFloat())
+                if (!shows(i)) continue
+                line(OUTLINE, (lines[i].strokeWidth(zoom.toDouble()) + 2 * edge).toFloat())
                 canvas.drawPath(paths[i], stroke)
-                fills[overlay.groups[i]] += i
             }
-            for ((band, found) in fills.withIndex()) {
-                if (found.isEmpty()) continue
-                for (i in found) {
-                    line(paint(bands[band].rgb), lines[i].strokeWidth(zoom.toDouble()).toFloat())
+            for (band in bands.indices) {
+                stroke.color = paint(bands[band].rgb)
+                for (i in deck) {
+                    if (overlay.groups[i] != band || !shows(i)) continue
+                    stroke.strokeWidth = lines[i].strokeWidth(zoom.toDouble()).toFloat()
                     canvas.drawPath(paths[i], stroke)
                 }
             }
@@ -99,17 +112,11 @@ class OverlayPainter {
         val top = clip.top - 100f
         val right = clip.right + 100f
         val bottom = clip.bottom + 100f
-        val park = overlay.geometry.park
-        if (overlay.filter == null && park != null) {
-            path.rewind()
-            for (i in overlay.groups.indices) {
-                if (buildings[i * 6 + 3] != park.toFloat()) continue
-                path.addCircle(buildings[i * 6], buildings[i * 6 + 1], PARK_REACH, Path.Direction.CW)
-            }
+        if (overlay.filter == null && overlay.geometry.park != null) {
             fill.color = paint(PARK, 0.16f)
-            canvas.drawPath(path, fill)
+            canvas.drawPath(parks, fill)
             line(paint(PARK, 0.85f), maxOf(1f, 1 / zoom))
-            canvas.drawPath(path, stroke)
+            canvas.drawPath(parks, stroke)
         }
         val bands = overlay.layer.scale.bands
         line(OUTLINE, maxOf(0.8f, 0.6f / zoom))
@@ -145,6 +152,7 @@ class OverlayPainter {
             survey.markers
         }
         val margin = 12 / zoom
+        line(WHITE, 2 / zoom)
         for (marker in markers) {
             val x = marker.at.x.toFloat()
             val y = marker.at.y.toFloat()
@@ -154,7 +162,6 @@ class OverlayPainter {
             val magnitude = log2(marker.count + 1f)
             val r = (if (zoom < 0.5f) minOf(7f, 3 + 0.6f * magnitude) else minOf(10f, 4 + magnitude)) / zoom
             fill.color = paint(bands[marker.band].rgb)
-            line(WHITE, 2 / zoom)
             if (marker.home) {
                 canvas.drawCircle(x, y, r, fill)
                 canvas.drawCircle(x, y, r, stroke)
@@ -168,16 +175,13 @@ class OverlayPainter {
     private fun drawFreight(canvas: Canvas, overlay: TrafficOverlay, freight: FreightMap, zoom: Float) {
         val bands = overlay.layer.scale.bands
         val links = freight.links
+        fun link(i: Int, width: Float) = arc(
+            canvas, overlay.layer, links.point(i * 5), links.point(i * 5 + 2), paint(bands[overlay.groups[i]].rgb), width,
+            zoom)
         for (i in overlay.groups.indices) {
-            if (!overlay.visible(i) || i == overlay.selected) continue
-            arc(
-                canvas, overlay.layer, links.point(i * 5), links.point(i * 5 + 2), paint(bands[overlay.groups[i]].rgb),
-                maxOf(1.3f, 2.8f / zoom), zoom)
+            if (overlay.visible(i) && i != overlay.selected) link(i, maxOf(1.3f, 2.8f / zoom))
         }
-        val i = overlay.selected ?: return
-        arc(
-            canvas, overlay.layer, links.point(i * 5), links.point(i * 5 + 2), paint(bands[overlay.groups[i]].rgb),
-            maxOf(2.6f, 6 / zoom), zoom)
+        overlay.selected?.let { link(it, maxOf(2.6f, 6 / zoom)) }
     }
 
     // A bent line from `a` to `b` with an arrow in its middle.

@@ -2,6 +2,7 @@ package com.playroadwright
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import com.playroadwright.game.Camera
 import com.playroadwright.game.MapLayer
 import com.playroadwright.game.MapPaths
 import com.playroadwright.game.Town
@@ -32,9 +33,7 @@ class OverlayDrawingCheck {
         for (zoom in listOf(0.03f, 8f)) {
             val bitmap = Bitmap.createBitmap(20, 20, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
-            canvas.translate(10f, 10f)
-            canvas.scale(zoom, zoom)
-            canvas.translate(-bounds.midX.toFloat(), -bounds.midY.toFloat())
+            canvas.look(Camera(bounds.midX, bounds.midY, zoom.toDouble()), 20f, 20f)
             OverlayPainter().draw(canvas, roads, zoom)
             assertEquals(paint(0x8fe07a), bitmap.getPixel(10, 10))
         }
