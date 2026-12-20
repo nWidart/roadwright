@@ -96,12 +96,13 @@ class CloudSignInCheck : Pictures() {
     // Tap the Google button's action and wait for the browser. The
     // challenge the page was given.
     private fun Picture.openBrowser(): String {
-        model.cloud.signIn(session) { model.browser.authorize(activity, it) }
+        model.cloud.signIn(session, model.browser.newLogin()) { model.browser.authorize(activity, it) }
         val app = shadowOf(activity)
         Picture.run("the browser") { app.peekNextStartedActivity() != null }
         val tab = app.nextStartedActivity
         assertEquals(Intent.ACTION_VIEW, tab.action)
         assertTrue(tab.extras?.containsKey("android.support.customtabs.extra.SESSION") == true)
+        assertEquals(GoogleLogin.CALLBACK, tab.data?.getQueryParameter("redirect_to"))
         return checkNotNull(tab.data?.getQueryParameter("code_challenge"))
     }
 

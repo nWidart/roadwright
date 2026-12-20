@@ -1,0 +1,145 @@
+name: Release Android
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        type: choice
+        options: [auto, patch, minor, major, build]
+        default: auto
+        required: true
+      dry_run:
+        description: Preview version and notes only
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/main' && inputs.dry_run
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - &notes
+        name: Calculate Android version and build
+        env:
+          ANDROID_VERSION_CODE_FLOOR: ${{ vars.ANDROID_VERSION_CODE_FLOOR || '1' }}
+          BUMP: ${{ inputs.bump }}
+        run: |
+          python3 -B scripts/test-android-release.py
+          code=$(python3 scripts/android_release.py next)
+          echo "CODE=$code" >> "$GITHUB_ENV"
+          npm install --prefix "$RUNNER_TEMP/cliff" git-cliff@2.14.2
+          PATH="$RUNNER_TEMP/cliff/node_modules/.bin:$PATH" scripts/release-notes.sh android "$BUMP" "$code"
+          cat target/tag target/notes.md target/player-notes.txt >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    if: github.ref == 'refs/heads/main' && !inputs.dry_run
+    runs-on: ubuntu-latest
+    environment: android-play
+    concurrency: android-play
+    permissions:
+      contents: write
+    env:
+      NDK_VERSION: 30.0.16248370
+      CARGO_NDK_VERSION: 4.1.2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - *notes
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown, aarch64-linux-android, x86_64-linux-android
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --version "$CARGO_NDK_VERSION" --locked
+
+      # The version must equal the wasm-bindgen crate in wasm/Cargo.toml.
+      - name: Install wasm-bindgen
+        run: |
+          version=$(grep -oP '^wasm-bindgen = "=\K[^"]+' wasm/Cargo.toml)
+          curl -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/${version}/wasm-bindgen-${version}-x86_64-unknown-linux-musl.tar.gz" \
+            | tar -xz --strip-components=1 -C /usr/local/bin "wasm-bindgen-${version}-x86_64-unknown-linux-musl/wasm-bindgen"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Gradle asks for this Java in android/gradle/gradle-daemon-jvm.properties.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # This also checks that the Gradle wrapper in the repository is a real one.
+      - uses: gradle/actions/setup-gradle@v4
+
+      # The runner has the Android SDK and sets ANDROID_HOME. It may not have this NDK.
+      - name: Install the NDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      # The sound exporter uses ffmpeg outside macOS.
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends ffmpeg
+
+      - name: Write the Kotlin bindings, run the host tests and build the Rust libraries
+        run: scripts/android.sh
+
+      - name: Lint, build and check the Android apps
+        run: scripts/build-android.sh
+
+      - name: Build unsigned store bundle
+        run: |
+          android/gradlew -p android :app:bundleRelease -PstoreCode="$CODE" -PstoreVersion="$(cat target/version)"
+          cp android/app/build/outputs/bundle/release/app-release.aab target/roadwright.aab
+
+      - name: Sign with the Android upload key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "${ANDROID_KEYSTORE_BASE64:?}" | base64 --decode > "$key"
+          jarsigner -keystore "$key" -storepass:env ANDROID_KEYSTORE_PASSWORD -keypass:env ANDROID_KEY_PASSWORD \
+            target/roadwright.aab "${ANDROID_KEY_ALIAS:?}"
+          jarsigner -verify target/roadwright.aab | grep -F 'jar verified.'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: roadwright-android-${{ env.CODE }}
+          path: target/roadwright.aab
+          if-no-files-found: error
+
+      - name: Record this build before contacting Play
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(cat target/tag)
+          gh release create "$tag" --target "$GITHUB_SHA" --latest=false --title "Roadwright $tag" \
+            --notes-file target/notes.md target/CHANGELOG.md target/player-notes.txt target/roadwright.aab
+
+      - name: Install Play client
+        if: vars.PLAY_ENABLED == 'true'
+        run: python3 -m pip install 'google-auth[requests]>=2,<3'
+
+      - name: Upload to internal testing
+        if: vars.PLAY_ENABLED == 'true'
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: python3 scripts/android_release.py internal "$CODE"

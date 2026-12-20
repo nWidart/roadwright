@@ -103,7 +103,13 @@ class CloudCheck {
         assertTrue(restored.id != fresh.id && restored.name == "Rivière")
         assertNull(store.slots()[0].backup)
 
+        val production = GoogleLogin(scheme = "com.playroadwright.android")
+        val callback = "com.playroadwright.android://auth/callback"
+        assertTrue(URLDecoder.decode(production.url, "UTF-8").contains("redirect_to=$callback&"))
+        assertEquals("ok", production.code("$callback?code=ok"))
+        assertNull(production.code(GoogleLogin.CALLBACK + "?code=ok"))
         val login = GoogleLogin()
+        assertNull(login.code("$callback?code=ok"))
         assertTrue(login.url.startsWith(Supabase.ROOT + "auth/v1/authorize?"))
         val query = URI(login.url).rawQuery.split("&").map {
             val (name, value) = it.split("=")

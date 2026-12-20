@@ -8,15 +8,17 @@ import java.util.Base64
 
 // One attempt to sign in with Google through Supabase, with PKCE. The
 // browser opens `url`. Google returns to Supabase, which sends the
-// browser to `CALLBACK` with a one-use code. Only this attempt's
+// browser to the app with a one-use code. Only this attempt's
 // verifier can trade that code for a login.
-class GoogleLogin(val verifier: String = newVerifier()) {
+class GoogleLogin(val verifier: String = newVerifier(), scheme: String = SCHEME) {
+    private val callback = "$scheme://auth/callback"
+
     val url: String
         get() {
             val hash = MessageDigest.getInstance("SHA-256").digest(verifier.encodeToByteArray())
             val query = listOf(
                 "provider" to "google",
-                "redirect_to" to CALLBACK,
+                "redirect_to" to callback,
                 "code_challenge" to base64Url(hash),
                 "code_challenge_method" to "s256",
             ).joinToString("&") { (name, value) -> name + "=" + URLEncoder.encode(value, "UTF-8") }
@@ -28,7 +30,7 @@ class GoogleLogin(val verifier: String = newVerifier()) {
     fun code(url: String): String? {
         if ('#' in url) return null
         val parts = url.split('?', limit = 2)
-        if (parts[0] != CALLBACK) return null
+        if (parts[0] != callback) return null
         val items = parts.getOrNull(1)?.split('&')?.filter { it.isNotEmpty() }?.map { item ->
             val pair = item.split('=', limit = 2)
             decode(pair[0]) to pair.getOrNull(1)?.let(::decode)

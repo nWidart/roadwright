@@ -55,7 +55,7 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
     // Google sign-in and cloud backups, ready before the first town
     // opens. See Cloud.
     val cloud = phoneCloud(app, session, scope)
-    val browser = GoogleBrowser()
+    val browser = GoogleBrowser(app.packageName)
 
     init {
         session.cue = feedback::play
