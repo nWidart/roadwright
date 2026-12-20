@@ -49,7 +49,7 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
     // Town files sent to the app open one at a time.
     private val opening = Mutex()
     val lots = LotArt { app.assets.open("lots.json").use { it.readBytes().decodeToString() } }
-    val partners = Partners(lots)
+    val partners = Partners()
     // Sound and touch for what the player does. See Feedback.
     val feedback = GameFeedback(PhoneSpeaker(app), PhoneDefaults(app))
 

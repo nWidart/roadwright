@@ -431,7 +431,10 @@ the same on both phones.
 
 [LotArt](app/src/main/kotlin/Buildings/LotArt.kt) paints each building
 model from `lots.json` into a bitmap and keeps it. The art shows the lot
-and one metre around it.
+and one metre around it. The model loads it once. `PlayView` provides it
+as `LocalLots` to the map, the cards and the sheets, and a tool's
+partner draws buildings with the map's `MapArtwork`, which `draw` hands
+it.
 
 A [view model](app/src/main/kotlin/PlayModel.kt) holds the session, so
 turning the phone does not load the town again.
@@ -554,7 +557,7 @@ does: on a load, after every edit, Undo and Redo, and when a step changes
 the people or the level. The tool, the catalogue and the town's progress
 all read this one deck, so it is always the deck as it is. The
 [partner](app/src/main/kotlin/Buildings/BuildingPartner.kt) draws with the
-building art that `Partners` holds, and the
+map's art, and the
 [catalogue](app/src/main/kotlin/Buildings/BuildingCatalogue.kt) with the
 art in `LocalLots`. The building cases of `Check` and `BuildingToolCheck`
 test the tool, and `BuildingPictures` takes its pictures.

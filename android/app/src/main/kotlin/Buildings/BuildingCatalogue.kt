@@ -55,7 +55,7 @@ import uniffi.roadwright_native.BuildingChoice
 // The Buildings button of the play bar opens the building catalogue.
 // Picking a building, Move or Remove opens the building tool.
 val buildings = ToolEntry(
-    partner = { (it as? BuildingTool)?.let { tool -> BuildingPartner(tool, lots) } },
+    partner = { (it as? BuildingTool)?.let(::BuildingPartner) },
     button = ToolButton("Buildings", Glyph.HOUSE, ::showBuildings),
 )
 

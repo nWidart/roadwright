@@ -62,7 +62,8 @@ fun Modifier.card(): Modifier = shadow(5.dp, RoundedCornerShape(22.dp), ambientC
 // of a resident. It stays on the map so the clock, Undo and the next tap
 // all keep working. `modifier` marks it as floating over the map.
 @Composable
-fun InspectionCards(inspection: Inspection, lots: LotArt, modifier: Modifier) {
+fun InspectionCards(inspection: Inspection, modifier: Modifier) {
+    val lots = LocalLots.current
     val detail = inspection.inspector.detail
     val heart = inspection.letters.reading
     // A phone on its side keeps the card to the right, so a followed

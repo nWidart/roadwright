@@ -45,8 +45,7 @@ import uniffi.roadwright_native.Plot
 // the finger with how far the building reaches, the rings of the
 // buildings that would spoil it and the selected building. In the tool
 // bar it shows the building, which opens the catalogue.
-class BuildingPartner(private val tool: BuildingTool, lots: LotArt) : ToolPartner {
-    private val art = MapArtwork(lots)
+class BuildingPartner(private val tool: BuildingTool) : ToolPartner {
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val lot = RectF()
@@ -71,10 +70,10 @@ class BuildingPartner(private val tool: BuildingTool, lots: LotArt) : ToolPartne
     // An allowed site says more in the line above the bar.
     override val lensRoom: Double get() = if (site?.allowed == true) 134.0 else 110.0
 
-    override fun draw(canvas: Canvas, shapes: MapShapes, zoom: Float) {
+    override fun draw(canvas: Canvas, shapes: MapShapes, art: MapArtwork, zoom: Float) {
         val site = site
         site?.let { influences(canvas, it, zoom) }
-        selection?.let { building(canvas, it.plot, zoom, if (removing) RED else YELLOW) }
+        selection?.let { building(canvas, art, it.plot, zoom, if (removing) RED else YELLOW) }
         val plot = site?.plot ?: return
         val colour = if (site.allowed) GREEN else RED
         if (site.reach > 0) {
@@ -82,7 +81,7 @@ class BuildingPartner(private val tool: BuildingTool, lots: LotArt) : ToolPartne
             canvas.drawCircle(plot.x, plot.y, site.reach, fill)
             stroke(canvas, plot.x, plot.y, site.reach, GUIDE, 1.5f / zoom)
         }
-        building(canvas, plot, zoom, colour)
+        building(canvas, art, plot, zoom, colour)
     }
 
     // The buildings whose air or noise would reach the site, as rings in
@@ -112,7 +111,7 @@ class BuildingPartner(private val tool: BuildingTool, lots: LotArt) : ToolPartne
     }
 
     // The same roof as the finished lot, with a coloured edge.
-    private fun building(canvas: Canvas, plot: Plot, zoom: Float, colour: Int) {
+    private fun building(canvas: Canvas, art: MapArtwork, plot: Plot, zoom: Float, colour: Int) {
         art.building(canvas, plot, FULL_ART)
         canvas.withTranslation(plot.x, plot.y) {
             // Catalogue art faces down, while a facing angle of zero points right.

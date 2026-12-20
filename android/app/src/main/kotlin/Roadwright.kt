@@ -77,9 +77,15 @@ val caption = TextStyle(color = ink, fontSize = 12.sp, fontFeatureSettings = "tn
 
 // The whole screen: the map, with the clock and the budget at the top and
 // the bar at the bottom. The map goes under the status bar, the cutout
-// and the navigation bar. Everything else keeps clear of them.
+// and the navigation bar. Everything else keeps clear of them. Whatever
+// draws a building finds the art in `LocalLots`.
 @Composable
 fun PlayView(model: PlayModel) {
+    CompositionLocalProvider(LocalLots provides model.lots) { PlayScreen(model) }
+}
+
+@Composable
+private fun PlayScreen(model: PlayModel) {
     val session = model.session
     // Step the town for as long as it plays. A new speed starts the wait
     // for the next step again.
@@ -103,7 +109,7 @@ fun PlayView(model: PlayModel) {
         if (sheets.shown != null) sheets.close() else if (!session.back()) inspection.back()
     }
     Box(Modifier.fillMaxSize()) {
-        TownSurface(session, partners, inspection, model.lots, covers::contains, Modifier.fillMaxSize().underAreaPlanner(session))
+        TownSurface(session, partners, inspection, covers::contains, Modifier.fillMaxSize().underAreaPlanner(session))
         Box(Modifier.fillMaxSize().safeDrawingPadding().underAreaPlanner(session)) {
             if (ready && !session.loading) {
                 // The level on the left and the balance on the right. The
@@ -145,7 +151,7 @@ fun PlayView(model: PlayModel) {
                         Modifier.covering(covers).shadow(5.dp, CircleShape, ambientColor = ink, spotColor = ink)
                             .background(paper, CircleShape))
                 }
-                if (ready && tool == null) InspectionCards(inspection, model.lots, Modifier.covering(covers))
+                if (ready && tool == null) InspectionCards(inspection, Modifier.covering(covers))
                 PlayMenu(model, Modifier.covering(covers))
                 // With no town open, the bar still offers the menu and saved games.
                 if (ready || (tool == null && !session.loading)) {
@@ -169,7 +175,7 @@ fun PlayView(model: PlayModel) {
         }
         // Towns & districts covers the map and the bars, under its sheets.
         AreaCover(model)
-        CompositionLocalProvider(LocalLots provides model.lots) { SheetHost(sheets) }
+        SheetHost(sheets)
     }
     session.error?.let { message -> Alert(message) { session.error = null } }
 }

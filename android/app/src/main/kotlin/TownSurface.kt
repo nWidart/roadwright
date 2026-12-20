@@ -41,10 +41,10 @@ fun TownSurface(
     session: Session,
     partners: Partners,
     inspection: Inspection,
-    lots: LotArt,
     covered: (Float, Float) -> Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val lots = LocalLots.current
     AndroidView(
         factory = { MapView(it, session, partners, inspection, lots, covered) }, modifier = modifier,
         update = { it.refresh() })

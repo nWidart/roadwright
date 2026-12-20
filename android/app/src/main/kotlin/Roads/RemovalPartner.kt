@@ -31,7 +31,7 @@ class RemovalPartner(private val tool: RoadRemovalTool) : ToolPartner {
         shown = next
     }
 
-    override fun draw(canvas: Canvas, shapes: MapShapes, zoom: Float) {
+    override fun draw(canvas: Canvas, shapes: MapShapes, art: MapArtwork, zoom: Float) {
         val road = shown ?: return
         val path = path ?: return
         val size = maxOf(road.width, 5 / zoom)
