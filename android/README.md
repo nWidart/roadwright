@@ -659,9 +659,8 @@ clears the selection. Undo brings it back. Removing a building is free.
 When the piece is a ramp, it asks to remove the ramp and its auxiliary
 lane together.
 
-Not on Android yet, from the iOS road tools: the labelled Undo and Redo
-in the play bar, **Remove lane** and the other road edits, the
-inspector's road actions, and drawing exit and entrance ramps.
+Not on Android yet, from the iOS road tools: drawing exit and entrance
+ramps.
 
 For developers: the street tool is
 [StreetTool](game/src/main/kotlin/Roads/StreetTool.kt) and the bulldozer
@@ -881,3 +880,55 @@ in the shared sheet while the tool has a page. `TransitCheck` ports the
 iOS check, and the round trip checks the timetable and the saved line
 against the web game. `TransitPictures` takes the pictures. The bus
 demand layer belongs with the other map layers.
+
+## Road edits
+
+Above the road cards, choose what a card does: **Draw**, **Upgrade**,
+**Reshape**, **Grid** or **Parallel**. Grid picks 64, 92 or 128 m
+blocks, and Parallel picks 40, 60, 80 or 120 m between road centres.
+Reshape opens the map at once with the road you drew last.
+
+- **Upgrade**: tap a road or drag along several, then lift to apply.
+  Drag the way one-way traffic should run. Tap a matching one-way road
+  to reverse it.
+- **Reshape**: drag a ground road to bend it or a junction to move it.
+  For a precise move, tap to pin it, then tap the destination. Back
+  drops the pin.
+- **Grid**: tap the first corner and the end of one side. The guide
+  turns in 15° steps. Hold on the far side to see the price, then lift
+  to build. Back removes one pin.
+- **Parallel**: tap beside a ground road and slide to change sides.
+  Lift to see the price, then tap **Build**.
+
+The **Tools** tab holds **Paint bus lane**, **Add lane**, **Remove
+lane**, **Add bus lane**, the two brushes that cut a strip of road, and
+**Clear traffic**. The clock stops while you work. Add lane and Add bus
+lane pin a kerb: tap the end, check the stripe and the price, then tap
+**Build**. Remove lane previews the outer lane, and **Remove** confirms
+it. Clear traffic selects the vehicles under the stroke. Clearing
+cannot be undone. A hint above the bar says what to do next, and red
+explains why a change would fail. Undo and Redo in a tool's bar carry
+their names.
+
+Tap a road during play for its card. **Add lane** and **Reshape** pin
+the road at the tap. **Remove lane** and **Upgrade** preview the change
+for **Apply** or **Remove**. **Remove road** selects the road for the
+bulldozer. If the road changed under the card, select it again.
+
+For developers: the tools live in
+[game/src/main/kotlin/Roads/Advanced](game/src/main/kotlin/Roads/Advanced).
+[RoadEditTool](game/src/main/kotlin/Roads/Advanced/RoadEditTool.kt) runs
+upgrade, reshape, grid, the lane modes and the brushes through
+`changeRoad`. [ParallelTool](game/src/main/kotlin/Roads/Advanced/ParallelTool.kt)
+previews and builds a parallel road, and
+[TrafficTool](game/src/main/kotlin/Roads/Advanced/TrafficTool.kt) clears
+vehicles. A tool previews a change, then commits it in the same queued
+action, so Undo takes back the whole edit. The partners, the Tools tab
+and the road card actions are in
+[app/src/main/kotlin/Roads/Advanced](app/src/main/kotlin/Roads/Advanced).
+To add a card to the Tools tab, add one line to `roadToolCards` in
+[RoadTools](app/src/main/kotlin/Roads/Advanced/RoadTools.kt). The checks
+are `RoadEditCheck`, `AdvancedRoadCheck` and the parallel half of
+`ParallelAndTurnCheck`, ported from iOS. `AdvancedRoadCheck` writes the
+grid and lane towns that the web game checks in the round trip. The
+pictures are in `RoadEditPictures`.
