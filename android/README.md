@@ -460,3 +460,45 @@ traffic steps. It follows the session through `Session.Watcher`.
 and the thanks from each status. The app draws the card, the marks on the
 map and the pins. `InspectionCheck` and `LettersCheck` in `game/src/test`
 port the iOS checks, and `InspectionPictures` takes their pictures.
+
+## Sound and haptics
+
+The game answers what you do with a sound and a touch, as on iOS. A light
+tick marks a snap during a drag. A stronger tap confirms a build. An
+invalid placement gives one warning on release. Wind and the river play
+under the map, the river only near water, and traffic only while the town
+plays, so the town gets quieter when you pause it. Now and then a passing
+car, birds by day or the sounds of the night fit the hour. Occasional
+music starts after 30 to 75 seconds and leaves three to six minutes of
+quiet between pieces. The clock speed has no effect on this timing. The
+game's sound mixes with what other apps play, and stops for a call. Silent
+and vibrate mode silence it, and haptics go on. Leaving the app stops the
+sound. A song that was playing goes on when you come back.
+
+The sound settings hold **Mute audio**, **Volume & music** with the four
+levels and how often music plays, **Haptic feedback** and **Try road
+feedback**. The levels can change while the game is muted. The choices
+stay on this device when you switch towns. They will sit in the settings
+sheet of the menu.
+
+The app plays the sounds that `scripts/android.sh` bakes into the `Audio`
+folder of its assets: the effects with a `SoundPool` of ten voices, the
+music and ambience from their files with `MediaPlayer`. The rules are in
+[game/src/main/kotlin/Feedback](game/src/main/kotlin/Feedback): which
+recordings a cue plays, at what pitch and gain, which song comes next and
+how loud each ambience is. [FeedbackCheck](game/src/test/kotlin/FeedbackCheck.kt)
+tests them with a speaker that only records what it is asked to play. The
+players, the vibrator and the settings screen are in
+[app/src/main/kotlin/Feedback](app/src/main/kotlin/Feedback).
+
+The game is silent on an emulator and under test, as iOS is on a
+simulator. To hear an emulator, or to keep a phone silent, start the app
+with `ROADWRIGHT_AUDIO` set to `1` or `0`:
+
+```sh
+adb shell am start -n com.playroadwright.dev/com.playroadwright.MainActivity --es ROADWRIGHT_AUDIO 0
+```
+
+The app decides once, when its process starts, so stop it first with
+`adb shell am force-stop com.playroadwright.dev`. No real phone has played
+the sounds yet. Listen there for gaps where the ambience loops.
