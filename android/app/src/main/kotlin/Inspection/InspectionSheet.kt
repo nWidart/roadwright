@@ -158,6 +158,7 @@ private fun InspectionSheet(
                     road != null && picked != null -> {
                         RoadActions(inspection)
                         RoadDetails(road)
+                        InspectedRampActions(inspection, road.road, picked)
                         CardWords(detail.frame.note)
                     }
                     else -> {
