@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -43,7 +44,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -194,15 +197,8 @@ private fun LayerKey(layers: MapLayers, inspection: Inspection, overlay: Traffic
                 GlyphImage(Glyph.MORE, Modifier.rotate(if (collapsed) 180f else 0f), size = 12.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     val title = layer.title + (overlay.filter?.let { " · " + bands[it].label } ?: "")
-                    // One line each, shrinking to 70% before it ends in dots,
-                    // as on iOS.
-                    val titleStyle = caption.copy(fontWeight = FontWeight.Bold)
-                    BasicText(
-                        title, style = titleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        autoSize = TextAutoSize.StepBased(titleStyle.fontSize * 0.7f, titleStyle.fontSize))
-                    BasicText(
-                        detail(overlay), style = small, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        autoSize = TextAutoSize.StepBased(small.fontSize * 0.7f, small.fontSize))
+                    KeyLine(title, caption.copy(fontWeight = FontWeight.Bold))
+                    KeyLine(detail(overlay), small)
                 }
             }
             overlay.filter?.let { filter ->
@@ -296,4 +292,16 @@ private fun detail(overlay: TrafficOverlay): String {
     val count = overlay.counts.sum()
     val measure = if (overlay.freight?.grouped == true) "Districts · worst supply" else overlay.layer.measure
     return "$measure · ${wholeNumber(count.toLong())} ${overlay.layer.unit}" + if (count == 1) "" else "s"
+}
+
+// A line of the layer key. It keeps to one line, shrinking to 70%, as on
+// iOS. When even that is too wide, as on a narrow phone, it wraps rather
+// than end in dots.
+@Composable
+private fun KeyLine(text: String, style: TextStyle) = BoxWithConstraints {
+    val least = style.copy(fontSize = style.fontSize * 0.7f)
+    val oneLine = rememberTextMeasurer().measure(text, least, softWrap = false).size.width <= constraints.maxWidth
+    BasicText(
+        text, style = style, maxLines = if (oneLine) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis,
+        autoSize = TextAutoSize.StepBased(least.fontSize, style.fontSize))
 }
