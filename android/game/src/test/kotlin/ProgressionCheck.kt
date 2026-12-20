@@ -244,6 +244,14 @@ class ProgressionCheck {
         town.delays = emptyList()
         town.mission!!.flow = 0f
         assertNull(town.step(MissionGoal.Flow))
+
+        assertTrue(progress.showCongestion(session.map!!))
+        session.waitForInput()
+        assertTrue(progress.layers.overlay?.layer == MapLayer.CONGESTION && progress.visibleLevel == town.level)
+        assertFalse(progress.showCongestion(map))
+        assertTrue(progress.guide(NextStep.Logistics, session.map!!))
+        session.waitForInput()
+        assertTrue(progress.layers.overlay?.layer == MapLayer.LOGISTICS && progress.visibleLevel == town.level)
         assertContentEquals(listOf(0, 0), session.map!!.snapshot.unlocked)
         session.playing = false
         session.waitForInput()

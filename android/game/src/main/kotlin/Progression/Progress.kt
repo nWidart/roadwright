@@ -174,8 +174,17 @@ class Progress(
             is NextStep.Resident -> inspection.inspect(InspectionRequest.Entity(step.id))
             is NextStep.Locate -> focus(step.x, step.y)
             NextStep.Run, NextStep.Wait -> session.play(session.speed)
+            NextStep.Access -> layers.showLayer(MapLayer.ACCESS)
+            NextStep.Logistics -> layers.showLayer(MapLayer.LOGISTICS)
             else -> {}
         }
+        return true
+    }
+
+    // Show the congestion layer on the map the overview was read from.
+    fun showCongestion(survey: MapPaths): Boolean {
+        if (session.loading || survey !== session.map || session.tool != null) return false
+        layers.showLayer(MapLayer.CONGESTION)
         return true
     }
 
@@ -288,12 +297,10 @@ class Progress(
     }
 
     companion object {
-        // The steps Android can take so far. The others wait for the map
-        // layers they open.
+        // The steps Android can take. Each one now has its tool or layer.
         fun guides(step: NextStep): Boolean = when (step) {
             NextStep.Road, is NextStep.Place, NextStep.Run, NextStep.Wait, is NextStep.Inspect, is NextStep.Resident,
-            is NextStep.Locate -> true
-            else -> false
+            is NextStep.Locate, NextStep.Access, NextStep.Logistics -> true
         }
     }
 }
