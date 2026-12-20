@@ -3,6 +3,7 @@ package com.playroadwright
 import android.graphics.Canvas
 import android.graphics.DashPathEffect
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,6 +29,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.withTranslation
+import kotlin.math.log2
+import kotlin.math.pow
+import kotlin.math.round
 import com.playroadwright.game.BuildingTool
 import com.playroadwright.game.Camera
 import com.playroadwright.game.Point
@@ -49,9 +53,14 @@ class BuildingPartner(private val tool: BuildingTool, lots: LotArt) : ToolPartne
     private var site: BuildingSite? = null
     private var selection: BuildingTarget? = null
     private var removing = false
+    // What of the map the canvas shows, in metres.
+    private val clip = Rect()
     // The dashes of a noise ring for the zoom of the map and that of the
-    // lens, made again only when a zoom changes.
-    private val dashes = HashMap<Float, DashPathEffect>()
+    // lens. A zoom picks the nearest quarter octave, so a pinch makes a
+    // new one only now and then.
+    private val dashSteps = floatArrayOf(Float.NaN, Float.NaN)
+    private val dashes = arrayOfNulls<DashPathEffect>(2)
+    private var newest = 0
 
     override fun read() {
         site = tool.site
@@ -79,15 +88,27 @@ class BuildingPartner(private val tool: BuildingTool, lots: LotArt) : ToolPartne
     // The buildings whose air or noise would reach the site, as rings in
     // map metres. A ring that does not reach the site is faint.
     private fun influences(canvas: Canvas, site: BuildingSite, zoom: Float) {
-        if (site.sources.isEmpty()) return
-        if (zoom !in dashes && dashes.size >= 2) dashes.clear()
-        val dash = dashes.getOrPut(zoom) { DashPathEffect(floatArrayOf(5 / zoom, 6 / zoom), 0f) }
+        if (site.sources.isEmpty() || !canvas.getClipBounds(clip)) return
         for (source in site.sources) {
-            line.pathEffect = if (source.noise) dash else null
+            // Skip a ring the canvas does not show.
+            val r = source.radius
+            if (source.x + r < clip.left || source.x - r > clip.right || source.y + r < clip.top || source.y - r > clip.bottom) {
+                continue
+            }
+            line.pathEffect = if (source.noise) dash(zoom) else null
             val colour = paint(if (source.noise) NOISE else AIR, if (source.active) 0.95f else 0.45f)
             stroke(canvas, source.x, source.y, source.radius, colour, 2 / zoom)
         }
         line.pathEffect = null
+    }
+
+    // About 5 points of dash and 6 of gap on screen.
+    private fun dash(zoom: Float): DashPathEffect {
+        val step = 2f.pow(round(log2(zoom) * 4) / 4)
+        for (i in 0..1) if (dashSteps[i] == step) return dashes[i]!!
+        newest = 1 - newest
+        dashSteps[newest] = step
+        return DashPathEffect(floatArrayOf(5 / step, 6 / step), 0f).also { dashes[newest] = it }
     }
 
     // The same roof as the finished lot, with a coloured edge.
