@@ -4,6 +4,7 @@ import androidx.window.layout.FoldingFeature
 import androidx.window.testing.layout.FoldingFeature
 import androidx.window.testing.layout.TestWindowLayoutInfo
 import androidx.window.testing.layout.WindowLayoutInfoPublisherRule
+import com.playroadwright.game.MapLayer
 import com.playroadwright.game.Point
 import com.playroadwright.game.Stroke
 import com.playroadwright.game.Town
@@ -77,6 +78,13 @@ class FoldPictures : Pictures() {
         click("Menu")
         click("Saved games")
         click("Rename town")
+    }
+
+    // The key of a map layer keeps above the hinge, and scrolls there.
+    @Test @Config(qualifiers = TABLE) fun tabletopLayer() = picture("fold-tabletop-layer") {
+        open(playtest("level-5"))
+        model.progress.layers.showLayer(MapLayer.CONGESTION)
+        tabletop()
     }
 
     @Test @Config(qualifiers = TABLE) fun tabletopMap() = picture("fold-tabletop-map") { tabletop() }
