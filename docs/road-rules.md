@@ -497,18 +497,20 @@ so one would have to wait for the other.
   runs on, as where it was drawn in two clicks or where an avenue gains or
   drops a lane. Not where a slip road leaves or joins it, nor where the
   lane beside a slip road starts or ends, nor where a two-way road splits
-  into two one-way roads. A road that heads back within 60 degrees of the way a
-  driver came is no way to go from one one-way road into another, as at a
-  crossover, nor onto or off a slip road, as onto a slip road for the
-  traffic the other way; it stays only where it is the only way out, and
-  never on a motorway. A sharp turn between two-way roads, or from a
-  one-way street across a road, stays a turn. The law allows a U-turn
-  anywhere no sign or solid line forbids it; the game keeps to the places
-  a player would expect one. The player can still join any lanes by hand
+  into two one-way roads. A road that runs back beside the road in,
+  within 30 degrees of the way a driver came, is no way to go. A road
+  that heads back within 60 degrees is no way to go from one one-way road
+  into another, as at a crossover, nor onto or off a slip road, as onto a
+  slip road for the traffic the other way. Either stays only where it is
+  the only way out, and never on a motorway. A turn back between two-way
+  roads at more than 30 degrees, or from a one-way street across a road,
+  stays a turn. The law allows a U-turn anywhere no sign or solid line
+  forbids it; the game keeps to the places a player would expect one. The player can still join any lanes by hand
   in the junction panel. Tests in `lanes.rs`:
   `nobody_turns_round_where_a_slip_road_leaves_or_joins_a_two_way_road`,
   `at_a_crossover_of_two_one_way_roads_every_lane_goes_straight_on`,
-  `drivers_still_turn_round_at_a_dead_end_and_where_two_streets_meet`
+  `drivers_still_turn_round_at_a_dead_end_and_where_two_streets_meet`,
+  `a_street_that_runs_back_beside_the_road_in_is_no_way_to_go`
   and the others beside them.
 - A U-turning driver gives way to everyone who does not also turn back,
   first in `junction::gives_way` (junction.rs:122) and before any sign in

@@ -31,12 +31,14 @@
 //!   beside a slip road starts or ends (`slip_lane_ends`). Where an avenue
 //!   gains or drops a lane, it only runs on.
 //!
-//! A turn onto another road that heads back is a turn between two-way
-//! roads, as at a sharp corner between two streets, or from a one-way
-//! street that crosses the road. It is no way to go from one one-way road
-//! into another, as onto the other carriageway at a crossover or where a
-//! road with a middle starts, nor onto or off a slip road, as onto a slip
-//! road for the traffic the other way. A slip road is a one-way road that
+//! A road that runs back beside the road in, within 30 degrees of the way
+//! the driver came (`runs_on`), is no way to go. A turn onto another road
+//! that heads back less sharply is a turn between two-way roads, as at a
+//! sharp corner between two streets, or from a one-way street that crosses
+//! the road. It is no way to go from one one-way road into another, as
+//! onto the other carriageway at a crossover or where a road with a middle
+//! starts, nor onto or off a slip road, as onto a slip road for the
+//! traffic the other way. A slip road is a one-way road that
 //! leaves or joins the traffic of another road within `SLIP_ANGLE` and
 //! carries on into no road. Such a turn stays where it is the only way out
 //! of the road in, but never on a motorway, where nobody turns round.
@@ -577,9 +579,15 @@ pub fn turns_round(graph: &Graph, entry: EdgeId, exit: EdgeId) -> bool {
         // The only ways out stay, as at a dead end.
         false
     } else {
+        // A road that runs back beside the road in is no way to go, nor is
+        // one that heads back from one one-way road into another, or onto
+        // or off a slip road.
         let one_way = |road: SegmentId| graph.segment(road).backward.is_empty();
         let slip = |road: SegmentId| is_slip(graph, node, road, graph.carries_on(node, road));
-        (one_way(into.segment) && one_way(road)) || slip(into.segment) || slip(road)
+        runs_on(back, graph.edge(exit).path.start_direction())
+            || (one_way(into.segment) && one_way(road))
+            || slip(into.segment)
+            || slip(road)
     }
 }
 
@@ -1335,22 +1343,25 @@ mod tests {
     }
 
     #[test]
-    fn a_sharp_turn_between_two_two_way_streets_at_an_acute_junction_is_a_turn() {
-        // A street leaves the road at 20 degrees: the traffic west turns
-        // into it, sharply.
-        let (sin, cos) = 20f32.to_radians().sin_cos();
-        let mut graph = Graph::new();
-        let [west, middle, east, far] = [
-            (-300.0, 0.0),
-            (0.0, 0.0),
-            (300.0, 0.0),
-            (300.0 * cos, -300.0 * sin),
-        ]
-        .map(|(x, y)| graph.add_node(x, y));
-        straight(&mut graph, west, middle, Lanes::two_way(1));
-        let (into, _) = straight(&mut graph, east, middle, Lanes::two_way(1));
-        let (street, _) = straight(&mut graph, middle, far, Lanes::two_way(1));
-        assert_eq!(joined(&graph, &into, &street).len(), 1);
+    fn a_street_that_runs_back_beside_the_road_in_is_no_way_to_go() {
+        // A street leaves the road to the east. At 20 degrees it runs back
+        // beside the traffic west, which does not turn into it; at 45
+        // degrees the traffic west turns into it, sharply.
+        for (angle, links) in [(20f32, 0), (45.0, 1)] {
+            let (sin, cos) = angle.to_radians().sin_cos();
+            let mut graph = Graph::new();
+            let [west, middle, east, far] = [
+                (-300.0, 0.0),
+                (0.0, 0.0),
+                (300.0, 0.0),
+                (300.0 * cos, -300.0 * sin),
+            ]
+            .map(|(x, y)| graph.add_node(x, y));
+            straight(&mut graph, west, middle, Lanes::two_way(1));
+            let (into, _) = straight(&mut graph, east, middle, Lanes::two_way(1));
+            let (street, _) = straight(&mut graph, middle, far, Lanes::two_way(1));
+            assert_eq!(joined(&graph, &into, &street).len(), links, "{angle}");
+        }
     }
 
     #[test]
