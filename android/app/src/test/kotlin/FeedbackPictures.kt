@@ -45,9 +45,12 @@ class FeedbackPictures : Pictures() {
     fun inSettings() = picture("sound-in-settings") {
         showSettings(model)
         settle()
+        val start = find("Volume & music").second.boundsInRoot.top
         drag(450f, 360f, 450f, 320f)
+        settle()
         val settings = model.sheets.shown
         val top = find("Volume & music").second.boundsInRoot.top
+        assertTrue("The drag scrolls the settings", top < start)
         click("Volume & music")
         assertNotSame(settings, model.sheets.shown)
         activity.onBackPressedDispatcher.onBackPressed()
