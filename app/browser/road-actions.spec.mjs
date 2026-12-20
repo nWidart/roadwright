@@ -131,3 +131,32 @@ test.describe('Phone road actions', () => {
     await expect(page.locator('input[name="layout"]:checked')).toHaveValue('5');
   });
 });
+
+test('Pan and choose either side while removing a lane', async ({ page, game, map }) => {
+  const { zoomTo, road } = await freeHamlet(page, game, map);
+  const { x, y } = map.TILE;
+  await zoomTo(x, y, 2);
+  await roadGroup(page, 'Two-way');
+  await page.keyboard.press('Digit3');
+  await road([[x - 160, y], [x + 160, y]]);
+  await page.keyboard.press('KeyV');
+  await map.click(x, y);
+  await page.getByRole('button', { name: 'Remove lane' }).click();
+  const preview = page.locator('#edit-preview');
+  const apply = preview.getByText('Apply', { exact: true });
+  await expect(apply).toBeDisabled();
+  await game.shot('choose-side');
+  await map.rightDrag(map.at(x, y), map.at(x, y - 70));
+  await zoomTo(x, y, 6);
+  await map.click(x, y + 8);
+  await expect(apply).toBeEnabled({ timeout: 1500 });
+  await game.shot('forward-lane');
+  await map.click(x, y + 60);
+  await expect(apply).toBeDisabled();
+  await map.click(x, y - 8);
+  await game.shot('reverse-lane');
+  await apply.click();
+  await map.click(x, y);
+  await expect(page.locator('#road-properties')).toContainText('Forward 3 · Reverse 2');
+  await game.shot('reverse-removed');
+});
