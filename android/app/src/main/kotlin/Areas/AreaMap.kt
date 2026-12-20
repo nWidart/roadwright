@@ -246,14 +246,21 @@ private class AreaPlan(context: Context, private val planner: AreaPlanner) : Vie
         invalidate()
     }
 
+    // The view in points, and the pins it shows, made once.
+    private var bounds = Bounds(0.0, 0.0, 0.0, 0.0)
+    private val shown = mutableListOf<TownPin>()
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        bounds = Bounds(0.0, 0.0, w / density.toDouble(), h / density.toDouble())
+    }
+
     override fun onDraw(canvas: Canvas) {
         val draft = planner.draft
         val zoom = camera.zoom.toFloat()
-        val bounds = Bounds(0.0, 0.0, width / density.toDouble(), height / density.toDouble())
         canvas.scale(density, density)
-        val shown = mutableListOf<TownPin>()
+        shown.clear()
         canvas.withSave {
-            look(camera, Point(bounds.midX, bounds.midY))
+            look(camera, bounds.width.toFloat(), bounds.height.toFloat())
             for (border in planner.borders) {
                 if (border.pin.id == draft?.area?.id) continue
                 val active = draft == null && border.pin.id == planner.selected
@@ -315,10 +322,14 @@ class AreaPins {
     // The play map reads the pins once for each map.
     private var read: Pair<MapPaths, List<TownPin>>? = null
 
-    // The town pins of the play map, in points.
-    fun draw(canvas: Canvas, map: MapPaths, bounds: Bounds, camera: Camera) {
+    // The play map's view in points, from its middle.
+    private var view = Bounds(0.0, 0.0, 0.0, 0.0)
+
+    // The town pins of the play map, on a view with this middle, in points.
+    fun draw(canvas: Canvas, map: MapPaths, center: Point, camera: Camera) {
         val pins = read?.takeIf { it.first === map }?.second ?: map.townPins.also { read = map to it }
-        draw(canvas, pins, bounds, camera)
+        if (view.midX != center.x || view.midY != center.y) view = Bounds(0.0, 0.0, center.x * 2, center.y * 2)
+        draw(canvas, pins, view, camera)
     }
 
     // Pins and markets on a canvas that counts in points.
