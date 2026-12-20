@@ -26,11 +26,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
@@ -75,8 +79,9 @@ private val REMOVE = Color(0xFFB82924)
 // phone, as the iOS catalogue keeps it in the root view.
 private var category by mutableIntStateOf(0)
 
-// A building with no cards left keeps only a hint of its colours.
-private val GREY = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.12f) })
+// A building with no cards left keeps only a hint of its colours: roof,
+// grass and street.
+private val GREY = Paint().apply { colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.12f) }) }
 
 // Every building model in four tabs. In a deck, each card shows how many
 // are left, and one with none left cannot be picked. Ported from the iOS
@@ -184,14 +189,18 @@ private fun BuildingCard(choice: BuildingChoice, lots: LotArt, selected: Boolean
 private fun Miniature(choice: BuildingChoice, lots: LotArt, selected: Boolean) {
     // Painted once, then kept with the map's own full-size roofs.
     val roof = remember(choice.model) { lots.roof(choice.model.toInt(), FULL_ART)?.asImageBitmap() }
-    Box(Modifier.fillMaxWidth().height(if (choice.kind == 3u) 78.dp else 94.dp).background(Color(0xFFBAE08A))) {
+    val grey = if (choice.available) Modifier else Modifier.drawWithContent {
+        drawIntoCanvas { it.saveLayer(size.toRect(), GREY) }
+        drawContent()
+        drawIntoCanvas { it.restore() }
+    }
+    Box(Modifier.fillMaxWidth().height(if (choice.kind == 3u) 78.dp else 94.dp).then(grey).background(Color(0xFFBAE08A))) {
         Column {
             if (roof != null) {
                 Image(
                     roof, null,
                     Modifier.weight(1f).fillMaxWidth().padding(start = 8.dp, top = 12.dp, end = 8.dp),
-                    alignment = Alignment.BottomCenter, contentScale = ContentScale.Fit,
-                    colorFilter = if (choice.available) null else GREY)
+                    alignment = Alignment.BottomCenter, contentScale = ContentScale.Fit)
             } else {
                 Spacer(Modifier.weight(1f))
             }
