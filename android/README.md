@@ -268,16 +268,21 @@ ticks on, the evening town of the other benchmark. Then:
   prints the ticks and vehicles it covered and the garbage collected. A
   trial at Normal or Fastest fails if the town did not play. When the
   runner falls behind, Android drops some frame times. A line then says
-  how many are missing. Under the frame times, a "Parts" line shows where
+  how many are missing. Android tells of a lost time only with the next
+  time it sends, so at the start and end of a trial the count may be one
+  trial off. Under the frame times, a "Parts" line shows where
   the time went: the main thread (input, animation, layout and drawing),
   then sync, commands and swap on the render thread, and the graphics
   card's own time from Android 12. The JSON holds each part of each frame.
 - **Zoom settle.** A short pinch to each zoom from 0.03× to 4× over the
   busy road, paused and at Normal. The time is from the last camera move
   until the first frame where the map is as sharp as the screen needs is
-  done, as Android times that frame. Sharp means fresh drawing, or a
-  picture with enough pixels and no sharper one on its way.
-  It also counts the frames before that which showed no map (blank), a
+  done, as Android times that frame. When Android lost that frame's time,
+  a line says so and the time ends when the frame was drawn. Sharp means
+  fresh drawing, or a picture with enough pixels and no sharper one on
+  its way. Each pinch starts half a second after the last zoom turned
+  sharp, so at Normal the map has a little more time to catch up than on
+  iOS. It also counts the frames before that which showed no map (blank), a
   picture with too few pixels (coarse), or an older map than the town's
   (stale).
 - **Memory.** Samples after opening, after the frames, after zooming all

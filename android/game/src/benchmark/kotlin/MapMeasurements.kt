@@ -58,6 +58,16 @@ fun partsLine(frames: List<FrameTime>): String? {
     return "Parts ms, p50/p95/max: " + columns.joinToString(", ")
 }
 
+// One frame on the main thread, in the nanoseconds of System.nanoTime:
+// its layout and drawing, from `traversalStart` to `drawEnd`, and when
+// the whole frame was done.
+class FrameSpan(val traversalStart: Long, val drawEnd: Long, val done: Long)
+
+// When the frame that was laid out or drawn at `moment` was done. Null
+// when no frame was, such as when Android lost that frame's report.
+fun doneAt(spans: List<FrameSpan>, moment: Long): Long? =
+    spans.firstOrNull { moment in it.traversalStart..it.drawEnd }?.done
+
 // Where the play camera looks in each trial, in the points and zoom of
 // the app's camera. Each is a fixed path, one step per frame, so a slow
 // phone has to show the same views as a fast one.
@@ -148,6 +158,11 @@ fun alwaysGrew(values: List<Double>) = values.size >= 3 && values.zipWithNext().
 fun checkMapMeasurements() {
     check(FrameTime(17.0, null).dropped && !FrameTime(16.0, null).dropped)
     check(FrameTime(9.0, 8.33).dropped && !FrameTime(20.0, 33.3).dropped)
+    // A draw belongs to the frame whose layout and drawing hold it, not to
+    // a later frame that was meant to start before it.
+    val spans = listOf(FrameSpan(100, 110, 140), FrameSpan(108 + 8, 130, 150))
+    check(doneAt(spans, 105) == 140L && doneAt(spans, 110) == 140L && doneAt(spans, 120) == 150L)
+    check(doneAt(spans, 112) == null && doneAt(emptyList(), 105) == null)
     check(partsLine(listOf(FrameTime(1.0, null))) == null)
     val parted = (1..20).map { FrameTime(10.0, null, FrameParts(it.toDouble(), 1.0, 2.0, 3.0, if (it == 1) 4.0 else null)) }
     check(

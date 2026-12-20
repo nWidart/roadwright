@@ -21,12 +21,14 @@ import android.view.Window
 import android.view.WindowManager
 import com.playroadwright.benchmark.BenchmarkError
 import com.playroadwright.benchmark.FrameParts
+import com.playroadwright.benchmark.FrameSpan
 import com.playroadwright.benchmark.FrameTime
 import com.playroadwright.benchmark.Garbage
 import com.playroadwright.benchmark.MapCameras
 import com.playroadwright.benchmark.MapLook
 import com.playroadwright.benchmark.alwaysGrew
 import com.playroadwright.benchmark.checkMapMeasurements
+import com.playroadwright.benchmark.doneAt
 import com.playroadwright.benchmark.mapLook
 import com.playroadwright.benchmark.report
 import com.playroadwright.game.Camera
@@ -65,6 +67,9 @@ class MapBenchmarkRunner : Instrumentation() {
 
     override fun onStart() {
         val code = try {
+            // First of all, so a file left by an earlier run can never
+            // pass for this one's, even when the run fails at once.
+            File(targetContext.getExternalFilesDir(null), MapBenchmark.FILE).delete()
             checkMapMeasurements()
             MapBenchmark(this, minutes, ::print).run()
             Activity.RESULT_OK
@@ -111,9 +116,7 @@ private class MapBenchmark(
         // This build has a data folder of its own. Start with no towns, so
         // each run opens the same ones.
         File(context.filesDir, "towns").deleteRecursively()
-        // A file left by an earlier run must never pass for this one's.
-        val file = File(context.getExternalFilesDir(null), "map-benchmark.json")
-        file.delete()
+        val file = File(context.getExternalFilesDir(null), FILE)
         try {
             device()
             val launch = Intent(Intent.ACTION_MAIN).setClassName(context, MainActivity::class.java.name)
@@ -332,14 +335,16 @@ private class MapBenchmark(
                     val coarse = seen.count { it == MapLook.COARSE }
                     val stale = seen.count { it == MapLook.STALE }
                     // End when the sharp frame was done, as Android timed it.
-                    val ms = settled?.let { (frames.doneAfter(it) - changed) / 1e6 }
+                    val done = settled?.let { frames.doneAfter(it) }
+                    if (settled != null && done == null) print("  No frame time for the sharp frame: the time ends at its drawing")
+                    val ms = settled?.let { ((done ?: it) - changed) / 1e6 }
                     print(
                         "  Zoom $level: " + (ms?.let { "sharp after %.1f ms".format(Locale.ROOT, it) } ?: "not sharp after 5 s") +
                             ", frames before it: ${seen.size} ($blank blank, $coarse coarse, $stale stale)",
                     )
                     results.put(
                         JSONObject().put("speed", playing).put("zoom", level).put("settleMs", ms ?: JSONObject.NULL)
-                            .put("framesBefore", seen.size).put("blank", blank).put("coarse", coarse).put("stale", stale),
+                            .put("frameTimed", done != null).put("framesBefore", seen.size).put("blank", blank).put("coarse", coarse).put("stale", stale),
                     )
                 }
                 if (speed != null && session.status!!.tick == firstTick) {
@@ -465,7 +470,8 @@ private class MapBenchmark(
         }
     }
 
-    private companion object {
+    companion object {
+        const val FILE = "map-benchmark.json"
         // As many frames as each iOS phase.
         const val TRIAL_FRAMES = 240
         const val PINCH_FRAMES = 12
@@ -487,7 +493,7 @@ private suspend fun frame(): Long = suspendCancellableCoroutine { wait ->
 // Every frame the window draws, as Android times it.
 private class FrameRecorder(private val window: Window) : Window.OnFrameMetricsAvailableListener {
     // `lost` counts the reports Android dropped just before this one.
-    private class Frame(val start: Long, val time: FrameTime, val totalNanos: Long, val lost: Int)
+    private class Frame(val start: Long, val time: FrameTime, val span: FrameSpan, val lost: Int)
 
     private val thread = HandlerThread("frame times").apply { start() }
     private val frames = mutableListOf<Frame>()
@@ -506,8 +512,14 @@ private class FrameRecorder(private val window: Window) : Window.OnFrameMetricsA
                 FrameMetrics.LAYOUT_MEASURE_DURATION, FrameMetrics.DRAW_DURATION),
             ms(FrameMetrics.SYNC_DURATION), ms(FrameMetrics.COMMAND_ISSUE_DURATION), ms(FrameMetrics.SWAP_BUFFERS_DURATION),
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) ms(FrameMetrics.GPU_DURATION) else null)
+        // The phases of a frame follow one another from its vsync.
+        val start = metrics.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP)
+        val traversal = start + metrics.getMetric(FrameMetrics.UNKNOWN_DELAY_DURATION) +
+            metrics.getMetric(FrameMetrics.INPUT_HANDLING_DURATION) + metrics.getMetric(FrameMetrics.ANIMATION_DURATION)
+        val drawEnd = traversal + metrics.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION) +
+            metrics.getMetric(FrameMetrics.DRAW_DURATION)
         val frame = Frame(
-            metrics.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP), FrameTime(total / 1e6, deadline, parts), total,
+            start, FrameTime(total / 1e6, deadline, parts), FrameSpan(traversal, drawEnd, start + total),
             dropCountSinceLastInvocation)
         synchronized(frames) { frames += frame }
     }
@@ -524,15 +536,14 @@ private class FrameRecorder(private val window: Window) : Window.OnFrameMetricsA
         }
     }
 
-    // When the frame drawn at `drawn` was done: the last frame meant to
-    // start by then, plus how long Android says it took. `drawn` itself
-    // when Android lost that frame's report.
-    suspend fun doneAfter(drawn: Long): Long {
+    // When the frame drawn at `drawn` was done: the frame whose layout and
+    // drawing hold that moment. Null when Android lost its report.
+    suspend fun doneAfter(drawn: Long): Long? {
         delay(500.milliseconds)
         return synchronized(frames) {
-            val frame = frames.filter { it.start <= drawn }.maxByOrNull { it.start }
+            val done = doneAt(frames.map { it.span }, drawn)
             frames.removeAll { it.start <= drawn }
-            frame?.let { it.start + it.totalNanos }?.takeIf { it >= drawn } ?: drawn
+            done
         }
     }
 
