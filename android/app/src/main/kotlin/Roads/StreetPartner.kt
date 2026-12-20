@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -27,15 +28,18 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.withTranslation
 import com.playroadwright.game.Camera
 import com.playroadwright.game.Point
+import com.playroadwright.game.RoadArrow
 import com.playroadwright.game.Session
 import com.playroadwright.game.StreetTool
 import com.playroadwright.game.fingerEnd
+import com.playroadwright.game.oneWay
 import uniffi.roadwright_native.StreetPreview
 import uniffi.roadwright_native.StreetTarget
 
 // The app's half of the street tool. It draws in metres: the open road
 // ends, the aimed start, the pin and the street that would be built. In
-// the tool bar it shows the kind of road, which opens the catalogue.
+// the tool bar it shows the kind of road, which opens the catalogue, and
+// the road options.
 class StreetPartner(private val tool: StreetTool) : ToolPartner {
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -49,10 +53,18 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
     private var corner: Point? = null
     private var roadWidth = 8f
     private var startLevel = 0
-    // One line of the preview, made once for each preview. A ramp blends
-    // from the colour of one level to the next along it.
-    private class Ghost(val path: Path, val ramp: LinearGradient?)
+    private var continuing = false
+    // Only the arrows of one-way roads come from here: this painter never
+    // draws a building, so it needs no building art.
+    private val art = MapArtwork(LotArt { "[]" })
+    // One line of the preview, made once for each preview, from level
+    // `from` to level `to`. A ramp blends from the colour of one level to
+    // the next along it. A one-way line has an arrow.
+    private class Ghost(
+        val path: Path, val width: Float, val from: Int, val to: Int, val ramp: LinearGradient?, val arrow: RoadArrow?,
+    )
     private var ghosts = emptyList<Ghost>()
+    private val plus = Path()
     private val bend = Path()
     // The dashes of the guides and of the bend for the zoom of the map
     // and that of the lens, made again only when a zoom changes.
@@ -62,12 +74,13 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
 
     override fun read() {
         val draft = tool.preview
+        roadWidth = tool.road.width
         if (draft !== preview) ghosts = draft?.let(::ghostsOf).orEmpty()
         preview = draft
         target = tool.target
         corner = tool.corner
-        roadWidth = tool.road.width
         startLevel = tool.options.startLevel
+        continuing = tool.options.continuing
         // A direct drag has no lasting pin until release.
         start = tool.start ?: draft?.takeIf { it.line.size >= 4 }?.let {
             val i = if (it.flipped) it.line.size - 2 else 0
@@ -79,14 +92,24 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
         val colour = if (draft.allowed) YELLOW else RED
         val from = if (draft.allowed) draft.fromLevel else 0
         val to = if (draft.allowed) draft.toLevel else 0
-        val (first, last) = if (draft.flipped) to to from else from to to
-        return (if (draft.paths.isEmpty()) listOf(draft.line) else draft.paths).map { points ->
-            // Only ramps need a gradient, from the first point to the last.
-            val ramp = if (first == last || points.size < 4) null else LinearGradient(
-                points[0], points[1], points[points.size - 2], points[points.size - 1],
-                MapArtwork.deck(first, colour), MapArtwork.deck(last, colour), Shader.TileMode.CLAMP)
-            Ghost(points.toFloatArray().path(), ramp)
+        val oneWay = tool.road.oneWay
+        // Slip lanes beside a one-way road run one way, on the ground.
+        val slips = draft.slips.map { ghost(it, roadWidth / tool.road.forward.toInt(), 0, 0, colour, true) }
+        val lines = if (draft.paths.isEmpty()) listOf(draft.line) else draft.paths
+        return slips + lines.mapIndexed { i, points ->
+            // The second half of a divided highway runs back.
+            val reverse = draft.flipped || (tool.paired && i >= lines.size / 2)
+            ghost(points, roadWidth, if (reverse) to else from, if (reverse) from else to, colour, oneWay)
         }
+    }
+
+    private fun ghost(points: List<Float>, width: Float, from: Int, to: Int, colour: Int, oneWay: Boolean): Ghost {
+        val line = points.toFloatArray()
+        // Only ramps need a gradient, from the first point to the last.
+        val ramp = if (from == to || line.size < 4) null else LinearGradient(
+            line[0], line[1], line[line.size - 2], line[line.size - 1],
+            MapArtwork.deck(from, colour), MapArtwork.deck(to, colour), Shader.TileMode.CLAMP)
+        return Ghost(line.path(), width, from, to, ramp, if (oneWay) RoadArrow.of(line) else null)
     }
 
     private fun dashes(zoom: Float) {
@@ -123,13 +146,35 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
                 line.pathEffect = null
                 dot(canvas, bend.x.toFloat(), bend.y.toFloat(), colour, zoom)
             }
-            val from = if (draft.allowed) draft.fromLevel else 0
             val to = if (draft.allowed) draft.toLevel else 0
-            for (ghost in ghosts) ghost(canvas, ghost, colour, maxOf(from, to), to)
+            for (ghost in ghosts) ghost(canvas, ghost, colour, zoom)
             crossings(canvas, draft.marks, zoom)
             dot(canvas, end.x.toFloat(), end.y.toFloat(), MapArtwork.deck(to, colour), zoom)
         }
-        dot(canvas, start.x.toFloat(), start.y.toFloat(), MapArtwork.deck(draft?.fromLevel ?: startLevel, colour), zoom)
+        if (continuing) {
+            pin(canvas, start, zoom)
+        } else {
+            dot(canvas, start.x.toFloat(), start.y.toFloat(), MapArtwork.deck(draft?.fromLevel ?: startLevel, colour), zoom)
+        }
+    }
+
+    // Where the next street goes on from, with a plus. It stays distinct
+    // from snap targets and refusals.
+    private fun pin(canvas: Canvas, at: Point, zoom: Float) {
+        val r = 14 / zoom
+        val x = at.x.toFloat()
+        val y = at.y.toFloat()
+        fill.color = MapArtwork.OUTLINE
+        canvas.drawCircle(x, y, r, fill)
+        plus.rewind()
+        plus.addCircle(x, y, r, Path.Direction.CW)
+        plus.moveTo(x - r / 2, y)
+        plus.lineTo(x + r / 2, y)
+        plus.moveTo(x, y - r / 2)
+        plus.lineTo(x, y + r / 2)
+        line.strokeCap = Paint.Cap.BUTT
+        stroke(canvas, plus, YELLOW, 3 / zoom)
+        line.strokeCap = Paint.Cap.ROUND
     }
 
     // The street and the pin. The lens keeps away from them.
@@ -165,21 +210,28 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
 
     @Composable
     override fun RowScope.Actions(session: Session, sheets: Sheets) {
-        Row(
-            Modifier.defaultMinSize(minHeight = 44.dp).clickable(role = Role.Button) { showRoads(session, sheets) }
-                .padding(horizontal = 8.dp).semantics(mergeDescendants = true) {},
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            BasicText(tool.road.name, style = caption.copy(fontWeight = FontWeight.Bold), maxLines = 2)
-            GlyphImage(Glyph.MORE, size = 12.dp)
-        }
+        RoadMenuButton(label, session, sheets)
         Spacer(Modifier.weight(1f))
+        RoadOptionsButton(session, sheets, tool)
+        Spacer(Modifier.width(6.dp))
         DoneButton(session)
     }
 
-    // Every open road end is a place to start from.
+    // The name of the road. A divided highway says which way it builds.
+    private val label: String
+        get() {
+            val road = tool.road
+            if (!road.divided) return road.name
+            val name = road.name.replace("Three-lane ", "").split(" ")
+                .joinToString(" ") { word -> word.lowercase().replaceFirstChar { it.uppercase() } }
+            return if (tool.paired) "$name ${road.forward}+${road.forward}" else "$name ${road.forward} ↑"
+        }
+
+    // Every open road end is a place to start from. Zoomed out, where the
+    // map shows no lane markings, the arrows show which way one-way roads
+    // run.
     private fun targets(canvas: Canvas, shapes: MapShapes, zoom: Float) {
+        if (zoom < MapArtwork.MARKING_ZOOM) for (arrow in shapes.paths.directions) art.direction(canvas, arrow, zoom)
         for (end in shapes.paths.ends) {
             val colour = MapArtwork.deck(end.level, YELLOW)
             val r = 6 / zoom
@@ -198,20 +250,23 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
         line.pathEffect = null
     }
 
-    private fun ghost(canvas: Canvas, ghost: Ghost, colour: Int, level: Int, to: Int) {
+    private fun ghost(canvas: Canvas, ghost: Ghost, colour: Int, zoom: Float) {
         val path = ghost.path
+        val width = ghost.width
+        val level = maxOf(ghost.from, ghost.to)
         if (level > 0) {
             val offset = level * 2.5f
-            canvas.withTranslation(offset, offset) { stroke(this, path, SHADOW, roadWidth + 4) }
+            canvas.withTranslation(offset, offset) { stroke(this, path, SHADOW, width + 4) }
         }
-        stroke(canvas, path, MapArtwork.OUTLINE, roadWidth + 4)
+        stroke(canvas, path, MapArtwork.OUTLINE, width + 4)
         if (ghost.ramp == null) {
-            stroke(canvas, path, MapArtwork.deck(to, colour), roadWidth)
-            return
+            stroke(canvas, path, MapArtwork.deck(ghost.to, colour), width)
+        } else {
+            line.shader = ghost.ramp
+            stroke(canvas, path, colour, width)
+            line.shader = null
         }
-        line.shader = ghost.ramp
-        stroke(canvas, path, colour, roadWidth)
-        line.shader = null
+        ghost.arrow?.let { art.direction(canvas, it, zoom) }
     }
 
     // Marks where the street meets a road or passes over one.

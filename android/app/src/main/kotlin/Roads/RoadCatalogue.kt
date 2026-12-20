@@ -3,9 +3,12 @@ package com.playroadwright
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -15,6 +18,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -25,33 +29,51 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.playroadwright.game.RoadRemovalTool
 import com.playroadwright.game.Session
 import com.playroadwright.game.StreetTool
 import com.playroadwright.game.budgetLabel
+import com.playroadwright.game.removeRoads
 import com.playroadwright.game.street
 import uniffi.roadwright_native.RoadChoice
 
 // The Roads button of the play bar opens the road catalogue. Picking a
-// road opens the street tool.
+// road opens the street tool. Bulldoze opens the road removal tool.
 val roads = ToolEntry(
-    partner = { (it as? StreetTool)?.let(::StreetPartner) },
+    partner = {
+        when (it) {
+            is StreetTool -> StreetPartner(it)
+            is RoadRemovalTool -> RemovalPartner(it)
+            else -> null
+        }
+    },
     button = ToolButton("Roads", Glyph.ROAD, ::showRoads),
 )
 
 fun showRoads(session: Session, sheets: Sheets) = sheets.show { RoadCatalogue(session, sheets::close) }
 
-// The roads the town can build. Only the plain street so far. The other
-// kinds and their tabs come with the roads track.
+private val roadTabs = listOf("Streets" to Glyph.TWO_WAY, "One-way" to Glyph.ONE_WAY, "Highways" to Glyph.HIGHWAY)
+
+// The roads the town can build, by group: streets, one-way roads and
+// highways. A divided highway builds one side or both ways at once.
 @Composable
 fun RoadCatalogue(session: Session, close: () -> Unit) {
-    var category by remember { mutableIntStateOf(0) }
     val level = session.status?.level ?: 1u
     val open = session.tool as? StreetTool
+    // Open on the group of the road being drawn, or on a group with a road
+    // the town can build.
+    var category by remember {
+        val group = open?.road?.group?.toInt() ?: 0
+        mutableIntStateOf(if (StreetTool.roads.any { it.group.toInt() == group && it.level <= level }) group else 0)
+    }
+    var bothWays by remember { mutableStateOf(open?.takeIf { it.road.divided }?.paired ?: true) }
     Catalogue(
         title = "Roads",
-        tabs = listOf("Streets" to Glyph.TWO_WAY),
+        tabs = roadTabs,
         category = category,
         choose = { category = it },
         close = close,
@@ -60,35 +82,63 @@ fun RoadCatalogue(session: Session, close: () -> Unit) {
                 "Level $level · ${session.status?.budgetLabel.orEmpty()}",
                 style = caption.copy(color = ink.copy(alpha = 0.72f), fontWeight = FontWeight.Bold), maxLines = 1)
         },
+        options = {
+            if (category == 2) {
+                RoadSegments(
+                    listOf("Both ways", "One side"), if (bothWays) 0 else 1, "Divided highways",
+                ) { bothWays = it == 0 }
+            }
+        },
         footer = {
             Divider()
             Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 HistoryButtons(session)
+                Spacer(Modifier.weight(1f))
+                Row(
+                    Modifier.defaultMinSize(minHeight = 44.dp)
+                        .clickable(!session.loading, role = Role.Button) {
+                            session.removeRoads()
+                            close()
+                        }
+                        .semantics(mergeDescendants = true) { contentDescription = "Bulldoze roads" }
+                        .padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    GlyphImage(Glyph.TRASH, size = 18.dp, colour = removalRed)
+                    BasicText("Bulldoze", style = heading.copy(color = removalRed))
+                }
+                Spacer(Modifier.weight(1f))
             }
         },
     ) {
-        items(StreetTool.roads.take(1), key = { it.index.toInt() }) { road ->
+        items(StreetTool.roads.filter { it.group.toInt() == category }, key = { it.index.toInt() }) { road ->
+            val paired = road.divided && bothWays
             val locked = road.level > level
             RoadCard(
-                road, locked, selected = open?.road == road,
+                road, paired, locked, selected = open?.road == road && open.paired == paired,
                 Modifier.clickable(!locked && !session.loading, role = Role.Button) {
-                    session.street(road)
+                    session.street(road, paired)
                     close()
                 })
         }
     }
 }
 
+// The red of a button that takes something away.
+val removalRed = Color(0xFFB82924)
+
 @Composable
-private fun RoadCard(road: RoadChoice, locked: Boolean, selected: Boolean, modifier: Modifier) {
+private fun RoadCard(road: RoadChoice, paired: Boolean, locked: Boolean, selected: Boolean, modifier: Modifier) {
     val lanes = when {
+        paired -> "${road.forward}+${road.forward} lanes"
         road.backward.toInt() > 0 -> "${road.forward}+${road.backward} lanes"
         road.forward.toInt() == 1 -> "1 lane"
         else -> "${road.forward} lanes"
     }
     Column(modifier.catalogueCard(selected)) {
         Box(Modifier.fillMaxWidth().height(84.dp)) {
-            RoadIllustration(road, Modifier.matchParentSize().alpha(if (locked) 0.45f else 1f))
+            RoadIllustration(road, paired, Modifier.matchParentSize().alpha(if (locked) 0.45f else 1f))
             if (locked) {
                 BasicText(
                     "Level ${road.level}",
@@ -104,17 +154,19 @@ private fun RoadCard(road: RoadChoice, locked: Boolean, selected: Boolean, modif
     }
 }
 
-// One arrow per lane, between rows of trees.
+// One arrow per lane, between rows of trees. A divided highway built both
+// ways has a green median between its carriageways.
 @Composable
-private fun RoadIllustration(road: RoadChoice, modifier: Modifier) {
+private fun RoadIllustration(road: RoadChoice, paired: Boolean, modifier: Modifier) {
     val surface = Color(MapArtwork.surface(road.speed.toFloat() / 3.6f))
     val marks = if (road.speed >= 120u) Color.White else ink
     Canvas(modifier.background(Color(0xFFBAE08A))) {
         val forward = road.forward.toInt()
-        val backward = road.backward.toInt()
+        val backward = if (paired) forward else road.backward.toInt()
         val count = forward + backward
-        val lane = minOf(16.dp.toPx(), (size.width - 22.dp.toPx()) / maxOf(2, count))
-        val left = (size.width - count * lane) / 2
+        val gap = if (paired) 8.dp.toPx() else 0f
+        val lane = minOf(16.dp.toPx(), (size.width - 22.dp.toPx() - gap) / maxOf(2, count))
+        val left = (size.width - count * lane - gap) / 2
         val crown = 5.dp.toPx()
         for (x in listOf(5.dp.toPx(), size.width - 5.dp.toPx())) {
             var y = if (x < 10.dp.toPx()) 12.dp.toPx() else 26.dp.toPx()
@@ -126,10 +178,10 @@ private fun RoadIllustration(road: RoadChoice, modifier: Modifier) {
         }
         val dash = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))
         for (i in 0 until count) {
-            val x = left + i * lane
+            val x = left + i * lane + if (paired && i >= backward) gap else 0f
             drawRect(surface, Offset(x, 0f), Size(lane, size.height))
             for (side in listOf(i, i + 1)) {
-                val outer = side == 0 || side == count
+                val outer = side == 0 || side == count || (paired && side == backward)
                 if (!outer && side == i) continue
                 val edge = if (side == i) x else x + lane
                 drawLine(
@@ -141,5 +193,19 @@ private fun RoadIllustration(road: RoadChoice, modifier: Modifier) {
             val box = 16.dp.toPx()
             drawGlyph(arrow, marks, Offset(x + lane / 2 - box / 2, size.height / 2 - box / 2), box)
         }
+    }
+}
+
+// The name of the open road tool in its bar. It opens the road catalogue.
+@Composable
+fun RoadMenuButton(title: String, session: Session, sheets: Sheets) {
+    Row(
+        Modifier.defaultMinSize(minHeight = 44.dp).clickable(role = Role.Button) { showRoads(session, sheets) }
+            .padding(horizontal = 8.dp).semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(title, style = caption.copy(fontWeight = FontWeight.Bold), maxLines = 2)
+        GlyphImage(Glyph.MORE, size = 12.dp)
     }
 }
