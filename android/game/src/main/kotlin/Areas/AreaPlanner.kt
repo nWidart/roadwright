@@ -52,9 +52,12 @@ class AreaPlanner internal constructor(private val session: Session) : Tool {
         draft = null
     }
 
-    // Frame every area and road, or one area, on a map of this size in
-    // points.
-    fun fit(width: Double, height: Double, only: Long? = null) {
+    // The size of the planner's map on the screen, in points, for `fit`.
+    var width = 0.0
+    var height = 0.0
+
+    // Frame every area and road, or only one area.
+    fun fit(only: Long? = null) {
         var frame: Bounds? = null
         for (border in borders) if (only == null || border.pin.id == only) frame = border.bounds.union(frame)
         if (only == null) {

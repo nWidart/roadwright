@@ -69,7 +69,9 @@ class AreaPlannerCheck {
         session.settle()
         val planner = session.planAreas()
         session.settle()
-        planner.fit(400.0, 800.0)
+        planner.width = 400.0
+        planner.height = 800.0
+        planner.fit()
         val roads = assertNotNull(planner.camera)
         val town = AreaDraft(planner.report!!, parent = 0)
         town.brush = AreaDraft.Brush.BOX
@@ -78,7 +80,7 @@ class AreaPlannerCheck {
         planner.draft = town
         planner.apply()
         session.settle()
-        planner.fit(400.0, 800.0, only = planner.selected)
+        planner.fit(only = planner.selected)
         // One cell of 25 m with 140 points of room on each axis.
         assertEquals(Camera(12.5, 12.5, 2.0), planner.camera)
         assertTrue(roads.zoom < 2.0)
