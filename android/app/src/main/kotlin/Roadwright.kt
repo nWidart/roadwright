@@ -302,7 +302,8 @@ fun HintLine(hint: Hint) {
 
 // Text in the bars grows with the system font size, up to the size they
 // have room for. iOS stops its bars at the same size. A catalogue's footer
-// is a bar too.
+// is a bar too, and so are the title, the buttons and the choices of the
+// road options, so each still fits on its line.
 @Composable
 fun BarText(content: @Composable () -> Unit) {
     val density = LocalDensity.current
