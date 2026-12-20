@@ -103,8 +103,8 @@ fun PlayView(model: PlayModel) {
         if (sheets.shown != null) sheets.close() else if (!session.back()) inspection.back()
     }
     Box(Modifier.fillMaxSize()) {
-        TownSurface(session, partners, inspection, model.lots, covers::contains, Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+        TownSurface(session, partners, inspection, model.lots, covers::contains, Modifier.fillMaxSize().underAreaPlanner(session))
+        Box(Modifier.fillMaxSize().safeDrawingPadding().underAreaPlanner(session)) {
             if (ready && !session.loading) {
                 // The level on the left and the balance on the right. The
                 // taller of the two sets the height of both.
@@ -167,6 +167,8 @@ fun PlayView(model: PlayModel) {
                 }
             }
         }
+        // Towns & districts covers the map and the bars, under its sheets.
+        AreaCover(model)
         CompositionLocalProvider(LocalLots provides model.lots) { SheetHost(sheets) }
     }
     session.error?.let { message -> Alert(message) { session.error = null } }

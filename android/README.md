@@ -697,11 +697,51 @@ Left for other tracks, as the iOS rules have them:
 - The reward banner's Buildings button and the goal steps that place a
   building wait for the building tool. Its deck should then replace
   `Progress.choices`.
-- The commute banner also hides under a map layer, an area plan or a
-  junction panel. The Access and Logistics steps and Show congestion open
-  map layers, and the overview's queue buttons open a junction.
+- The commute banner also hides under a map layer or a junction panel.
+  The Access and Logistics steps and Show congestion open map layers,
+  and the overview's queue buttons open a junction.
 - The overview links to the letters, the statistics, the sandbox note and
   Try all in a copy.
 - A step that was mid-tick when a load began, and the load then failed,
   shows with no previous status, so its reward or day report is dropped.
   Fixing it needs a change to `Session.Watcher`.
+
+## Towns and districts
+
+Open **Menu → Towns & districts** to plan the borders of towns and
+districts. The planner covers the map and holds the clock still until
+you tap **Done**. Choose **New town** and drag to paint, or choose **Box**
+from the brush size menu and drag between opposite corners. **Pan** moves
+the map with one finger, and two fingers pinch to zoom at any time. A
+second finger cancels the stroke in progress. The arrow takes back one
+stroke.
+
+Tap **Name & market** to choose a name and a speciality. **Done** returns
+to the draft and **Save** applies it. Pick a town and choose **New
+district** to paint inside it. The brush protects other towns,
+neighbouring districts and the districts inside a town you edit. **Edit →
+Name & market → Remove area** removes an area, and the districts inside a
+town go with it. Roads, buildings and residents stay. System Back drops
+the draft, then leaves the planner. After the planner, Undo and Redo in
+the play bar take back and bring back each saved plan.
+
+Tap an area on the map or choose its name at the top. **Report** compares
+populations, markets, jobs filled and the workers and shoppers who cross
+a border, and suggests a route to check. Tap a town in the report to frame
+it on the map. Gold dots mark shops with an open speciality market. With
+land to unlock, **Map tiles** leaves the planner for the map tiles. The
+names of the towns show on the play map. The planner has its own view, so
+the play map stays where it was.
+
+For developers: [AreaPlanner](game/src/main/kotlin/Areas/AreaPlanner.kt)
+is a tool with no button that keeps the clock still and draws nothing on
+the play map. It reads Rust's area report and saves a plan with
+`Session.commit`, so the play bar's Undo takes it back.
+[AreaDraft](game/src/main/kotlin/Areas/AreaDraft.kt) paints one area and
+[AreaReport](game/src/main/kotlin/Areas/AreaReport.kt) reads the totals.
+The app shows the planner with `AreaCover` over the play screen, which a
+screen reader then skips, and draws its own map in
+[AreaMap](app/src/main/kotlin/Areas/AreaMap.kt). `AreaCheck` ports the iOS
+check and writes the plan that the round trip gives the web game.
+`AreaPlannerCheck` tests the planner, and `AreaPictures` takes its
+pictures.
