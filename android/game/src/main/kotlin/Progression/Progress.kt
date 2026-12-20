@@ -1,0 +1,210 @@
+package com.playroadwright.game
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.util.UUID
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import uniffi.roadwright_native.BuildingChoice
+import uniffi.roadwright_native.CommuteSample
+import uniffi.roadwright_native.LevelReward
+import uniffi.roadwright_native.NextStep
+import uniffi.roadwright_native.Status
+import uniffi.roadwright_native.TownProgress
+
+// How the town is doing beside the tools: the level and its reward, the
+// day report, the commute comparison, free build and the land. Ported
+// from the parts of the iOS Session that hold them. Make one with the
+// session, and use it from the session's thread.
+class Progress(val session: Session, private val inspection: Inspection) : Session.Watcher {
+    private var shownReward by mutableStateOf<LevelReward?>(null)
+
+    // The reward of the level just reached, until the player closes it. It
+    // takes the place of the day report.
+    var reward: LevelReward?
+        get() = shownReward
+        set(value) {
+            shownReward = value
+            if (value != null) daily = null
+        }
+
+    var daily by mutableStateOf<DailyNotice?>(null)
+    var commutes by mutableStateOf<CommuteFeedback>(CommuteFeedback.Waiting)
+
+    // The buildings the town can place, and how many of each are left.
+    var choices by mutableStateOf(emptyList<BuildingChoice>())
+        private set
+
+    // A town with limited buildings has missions. One with unlimited
+    // buildings has none.
+    val missions: Boolean get() = choices.firstOrNull()?.remaining != null
+
+    init {
+        session.watch(this)
+    }
+
+    // What the steps under way bring, read in the queue before they show.
+    // It shows with their status, as on iOS, where the play tick reads it.
+    private class Stepped(
+        val levelUp: Boolean,
+        val reward: LevelReward?,
+        val daily: DailyNotice?,
+        val choices: List<BuildingChoice>?,
+    )
+
+    private var stepped: Stepped? = null
+
+    // Counts the towns opened, so that a read queued for one town never
+    // lands on the next.
+    private var opened = 0
+
+    override suspend fun stepping(from: Status, to: Status) {
+        stepped = null
+        val levelUp = to.level > from.level
+        val next = if (levelUp) session.ask { it.takeReward() } else reward
+        val midnight = to.midnight
+        val daily = if (midnight != null && next == null) session.ask { DailyNotice(midnight, it.busFinances()) } else null
+        val choices = if (from.people != to.people || levelUp) session.ask { it.buildingCatalogue() }.orEmpty() else null
+        stepped = Stepped(levelUp, next, daily, choices)
+    }
+
+    override fun shown(previous: Status?, status: Status) {
+        val step = stepped
+        stepped = null
+        if (previous == null) {
+            opened += 1
+            reward = null
+            daily = null
+            commutes = CommuteFeedback.Waiting
+            readChoices()
+            return
+        }
+        if (step == null) {
+            // An edit, Undo or Redo, or steps a watcher failed on. iOS reads
+            // the buildings again after each edit.
+            readChoices()
+        } else {
+            if (step.levelUp) {
+                reward = step.reward
+                session.cue(Cue.UNLOCK)
+            }
+            step.daily?.let { daily = it }
+            step.choices?.let { choices = it }
+        }
+        if (commutes.needsSample(previous.tick, status.tick)) {
+            later { commutes = commutes.receive(session.ask { it.commuteSample() }) }
+        }
+    }
+
+    private fun readChoices() = later { choices = session.ask { it.buildingCatalogue() }.orEmpty() }
+
+    // Read Rust after the new status shows, in the queue, so that showing
+    // it never waits for the read or fails on it. A town opened since
+    // drops what was read.
+    private fun later(read: suspend () -> Unit) {
+        val town = opened
+        session.enqueue { if (town == opened) read() }
+    }
+
+    // The town plays, with no tool open.
+    private val playBar: Boolean get() = session.tool == null && !session.loading
+
+    // The level of the button at the top, or null while it hides.
+    val visibleLevel: UInt?
+        get() = if (playBar && missions && reward == null) session.status?.level else null
+
+    val visibleReward: LevelReward? get() = if (playBar) reward else null
+
+    val visibleDay: DailyNotice? get() = if (playBar && reward == null) daily else null
+
+    val visibleCommutes: CommuteSample?
+        get() {
+            val sample = (commutes as? CommuteFeedback.Showing)?.sample ?: return null
+            return if (playBar && reward == null && daily == null) sample else null
+        }
+
+    // Time the day report was on screen while the town played. A cancelled
+    // timer may finish after a reward or a town change.
+    fun passDay(elapsed: Duration, id: UUID) {
+        val notice = daily ?: return
+        if (notice.id != id) return
+        daily = if (elapsed >= notice.remaining) null else notice.copy(remaining = notice.remaining - elapsed)
+    }
+
+    // Show the worst junction of the day, unless the roads changed since.
+    fun locateWorst(notice: DailyNotice) {
+        val worst = notice.worst ?: return
+        if (visibleDay?.id != notice.id || notice.revision != session.map?.snapshot?.revision) return
+        inspection.focus(Point(worst.x.toDouble(), worst.y.toDouble()))
+        daily = null
+    }
+
+    // Take the step a goal suggests, on the map the goals were read from.
+    // Answers whether it was taken.
+    fun guide(step: NextStep, survey: MapPaths): Boolean {
+        if (session.loading || survey !== session.map || session.tool != null || !guides(step)) return false
+        when (step) {
+            NextStep.Road -> session.street()
+            is NextStep.Locate -> inspection.focus(Point(step.x.toDouble(), step.y.toDouble()))
+            NextStep.Run, NextStep.Wait -> session.play(session.speed)
+            else -> {}
+        }
+        return true
+    }
+
+    // Read the goals again, since playback can finish a trip or change
+    // the worst junction while the sheet is open, and take the step of
+    // one of them.
+    suspend fun guide(goal: MissionGoal, level: UInt, survey: MapPaths): Boolean {
+        val town = townProgress() ?: return false
+        if (town.level != level) return false
+        return guide(town.step(goal) ?: return false, survey)
+    }
+
+    suspend fun townProgress(): TownProgress? {
+        session.waitForInput()
+        return session.ask { it.progression() }
+    }
+
+    suspend fun accounts(): Accounts {
+        session.waitForInput()
+        return session.ask { Accounts.read(it) } ?: throw TownError(TownError.Reason.DAMAGED)
+    }
+
+    // Read a sheet once when paused, or once a second during play.
+    suspend fun refreshReport(read: suspend () -> Unit) {
+        while (currentCoroutineContext().isActive) {
+            read()
+            if (!session.playing) return
+            delay(1.seconds)
+        }
+    }
+
+    // Turn free build on or off for this town. It saves with the town.
+    fun setFreeBuild(on: Boolean) {
+        if (session.loading || session.drawing || session.status == null) return
+        session.enqueue { session.change { it.setFreeBuild(on); true } }
+    }
+
+    // Spend a tile token on a tile next to the town. Land is permanent, so
+    // road Undo and Redo stay where they are.
+    fun unlockTile(x: Int, y: Int, survey: MapPaths) {
+        session.enqueue {
+            // Ignore a second tap or a request from a town that has since closed.
+            if (session.map !== survey || session.drawing || session.loading) return@enqueue
+            session.change { it.unlockTile(x, y, survey.snapshot.revision) }
+            session.cue(Cue.UNLOCK)
+        }
+    }
+
+    companion object {
+        // The steps Android can take so far. The others wait for the tools
+        // they open: placing a building, inspecting and the map layers.
+        fun guides(step: NextStep): Boolean =
+            step == NextStep.Road || step is NextStep.Locate || step == NextStep.Run || step == NextStep.Wait
+    }
+}

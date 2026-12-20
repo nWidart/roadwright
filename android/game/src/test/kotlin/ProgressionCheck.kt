@@ -1,0 +1,199 @@
+package com.playroadwright.game
+
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import uniffi.roadwright_native.JunctionDelay
+import uniffi.roadwright_native.NextStep
+import uniffi.roadwright_native.StreetShape
+
+// Ports ios/ProgressionCheck.swift. Android has no play menu, building
+// tool, inspector or map layers yet, so the cases that open them are left
+// out. Where a goal leads to one of them, the check makes sure Android
+// does not take the step yet.
+class ProgressionCheck {
+    @Test
+    fun checkProgression() = checking {
+        val store = store("progression")
+        val town = store.add(river)
+        val game = town.game
+        val opening = game.progression()
+        assertTrue(opening.level == 1u && opening.scenario == "river")
+        assertTrue(opening.lastDay == null && opening.happiness == null)
+        assertEquals("Bridge the river", opening.mapHint)
+        val mission = opening.mission!!
+        assertTrue(mission.challenge?.tally == "0/6" && mission.flow == null)
+        assertTrue(mission.waiting.any { it.reason == "No route" && it.count == mission.total })
+        assertTrue(mission.penalties.isNotEmpty() && mission.satisfaction != null)
+        assertTrue("Avenue" in mission.next.unlocks && mission.next.money > 0)
+
+        checkGoalNavigation(store)
+        assertTrue(game.buildBridge())
+        assertEquals("Route open · 0/6 arrived", game.progression().mapHint)
+        game.advance(60u)
+        assertTrue(game.progression().mapHint?.startsWith("Leaves ") == true)
+        game.advance(40u)
+        assertEquals("Worker en route · 0/6 arrived", game.progression().mapHint)
+        assertNotNull(game.progression().step(MissionGoal.Challenge))
+        game.advance(740u)
+        assertEquals("1/6", game.progression().mission?.challenge?.tally)
+        game.advance(961u)
+        store.save(town)
+        val session = session(store)
+        val progress = Progress(session, Inspection(session))
+        session.load(Source.Resume)
+        session.waitForInput()
+        val reading = progress.townProgress()!!
+        assertTrue(reading.budget == session.status?.budget && reading.people == session.status?.people)
+        assertTrue(reading.happiness != null && reading.mission?.flow != null)
+        assertEquals("3/6", reading.mission?.challenge?.tally)
+        assertEquals(1u, progress.visibleLevel)
+        assertEquals("Worker en route · 3/6 arrived", reading.mapHint)
+        val finished = reading.copy(
+            mission = reading.mission!!.copy(
+                challenge = reading.mission!!.challenge!!.copy(done = true), completed = 8u),
+            objective = reading.objective!!.copy(hint = "Trip underway"))
+        assertEquals("Trip underway · 8/9 buildings", finished.mapHint)
+        val day = reading.lastDay!!
+        assertTrue(day.day == 1u && day.onTime == 3u && day.workers == 3u)
+        assertTrue(day.earned == 101u && day.upkeep == 5u)
+        assertNull(progress.reward)
+
+        // Cross the level boundary in normal playback without waiting for wall time.
+        session.playing = true
+        session.play { deadline ->
+            if (session.status!!.level > 1u || session.status!!.tick > 6000u) session.playing = false
+            deadline + 250.milliseconds
+        }
+        val upgraded = progress.townProgress()!!
+        assertTrue(upgraded.level == 2u && progress.reward == mission.next)
+        assertTrue(progress.visibleReward == mission.next && progress.daily == null)
+        assertEquals(mission.next.buildings, progress.choices.mapNotNull { it.remaining }.sum())
+        assertEquals(mission.next.buildings, upgraded.mission?.unplaced)
+        assertEquals(listOf("Country road", "Expressway"), upgraded.mission?.next?.unlocks)
+        assertTrue(upgraded.mission?.flow == null && upgraded.mission?.challenge?.done == false)
+        assertNull(progress.visibleLevel)
+        progress.reward = null
+        assertEquals(2u, progress.visibleLevel)
+        assertTrue(upgraded.mapHint?.endsWith("0/${mission.next.buildings} placed") == true)
+        val later = upgraded.copy(level = 3u)
+        assertEquals(upgraded.mapHint, later.mapHint)
+        assertNull(later.copy(mission = null).mapHint)
+        val step = upgraded.objective!!.action
+        assertTrue(step is NextStep.Place, "Expected a new building")
+        session.play(Playback.Speed.FAST)
+        assertEquals(step, upgraded.step(MissionGoal.Placement))
+        // Placing a building comes with the building tool.
+        assertFalse(progress.guide(MissionGoal.Placement, upgraded.level, session.map!!))
+        assertTrue(session.playing && session.tool == null)
+        progress.setFreeBuild(true)
+        session.waitForInput()
+        assertTrue(session.status?.freeBuild == true && session.playing)
+        progress.setFreeBuild(false)
+        session.waitForInput()
+        assertTrue(session.status?.freeBuild == false && session.playing)
+        // The level award must reach the map even when no buildings changed.
+        val survey = session.map!!
+        assertTrue(survey.snapshot.tiles[5] == 1f && survey.snapshot.unlockable.size == 16)
+        val budget = session.status!!.budget
+        progress.unlockTile(-1, 1, survey)
+        progress.unlockTile(0, 1, survey)
+        session.waitForInput()
+        assertTrue(session.saved && session.error == null && session.status!!.budget == budget)
+        assertTrue(session.map!!.snapshot.tiles[5] == 0f && session.map!!.snapshot.unlocked == listOf(0, 0, -1, 1))
+        val expanded = store.resume()!!
+        assertEquals(listOf(0, 0, -1, 1), expanded.game.map().unlocked)
+        session.load(Source.Resume)
+        session.waitForInput()
+        assertTrue(session.status?.level == 2u && progress.reward == null)
+        assertEquals(listOf(0, 0, -1, 1), session.map!!.snapshot.unlocked)
+        checkCommuterGoal(store)
+    }
+
+    private suspend fun Checking.checkCommuterGoal(store: TownStore) {
+        val town = Town.create(StartMap.Classic(ClassicMap.HAMLET), "Two blocks")
+        val game = town.game
+        for ((x, y) in listOf(210f to 500f, 560f to 500f, 380f to 640f)) {
+            val street = game.previewStreet(380f, 500f, x, y, 6f, StreetShape.Straight)!!
+            assertTrue(game.buildStreet(street.id))
+        }
+        assertTrue(game.buildingSite(290f, 520f, 0u, null, true).allowed)
+        assertEquals(NextStep.Place(3u), game.progression().step(MissionGoal.Placement))
+        assertTrue(game.buildingSite(515f, 520f, 3u, null, true).allowed)
+        for (i in 0 until 180) {
+            game.advance(10u)
+            if (game.progression().step(MissionGoal.Challenge) != null) break
+        }
+        val session = session(store)
+        val progress = Progress(session, Inspection(session))
+        session.load(Source.Import(town.export()))
+        session.waitForInput()
+        val map = session.map!!
+        val waiting = progress.townProgress()!!.mission!!.waiting
+        val people = waiting.first { MissionGoal.Waiting(it.reason).showPeople }
+        // Showing the people at a building and following a commuter come
+        // with the inspector.
+        assertTrue(people.action is NextStep.Inspect)
+        assertFalse(progress.guide(MissionGoal.Waiting(people.reason), 1u, map))
+        assertTrue(progress.townProgress()!!.step(MissionGoal.Challenge) is NextStep.Resident)
+        assertFalse(progress.guide(MissionGoal.Challenge, 1u, map))
+        game.advance(3600u)
+        val after = game.progression()
+        assertTrue(after.mission?.challenge?.done == true && after.step(MissionGoal.Challenge) == null)
+    }
+
+    private suspend fun Checking.checkGoalNavigation(store: TownStore) {
+        val session = session(store)
+        val progress = Progress(session, Inspection(session))
+        session.load(Source.Resume)
+        session.waitForInput()
+        val map = session.map!!
+        val town = progress.townProgress()!!
+        val mission = town.mission!!
+        assertTrue(town.step(MissionGoal.Placement) == null && town.step(MissionGoal.Challenge) == null)
+        assertEquals(town.step(MissionGoal.Waiting("No route")), town.step(MissionGoal.Trips))
+        assertEquals(mission.penalties.firstOrNull()?.action, town.step(MissionGoal.Satisfaction))
+        assertNotNull(town.step(MissionGoal.Penalty(mission.penalties[0].reason)))
+
+        session.play(Playback.Speed.FAST)
+        // Inspecting the building comes with the inspector.
+        assertFalse(progress.guide(MissionGoal.Waiting("No route"), town.level, map))
+        val gone = progress.guide(MissionGoal.Waiting("Trip underway"), town.level, map)
+        val stale = progress.guide(MissionGoal.Trips, town.level + 1u, map)
+        assertTrue(!gone && !stale && session.tool == null && session.playing)
+
+        // A step never runs on the map of a town that has since closed.
+        session.load(Source.Resume)
+        session.waitForInput()
+        assertFalse(progress.guide(NextStep.Road, map))
+        assertTrue(progress.guide(NextStep.Road, session.map!!))
+        assertTrue(session.tool is StreetTool)
+        session.stopDrawing()
+
+        town.delays = listOf(JunctionDelay(x = 4f, y = 7f, level = 0f, lost = 160f))
+        assertTrue(!town.trafficBlocked && town.step(MissionGoal.Flow) == null)
+        town.mission!!.flow = mission.targetFlow - 0.01f
+        assertTrue(town.trafficBlocked && town.step(MissionGoal.Flow) == NextStep.Locate(4f, 7f))
+        town.mission!!.flow = mission.targetFlow
+        town.mission!!.satisfaction = mission.targetSatisfaction
+        assertTrue(town.step(MissionGoal.Flow) == null && town.step(MissionGoal.Satisfaction) == null)
+        assertNotNull(town.step(MissionGoal.Penalty(mission.penalties[0].reason)))
+        assertFalse(town.trafficBlocked)
+        val delayGoal = town.copy(
+            level = 4u, mission = town.mission!!.copy(challenge = town.mission!!.challenge!!.copy(done = false)))
+        assertTrue(delayGoal.trafficBlocked)
+        delayGoal.mission!!.challenge!!.done = true
+        assertFalse(delayGoal.trafficBlocked)
+        town.delays = emptyList()
+        town.mission!!.flow = 0f
+        assertNull(town.step(MissionGoal.Flow))
+        assertContentEquals(listOf(0, 0), session.map!!.snapshot.unlocked)
+        session.playing = false
+        session.waitForInput()
+    }
+}

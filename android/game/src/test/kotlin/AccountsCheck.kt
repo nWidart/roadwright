@@ -59,7 +59,7 @@ class AccountsCheck {
         game.advance((7 * 2400).toUShort())
         store.save(town)
         val session = session(store)
-        val progress = Progress(session)
+        val progress = Progress(session, Inspection(session))
         session.load(Source.Resume)
         val report = progress.accounts()
         assertEquals((2..8).toList(), report.days.map { it.day })
