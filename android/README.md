@@ -604,3 +604,44 @@ turn of the phone keeps their answer. The checks are
 [TownsCheck](game/src/test/kotlin/TownsCheck.kt) and
 [SandboxCheck](game/src/test/kotlin/SandboxCheck.kt), and the pictures
 [TownsPictures](app/src/test/kotlin/TownsPictures.kt).
+
+## Roads
+
+Tap **Roads** to open the road catalogue. **Streets**, **One-way** and
+**Highways** each list their roads with the lanes, the speed and the
+city level that opens them. On Highways, choose **Both ways** or **One
+side** before you tap an expressway or a motorway. Both ways draws
+along the median and builds both carriageways together.
+
+Pick a road to draw it, as with the street. A tap ahead of the pin
+follows the road end smoothly. After a street is built, the pin shows a
+plus: tap ahead to go on from it, or tap **New street** to start
+elsewhere. A one-way road runs the way you draw it, and its arrows show
+which way. Tap the road's name in the bar to switch to another kind and
+keep the pin.
+
+The sliders beside **Done** open the road options. From city level 5,
+choose **Ground**, **Level 1** or **Level 2**, then pin a start and change
+the height to draw a ramp: at least 40 m for each level. The sheet also
+turns snapping, smooth turns on tap and a held radius on and off,
+chooses a short turn or a wide curve from a road end, adds bus lanes to
+a street with two lanes or more, and reverses a one-way road before its
+first piece. Close the sheet to go on from the same pin. Done on the map
+resets the options.
+
+**Bulldoze**, at the foot of the catalogue, removes roads. Slide over a
+road to see which piece would go, in red, with its length and refund.
+Lift to select it, then tap **Remove**. **Cancel** or Back clears the
+selection. Undo brings the road back. The bulldozer removes roads only.
+
+For developers: the street tool is
+[StreetTool](game/src/main/kotlin/Roads/StreetTool.kt) and the bulldozer
+[RoadRemovalTool](game/src/main/kotlin/Roads/RoadRemoval.kt), each with a
+partner in [app/src/main/kotlin/Roads](app/src/main/kotlin/Roads). The
+road options are plain data in
+[RoadOptions](game/src/main/kotlin/Roads/RoadOptions.kt), which the sheet
+changes on the open tool. Each street built notes its pins in the
+session's history, so Undo and Redo put the pin back. The checks are
+`RoadOptionsCheck`, `RemovalCheck` and the road cases of `Check`, ported
+from iOS. `RoadOptionsCheck` writes the ramps that the web game then
+checks in the round trip.
