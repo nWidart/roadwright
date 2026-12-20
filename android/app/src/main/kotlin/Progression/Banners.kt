@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.playroadwright.game.AreaPlanner
 import com.playroadwright.game.CommuteFeedback
 import com.playroadwright.game.DailyNotice
 import com.playroadwright.game.Progress
@@ -46,10 +47,10 @@ import uniffi.roadwright_native.LevelReward
 
 // The one banner above the bar, in the order iOS shows them: a level
 // reward, then the day report, then the commute comparison. None shows
-// over a sheet.
+// over a sheet or under the area planner.
 @Composable
 fun ProgressBanner(progress: Progress, sheets: Sheets, modifier: Modifier = Modifier) {
-    if (sheets.shown != null) return
+    if (sheets.shown != null || progress.session.tool is AreaPlanner) return
     val reward = progress.visibleReward
     val day = progress.visibleDay
     val sample = progress.visibleCommutes
