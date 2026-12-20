@@ -1,8 +1,10 @@
 package com.playroadwright
 
+import com.playroadwright.game.BuildingTool
 import com.playroadwright.game.Camera
 import com.playroadwright.game.Inspection
 import com.playroadwright.game.LetterMark
+import com.playroadwright.game.RoadRemovalTool
 import com.playroadwright.game.Source
 import com.playroadwright.game.TownStore
 import com.playroadwright.game.nextLetter
@@ -11,7 +13,9 @@ import java.io.File
 import java.nio.file.Files
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -40,6 +44,37 @@ class InspectionPictures : Pictures() {
         inspection.inspect(InspectionRequest.Map(x, y, 16f))
         settle()
         assertNotNull(inspection.inspector.detail)
+    }
+
+    // Demolish on a home's card opens the bulldozer with the home picked
+    // in red, waiting for Remove.
+    @Test fun demolishFromCard() = picture("removal-building") {
+        bridged()
+        pick(115f, 305f)
+        click("Demolish this building")
+        settle()
+        assertTrue(session.tool is RoadRemovalTool)
+        find("Confirm building removal")
+    }
+
+    // Cancel in the bulldozer gives the card back.
+    @Test fun demolishCancelled() = app {
+        bridged()
+        pick(115f, 305f)
+        val home = inspection.inspector.detail!!.building!!.id
+        click("Demolish this building")
+        click("Cancel")
+        settle()
+        assertTrue(session.tool == null && inspection.inspector.detail?.building?.id == home)
+    }
+
+    // Move on a home's card opens the building tool with the home picked.
+    @Test fun moveFromCard() = picture("move-from-card") {
+        bridged()
+        pick(115f, 305f)
+        click("Move this building")
+        settle()
+        assertTrue(session.tool is BuildingTool)
     }
 
     // A tap on the bridge shows the road, its lanes and its traffic.
@@ -107,6 +142,22 @@ class InspectionPictures : Pictures() {
         inspection.nextLetter()
         settle()
         assertNotNull(inspection.inspector.letterWriter)
+    }
+
+    // The town overview from the menu links to the next letter. A tap on
+    // it shows the letter and closes the sheet and the menu, as on iOS.
+    @Test fun overviewLetters() = app {
+        open(letterTown("full"))
+        click("Menu")
+        click("Town overview")
+        val count = inspection.letters.open.size
+        waitFor("$count letters")
+        take("overview-letters")
+        click("$count letters")
+        settle()
+        assertNotNull(inspection.inspector.letterWriter)
+        assertNull(model.sheets.shown)
+        assertFalse(model.menu)
     }
 
     // An answered letter leaves a heart at home with the thanks.

@@ -30,6 +30,9 @@ internal object ProgressGlyphs {
         floatArrayOf(4f, 4f, 20f, 4f, 20f, 20f, 4f, 20f, 4f, 4f),
         floatArrayOf(9.3f, 4f, 9.3f, 20f), floatArrayOf(14.7f, 4f, 14.7f, 20f),
         floatArrayOf(4f, 9.3f, 20f, 9.3f), floatArrayOf(4f, 14.7f, 20f, 14.7f))
+    val CHART = Glyph(
+        floatArrayOf(4f, 20f, 20f, 20f), floatArrayOf(7f, 17f, 7f, 13f),
+        floatArrayOf(12f, 17f, 12f, 5f), floatArrayOf(17f, 17f, 17f, 9f))
     val LEDGER = Glyph(
         floatArrayOf(4f, 5f, 20f, 5f, 20f, 19f, 4f, 19f, 4f, 5f),
         floatArrayOf(8f, 9.5f, 16f, 9.5f), floatArrayOf(8f, 14.5f, 16f, 14.5f))

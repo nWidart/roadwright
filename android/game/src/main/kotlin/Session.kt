@@ -101,12 +101,19 @@ class Session(
         suspend fun stepping(from: Status, to: Status) {}
 
         // A new status shows, after a step, an edit or a load. `previous`
-        // is null for the first status of a town.
+        // is null for the first status of a town, and only then: a step
+        // that was under way when a load began still has the status
+        // before it, as the load may fail and leave its town open.
         fun shown(previous: Status?, status: Status) {}
 
         // The player turned to something else: a tool, another town, Undo
         // or Redo.
         fun interrupted() {}
+
+        // The open tool closed, with Done, Back or a load. This runs in the
+        // queue, after what the tool asked of the town, so another tool may
+        // be open by then.
+        fun closed() {}
     }
 
     private val watchers = mutableListOf<Watcher>()
@@ -114,6 +121,12 @@ class Session(
     fun watch(watcher: Watcher) {
         watchers += watcher
     }
+
+    // The building deck of the open town, which everyone reads. It watches
+    // first, so after a step every other watcher sees the deck of the
+    // status shown. After a load, an edit, Undo or Redo, the deck is read
+    // later in the queue, so for a moment it is the deck from before.
+    val deck = BuildingDeck(this)
 
     private fun updatePlayback() {
         val run = wantsPlay && tool?.stopsClock != true
@@ -232,9 +245,10 @@ class Session(
         return item.done
     }
 
-    internal fun display(changed: MapPaths?, frame: Status) {
+    // `opened` is true for the first status of a town.
+    internal fun display(changed: MapPaths?, frame: Status, opened: Boolean = false) {
         if (changed != null) map = changed
-        val previous = if (loading) null else status
+        val previous = if (opened) null else status
         status = frame
         watchers.forEach { it.shown(previous, frame) }
     }
@@ -269,7 +283,7 @@ class Session(
             done.clear()
             undone.clear()
             back?.let { (old, redone) -> done += old; undone += redone }
-            display(newMap, newStatus)
+            display(newMap, newStatus, opened = true)
             camera = view
             cameraAtSave = view
             when (source) {
@@ -422,6 +436,7 @@ class Session(
         if (tool == null) return
         cancelTouch()
         tool = null
+        enqueue { watchers.forEach { it.closed() } }
     }
 
     // System Back: the tool goes one step back, or closes. False when no

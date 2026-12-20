@@ -365,6 +365,9 @@ A tool has two halves, as on iOS.
      that lets the town play, and `busy` turns Undo and Redo off during
      an edit. Keep `busy` in Compose state, and call
      `session.toolChanged()` when `draws` or `stopsClock` change.
+   - What should outlast the tool until Done goes in a
+     `Session.Watcher` that forgets it in `closed`, as
+     [RoadMemory](game/src/main/kotlin/Roads/RoadMemory.kt) does.
    - Open the tool with `session.open`. Test it in `game/src/test`
      against the host library, as [ToolTest](game/src/test/kotlin/ToolTest.kt)
      does.
@@ -428,7 +431,10 @@ the same on both phones.
 
 [LotArt](app/src/main/kotlin/Buildings/LotArt.kt) paints each building
 model from `lots.json` into a bitmap and keeps it. The art shows the lot
-and one metre around it.
+and one metre around it. The model loads it once. `PlayView` provides it
+as `LocalLots` to the map, the cards and the sheets, and a tool's
+partner draws buildings with the map's `MapArtwork`, which `draw` hands
+it.
 
 A [view model](app/src/main/kotlin/PlayModel.kt) holds the session, so
 turning the phone does not load the town again.
@@ -447,13 +453,18 @@ With no tool open, tap a road, a building or a car to see its card above
 the bar. A home card lists its residents; tap one to see their day and
 their usual drive. Follow keeps the camera on a car until you drag the
 map. System Back goes from a resident to their home, then closes the card.
-Opening a tool, loading a town, Undo and Redo close it too.
+Opening a tool, loading a town, Undo and Redo close it too. A building's
+card has **Move**, which opens the building tool with the building
+picked, and **Demolish**, which opens the bulldozer with it picked.
+**Cancel** or Back there closes the bulldozer and gives the card back as
+it was. Picking something else in the bulldozer forgets the card.
 
 Envelopes over the map are letters from residents with a slow drive. Tap
 one to read it. Pin shows the slowest part of the drive, Home shows where
 the writer lives and Next opens the next letter. When a letter is answered,
 a heart shows over the home for a while. Tap it to read the thanks and the
-payment.
+payment. The town overview lists the letters too: the count with the next
+writer, and each thank-you with its payment. A tap shows it on the map.
 
 For developers: [Inspection](game/src/main/kotlin/Inspection/Inspector.kt)
 asks the game what lies under a tap and keeps the card up to date as
@@ -481,10 +492,10 @@ sound. A song that was playing goes on when you come back.
 The sound settings hold **Mute audio**, **Volume & music** with the four
 levels and how often music plays, **Haptic feedback** and **Try road
 feedback**. The levels can change while the game is muted. The choices
-stay on this device when you switch towns. They are a section with no
-scroll of its own, for the scrolling settings sheet of the menu.
+stay on this device when you switch towns. They are the **Sound & haptics** section of **Settings** in the menu,
+with no scroll of their own, as the settings sheet scrolls.
 **Volume & music** opens as a page of its own in the same sheet, and Back
-returns to the settings, as on iOS.
+returns to the settings where they were, as on iOS.
 
 The app plays the sounds that `scripts/android.sh` bakes into the `Audio`
 folder of its assets: the effects with a `SoundPool` of ten voices, the
@@ -544,22 +555,24 @@ to open the catalogue again.
 - **Undo** takes back the last building, as it does a street.
 
 For a developer: [BuildingTool](game/src/main/kotlin/Buildings/BuildingTool.kt)
-is the tool and [BuildingChoices](game/src/main/kotlin/Buildings/BuildingChoices.kt)
-reads the catalogue from Rust. The catalogue opens once the deck is read,
-and asks again whenever the map, the people or the level change, so it
-always shows the deck as it is. The
+is the tool. [BuildingChoices](game/src/main/kotlin/Buildings/BuildingChoices.kt)
+holds the deck, which the session keeps and reads from Rust where iOS
+does: on a load, after every edit, Undo and Redo, and when a step changes
+the people or the level. The tool, the catalogue and the town's progress
+all read this one deck, so it is always the deck as it is. The
 [partner](app/src/main/kotlin/Buildings/BuildingPartner.kt) draws with the
-building art that `Partners` holds, and the
+map's art, and the
 [catalogue](app/src/main/kotlin/Buildings/BuildingCatalogue.kt) with the
 art in `LocalLots`. The building cases of `Check` and `BuildingToolCheck`
 test the tool, and `BuildingPictures` takes its pictures.
 
 ## Towns and saves
 
-Tap **Menu** at the start of the play bar. **Fit town** brings the whole
+Tap **Menu** at the start of the play bar. **Town overview** opens the
+town, its goals and its traffic results; a goal step taken there closes
+the menu too. **Fit town** brings the whole
 town back on screen. **Saved games** opens **Towns**, the towns on this
-phone. **Settings** shows once the sound or cloud settings land; until
-then the sheet would be empty. **All-tools copy** and **Start sandbox**
+phone. **Settings** holds **Sound & haptics**. **All-tools copy** and **Start sandbox**
 sit below, under **Practice**. System Back closes the menu.
 
 In **Towns**, the current town shows first: Resume, the save button,
@@ -633,15 +646,18 @@ snapping, smooth turns on tap and a held radius on and off, chooses a
 short turn or a wide curve from a road end, adds bus lanes to a street
 with two lanes or more, and reverses a one-way road before its first
 piece. Close the sheet to go on from the same pin. The options last
-while you move to the bulldozer and back. Done on the map resets them.
+while you move to another tool and back. Done resets them, whichever
+tool is open.
 The catalogue opens on the tab you used last.
 
-**Bulldoze**, at the foot of the catalogue, removes roads. Slide over a
-road to see which piece would go, in red, with its length and refund.
-Lift to select it, then tap **Remove**. **Cancel** or Back clears the
-selection. Undo brings the road back. The bulldozer removes roads only,
-and picks no road while your finger is on a building. When the piece is
-a ramp, it asks to remove the ramp and its auxiliary lane together.
+**Bulldoze**, at the foot of the catalogue, removes buildings and roads.
+Slide over a building or a road to see what would go, in red: the
+building and what its removal does, or the piece of road with its
+length and refund. A building under your finger comes before a road
+within reach. Lift to select it, then tap **Remove**. **Cancel** or Back
+clears the selection. Undo brings it back. Removing a building is free.
+When the piece is a ramp, it asks to remove the ramp and its auxiliary
+lane together.
 
 Not on Android yet, from the iOS road tools: the labelled Undo and Redo
 in the play bar, **Remove lane** and the other road edits, the
@@ -655,7 +671,8 @@ road options are plain data in
 [RoadOptions](game/src/main/kotlin/Roads/RoadOptions.kt), which the sheet
 changes. [RoadMemory](game/src/main/kotlin/Roads/RoadMemory.kt) keeps
 them, the catalogue's tab and its divided highway choice for the
-session, as the iOS session and views do. Each street built notes its
+session, as the iOS session and views do. It watches the session, whose
+`Watcher.closed` tells it when Done closes a tool. Each street built notes its
 pins in the session's history, so Undo and Redo put the pin back. The checks are
 `RoadOptionsCheck`, `RemovalCheck` and the road cases of `Check`, ported
 from iOS. `RoadOptionsCheck` writes the ramps that the web game then
@@ -665,18 +682,22 @@ checks in the round trip.
 
 The level button sits left of the balance at the top of the map. Tap it
 for the goals of this level, the next reward and the level guide. The
-yellow action opens the suggested tool, opens the card of a building or a
-commuter, shows a problem on the map or runs the clock. Steps that need a
-building or a map layer have no button yet. The button hides while a tool
-or a card is open.
+yellow action opens the suggested tool, picks the building to place,
+opens the card of a building or a commuter, shows a problem on the map or
+runs the clock. Steps that need a map layer have no button yet. The button
+stays while the menu is open, hides while a tool or a card is open, and
+never shows in a sandbox.
 
 A banner above the tools shows, in this order, a level reward, the report
-at midnight and the comparison of commutes after a road edit. A banner
+at midnight and the comparison of commutes after a road edit. The reward
+of level 2 offers **Roads** and **Buildings**, which opens the building
+catalogue on Homes. A banner
 hides while a sheet is open. The midnight report stays for 15 seconds of
 play.
 
-The town overview holds the town, its traffic results, free build and
-links to the accounts and the map tiles. The accounts show today, the
+The town overview holds the town, its letters, its traffic results, free
+build and links to the accounts and the map tiles. In a sandbox a note
+takes the place of free build and the accounts. The accounts show today, the
 recent days and the forecast. Map tiles shows the town's land. With a
 token, tap a + next to the town, then **Unlock**. From level 2, a town
 with people is told there is room for a second town.
@@ -684,7 +705,8 @@ with people is told there is room for a second town.
 [Progress](game/src/main/kotlin/Progression/Progress.kt) follows the town
 through `Session.Watcher`. It reads the reward, the day report and the
 buildings while the town steps, before the new status shows, so a level
-reward or midnight is never missed between two frames. The
+reward or midnight is never missed between two frames, nor when a load
+that began during a step fails. The
 screens live in [Progression](app/src/main/kotlin/Progression),
 [Accounts](app/src/main/kotlin/Accounts) and [Land](app/src/main/kotlin/Land).
 The checks are ports of the iOS ones: `ProgressionCheck`, `DailyCheck` and
@@ -692,19 +714,10 @@ The checks are ports of the iOS ones: `ProgressionCheck`, `DailyCheck` and
 
 Left for other tracks, as the iOS rules have them:
 
-- The play menu opens the overview with `showOverview(progress, sheets)`,
-  and the level button shows with the menu open but not in a sandbox.
-- The reward banner's Buildings button and the goal steps that place a
-  building wait for the building tool. Its deck should then replace
-  `Progress.choices`.
 - The commute banner also hides under a map layer. The Access and
   Logistics steps, Show congestion and the queue's Lane delay open map
   layers.
-- The overview links to the letters, the statistics, the sandbox note and
-  Try all in a copy.
-- A step that was mid-tick when a load began, and the load then failed,
-  shows with no previous status, so its reward or day report is dropped.
-  Fixing it needs a change to `Session.Watcher`.
+- The overview links to the statistics.
 
 ## Towns and districts
 

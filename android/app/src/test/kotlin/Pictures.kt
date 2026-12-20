@@ -164,7 +164,17 @@ class Picture(val activity: MainActivity) : AutoCloseable {
         // middle is that of what shows the label.
         val at = IntArray(2).also(view::getLocationOnScreen)
         val bounds = node.boundsInRoot
+        // What a list has scrolled out of sight has no bounds left, and a
+        // tap there would miss without a word.
+        check(!bounds.isEmpty) { "\"$label\" is scrolled out of sight" }
         gesture(listOf(at[0] + bounds.center.x to at[1] + bounds.center.y))
+    }
+
+    // The sheets read the town on the worker's thread, which settle() does
+    // not wait for. Wait until the screen shows these words.
+    fun waitFor(text: String, match: (String) -> Boolean = { it == text }) {
+        run("\"$text\" to show") { activity.window.decorView.showsText(match) }
+        settle()
     }
 
     // What shows this text or description now, and the view that holds
@@ -259,6 +269,17 @@ class Picture(val activity: MainActivity) : AutoCloseable {
 
 private fun property(name: String): String = checkNotNull(System.getProperty(name)) {
     "Run the pictures with scripts/android-shots.sh. Gradle sets $name."
+}
+
+private fun View.showsText(match: (String) -> Boolean): Boolean = when (this) {
+    is ViewRootForTest -> {
+        updateSemanticsForTest()
+        semanticsOwner.getAllSemanticsNodes(mergingEnabled = false).any { node ->
+            node.config.getOrNull(SemanticsProperties.Text)?.any { match(it.text) } == true
+        }
+    }
+    is ViewGroup -> (0 until childCount).any { getChildAt(it).showsText(match) }
+    else -> false
 }
 
 // A word that its button hides from TalkBack, as the Menu button hides

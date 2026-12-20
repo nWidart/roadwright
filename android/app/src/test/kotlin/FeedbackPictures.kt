@@ -4,12 +4,9 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioManager
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -25,37 +22,42 @@ import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-// The sound settings in a sheet over the map, in a scrolling column as the
-// settings sheet of the menu holds them.
+// The sound settings in a sheet over the map, alone in a scrolling column
+// or in the settings sheet of the menu.
 class FeedbackPictures : Pictures() {
-    // Shows the sound settings below `above`, and returns the sheet.
-    private fun Picture.settings(above: @Composable () -> Unit = {}): @Composable () -> Unit {
-        val sheet: @Composable () -> Unit = {
+    // Shows the sound settings alone in a scrolling sheet.
+    private fun Picture.settings() {
+        model.sheets.show {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp)) {
-                above()
                 FeedbackSettings(model.feedback, model.sheets)
             }
         }
-        model.sheets.show(content = sheet)
         settle()
-        return sheet
     }
 
     @Test fun sound() = picture("sound-settings") { settings() }
 
-    // As in the settings sheet of the menu: a scrolling column, another
-    // block above, and the sound settings below it. "Volume & music" opens
-    // a page of its own, and Back comes back to the settings.
-    @Test fun inSettings() = picture("sound-in-settings") {
-        val settings = settings { BasicText("Cloud saves", Modifier.height(240.dp), style = heading) }
+    // The settings sheet of the menu, on a phone on its side at the
+    // largest font, where it scrolls. "Volume & music" opens a page of its own, and Back, from
+    // the system or the page, comes back to the settings where they were.
+    @Test
+    @Config(qualifiers = "+land", fontScale = 2f)
+    fun inSettings() = picture("sound-in-settings") {
+        showSettings(model)
+        settle()
+        drag(450f, 360f, 450f, 260f)
+        val settings = model.sheets.shown
+        val top = find("Volume & music").second.boundsInRoot.top
         click("Volume & music")
         assertNotSame(settings, model.sheets.shown)
         activity.onBackPressedDispatcher.onBackPressed()
         settle()
         assertSame(settings, model.sheets.shown)
+        assertEquals(top, find("Volume & music").second.boundsInRoot.top)
         click("Volume & music")
         click("Back")
         assertSame(settings, model.sheets.shown)
+        assertEquals(top, find("Volume & music").second.boundsInRoot.top)
     }
 
     // Haptics off and muted: there is nothing to try.

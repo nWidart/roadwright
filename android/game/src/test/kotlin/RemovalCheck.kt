@@ -104,11 +104,10 @@ class RemovalCheck {
         assertTrue(session.back() && session.tool == null)
     }
 
-    // Not in the Swift check, whose bulldozer then selects the building:
-    // a road can be within reach from the middle of a home, and is not
-    // picked from there.
+    // Not in the Swift check: a road can be within reach from the middle
+    // of a home, and the bulldozer picks the home from there, as on iOS.
     @Test
-    fun `A building under the finger blocks the road`() = checking {
+    fun `A building under the finger is picked before the road`() = checking {
         val session = session(store("Home"))
         session.load(Source.Import(river))
         session.settle()
@@ -128,8 +127,7 @@ class RemovalCheck {
         session.removeRoads()
         session.touch(Stroke(home!!, 1.05), ended = true)
         session.settle()
-        assertNull(session.removal)
-        assertEquals("Tap a road", session.notice)
+        assertTrue(session.removal == null && session.selection != null && session.notice == null)
     }
 
     @Test
@@ -140,7 +138,7 @@ class RemovalCheck {
         session.removeRoads()
         session.touch(Stroke(Point(250.0, 100.0), 1.05), ended = true)
         session.settle()
-        assertEquals("Tap a road", session.notice)
+        assertEquals("Tap a building or road", session.notice)
     }
 
     // Not in the Swift checks: the question names the refund, or says there

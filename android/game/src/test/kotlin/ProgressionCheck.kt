@@ -1,5 +1,6 @@
 package com.playroadwright.game
 
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -9,15 +10,18 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CompletableDeferred
 import uniffi.roadwright_native.CommuteSample
 import uniffi.roadwright_native.JunctionDelay
 import uniffi.roadwright_native.NextStep
+import uniffi.roadwright_native.Status
 import uniffi.roadwright_native.StreetShape
 
-// Ports ios/ProgressionCheck.swift. Android has no play menu, building
-// tool or map layers yet, so the cases that open them are left out. Where
-// a goal leads to one of them, the check makes sure Android does not take
-// the step yet.
+// Ports ios/ProgressionCheck.swift. Android has no map layers yet, so the
+// cases that open them are left out. Where a goal leads to one, the check
+// makes sure Android does not take the step yet. The play menu belongs to
+// the app here, not to the session, so the cases that open it are left
+// out too.
 class ProgressionCheck {
     @Test
     fun checkProgression() = checking {
@@ -75,7 +79,7 @@ class ProgressionCheck {
         val upgraded = progress.townProgress()!!
         assertTrue(upgraded.level == 2u && progress.reward == mission.next)
         assertTrue(progress.visibleReward == mission.next && progress.daily == null)
-        assertEquals(mission.next.buildings, progress.choices.mapNotNull { it.remaining }.sum())
+        assertEquals(mission.next.buildings, session.deck.choices.mapNotNull { it.remaining }.sum())
         assertEquals(mission.next.buildings, upgraded.mission?.unplaced)
         assertEquals(listOf("Country road", "Expressway"), upgraded.mission?.next?.unlocks)
         assertTrue(upgraded.mission?.flow == null && upgraded.mission?.challenge?.done == false)
@@ -90,9 +94,11 @@ class ProgressionCheck {
         assertTrue(step is NextStep.Place, "Expected a new building")
         session.play(Playback.Speed.FAST)
         assertEquals(step, upgraded.step(MissionGoal.Placement))
-        // Placing a building comes with the building tool.
-        assertFalse(progress.guide(MissionGoal.Placement, upgraded.level, session.map!!))
-        assertTrue(session.playing && session.tool == null)
+        val selected = progress.guide(MissionGoal.Placement, upgraded.level, session.map!!)
+        assertTrue(selected)
+        assertTrue(session.buildingMode == BuildingTool.Mode.Place((step as NextStep.Place).model) && progress.visibleLevel == null)
+        session.stopDrawing()
+        assertTrue(session.playing)
         progress.setFreeBuild(true)
         session.waitForInput()
         assertTrue(session.status?.freeBuild == true && session.playing)
@@ -170,16 +176,16 @@ class ProgressionCheck {
         inspection.dismiss()
 
         // The buildings left to place follow an edit, and Undo.
-        val left = progress.choices.sumOf { it.remaining?.toInt() ?: 0 }
-        val model = progress.choices.first { (it.remaining ?: 0u) > 0u }.model
+        val left = session.deck.choices.sumOf { it.remaining?.toInt() ?: 0 }
+        val model = session.deck.choices.first { (it.remaining ?: 0u) > 0u }.model
         val site = (300..700 step 20).flatMap { x -> listOf(460, 540, 600).map { x.toFloat() to it.toFloat() } }
             .first { (x, y) -> session.ask { it.buildingSite(x, y, model, null, false).allowed } == true }
         session.enqueue { session.commit { it.buildingSite(site.first, site.second, model, null, true).allowed } }
         session.waitForInput()
-        assertEquals(left - 1, progress.choices.sumOf { it.remaining?.toInt() ?: 0 })
+        assertEquals(left - 1, session.deck.choices.sumOf { it.remaining?.toInt() ?: 0 })
         session.undo()
         session.waitForInput()
-        assertEquals(left, progress.choices.sumOf { it.remaining?.toInt() ?: 0 })
+        assertEquals(left, session.deck.choices.sumOf { it.remaining?.toInt() ?: 0 })
         game.advance(3600u)
         val after = game.progression()
         assertTrue(after.mission?.challenge?.done == true && after.step(MissionGoal.Challenge) == null)
@@ -282,7 +288,7 @@ class ProgressionCheck {
         session.waitForInput()
         val cues = mutableListOf<Cue>()
         session.cue = { cues += it }
-        progress.catalogue = { error("Buildings unreadable") }
+        session.deck.read = { error("Buildings unreadable") }
         session.playing = true
         session.play { deadline ->
             if (session.status!!.tick > 6000u) session.playing = false
@@ -292,5 +298,39 @@ class ProgressionCheck {
         // The step still showed, as the session promises.
         assertEquals(2u, session.status?.level)
         assertTrue(progress.reward == next && Cue.UNLOCK in cues)
+    }
+
+    // Not in the Swift checks: a step that was under way when a load began
+    // still brings its reward when the load fails, since the town it
+    // belongs to stays open.
+    @Test
+    fun `a failed load keeps the reward of the step under way`() = checking {
+        val store = store("reward-failed-load")
+        val town = store.add(river)
+        assertTrue(town.game.buildBridge())
+        town.game.advance(1801u)
+        val next = town.game.progression().mission!!.next
+        store.save(town)
+        val session = session(store)
+        val progress = Progress(session, Inspection(session))
+        session.load(Source.Resume)
+        session.waitForInput()
+        // Hold the step in the queue until the load has begun.
+        val stepping = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        session.watch(object : Session.Watcher {
+            override suspend fun stepping(from: Status, to: Status) {
+                stepping.complete(Unit)
+                release.await()
+            }
+        })
+        session.step(4300)
+        stepping.await()
+        session.load(Source.Open(UUID.randomUUID()))
+        release.complete(Unit)
+        session.waitForInput()
+        assertNotNull(session.error)
+        assertEquals(2u, session.status?.level)
+        assertEquals(next, progress.reward)
     }
 }

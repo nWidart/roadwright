@@ -47,9 +47,6 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
     private var roadWidth = 8f
     private var startLevel = 0
     private var continuing = false
-    // Only the arrows of one-way roads come from here: this painter never
-    // draws a building, so it needs no building art.
-    private val art = MapArtwork(LotArt { "[]" })
     // One line of the preview, made once for each preview, from level
     // `from` to level `to`. A ramp blends from the colour of one level to
     // the next along it. A one-way line has an arrow.
@@ -122,9 +119,9 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
         bendDash = found.bend
     }
 
-    override fun draw(canvas: Canvas, shapes: MapShapes, zoom: Float) {
+    override fun draw(canvas: Canvas, shapes: MapShapes, art: MapArtwork, zoom: Float) {
         dashes(zoom)
-        targets(canvas, shapes, zoom)
+        targets(canvas, shapes, art, zoom)
         guides(canvas, (target?.guides ?: preview?.guides).orEmpty(), zoom)
         target?.let {
             val colour = if (it.allowed) MapArtwork.deck(it.level, YELLOW) else RED
@@ -148,7 +145,7 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
                 dot(canvas, bend.x.toFloat(), bend.y.toFloat(), colour, zoom)
             }
             val to = if (draft.allowed) draft.toLevel else 0
-            for (ghost in ghosts) ghost(canvas, ghost, colour, zoom)
+            for (ghost in ghosts) ghost(canvas, art, ghost, colour, zoom)
             crossings(canvas, draft.marks, zoom)
             dot(canvas, end.x.toFloat(), end.y.toFloat(), MapArtwork.deck(to, colour), zoom)
         }
@@ -225,7 +222,7 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
     // Every open road end is a place to start from. Zoomed out, where the
     // map shows no lane markings, the arrows show which way one-way roads
     // run.
-    private fun targets(canvas: Canvas, shapes: MapShapes, zoom: Float) {
+    private fun targets(canvas: Canvas, shapes: MapShapes, art: MapArtwork, zoom: Float) {
         if (!canvas.getClipBounds(clip)) return
         val margin = 20 / zoom
         fun shows(x: Float, y: Float) =
@@ -252,7 +249,7 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
         line.pathEffect = null
     }
 
-    private fun ghost(canvas: Canvas, ghost: Ghost, colour: Int, zoom: Float) {
+    private fun ghost(canvas: Canvas, art: MapArtwork, ghost: Ghost, colour: Int, zoom: Float) {
         val path = ghost.path
         val width = ghost.width
         val level = maxOf(ghost.from, ghost.to)

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -23,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
@@ -62,7 +64,8 @@ fun Modifier.card(): Modifier = shadow(5.dp, RoundedCornerShape(22.dp), ambientC
 // of a resident. It stays on the map so the clock, Undo and the next tap
 // all keep working. `modifier` marks it as floating over the map.
 @Composable
-fun InspectionCards(inspection: Inspection, lots: LotArt, modifier: Modifier) {
+fun InspectionCards(inspection: Inspection, modifier: Modifier) {
+    val lots = LocalLots.current
     val detail = inspection.inspector.detail
     val heart = inspection.letters.reading
     // A phone on its side keeps the card to the right, so a followed
@@ -134,6 +137,13 @@ private fun InspectionSheet(
             }
             CardButton(Glyph.CLOSE, "Close inspection", inspection::dismiss)
         }
+        if (detail.building != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CardAction("Move", ink, "Move this building", inspection::moveInspected)
+                Box(Modifier.size(1.dp, 22.dp).background(ink.copy(alpha = 0.15f)))
+                CardAction("Demolish", removalRed, "Demolish this building", inspection::demolishInspected)
+            }
+        }
         if (expanded) {
             Divider()
             Column(
@@ -162,6 +172,18 @@ private fun InspectionSheet(
                 }
             }
         }
+    }
+}
+
+// Move or Demolish, under the title of a building's card, as on iOS.
+@Composable
+private fun RowScope.CardAction(title: String, colour: Color, name: String, action: () -> Unit) {
+    Box(
+        Modifier.weight(1f).defaultMinSize(minHeight = 44.dp).clickable(role = Role.Button, onClick = action)
+            .semantics { contentDescription = name },
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(title, style = heading.copy(color = colour))
     }
 }
 

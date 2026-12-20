@@ -19,24 +19,30 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 // The sheet that every catalogue shares: roads, buildings and layouts. A
 // title, tabs for the categories, the options of the category, a grid of
 // cards and a footer. On a short screen the tabs share one row with the
-// close button. Ported from the iOS Catalogue.
+// close button. Ported from the iOS Catalogue. The title, the info and
+// the tabs stop growing at the size of the bars, so they keep their line
+// at the largest font. From there on, as on iOS, the cards are wider, so
+// a long name keeps its words whole.
 @Composable
 fun Catalogue(
     title: String,
@@ -54,22 +60,27 @@ fun Catalogue(
         Modifier.padding(start = 14.dp, end = 14.dp, top = if (compact) 8.dp else 16.dp, bottom = 4.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (compact) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { Categories(tabs, category, choose) }
-                CloseButton(close)
+        BarText {
+            if (compact) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { Categories(tabs, category, choose) }
+                    CloseButton(close)
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BasicText(title, style = heading.copy(fontSize = 22.sp))
+                    Box(Modifier.weight(1f)) { info() }
+                    CloseButton(close)
+                }
+                Categories(tabs, category, choose)
             }
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                BasicText(title, style = heading.copy(fontSize = 22.sp))
-                Box(Modifier.weight(1f)) { info() }
-                CloseButton(close)
-            }
-            Categories(tabs, category, choose)
         }
         options()
+        // iOS widens the cards at its accessibility sizes, which start past
+        // the size the bars stop at.
+        val large = LocalDensity.current.fontScale > BAR_FONT_SCALE
         LazyVerticalGrid(
-            GridCells.Adaptive(98.dp),
+            GridCells.Adaptive(if (large) 155.dp else 98.dp),
             Modifier.weight(1f, fill = false),
             horizontalArrangement = Arrangement.spacedBy(9.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -108,11 +119,16 @@ private fun Categories(tabs: List<Pair<String, Glyph>>, category: Int, choose: (
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 GlyphImage(tab.second, size = 18.dp)
-                BasicText(tab.first, style = caption.copy(fontWeight = FontWeight.Bold), maxLines = 1)
+                // A long name shrinks a little, as on iOS, then ends in dots.
+                BasicText(
+                    tab.first, style = caption.copy(fontWeight = FontWeight.Bold), maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, autoSize = TAB_SIZE)
             }
         }
     }
 }
+
+private val TAB_SIZE = TextAutoSize.StepBased(minFontSize = caption.fontSize * 0.78f, maxFontSize = caption.fontSize)
 
 // The frame of a card. The chosen one is yellow with a dark edge.
 fun Modifier.catalogueCard(selected: Boolean): Modifier {

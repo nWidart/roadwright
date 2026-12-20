@@ -24,7 +24,8 @@ import uniffi.roadwright_native.Status
 @SuppressLint("ViewConstructor")
 class SceneView(context: Context, private val session: Session, private val partners: Partners, lots: LotArt) : View(context) {
     private val density = resources.displayMetrics.density
-    // The lens draws the map itself, at its own scale.
+    // The lens draws the map itself, at its own scale, and the tool draws
+    // its buildings and arrows with it.
     private val art = MapArtwork(lots)
     private val signs = JunctionMap()
     private val vehicles = VehicleLayer()
@@ -74,7 +75,7 @@ class SceneView(context: Context, private val session: Session, private val part
         canvas.scale(density, density)
         canvas.withSave {
             look(camera, center)
-            tool.draw(this, shapes, camera.zoom.toFloat())
+            tool.draw(this, shapes, art, camera.zoom.toFloat())
         }
         val finger = finger ?: return
         val room = tool.lensRoom ?: return
@@ -104,7 +105,7 @@ class SceneView(context: Context, private val session: Session, private val part
                 signs.controls(it.lamps, this, zoom)
                 vehicles.draw(this, it.positions, it.motion, scale, 1f)
             }
-            tool.draw(this, shapes, zoom)
+            tool.draw(this, shapes, art, zoom)
         }
         ring.color = Color.WHITE
         ring.strokeWidth = 6f

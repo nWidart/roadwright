@@ -4,7 +4,6 @@ import android.graphics.Canvas
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Rect
-import android.graphics.RectF
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,7 +27,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.graphics.withTranslation
 import kotlin.math.log2
 import kotlin.math.pow
 import kotlin.math.round
@@ -39,17 +37,14 @@ import com.playroadwright.game.Session
 import com.playroadwright.game.sourceLines
 import uniffi.roadwright_native.BuildingSite
 import uniffi.roadwright_native.BuildingTarget
-import uniffi.roadwright_native.Plot
 
 // The app's half of the building tool. It draws in metres: the site under
 // the finger with how far the building reaches, the rings of the
 // buildings that would spoil it and the selected building. In the tool
 // bar it shows the building, which opens the catalogue.
-class BuildingPartner(private val tool: BuildingTool, lots: LotArt) : ToolPartner {
-    private val art = MapArtwork(lots)
+class BuildingPartner(private val tool: BuildingTool) : ToolPartner {
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val lot = RectF()
     private var site: BuildingSite? = null
     private var selection: BuildingTarget? = null
     private var removing = false
@@ -71,10 +66,10 @@ class BuildingPartner(private val tool: BuildingTool, lots: LotArt) : ToolPartne
     // An allowed site says more in the line above the bar.
     override val lensRoom: Double get() = if (site?.allowed == true) 134.0 else 110.0
 
-    override fun draw(canvas: Canvas, shapes: MapShapes, zoom: Float) {
+    override fun draw(canvas: Canvas, shapes: MapShapes, art: MapArtwork, zoom: Float) {
         val site = site
         site?.let { influences(canvas, it, zoom) }
-        selection?.let { building(canvas, it.plot, zoom, if (removing) RED else YELLOW) }
+        selection?.let { art.building(canvas, it.plot, zoom, if (removing) RED else YELLOW) }
         val plot = site?.plot ?: return
         val colour = if (site.allowed) GREEN else RED
         if (site.reach > 0) {
@@ -82,7 +77,7 @@ class BuildingPartner(private val tool: BuildingTool, lots: LotArt) : ToolPartne
             canvas.drawCircle(plot.x, plot.y, site.reach, fill)
             stroke(canvas, plot.x, plot.y, site.reach, GUIDE, 1.5f / zoom)
         }
-        building(canvas, plot, zoom, colour)
+        art.building(canvas, plot, zoom, colour)
     }
 
     // The buildings whose air or noise would reach the site, as rings in
@@ -109,24 +104,6 @@ class BuildingPartner(private val tool: BuildingTool, lots: LotArt) : ToolPartne
         newest = 1 - newest
         dashSteps[newest] = step
         return DashPathEffect(floatArrayOf(5 / step, 6 / step), 0f).also { dashes[newest] = it }
-    }
-
-    // The same roof as the finished lot, with a coloured edge.
-    private fun building(canvas: Canvas, plot: Plot, zoom: Float, colour: Int) {
-        art.building(canvas, plot, FULL_ART)
-        canvas.withTranslation(plot.x, plot.y) {
-            // Catalogue art faces down, while a facing angle of zero points right.
-            rotate(Math.toDegrees(plot.facing.toDouble()).toFloat() - 90)
-            lot.set(-plot.width / 2, -plot.depth / 2, plot.width / 2, plot.depth / 2)
-            fill.color = paint(colour, 0.22f)
-            drawRect(lot, fill)
-            line.color = MapArtwork.OUTLINE
-            line.strokeWidth = 4 / zoom
-            drawRect(lot, line)
-            line.color = paint(colour)
-            line.strokeWidth = 2.5f / zoom
-            drawRect(lot, line)
-        }
     }
 
     private fun stroke(canvas: Canvas, x: Float, y: Float, radius: Float, colour: Int, width: Float) {
@@ -174,7 +151,7 @@ class BuildingPartner(private val tool: BuildingTool, lots: LotArt) : ToolPartne
     // Colours as 0xRRGGBB.
     private companion object {
         const val GREEN = 0x2cc686
-        const val RED = 0xf24b44
+        const val RED = MapArtwork.REMOVING
         const val YELLOW = 0xffda4f
         const val AIR = 0xf2695c
         const val NOISE = 0xa64df0

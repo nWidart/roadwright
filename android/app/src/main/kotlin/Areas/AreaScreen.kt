@@ -123,8 +123,9 @@ private fun AreaEditor(model: PlayModel, planner: AreaPlanner, report: AreaRepor
                     }
                 },
             ) {
+                val lots = LocalLots.current
                 AndroidView(
-                    factory = { AreaMapView(it, session, planner, model.lots) }, Modifier.fillMaxSize(),
+                    factory = { AreaMapView(it, session, planner, lots) }, Modifier.fillMaxSize(),
                     update = { it.refresh() })
                 val map = session.map
                 if (draft == null && map != null && map.snapshot.tiles[0] == 1f) {

@@ -1,10 +1,12 @@
 package com.playroadwright.game
 
+import java.lang.ref.WeakReference
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.test.fail
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -60,6 +62,22 @@ class SessionTest {
         assertTrue(wakes <= 1)
     }
 
+    // The road memory of a session lives in a weak map. It must not hold
+    // its session, or no closed session would ever be let go.
+    @Test
+    fun `a closed session with road memory is let go`() = checking {
+        val closing = CoroutineScope(coroutineContext + Job())
+        val gone = sessionIn(closing, store("Dropped"))
+        closing.cancel()
+        closing.coroutineContext[Job]!!.join()
+        repeat(50) {
+            if (gone.get() == null) return@checking
+            System.gc()
+            Thread.sleep(20)
+        }
+        fail("A closed session stays in memory: something still holds it.")
+    }
+
     // System Back goes one step back in the open tool, then closes it.
     // With no tool open, it is the app's.
     @Test
@@ -111,4 +129,11 @@ class SessionTest {
         assertEquals(start + 250u, session.status!!.tick)
         assertFalse(session.playing || session.saved)
     }
+}
+
+// A session that read its road memory, held only weakly.
+private fun sessionIn(scope: CoroutineScope, store: TownStore): WeakReference<Session> {
+    val session = Session(store, scope, example = { river })
+    session.roadMemory.group = 1
+    return WeakReference(session)
 }

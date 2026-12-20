@@ -23,6 +23,8 @@ class MapArtwork(private val lots: LotArt) {
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
+    // The edge of a picked or placed building, with square corners.
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val image = Paint(Paint.FILTER_BITMAP_FLAG)
     private val clip = Rect()
     private val lot = RectF()
@@ -167,6 +169,25 @@ class MapArtwork(private val lots: LotArt) {
         }
     }
 
+    // A building the player picks or places: the same roof as the
+    // finished lot, with an edge of `outline`, as 0xRRGGBB.
+    fun building(canvas: Canvas, plot: Plot, zoom: Float, outline: Int) {
+        building(canvas, plot, FULL_ART)
+        canvas.withTranslation(plot.x, plot.y) {
+            // Catalogue art faces down, while a facing angle of zero points right.
+            rotate(Math.toDegrees(plot.facing.toDouble()).toFloat() - 90)
+            lot.set(-plot.width / 2, -plot.depth / 2, plot.width / 2, plot.depth / 2)
+            fill.color = paint(outline, 0.22f)
+            drawRect(lot, fill)
+            edge.color = OUTLINE
+            edge.strokeWidth = 4 / zoom
+            drawRect(lot, edge)
+            edge.color = paint(outline)
+            edge.strokeWidth = 2.5f / zoom
+            drawRect(lot, edge)
+        }
+    }
+
     // The edge of the player's land. These lines stay the same size over
     // both the overview and the detailed map.
     fun landBoundary(canvas: Canvas, shapes: MapShapes, zoom: Float) {
@@ -191,6 +212,8 @@ class MapArtwork(private val lots: LotArt) {
         // Closer than this, the map shows lane markings and is drawn
         // fresh. Further out it shows a picture made in advance.
         const val MARKING_ZOOM = 0.65f
+        // The red of a building that would go, as 0xRRGGBB.
+        const val REMOVING = 0xf24b44
         val GRASS = paint(0xa8d672)
         val OUTLINE = paint(INK)
         // What the overview paints over the ground beyond its picture

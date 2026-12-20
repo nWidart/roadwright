@@ -79,5 +79,5 @@ class LotArt(private val read: () -> String) {
 // buildings that a catalogue or a preview shows.
 const val FULL_ART = Float.MAX_VALUE
 
-// The building art, for the sheets.
+// The building art of the town, for the map, its cards and the sheets.
 val LocalLots = staticCompositionLocalOf<LotArt> { error("PlayView provides the building art") }

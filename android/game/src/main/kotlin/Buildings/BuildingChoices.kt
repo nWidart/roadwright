@@ -1,7 +1,14 @@
 package com.playroadwright.game
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlin.coroutines.cancellation.CancellationException
 import uniffi.roadwright_native.BuildingChoice
 import uniffi.roadwright_native.BuildingSite
+import uniffi.roadwright_native.BuildingTarget
+import uniffi.roadwright_native.Game
+import uniffi.roadwright_native.Status
 
 // What the building catalogue shows of each model. Ported from the iOS
 // BuildingTool.swift.
@@ -23,22 +30,82 @@ val BuildingChoice.summary: String
 fun BuildingSite.sourceLines(finger: Point, screen: (Point) -> Point): List<List<Point>> =
     sources.filter { it.active }.map { listOf(finger, screen(Point(it.x.toDouble(), it.y.toDouble()))) }
 
-// The building catalogue as the town has it now: every model, and how
-// many cards of each the deck has left. It waits for what is queued
-// before it. Empty when no town is open.
-suspend fun Session.buildingChoices(): List<BuildingChoice> {
-    var choices = emptyList<BuildingChoice>()
-    enqueue { choices = catalogue() }.join()
-    return choices
+// The building catalogue of the open town: every model, and how many
+// cards of each the deck has left. The session keeps one, which the
+// building tool, the catalogue and the town's progress all read. It is
+// read where iOS reads it: on a load, after an edit, Undo or Redo, and
+// when a step changes the people or the level, before that step shows.
+class BuildingDeck internal constructor(private val session: Session) : Session.Watcher {
+    var choices by mutableStateOf(emptyList<BuildingChoice>())
+        private set
+
+    // A town with limited buildings has missions. One with unlimited
+    // buildings has none.
+    val limited: Boolean get() = choices.firstOrNull()?.remaining != null
+
+    // What removing this building does, for the building tool and the
+    // bulldozer.
+    fun removalHint(selected: BuildingTarget): String {
+        val choice = choices.getOrNull(selected.plot.model.toInt())
+        val consequence = if (choice?.kind == 0u) "Residents will leave town." else "Workers will lose their jobs."
+        return "Remove ${choice?.name?.lowercase() ?: "this building"}? Free. $consequence"
+    }
+
+    // How the deck is read. A check swaps it to make the read fail.
+    internal var read: (Game) -> List<BuildingChoice> = { it.buildingCatalogue() }
+
+    // What the steps under way did to the deck: whether they changed it,
+    // and the deck read for them, or null when the read failed.
+    private class Stepped(val changed: Boolean, val choices: List<BuildingChoice>?)
+
+    private var stepped: Stepped? = null
+
+    // Counts the towns opened, so that a read queued for one town never
+    // lands on the next.
+    private var opened = 0
+
+    init {
+        session.watch(this)
+    }
+
+    // A failed read keeps the deck that showed and lets the step show.
+    override suspend fun stepping(from: Status, to: Status) {
+        val changed = from.people != to.people || to.level > from.level
+        stepped = Stepped(changed, if (changed) attempt() else null)
+    }
+
+    override fun shown(previous: Status?, status: Status) {
+        val step = stepped
+        stepped = null
+        if (previous == null) opened += 1
+        when {
+            step?.choices != null -> choices = step.choices
+            // A load, an edit, Undo or Redo, or a read that failed.
+            step == null || step.changed -> later()
+        }
+    }
+
+    // Read the deck after the new status shows, in the queue, so that
+    // showing it never waits for the read. A town opened since drops it.
+    private fun later() {
+        val town = opened
+        session.enqueue { if (town == opened) attempt()?.let { choices = it } }
+    }
+
+    // The deck, or null when the read failed. Never the end of the session.
+    private suspend fun attempt(): List<BuildingChoice>? = try {
+        session.ask(read).orEmpty()
+    } catch (closing: CancellationException) {
+        throw closing
+    } catch (_: Exception) {
+        null
+    }
 }
 
-// The same, handed to `then` once read, so a sheet can open with it.
-fun Session.withBuildingChoices(then: (List<BuildingChoice>) -> Unit) {
-    enqueue { then(catalogue()) }
+// Run `then` once the deck is read, so a sheet can open with it.
+fun Session.whenDeckRead(then: () -> Unit) {
+    enqueue { then() }
 }
-
-// The same, read in the queue.
-internal suspend fun Session.catalogue(): List<BuildingChoice> = ask { it.buildingCatalogue() }.orEmpty()
 
 // Copy the town with every building free of the deck, open the copy and
 // pick the first building, as the iOS catalogue does. The original keeps
@@ -51,7 +118,8 @@ fun Session.copyWithUnlimitedBuildings() {
     enqueue {
         // The copy failed to open. The session shows why.
         if (slots.firstOrNull()?.id == original) return@enqueue
-        val first = catalogue().firstOrNull() ?: return@enqueue
+        // The deck reads the copy only after this, so read it here.
+        val first = ask(deck.read)?.firstOrNull() ?: return@enqueue
         buildings(BuildingTool.Mode.Place(first.model))
     }
 }

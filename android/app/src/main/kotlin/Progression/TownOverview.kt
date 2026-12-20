@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.playroadwright.game.MapPaths
 import com.playroadwright.game.Progress
@@ -42,9 +43,10 @@ import uniffi.roadwright_native.QueueAdvice
 import uniffi.roadwright_native.TownProgress
 
 // Open the town overview. The play menu's "Town overview" opens it, and
-// the commute banner opens it with the traffic results first.
-fun showOverview(progress: Progress, sheets: Sheets, trafficFirst: Boolean = false) =
-    sheets.show { TownOverview(progress, sheets, trafficFirst = trafficFirst) }
+// the commute banner opens it with the traffic results first. `leaving`
+// runs when a step or a letter it shows leads to the map.
+fun showOverview(progress: Progress, sheets: Sheets, trafficFirst: Boolean = false, leaving: () -> Unit = {}) =
+    sheets.show { TownOverview(progress, sheets, trafficFirst = trafficFirst, leaving = leaving) }
 
 // Open the goals of the level, from the level button or a reward.
 fun showGoals(progress: Progress, sheets: Sheets) = sheets.show { TownOverview(progress, sheets, goalsOnly = true) }
@@ -53,7 +55,13 @@ fun showGoals(progress: Progress, sheets: Sheets) = sheets.show { TownOverview(p
 // land and the goals. The goals sheet shows only what concerns the
 // level. Ported from the iOS TownOverview.
 @Composable
-private fun TownOverview(progress: Progress, sheets: Sheets, goalsOnly: Boolean = false, trafficFirst: Boolean = false) {
+private fun TownOverview(
+    progress: Progress,
+    sheets: Sheets,
+    goalsOnly: Boolean = false,
+    trafficFirst: Boolean = false,
+    leaving: () -> Unit = {},
+) {
     val session = progress.session
     val hints = levelHints()
     val scope = rememberCoroutineScope()
@@ -80,14 +88,18 @@ private fun TownOverview(progress: Progress, sheets: Sheets, goalsOnly: Boolean 
     }
     LaunchedEffect(session.error) { if (session.error != null) sheets.close() }
     // Come back here from a page that opened from this one.
-    val reopen = { sheets.show { TownOverview(progress, sheets, goalsOnly, trafficFirst) } }
-    val guide = { step: NextStep ->
-        survey?.let { progress.guide(step, it) }
+    val reopen = { sheets.show { TownOverview(progress, sheets, goalsOnly, trafficFirst, leaving) } }
+    // Go to the map, to a step or a letter.
+    val leave = {
+        leaving()
         sheets.close()
+    }
+    val guide = { step: NextStep ->
+        if (survey?.let { progress.guide(step, it) } == true) leave() else sheets.close()
     }
     // Centre the queue and open its junction.
     val review: (QueueAdvice) -> Unit = { report ->
-        survey?.let { map -> scope.launch { if (progress.reviewJunction(report, map)) sheets.close() } }
+        survey?.let { map -> scope.launch { if (progress.reviewJunction(report, map)) leave() } }
     }
     val current = town
     // The level alone, so the sheet does not redraw with every step.
@@ -103,7 +115,7 @@ private fun TownOverview(progress: Progress, sheets: Sheets, goalsOnly: Boolean 
         if (trafficFirst) TrafficResults(current, queue, guide, review)
         current.objective?.let { ObjectiveCard(it, guide) }
         if (!goalsOnly) {
-            Summary(progress, current, sheets, reopen)
+            Summary(progress, current, sheets, reopen, leave)
             Results(current.lastDay)
         }
         if (!trafficFirst && (!goalsOnly || current.trafficBlocked)) TrafficResults(current, queue, guide, review)
@@ -115,7 +127,9 @@ private fun TownOverview(progress: Progress, sheets: Sheets, goalsOnly: Boolean 
             val compact = windowHeight() < 480.dp
             MissionCard(crossing, mission, current::step) { goal ->
                 val map = survey ?: return@MissionCard
-                scope.launch { if (progress.guide(goal, current.level, map, compact)) sheets.close() }
+                scope.launch {
+                    if (progress.guide(goal, current.level, map, compact)) leave()
+                }
             }
             Rewards(mission.next)
             ReportToggle("Show map hints", hints.shown, hints::show)
@@ -126,7 +140,7 @@ private fun TownOverview(progress: Progress, sheets: Sheets, goalsOnly: Boolean 
 }
 
 @Composable
-private fun Summary(progress: Progress, town: TownProgress, sheets: Sheets, back: () -> Unit) {
+private fun Summary(progress: Progress, town: TownProgress, sheets: Sheets, back: () -> Unit, leave: () -> Unit) {
     val session = progress.session
     Column(Modifier.sunCard(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ReportHeader("City level ${town.level}")
@@ -141,15 +155,22 @@ private fun Summary(progress: Progress, town: TownProgress, sheets: Sheets, back
         ReportRow("Population", wholeNumber(town.people.toLong()))
         ReportRow("Happiness", town.happiness?.let { percent(it, digits = 0) } ?: "No residents")
         ReportRow("Budget", if (town.freeBuild) "Free build" else overviewBudget(town.budget))
-        // The switch follows the town as it plays, not only this reading.
-        val free by remember(session) { derivedStateOf { session.status?.freeBuild } }
-        ReportToggle("Free build for this town", free ?: town.freeBuild, progress::setFreeBuild)
-        BasicText(
-            "Free build removes road and bus costs and stops daily earnings. It saves with this town and leaves " +
-                "tool unlocks and missions unchanged.",
-            style = reportFootnote)
-        if (!town.freeBuild) {
-            Link("Town accounts", ProgressGlyphs.LEDGER) { sheets.show { TownAccounts(progress, back) } }
+        LettersLink(progress.inspection, leave)
+        if (session.sandbox) {
+            BasicText(
+                "Sandbox · Free roads and buses. No earnings or saves. Choose Exit sandbox to return.",
+                style = reportBody)
+        } else {
+            // The switch follows the town as it plays, not only this reading.
+            val free by remember(session) { derivedStateOf { session.status?.freeBuild } }
+            ReportToggle("Free build for this town", free ?: town.freeBuild, progress::setFreeBuild)
+            BasicText(
+                "Free build removes road and bus costs and stops daily earnings. It saves with this town and " +
+                    "leaves tool unlocks and missions unchanged.",
+                style = reportFootnote)
+            if (!town.freeBuild) {
+                ReportLink("Town accounts", ProgressGlyphs.LEDGER) { sheets.show { TownAccounts(progress, back) } }
+            }
         }
     }
 }
@@ -199,24 +220,32 @@ private fun Results(day: DayResult?) {
 private fun LandButton(progress: Progress, sheets: Sheets, missions: Boolean, back: () -> Unit) {
     val map = progress.session.map ?: return
     if (!map.locked) return
-    Link("Map tiles", ProgressGlyphs.TILES, Modifier.reportCard(), map.landSummary) {
+    ReportLink("Map tiles", ProgressGlyphs.TILES, Modifier.reportCard(), map.landSummary) {
         sheets.show { LandExpansion(progress, missions, back) }
     }
 }
 
-// A row that opens another page of the sheet, with what is there on the
-// right.
+// A row that opens another page of the sheet, or shows something on the
+// map, with what is there on the right. `hint` says what a tap does.
 @Composable
-private fun Link(title: String, glyph: Glyph, modifier: Modifier = Modifier, value: String? = null, open: () -> Unit) {
+internal fun ReportLink(
+    title: String,
+    glyph: Glyph,
+    modifier: Modifier = Modifier,
+    value: String? = null,
+    hint: String? = null,
+    open: () -> Unit,
+) {
     Row(
-        Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp).clickable(role = Role.Button, onClick = open)
+        Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
+            .clickable(onClickLabel = hint, role = Role.Button, onClick = open)
             .then(modifier),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         GlyphImage(glyph, size = 18.dp)
         BasicText(title, Modifier.weight(1f), style = heading)
-        value?.let { BasicText(it, style = reportBody) }
+        value?.let { BasicText(it, style = reportBody, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         GlyphImage(ProgressGlyphs.FORWARD, Modifier.padding(end = 2.dp), size = 12.dp)
     }
 }

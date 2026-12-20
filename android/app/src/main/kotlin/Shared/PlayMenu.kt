@@ -79,8 +79,11 @@ fun PlayMenu(model: PlayModel, modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (town) {
-            // "Town overview" comes with the progress track, and "Towns &
-            // districts" with the district planner.
+            // A step the overview takes leads to the map, so the menu closes
+            // then, as on iOS.
+            MenuRow(model, "Town overview", ProgressGlyphs.CHART) {
+                showOverview(model.progress, model.sheets, leaving = { model.menu = false })
+            }
             MenuRow(model, "Towns & districts", AreaGlyphs.MAP, hint = "Compare jobs, markets and visits") { openAreas(model) }
             MenuRow(model, "Fit town", Glyph.SCOPE) {
                 session.camera = null
@@ -90,8 +93,7 @@ fun PlayMenu(model: PlayModel, modifier: Modifier = Modifier) {
             Divider()
         }
         if (!session.sandbox) MenuRow(model, "Saved games", Glyph.FOLDER) { showTowns(model) }
-        // The sound track adds the first section.
-        if (settingsSections.isNotEmpty()) MenuRow(model, "Settings", Glyph.GEAR) { showSettings(model) }
+        MenuRow(model, "Settings", Glyph.GEAR) { showSettings(model) }
         if (town && slot != null) {
             Divider()
             Headline("Practice", Modifier.padding(top = 6.dp))

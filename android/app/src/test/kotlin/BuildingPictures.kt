@@ -39,11 +39,33 @@ class BuildingPictures : Pictures() {
         assertEquals(0, catalogueTab)
     }
 
+    // A tall phone at the largest font: the sheet takes the whole height,
+    // as iOS opens it at its accessibility sizes, so the third home shows
+    // whole below the first two.
+    @Test
+    @Config(qualifiers = "w411dp-h914dp-port-xxhdpi", fontScale = 2f)
+    fun deckLargest() = picture("buildings-deck-largest") {
+        click("Buildings")
+        val home = session.deck.choices.first { it.shortName == "Large home" }
+        val (_, card) = find("${home.shortName}, ${home.facts}")
+        assertEquals(card.size.height.toFloat(), card.boundsInRoot.height)
+    }
+
     // The copy opens with a small home picked. Its catalogue has no deck.
     @Test fun unlimited() = picture("buildings-unlimited") {
         unlimited()
         click("Small home")
         click("Shops")
+    }
+
+    // A narrow phone at the largest font: the tab names fit and the card
+    // names keep their words whole.
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-port-xhdpi", fontScale = 2f)
+    fun narrow() = picture("buildings-narrow") {
+        unlimited()
+        click("Small home")
+        click("Production")
     }
 
     // A home beside the street, with the office whose air would reach it.
@@ -99,7 +121,7 @@ class BuildingPictures : Pictures() {
         click("Buildings")
         click(farm)
         val mode = tool.mode as Mode.Place
-        assertEquals(3u, tool.choices[mode.model.toInt()].kind)
+        assertEquals(3u, session.deck.choices[mode.model.toInt()].kind)
     }
 
     // A copy with unlimited buildings starts again on Homes.
@@ -117,7 +139,7 @@ class BuildingPictures : Pictures() {
     // summary on the card.
     @Test fun `a card tells TalkBack all its facts`() = app {
         unlimited()
-        val farm = tool.choices.first { it.kind == 3u }
+        val farm = session.deck.choices.first { it.kind == 3u }
         click("Small home")
         click("Production")
         click(card(farm.shortName))
@@ -143,7 +165,7 @@ class BuildingPictures : Pictures() {
 
     // What a card of the catalogue says to TalkBack. The card hides its
     // own words, so a test finds it by this.
-    private fun Picture.card(name: String) = tool.choices.first { it.shortName == name }.let { "$name, ${it.facts}" }
+    private fun Picture.card(name: String) = session.deck.choices.first { it.shortName == name }.let { "$name, ${it.facts}" }
 
     private fun Picture.unlimited() {
         session.copyWithUnlimitedBuildings()

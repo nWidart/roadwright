@@ -126,6 +126,8 @@ class RoadPictures : Pictures() {
         allTools()
         click("Roads")
         click("Highways")
+        // Scroll to the expressway, whose name keeps its word whole.
+        drag(160f, 540f, 160f, 420f)
     }
 
     // The bulldozer slides over the bridge.

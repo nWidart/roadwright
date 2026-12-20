@@ -1,17 +1,14 @@
 package com.playroadwright
 
-import android.view.View
-import android.view.ViewGroup
-import androidx.compose.ui.platform.ViewRootForTest
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getAllSemanticsNodes
-import androidx.compose.ui.semantics.getOrNull
 import com.playroadwright.game.CommuteFeedback
 import com.playroadwright.game.Point
+import com.playroadwright.game.Source
 import com.playroadwright.game.Stroke
 import com.playroadwright.game.street
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -20,24 +17,6 @@ import uniffi.roadwright_native.CommuteSample
 // The level button, the goals, the town overview with its accounts, the
 // banners above the bar and the map tiles.
 class ProgressPictures : Pictures() {
-    // The sheets read the town on the worker's thread, which settle() does
-    // not wait for. Wait until the sheet shows these words.
-    private fun Picture.waitFor(text: String, match: (String) -> Boolean = { it == text }) {
-        Picture.run("\"$text\" to show") { shows(activity.window.decorView, match) }
-        settle()
-    }
-
-    private fun shows(view: View, match: (String) -> Boolean): Boolean = when (view) {
-        is ViewRootForTest -> {
-            view.updateSemanticsForTest()
-            view.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false).any { node ->
-                node.config.getOrNull(SemanticsProperties.Text)?.any { match(it.text) } == true
-            }
-        }
-        is ViewGroup -> (0 until view.childCount).any { shows(view.getChildAt(it), match) }
-        else -> false
-    }
-
     // Build the street across the river, as a player would with two taps.
     private val commuters = CommuteFeedback.Showing(CommuteSample(count = 4u, before = 42f, after = 31f, faster = 3u))
 
@@ -68,8 +47,35 @@ class ProgressPictures : Pictures() {
     }
 
     @Test fun overview() = picture("progress-overview") {
-        showOverview(model.progress, model.sheets)
+        click("Menu")
+        click("Town overview")
         waitFor("City level 1")
+    }
+
+    // The level button stays with the menu open, and a goal step taken in
+    // the overview closes the menu with the sheet, as on iOS.
+    // A sandbox shows its note in place of free build and the accounts.
+    @Test fun overviewSandbox() = picture("progress-overview-sandbox") {
+        session.load(Source.Sandbox)
+        settle()
+        click("Menu")
+        click("Town overview")
+        waitFor("Sandbox · Free roads and buses. No earnings or saves. Choose Exit sandbox to return.")
+    }
+
+    // Run the clock opens no tool, so only the step closes the menu.
+    @Test fun overviewStepClosesMenu() = app {
+        session.playing = false
+        bridge()
+        click("Menu")
+        assertEquals(1u, model.progress.visibleLevel)
+        click("Town overview")
+        waitFor("Run the clock")
+        click("Run the clock")
+        settle()
+        assertTrue(session.playing)
+        assertNull(model.sheets.shown)
+        assertFalse(model.menu)
     }
 
     @Test
@@ -111,6 +117,8 @@ class ProgressPictures : Pictures() {
         model.progress.daily = null
         showOverview(model.progress, model.sheets)
         waitFor("Town accounts")
+        // The goal's button above it leaves the link below the fold.
+        drag(200f, 880f, 200f, 760f, steps = 40)
         click("Town accounts")
         waitFor("History")
     }

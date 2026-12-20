@@ -27,10 +27,30 @@ class RoadMemoryCheck {
         val kept = session.options
         assertTrue(!kept.assisted && !kept.smoothTaps && kept.shortTurn)
         assertTrue(!kept.continuing && session.start == null)
-        // Done forgets them, from the bulldozer too.
+        // Done forgets them at once, from the bulldozer too, as iOS does
+        // when a tool closes: the road options sheet shows them afresh.
         session.removeRoads()
+        session.settle()
         session.stopDrawing()
+        session.settle()
+        assertEquals(RoadOptions(), session.options)
         session.street()
+        session.settle()
+        assertEquals(RoadOptions(), session.options)
+    }
+
+    @Test
+    fun `Done on another tool forgets the road options`() = checking {
+        val session = session(store("Other tool"))
+        session.load(Source.Import(river))
+        session.settle()
+        session.street()
+        session.settle()
+        session.options = session.options.copy(assisted = false)
+        session.buildings(BuildingTool.Mode.Move)
+        session.settle()
+        assertTrue(!session.options.assisted)
+        session.stopDrawing()
         session.settle()
         assertEquals(RoadOptions(), session.options)
     }

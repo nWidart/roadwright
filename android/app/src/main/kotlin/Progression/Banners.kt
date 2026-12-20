@@ -67,7 +67,8 @@ fun ProgressBanner(progress: Progress, sheets: Sheets, modifier: Modifier = Modi
     }
 }
 
-// The reward of a level just reached. Level 2 also offers the new roads.
+// The reward of a level just reached. Level 2 also offers the new roads
+// and buildings.
 @Composable
 private fun RewardBanner(progress: Progress, reward: LevelReward, sheets: Sheets, modifier: Modifier) {
     val session = progress.session
@@ -111,6 +112,15 @@ private fun RewardBanner(progress: Progress, reward: LevelReward, sheets: Sheets
             Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (reward.unlocks.isNotEmpty()) {
                     ReportButton("Roads", fill = bordered) { leave { showRoads(session, sheets) } }
+                }
+                // The new cards are homes first, as on iOS.
+                if (reward.buildings > 0u) {
+                    ReportButton("Buildings", fill = bordered) {
+                        leave {
+                            catalogueTab = 0
+                            showBuildings(session, sheets)
+                        }
+                    }
                 }
                 ReportButton("Done", fill = bordered) { leave() }
             }
