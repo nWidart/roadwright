@@ -1,0 +1,260 @@
+package com.playroadwright
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.playroadwright.game.Cue
+import com.playroadwright.game.GameFeedback
+import com.playroadwright.game.SoundMix
+import kotlin.math.roundToInt
+
+// The sound settings, as the "Sound & haptics" part of the iOS settings:
+// mute, the way to the four volumes and the music, haptics, and a button
+// to try a road impact. "Volume & music" opens in place, and Back comes
+// out of it. Every change is saved at once.
+@Composable
+fun FeedbackSettings(feedback: GameFeedback, modifier: Modifier = Modifier) {
+    var volumes by rememberSaveable { mutableStateOf(false) }
+    BackHandler(volumes) { volumes = false }
+    if (volumes) {
+        VolumeSettings(feedback, modifier) { volumes = false }
+        return
+    }
+    val mix = feedback.mix
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().catalogueCard(false).padding(horizontal = 16.dp, vertical = 4.dp)) {
+            Switch("Mute audio", Glyph.SPEAKER_OFF, mix.muted) { feedback.mix = feedback.mix.copy(muted = it) }
+            Divider()
+            Row(
+                Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    .clickable(role = Role.Button) { volumes = true },
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GlyphImage(Glyph.SLIDERS)
+                BasicText("Volume & music", Modifier.weight(1f), style = setting)
+                BasicText(percent(mix.master), style = setting.copy(color = ink.copy(alpha = 0.7f)))
+                GlyphImage(Glyph.CHEVRON, size = 14.dp)
+            }
+            Divider()
+            Switch("Haptic feedback", Glyph.HAPTICS, mix.haptics) { feedback.mix = feedback.mix.copy(haptics = it) }
+        }
+        BasicText(
+            "Silent mode silences game audio. Haptics work independently.",
+            style = caption.copy(color = ink.copy(alpha = 0.75f), fontSize = 13.sp))
+        val preview = mix.canPreview
+        Row(
+            Modifier.align(Alignment.CenterHorizontally).alpha(if (preview) 1f else 0.45f)
+                .defaultMinSize(minHeight = 48.dp).background(sun, CircleShape)
+                .clickable(preview, role = Role.Button) { feedback.play(Cue.ROAD_BUILT) }
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GlyphImage(Glyph.ROAD, size = 18.dp)
+            BasicText("Try road feedback", style = heading.copy(fontSize = 14.sp))
+        }
+    }
+}
+
+// The four levels and how often music plays. The levels can change while
+// the game is muted.
+@Composable
+private fun VolumeSettings(feedback: GameFeedback, modifier: Modifier, back: () -> Unit) {
+    val mix = feedback.mix
+    fun change(update: SoundMix.() -> SoundMix) {
+        feedback.mix = feedback.mix.update()
+    }
+    Column(
+        modifier.widthIn(max = 560.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(
+            Modifier.defaultMinSize(minHeight = 44.dp).clickable(role = Role.Button, onClick = back)
+                .padding(end = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GlyphImage(Glyph.BACK, size = 18.dp)
+            BasicText("Volume & music", style = heading.copy(fontSize = 20.sp))
+        }
+        if (mix.muted) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                GlyphImage(Glyph.SPEAKER_OFF, size = 18.dp)
+                BasicText("Audio is muted. You can still adjust the levels.", style = setting)
+            }
+        }
+        Column(
+            Modifier.fillMaxWidth().catalogueCard(false).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Level("Master", mix.master) { change { copy(master = it) } }
+            Level("Effects", mix.effects) { change { copy(effects = it) } }
+            Level("Ambience", mix.environment) { change { copy(environment = it) } }
+            Level("Music", mix.music) { change { copy(music = it) } }
+        }
+        Column(
+            Modifier.fillMaxWidth().catalogueCard(false).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                GlyphImage(Glyph.MUSIC)
+                BasicText("Play music", style = setting)
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (frequency in SoundMix.Frequency.entries) {
+                    val chosen = frequency == mix.frequency
+                    BasicText(
+                        frequency.title,
+                        Modifier.defaultMinSize(minHeight = 40.dp)
+                            .background(if (chosen) sun else ink.copy(alpha = 0.06f), CircleShape)
+                            .selectable(chosen, role = Role.RadioButton) { change { copy(frequency = frequency) } }
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        style = caption.copy(fontSize = 14.sp, fontWeight = if (chosen) FontWeight.Bold else FontWeight.Medium))
+                }
+            }
+        }
+    }
+}
+
+// A switch in a row, with a picture and its name. The whole row toggles.
+@Composable
+private fun Switch(name: String, glyph: Glyph, on: Boolean, change: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp).toggleable(on, role = Role.Switch, onValueChange = change),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        GlyphImage(glyph)
+        BasicText(name, Modifier.weight(1f), style = setting)
+        Box(
+            Modifier.size(50.dp, 30.dp).background(if (on) sun else ink.copy(alpha = 0.16f), CircleShape)
+                .border(1.dp, ink.copy(alpha = if (on) 0.5f else 0f), CircleShape).padding(3.dp),
+            contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
+        ) {
+            Box(Modifier.size(24.dp).shadow(2.dp, CircleShape).background(Color.White, CircleShape))
+        }
+    }
+}
+
+// A level from 0 to 100% in steps of 5%. Tap or drag along it.
+@Composable
+private fun Level(name: String, value: Float, change: (Float) -> Unit) {
+    val update by rememberUpdatedState(change)
+    Column {
+        Row {
+            BasicText(name, Modifier.weight(1f), style = setting)
+            BasicText(percent(value), style = setting)
+        }
+        BoxWithConstraints(
+            Modifier.fillMaxWidth().height(36.dp)
+                .semantics {
+                    contentDescription = name
+                    stateDescription = percent(value)
+                    progressBarRangeInfo = ProgressBarRangeInfo(value, 0f..1f, steps = 19)
+                    setProgress { update(step(it)); true }
+                }
+                .pointerInput(Unit) {
+                    // The middle of the knob follows the finger.
+                    val knob = 24.dp.toPx()
+                    fun at(x: Float) = update(step((x - knob / 2) / (size.width - knob)))
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        at(down.position.x)
+                        horizontalDrag(down.id) {
+                            at(it.position.x)
+                            it.consume()
+                        }
+                    }
+                },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Canvas(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(4.dp)) {
+                val middle = size.height / 2
+                drawLine(ink.copy(alpha = 0.15f), Offset(0f, middle), Offset(size.width, middle), size.height, StrokeCap.Round)
+                drawLine(ink, Offset(0f, middle), Offset(size.width * value, middle), size.height, StrokeCap.Round)
+            }
+            Box(
+                Modifier.offset(x = (maxWidth - 24.dp) * value).size(24.dp).shadow(2.dp, CircleShape)
+                    .background(Color.White, CircleShape))
+        }
+    }
+}
+
+private val setting = heading.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium)
+
+// The nearest step of 5%.
+private fun step(value: Float) = (value.coerceIn(0f, 1f) * 20).roundToInt() / 20f
+
+private fun percent(value: Float) = "${(value * 100).roundToInt()}%"
+
+private val muteGlyph = Glyph(
+    floatArrayOf(3f, 9f, 7f, 9f, 12f, 5f, 12f, 19f, 7f, 15f, 3f, 15f, 3f, 9f),
+    floatArrayOf(15.5f, 9.5f, 20.5f, 14.5f), floatArrayOf(20.5f, 9.5f, 15.5f, 14.5f))
+private val slidersGlyph = Glyph(
+    floatArrayOf(4f, 7f, 20f, 7f), floatArrayOf(4f, 12f, 20f, 12f), floatArrayOf(4f, 17f, 20f, 17f),
+    floatArrayOf(9f, 5f, 9f, 9f), floatArrayOf(16f, 10f, 16f, 14f), floatArrayOf(7f, 15f, 7f, 19f))
+private val hapticsGlyph = Glyph(
+    floatArrayOf(9f, 4f, 15f, 4f, 15f, 20f, 9f, 20f, 9f, 4f),
+    floatArrayOf(5.5f, 8f, 3.5f, 12f, 5.5f, 16f), floatArrayOf(18.5f, 8f, 20.5f, 12f, 18.5f, 16f))
+private val musicGlyph = Glyph(
+    floatArrayOf(9f, 17f, 9f, 5f, 19f, 3f, 19f, 15f),
+    floatArrayOf(9f, 17f, 7.5f, 15.5f, 5.5f, 16f, 5f, 18f, 6.5f, 19.5f, 8.5f, 19f, 9f, 17f),
+    floatArrayOf(19f, 15f, 17.5f, 13.5f, 15.5f, 14f, 15f, 16f, 16.5f, 17.5f, 18.5f, 17f, 19f, 15f))
+private val chevronGlyph = Glyph(floatArrayOf(9f, 5f, 16f, 12f, 9f, 19f))
+
+// The glyphs of the sound settings.
+val Glyph.Companion.SPEAKER_OFF: Glyph get() = muteGlyph
+val Glyph.Companion.SLIDERS: Glyph get() = slidersGlyph
+val Glyph.Companion.HAPTICS: Glyph get() = hapticsGlyph
+val Glyph.Companion.MUSIC: Glyph get() = musicGlyph
+val Glyph.Companion.CHEVRON: Glyph get() = chevronGlyph
