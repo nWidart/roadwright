@@ -9,7 +9,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -240,26 +239,31 @@ private fun PlayBar(model: PlayModel, ready: Boolean, wide: Boolean) {
     val sheets = model.sheets
     val showTools = ready && !model.menu
     @Composable
+    // The tools share the row. On a narrow phone at a large font each
+    // name shrinks to fit its share, so no tool hides past the edge.
     fun Tools() = Row(
-        Modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         for (button in tools.mapNotNull { it.button }) {
             ToolLabel(
                 button.title, button.glyph,
-                Modifier.clickable(!session.loading, role = Role.Button) { button.open(session, sheets) }
+                Modifier.weight(1f, fill = false)
+                    .clickable(!session.loading, role = Role.Button) { button.open(session, sheets) }
                     .padding(horizontal = 6.dp))
         }
     }
 
     @Composable
+    // Menu and Layers share what Undo, Redo and the clock leave, so on a
+    // narrow phone at a large font their names shrink in place of Layers
+    // running past the edge.
     fun Controls(modifier: Modifier) = Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        MenuButton(model)
+        Box(Modifier.weight(1f, fill = false)) { MenuButton(model) }
         if (ready) {
             HistoryButtons(session)
             PlaybackControls(session, enabled = !session.loading, Modifier.padding(horizontal = 4.dp))
-            LayerButton(model.progress, sheets)
+            Box(Modifier.weight(1f, fill = false)) { LayerButton(model.progress, sheets) }
         } else {
             SavedGamesButton(model)
         }
@@ -268,7 +272,7 @@ private fun PlayBar(model: PlayModel, ready: Boolean, wide: Boolean) {
     if (wide) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (showTools) {
-                // The tools scroll in the room the controls leave, so the
+                // The tools share the room the controls leave, so the
                 // controls show whole on a narrow phone on its side.
                 Box(Modifier.weight(1f, fill = false)) { Tools() }
                 Box(Modifier.width(1.dp).height(32.dp).background(rule))
