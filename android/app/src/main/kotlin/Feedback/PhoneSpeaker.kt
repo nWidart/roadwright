@@ -1,0 +1,231 @@
+package com.playroadwright
+
+import android.animation.ValueAnimator
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.media.SoundPool
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.util.Log
+import com.playroadwright.game.Haptic
+import com.playroadwright.game.SoundBank
+import com.playroadwright.game.Speaker
+import com.playroadwright.game.Track
+import com.playroadwright.game.Voice
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+// Plays the game's sounds from the `Audio` folder of the assets. Effects
+// are decoded once into a SoundPool of ten voices: a road uses three, and
+// the pool bounds the total even during rapid edits. Music and ambience
+// play from their files with MediaPlayer. The game's sound mixes with what
+// other apps play, as on iOS, so it takes no audio focus. Use it from the
+// main thread.
+class PhoneSpeaker(private val context: Context) : Speaker {
+    private var bank: SoundBank? = null
+    private var pool: SoundPool? = null
+    private val sounds = mutableMapOf<String, Int>()
+    // The latest streams of the pool, to stop them.
+    private val streams = IntArray(VOICES)
+    private var next = 0
+    // Layers that start a little after the effect wait here.
+    private val waiting = Handler(Looper.getMainLooper())
+    private val vibrator: Vibrator? =
+        if (Build.VERSION.SDK_INT >= 31) {
+            context.getSystemService(VibratorManager::class.java)?.defaultVibrator
+        } else {
+            context.getSystemService(Vibrator::class.java)
+        }
+
+    override suspend fun load(): SoundBank? {
+        bank?.let { return it }
+        val read = try {
+            withContext(Dispatchers.IO) {
+                context.assets.open("${SoundBank.FOLDER}/bank.json").use { SoundBank.read(it.readBytes().decodeToString()) }
+            }
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            Log.w(TAG, "Cannot load game sounds", failure)
+            return null
+        }
+        bank?.let { return it }
+        val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+        val pool = SoundPool.Builder().setMaxStreams(VOICES).setAudioAttributes(attributes).build()
+        try {
+            // The pool keeps its own copy of each file and decodes it on a
+            // thread of its own.
+            for (name in read.samples) {
+                context.assets.openFd("${SoundBank.FOLDER}/${SoundBank.sample(name)}").use { sounds[name] = pool.load(it, 1) }
+            }
+        } catch (failure: Exception) {
+            Log.w(TAG, "Cannot load game sounds", failure)
+            pool.release()
+            sounds.clear()
+            return null
+        }
+        this.pool = pool
+        bank = read
+        return read
+    }
+
+    override fun start() = pool != null
+
+    override fun stop() {
+        waiting.removeCallbacksAndMessages(null)
+        val pool = pool ?: return
+        for (stream in streams) if (stream != 0) pool.stop(stream)
+        streams.fill(0)
+    }
+
+    override fun play(voice: Voice, level: Float) {
+        val pool = pool ?: return
+        val sound = sounds[voice.sample] ?: return
+        val volume = (voice.gain * level).coerceIn(0f, 1f)
+        // SoundPool plays from half to twice the speed.
+        val rate = voice.rate.coerceIn(0.5f, 2f)
+        val start = Runnable {
+            val stream = pool.play(sound, volume, volume, 1, 0, rate)
+            if (stream != 0) {
+                streams[next] = stream
+                next = (next + 1) % VOICES
+            }
+        }
+        if (voice.delay > 0) waiting.postDelayed(start, (voice.delay * 1000).toLong()) else start.run()
+    }
+
+    override fun track(file: String, looping: Boolean): Track? {
+        val player = MediaPlayer()
+        return try {
+            player.setAudioAttributes(
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            context.assets.openFd("${SoundBank.FOLDER}/$file").use { player.setDataSource(it) }
+            player.isLooping = looping
+            player.prepare()
+            FileTrack(player)
+        } catch (failure: Exception) {
+            Log.w(TAG, "Cannot open $file", failure)
+            player.release()
+            null
+        }
+    }
+
+    override fun buzz(haptic: Haptic) {
+        val vibrator = vibrator?.takeIf { it.hasVibrator() } ?: return
+        val effect = haptic.effect(vibrator)
+        // Touch feedback follows the phone's own setting for it.
+        if (Build.VERSION.SDK_INT >= 33) {
+            vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH))
+        } else {
+            vibrator.vibrate(
+                effect,
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).build())
+        }
+    }
+
+    override fun close() {
+        stop()
+        pool?.release()
+        pool = null
+        sounds.clear()
+        bank = null
+    }
+
+    private companion object {
+        const val VOICES = 10
+        const val TAG = "RoadwrightSound"
+    }
+}
+
+// One file that MediaPlayer plays. A fade moves the volume a little every
+// frame.
+private class FileTrack(private val player: MediaPlayer) : Track {
+    private var released = false
+    private var fading: ValueAnimator? = null
+    // What the player plays at now, which a fade moves towards `volume`.
+    private var heard = 1f
+
+    override val playing: Boolean get() = !released && player.isPlaying
+    override var volume = 1f
+        private set
+
+    override fun setVolume(level: Float, fade: Double) {
+        fading?.cancel()
+        fading = null
+        volume = level
+        if (released) return
+        if (fade <= 0) {
+            apply(level)
+            return
+        }
+        fading = ValueAnimator.ofFloat(heard, level).apply {
+            duration = (fade * 1000).toLong()
+            addUpdateListener { apply(it.animatedValue as Float) }
+            start()
+        }
+    }
+
+    private fun apply(level: Float) {
+        if (released) return
+        heard = level
+        player.setVolume(level, level)
+    }
+
+    override fun play(): Boolean {
+        if (released) return false
+        return try {
+            player.start()
+            true
+        } catch (_: IllegalStateException) {
+            false
+        }
+    }
+
+    override fun pause() {
+        if (playing) player.pause()
+    }
+
+    override fun stop() {
+        fading?.cancel()
+        fading = null
+        if (released) return
+        released = true
+        player.release()
+    }
+}
+
+// The iOS feedback generators, in the vibrator's words. Older phones get a
+// short buzz of about the same strength.
+private fun Haptic.effect(vibrator: Vibrator): VibrationEffect {
+    fun predefined(id: Int, fallback: () -> VibrationEffect) =
+        if (Build.VERSION.SDK_INT >= 29) VibrationEffect.createPredefined(id) else fallback()
+
+    fun clicks(vararg scales: Float): VibrationEffect? {
+        if (Build.VERSION.SDK_INT < 30) return null
+        val click = VibrationEffect.Composition.PRIMITIVE_CLICK
+        if (!vibrator.areAllPrimitivesSupported(click)) return null
+        val composition = VibrationEffect.startComposition()
+        for ((i, scale) in scales.withIndex()) composition.addPrimitive(click, scale, if (i == 0) 0 else 70)
+        return composition.compose()
+    }
+    return when (this) {
+        Haptic.SELECTION -> predefined(VibrationEffect.EFFECT_TICK) { VibrationEffect.createOneShot(10, 60) }
+        Haptic.LIGHT_IMPACT -> clicks(0.35f)
+            ?: predefined(VibrationEffect.EFFECT_TICK) { VibrationEffect.createOneShot(15, 90) }
+        Haptic.IMPACT -> predefined(VibrationEffect.EFFECT_CLICK) { VibrationEffect.createOneShot(20, 180) }
+        Haptic.WARNING -> predefined(VibrationEffect.EFFECT_DOUBLE_CLICK) {
+            VibrationEffect.createWaveform(longArrayOf(0, 20, 80, 20), intArrayOf(0, 180, 0, 180), -1)
+        }
+        Haptic.SUCCESS -> clicks(0.5f, 1f)
+            ?: predefined(VibrationEffect.EFFECT_HEAVY_CLICK) { VibrationEffect.createOneShot(30, 255) }
+    }
+}
