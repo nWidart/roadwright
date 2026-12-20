@@ -276,6 +276,68 @@ class JunctionCheck {
         assertTrue(!tool.busy && session.canUndo && tool.panel!!.lit)
     }
 
+    // An edit from a panel whose tool has closed changes nothing, as the
+    // iOS panel edits only while the junction bar is open.
+    @Test
+    fun `a closed tool edits nothing`() = checking {
+        val session = bridged("Closed")
+        session.junctions()
+        session.tap(left)
+        session.settle()
+        val tool = session.junction!!
+        val revision = tool.panel!!.revision
+        session.stopDrawing()
+        tool.change(JunctionEdit.Sign(tool.panel!!.approaches.first().road, 2u))
+        session.settle()
+        assertEquals(revision, session.ask { it.junction(tool.panel!!.node) }!!.revision)
+    }
+
+    // A motorway lane refused a link hears the motorway rule.
+    @Test
+    fun `a motorway lane says how motorway lanes run`() = checking {
+        val session = session(store("Motorway"))
+        session.load(Source.Import(river))
+        session.settle()
+        session.load(Source.AllTools("Motorway", freeBuild = true))
+        session.settle()
+        // A motorway that forks into two slip roads.
+        val motorway = StreetTool.roads.first { it.name == "Motorway" }
+        val slip = StreetTool.roads.first { it.name == "Slip road" }
+        val fork = Point(400.0, 1500.0)
+        for ((road, from, to) in listOf(
+            Triple(motorway, Point(-400.0, 1500.0), fork),
+            Triple(slip, fork, Point(800.0, 1500.0)),
+            Triple(slip, fork, Point(800.0, 1620.0)),
+        )) {
+            session.street(road)
+            session.settle()
+            (session.tool as StreetTool).clearStart()
+            session.touch(Stroke(from, 2.0), ended = true)
+            session.settle()
+            session.touch(Stroke(to, 2.0), ended = true)
+            session.settle()
+        }
+        session.stopDrawing()
+        session.settle()
+        val cues = mutableListOf<Cue>()
+        session.cue = { cues += it }
+        session.junctions()
+        session.touch(Stroke(fork, 2.0), ended = true)
+        session.settle()
+        val tool = session.junction!!
+        assertTrue(tool.panel!!.motorway)
+        // A lane that crosses the other lane's way is refused.
+        val panel = tool.panel!!
+        val links = panel.entries.flatMap { lane -> panel.exits.filter { it.id !in lane.exits }.map { lane.id to it.id } }
+        for ((entry, exit) in links) {
+            tool.change(JunctionEdit.Link(entry, exit))
+            session.settle()
+            if (Cue.REFUSED in cues) break
+        }
+        assertTrue(Cue.REFUSED in cues)
+        assertEquals("Keep motorway lanes straight and clear of crossing traffic.", tool.message)
+    }
+
     // The overview's queue opens its junction.
     @Test
     fun `the queue opens its junction`() = checking {
