@@ -1015,7 +1015,8 @@ the two pastes that the web game checks in the round trip.
 
 ## Google sign-in and cloud saves
 
-Tap **Sign in with Google** in Towns, or in the cloud part of Settings.
+Tap **Sign in with Google** in Towns, or in the cloud part of Settings
+once the menu shows Settings.
 Google's page opens in a browser tab over the game. Use the same Google
 account as on the web and on iOS. Once signed in, Towns has two pages at
 the top: **On device** and **Cloud saves**.

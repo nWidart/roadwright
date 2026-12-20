@@ -1,5 +1,11 @@
 package com.playroadwright
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import com.playroadwright.game.CloudRequest
 import com.playroadwright.game.CloudResponse
 import java.io.IOException
@@ -19,7 +25,7 @@ import org.robolectric.annotation.Config
 class CloudPictures : Pictures() {
     @Test fun cloudSignIn() = picture("cloud-sign-in") { towns() }
 
-    @Test fun cloudSettings() = picture("cloud-settings") { showSettings(model) }
+    @Test fun cloudSettings() = picture("cloud-settings") { cloudSettingsSheet() }
 
     @Test fun cloudTowns() = picture("cloud-towns") {
         signIn()
@@ -67,12 +73,12 @@ class CloudPictures : Pictures() {
     // Settings opens Towns on the cloud page.
     @Test fun cloudSettingsSignedIn() = picture("cloud-settings-signed-in") {
         signIn(CloudPictureServer.backups)
-        showSettings(model)
+        cloudSettingsSheet()
     }
 
     @Test fun cloudSignOut() = picture("cloud-sign-out") {
         signIn()
-        showSettings(model)
+        cloudSettingsSheet()
         click("Sign out")
     }
 
@@ -98,7 +104,7 @@ class CloudPictures : Pictures() {
     @Test fun cloudSignedOut() = app {
         signIn()
         val before = session.slots
-        showSettings(model)
+        cloudSettingsSheet()
         click("Sign out")
         click("Sign out")
         assertNull(model.cloud.user)
@@ -123,6 +129,19 @@ class CloudPictures : Pictures() {
     private fun Picture.towns() {
         click("Menu")
         click("Saved games")
+    }
+
+    // The settings sheet with the cloud section, as GameSettings draws it.
+    // The wiring step adds the section to `settingsSections` and shows the
+    // menu's Settings row; until then only this sheet holds it.
+    private fun Picture.cloudSettingsSheet() = model.sheets.show {
+        Column(Modifier.fillMaxWidth()) {
+            SheetTitle("Settings", done = model.sheets::close)
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Title(cloudSettings.title, size = 20)
+                cloudSettings.content(model)
+            }
+        }
     }
 }
 

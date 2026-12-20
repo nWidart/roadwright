@@ -61,7 +61,8 @@ import kotlinx.coroutines.flow.drop
 enum class TownPage { DEVICE, CLOUD }
 
 // The cloud part of the settings sheet, as in the iOS GameSettings.
-// Cloud saves opens Towns on its cloud page, except in a sandbox.
+// Cloud saves opens Towns on its cloud page, except in a sandbox. The
+// wiring step adds it to `settingsSections`, with the menu's Settings row.
 val cloudSettings = SettingsSection("Cloud saves") { model ->
     CloudAccount(model, openCloud = if (model.session.sandbox) null else ({ showTowns(model, TownPage.CLOUD) }))
 }
