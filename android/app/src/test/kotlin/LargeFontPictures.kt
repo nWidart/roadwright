@@ -1,6 +1,11 @@
 package com.playroadwright
 
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.TextLayoutResult
 import com.playroadwright.game.AreaPlanner
 import com.playroadwright.game.BuildingTool.Mode
@@ -167,6 +172,25 @@ class LargeFontPictures : Pictures() {
             assertWhole(name)
             assertOnScreen(name)
         }
+    }
+
+    // A town sheet's title on the same narrow phone: whole, and clear of
+    // the way back at the start.
+    @Test
+    @Config(qualifiers = "w300dp-h703dp-port-xxhdpi")
+    fun practiceLargestDisplay() = picture("practice-largest-display-largest-font") {
+        click("Menu")
+        click("All-tools copy")
+        assertTitleClear("All-tools copy", "Cancel")
+    }
+
+    @Test
+    @Config(qualifiers = "w300dp-h703dp-port-xxhdpi")
+    fun newGameLargestDisplay() = picture("new-game-largest-display-largest-font") {
+        showTowns(model)
+        scrollTo("New game")
+        click("New game")
+        assertTitleClear("New game", "Towns")
     }
 
     // The highway links wrap their words on the same narrow phone.
@@ -606,14 +630,29 @@ class LargeFontPictures : Pictures() {
         assertTrue("\"$label\" is off screen", !bounds.isEmpty && inside)
     }
 
+    // A sheet's title reads whole and starts after its way back ends.
+    // The menu under a sheet may show the title's words too, so this
+    // looks for the heading in the window that shows the way back.
+    private fun Picture.assertTitleClear(title: String, back: String) {
+        val (view, backNode) = find(back)
+        val heading = (view as ViewRootForTest).semanticsOwner.getAllSemanticsNodes(mergingEnabled = false).single {
+            SemanticsProperties.Heading in it.config && it.config.getOrNull(SemanticsProperties.Text)?.joinToString() == title
+        }
+        assertWhole(heading, title)
+        val start = heading.boundsInRoot.left
+        val end = backNode.boundsInRoot.right
+        assertTrue("\"$title\" starts at $start, under \"$back\", which ends at $end", start >= end)
+    }
+
     // What shows `text` lays it all out and shows it at a size one can
     // read: no line past its limit, none ending in dots, none cut at the
     // bottom, no part hidden by what holds it, no line broken but at a
     // space or a hyphen, and no letter under 9 dp after shrinking.
     // Compose's own hasVisualOverflow also counts a short line in a wide
     // box. It does not see text that something else is drawn over.
-    private fun Picture.assertWhole(text: String) {
-        val node = find(text).second
+    private fun Picture.assertWhole(text: String) = assertWhole(find(text).second, text)
+
+    private fun assertWhole(node: SemanticsNode, text: String) {
         val layouts = mutableListOf<TextLayoutResult>()
         node.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
         val layout = layouts.single()
