@@ -17,7 +17,7 @@ import { JUNCTION_ITEMS } from '../junctions/junction';
 import { LAYOUT_ITEMS, isInterchange, layoutUnlocksAt } from './layouts';
 import { tile, type Item } from './strip';
 import { play } from '../sound';
-import { options as pickKeys, shortcuts } from '../keys';
+import { pickKey } from '../keys';
 import { LEVELS, hex, roadColour, roadInk } from '../theme';
 import { checked, choices, chosen, groupChosen, roadMode, showGroup, type Picker, type Tool } from './choices';
 
@@ -241,10 +241,8 @@ export function setupToolbar(app: Application, sim: Sim, catalogue: Model[], sho
   /** The pick key of each thing, numbered afresh in each group after any
    *  keys reserved for elevation. A thing past the last pick key has none. */
   function keysInGroups<Thing>(things: Thing[], groupOf: (thing: Thing) => number, offset = 0): (string | undefined)[] {
-    return things.map((thing, at) => {
-      const pick = pickKeys[offset + things.slice(0, at).filter((other) => groupOf(other) === groupOf(thing)).length];
-      return pick && shortcuts[pick].key;
-    });
+    return things.map((thing, at) =>
+      pickKey(offset + things.slice(0, at).filter((other) => groupOf(other) === groupOf(thing)).length));
   }
 
   /** Fills a group of radio buttons named `name` with a button for each item,

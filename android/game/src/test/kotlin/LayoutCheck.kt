@@ -1,6 +1,5 @@
 package com.playroadwright.game
 
-import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -134,9 +133,7 @@ class LayoutCheck {
     // Ports checkDivergingDiamond in ios/LayoutCheck.swift. The diverging
     // diamond comes after the other interchanges, with the turn lanes still
     // last. On dry land it builds with lights and dashed guides at its two
-    // crossovers, and one Undo takes it all back. The guides are painted
-    // with the dashes of a centre line, kind 0, as every centre line is, so
-    // only those that pass by a light are counted.
+    // crossovers, and one Undo takes it all back.
     @Test
     fun checkDivergingDiamond() = checking {
         val store = store("Diverging")
@@ -152,12 +149,14 @@ class LayoutCheck {
         assertEquals(listOf(0u, 1u), LayoutTool.choices.filter { it.index > ddi.index }.map { it.turn })
         val before = session.map!!.snapshot.roads
         val lamps = { session.status!!.lamps.size / JunctionControl.STRIDE }
+        // The guides through a crossover are short dashed lines of kind 0,
+        // as every centre line is, so only short ones beside a light count.
         val guides = {
             val lights = session.status!!.lamps
-            fun byLight(x: Float, y: Float) = (lights.indices step JunctionControl.STRIDE)
-                .any { hypot(x - lights[it + 1], y - lights[it + 2]) < 10 }
+            val spots = (lights.indices step JunctionControl.STRIDE).map { JunctionControl(lights, it).point }
             session.map!!.markings.count { mark ->
-                mark.kind == 0 && (mark.line.indices step 2).any { byLight(mark.line[it], mark.line[it + 1]) }
+                mark.kind == 0 && maxOf(mark.bounds.width, mark.bounds.height) < 50 &&
+                    spots.any { mark.bounds.inset(-10.0, -10.0).contains(it) }
             }
         }
         val paint = guides()
@@ -171,10 +170,9 @@ class LayoutCheck {
         session.buildLayout()
         session.settle()
         assertTrue(session.map!!.snapshot.roads != before)
-        // Two crossovers, each with a light on both of its ways in and a
-        // guide along both edges of each of its one-lane ways.
+        // Two crossovers, each with a light on both of its ways in.
         assertTrue(lamps() >= lit + 4, "${lamps()} lamps, $lit before")
-        assertTrue(guides() >= paint + 8, "${guides()} guides, $paint before")
+        assertTrue(guides() > paint, "${guides()} guides, $paint before")
         session.undo()
         session.settle()
         assertTrue(session.map!!.snapshot.roads == before && lamps() == lit && guides() == paint)

@@ -68,6 +68,13 @@ export const actions = Object.keys(shortcuts) as Action[];
 export const defaults = Object.fromEntries(actions.map(action => [action, shortcuts[action].key])) as Record<Action, string>;
 export const options = actions.filter(action => shortcuts[action].group === 'pick');
 
+/** The default key of the option at `index`, counted from 0: 1 to 9, then
+ *  0 for the tenth. None past the last. */
+export function pickKey(index: number): string | undefined {
+  const pick = options[index];
+  return pick && shortcuts[pick].key;
+}
+
 export function actionFor(keys: typeof defaults, key: string | undefined) {
   return key ? actions.find(action => keys[action] === key) : undefined;
 }

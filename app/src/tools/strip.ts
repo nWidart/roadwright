@@ -3,7 +3,7 @@
 // a milestone has yet to unlock. Each group of them is a group of radio
 // buttons, so the keyboard works as it does on any form.
 
-import { options, shortcuts, type Action } from '../keys';
+import { actionFor, defaults, options, type Action } from '../keys';
 
 /** What a button of the strip stands for. */
 export interface Item {
@@ -50,8 +50,8 @@ export function tile(group: string, item: Item): HTMLLabelElement {
   label.append(input, icon, name, description, lock, count);
   if (item.shortcut) label.dataset.shortcut = item.shortcut;
   else {
-    const pick = options.find(action => shortcuts[action].key === item.key);
-    if (pick) label.dataset.shortcut = pick;
+    const pick = actionFor(defaults, item.key);
+    if (pick && options.includes(pick)) label.dataset.shortcut = pick;
   }
   if (item.key) input.setAttribute('aria-keyshortcuts', item.key);
   // The key that picks it in the corner, as on every button of the dock.
