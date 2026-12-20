@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -193,10 +194,15 @@ private fun LayerKey(layers: MapLayers, inspection: Inspection, overlay: Traffic
                 GlyphImage(Glyph.MORE, Modifier.rotate(if (collapsed) 180f else 0f), size = 12.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     val title = layer.title + (overlay.filter?.let { " · " + bands[it].label } ?: "")
-                    // Two lines each, so a long filter or detail reads whole
-                    // at large fonts.
-                    BasicText(title, style = caption.copy(fontWeight = FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    BasicText(detail(overlay), style = small, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    // One line each, shrinking to 70% before it ends in dots,
+                    // as on iOS.
+                    val titleStyle = caption.copy(fontWeight = FontWeight.Bold)
+                    BasicText(
+                        title, style = titleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        autoSize = TextAutoSize.StepBased(titleStyle.fontSize * 0.7f, titleStyle.fontSize))
+                    BasicText(
+                        detail(overlay), style = small, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        autoSize = TextAutoSize.StepBased(small.fontSize * 0.7f, small.fontSize))
                 }
             }
             overlay.filter?.let { filter ->
