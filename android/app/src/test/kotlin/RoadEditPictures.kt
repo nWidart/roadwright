@@ -72,6 +72,17 @@ class RoadEditPictures : Pictures() {
         click("Grid")
     }
 
+    // Only Draw builds a divided highway both ways, so only Draw offers
+    // the choice, as on iOS.
+    @Test fun roadModeUpgradeHighways() = picture("road-mode-upgrade-highways") {
+        openRoads()
+        click("Highways")
+        find("Both ways")
+        click("Upgrade")
+        settle()
+        assertTrue("Upgrade offers Both ways", runCatching { find("Both ways") }.isFailure)
+    }
+
     // A wider street previewed over the one there, with its price.
     @Test fun roadUpgrade() = picture("road-upgrade") {
         street()

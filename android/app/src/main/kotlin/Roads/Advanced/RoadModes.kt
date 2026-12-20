@@ -68,8 +68,8 @@ private val roadModeSaver = listSaver<RoadModeChoice, Int>(
     restore = { RoadModeChoice(RoadEditMode.entries[it[0]], it[1], it[2]) },
 )
 
-// The modes, then the spacing of a parallel road or the size of a grid
-// block. A phone on its side shows them in one row.
+// The modes, then the spacing of a parallel road, the size of a grid
+// block or, for Draw, `extra`. A phone on its side shows them in one row.
 @Composable
 fun RoadModePicker(session: Session, choice: RoadModeChoice, close: () -> Unit, extra: @Composable () -> Unit) {
     val modes = RoadModeChoice.modes
@@ -99,7 +99,9 @@ fun RoadModePicker(session: Session, choice: RoadModeChoice, close: () -> Unit, 
                 choice.block = blocks[it]
             }
         }
-        else -> extra()
+        // Only Draw builds a divided highway both ways.
+        RoadEditMode.DRAW -> extra()
+        else -> {}
     }
     if (windowHeight() < 480.dp) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
