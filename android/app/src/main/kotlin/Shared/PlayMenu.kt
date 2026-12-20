@@ -86,9 +86,9 @@ fun PlayMenu(model: PlayModel, modifier: Modifier = Modifier) {
             Headline("Practice", Modifier.padding(top = 6.dp))
             if (!session.sandbox) {
                 PracticeButton(model, back = model.sheets::close)
-                Body("Keep this layout and practice in a separate autosave.", colour = ink.copy(alpha = 0.8f))
+                Body("Keep this layout and practice in a separate autosave.", faint = true)
             }
-            Body("Sandbox changes are discarded when you leave.", Modifier.padding(top = 6.dp), colour = ink.copy(alpha = 0.8f))
+            Body("Sandbox changes are discarded when you leave.", Modifier.padding(top = 6.dp), faint = true)
             SandboxButton(model, slot, exiting = session.sandbox, Modifier.padding(top = 4.dp))
         }
     }

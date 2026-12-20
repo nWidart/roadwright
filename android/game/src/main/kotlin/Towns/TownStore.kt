@@ -163,6 +163,9 @@ class Town private constructor(
         // Counted like the web game does, in UTF-16 units.
         const val NAME_LIMIT = 48
 
+        // Whether a name, trimmed, may name a town.
+        fun fits(title: String) = title.isNotEmpty() && title.length <= NAME_LIMIT
+
         fun create(start: StartMap, name: String): Town {
             if (name.length > NAME_LIMIT) throw TownError(Reason.INVALID_NAME)
             return when (start) {
@@ -338,7 +341,7 @@ class TownStore(val directory: File) {
 
     private fun checkedName(name: String): String {
         val title = name.trim()
-        if (title.isEmpty() || title.length > Town.NAME_LIMIT) throw TownError(Reason.INVALID_NAME)
+        if (!Town.fits(title)) throw TownError(Reason.INVALID_NAME)
         return title
     }
 

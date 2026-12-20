@@ -40,11 +40,13 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import com.playroadwright.game.Town
 
 // The controls the town screens share, after the iOS ones.
 
 val danger = Color(0xFFB82924)
+
+// What the player types, and the words beside a switch.
+private val fieldText = heading.copy(fontWeight = FontWeight.Normal, fontSize = 16.sp)
 
 // A wide button in a capsule: yellow for the main action, grey for the
 // others, as the iOS `capsuleAction`.
@@ -74,7 +76,7 @@ fun CapsuleAction(
 // text is too large for one row, as iOS chooses with `ViewThatFits`.
 @Composable
 fun CapsuleRow(content: @Composable (Modifier) -> Unit) {
-    if (textScale() > 1.3f) {
+    if (LocalDensity.current.fontScale > 1.3f) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { content(Modifier.fillMaxWidth()) }
     } else {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { content(Modifier.weight(1f)) }
@@ -105,7 +107,7 @@ fun TextInput(
     BasicTextField(
         value, change,
         modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).semantics { contentDescription = label },
-        textStyle = heading.copy(fontWeight = FontWeight.Normal, fontSize = 16.sp),
+        textStyle = fieldText,
         keyboardOptions = keyboard,
         singleLine = true,
         cursorBrush = SolidColor(ink),
@@ -115,7 +117,7 @@ fun TextInput(
                 contentAlignment = Alignment.CenterStart,
             ) {
                 if (value.isEmpty()) {
-                    BasicText(hint, style = heading.copy(fontWeight = FontWeight.Normal, fontSize = 16.sp, color = ink.copy(alpha = 0.65f)))
+                    BasicText(hint, style = fieldText.copy(color = ink.copy(alpha = 0.65f)))
                 }
                 field()
             }
@@ -130,7 +132,7 @@ fun Toggle(title: String, on: Boolean, change: (Boolean) -> Unit) {
         Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).toggleable(on, role = Role.Switch, onValueChange = change),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BasicText(title, Modifier.weight(1f), style = heading.copy(fontWeight = FontWeight.Normal, fontSize = 16.sp))
+        BasicText(title, Modifier.weight(1f), style = fieldText)
         Box(
             Modifier.size(51.dp, 31.dp).background(if (on) ink else ink.copy(alpha = 0.16f), CircleShape).padding(2.dp),
         ) {
@@ -209,10 +211,3 @@ fun NameDialog(
         }
     }
 }
-
-// Whether a trimmed name fits a town.
-fun fitsTown(title: String) = title.isNotEmpty() && title.length <= Town.NAME_LIMIT
-
-// How much larger than normal the player set the system text.
-@Composable
-fun textScale(): Float = LocalDensity.current.fontScale

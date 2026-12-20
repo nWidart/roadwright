@@ -3,7 +3,6 @@ package com.playroadwright
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -26,8 +25,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -82,14 +79,10 @@ fun ColumnScope.NewGame(slots: List<Slot>, start: (Source) -> Unit) {
                     TextInput(
                         seedText, { seedText = it }, "Map seed", Modifier.weight(1f), hint = randomSeed.toString(),
                         keyboard = KeyboardOptions(keyboardType = KeyboardType.Number, autoCorrectEnabled = false))
-                    Box(
-                        Modifier.size(44.dp).background(sun, CircleShape)
-                            .clickable(role = Role.Button) {
-                                seedText = ""
-                                randomSeed = newSeed()
-                            }.semantics { contentDescription = "Roll a random seed" },
-                        contentAlignment = Alignment.Center,
-                    ) { GlyphImage(Glyph.ROLL) }
+                    GlyphButton(Glyph.ROLL, "Roll a random seed", Modifier.background(sun, CircleShape)) {
+                        seedText = ""
+                        randomSeed = newSeed()
+                    }
                 }
                 if (map == null) {
                     Body("Enter a whole number from 0 to 4294967295.", Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp), colour = danger)
@@ -122,7 +115,7 @@ private fun Choice(title: String, glyph: Glyph, detail: String, selected: Boolea
         GlyphImage(glyph, Modifier.width(32.dp), size = 26.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             BasicText(title, style = heading.copy(fontSize = 17.sp))
-            Body(detail, colour = ink.copy(alpha = 0.78f))
+            Body(detail, faint = true)
         }
         GlyphImage(if (selected) Glyph.SAVED else Glyph.RING, Modifier.alpha(if (selected) 1f else 0.35f), size = 22.dp)
     }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.playroadwright.game.Slot
 import com.playroadwright.game.Source
+import com.playroadwright.game.Town
 import com.playroadwright.game.budgetLabel
 import com.playroadwright.game.campaign
 import java.time.ZoneId
@@ -90,7 +92,7 @@ private fun TownLibrary(model: PlayModel) {
 private fun ColumnScope.Library(model: PlayModel, current: Slot?, newGame: () -> Unit) {
     val session = model.session
     val files = LocalTownFiles.current
-    if (current != null && session.status != null) ActiveTown(model, current)
+    if (current != null) ActiveTown(model, current)
     CapsuleRow { modifier ->
         CapsuleAction("New game", modifier, Glyph.PLUS, action = newGame)
         CapsuleAction("Import", modifier.semantics { contentDescription = "Import web town" }, Glyph.RECEIVE, primary = false) {
@@ -111,7 +113,12 @@ private fun ColumnScope.Library(model: PlayModel, current: Slot?, newGame: () ->
 @Composable
 private fun ActiveTown(model: PlayModel, slot: Slot) {
     val session = model.session
-    val status = session.status ?: return
+    // The status changes with every step. Only this line reads it, and
+    // only when its words change.
+    val summary by remember(session) {
+        derivedStateOf { session.status?.let { "${it.people} people · ${it.clock} · ${it.budgetLabel}" } }
+    }
+    val line = summary ?: return
     var renaming by remember { mutableStateOf(false) }
     // The open town plays the campaign, or has every building with missions off.
     val campaign by produceState<Boolean?>(null, session.map) { value = session.campaign() }
@@ -128,7 +135,7 @@ private fun ActiveTown(model: PlayModel, slot: Slot) {
         campaign?.let {
             Body(if (it) "Campaign · Missions and tool unlocks" else "Unlimited buildings · Missions off")
         }
-        Body("${status.people} people · ${status.clock} · ${status.budgetLabel}")
+        Body(line)
         Row(Modifier.padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             CapsuleAction("Resume", Modifier.weight(1f), Glyph.PLAY, primary = false) {
                 model.menu = false
@@ -144,7 +151,7 @@ private fun ActiveTown(model: PlayModel, slot: Slot) {
     if (renaming) {
         NameDialog(
             "Rename town", "Up to 48 characters. Some symbols count twice.", slot.title, "Save",
-            valid = ::fitsTown, dismiss = { renaming = false }, save = session::rename)
+            valid = { Town.fits(it) }, dismiss = { renaming = false }, save = session::rename)
     }
 }
 
@@ -201,11 +208,11 @@ private fun ShareButton(slot: Slot) {
             DialogButton("Cancel", action = dismiss)
             DialogButton("Send") {
                 dismiss()
-                files.send(slot)
+                files.export(slot, true)
             }
             DialogButton("Save file", primary = true) {
                 dismiss()
-                files.save(slot)
+                files.export(slot, false)
             }
         }
     }
@@ -244,14 +251,12 @@ fun SheetTitle(title: String, back: Pair<String, () -> Unit>? = null, done: (() 
 }
 
 @Composable
-fun Title(text: String, size: Int = 22) {
-    BasicText(text, Modifier.semantics { heading() }, style = heading.copy(fontSize = size.sp))
+fun Title(text: String, modifier: Modifier = Modifier, size: Int = 22) {
+    BasicText(text, modifier.semantics { heading() }, style = heading.copy(fontSize = size.sp))
 }
 
 @Composable
-fun Headline(text: String, modifier: Modifier = Modifier) {
-    BasicText(text, modifier.semantics { heading() }, style = heading.copy(fontSize = 17.sp))
-}
+fun Headline(text: String, modifier: Modifier = Modifier) = Title(text, modifier, size = 17)
 
 @Composable
 fun Body(text: String, modifier: Modifier = Modifier, faint: Boolean = false, colour: Color = ink) {

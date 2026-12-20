@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- What Android backs up up to Android 11. Towns go with the backup. The
-     login must stay out of it: when the cloud sign-in lands, add an
-     exclude for the file that holds it here and in data_extraction_rules.xml. -->
+<!-- What Android backs up up to Android 11: only what is named here.
+     Towns go with the backup. Name any other file that should go too,
+     here and in data_extraction_rules.xml. Never name the login. -->
 <full-backup-content>
     <include domain="file" path="towns/" />
-    <include domain="sharedpref" path="." />
 </full-backup-content>

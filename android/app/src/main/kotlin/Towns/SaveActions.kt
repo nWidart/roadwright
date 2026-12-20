@@ -7,9 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -18,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.playroadwright.game.Slot
 import com.playroadwright.game.Source
+import com.playroadwright.game.Town
 import com.playroadwright.game.containsName
 import com.playroadwright.game.suggestedName
 
@@ -27,15 +26,9 @@ import com.playroadwright.game.suggestedName
 fun TownSaveActions(model: PlayModel, slot: Slot) {
     val session = model.session
     var naming by remember { mutableStateOf(false) }
-    // The name of the copy just saved, as iOS notes it.
+    // The name of the copy just saved. A failed copy shows its error over
+    // the map and closes the sheet.
     var copied by remember { mutableStateOf<String?>(null) }
-    var count by remember { mutableIntStateOf(session.slots.size) }
-    LaunchedEffect(session.slots) {
-        val slots = session.slots
-        // Only a named copy adds a slot while this town stays open.
-        copied = if (slots.size > count && slots.firstOrNull()?.id == slot.id) slots.getOrNull(1)?.title else null
-        count = slots.size
-    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PracticeButton(model, back = { showTowns(model) })
         Body("Practice in a separate autosave with this layout. Free roads and buses are optional. Sandbox starts fresh and saves nothing.")
@@ -49,8 +42,11 @@ fun TownSaveActions(model: PlayModel, slot: Slot) {
         NameDialog(
             "Save a named copy", "Choose a unique name up to 48 characters. Autosave will continue in “${slot.title}”.",
             session.slots.suggestedName(slot.title, copy = true), "Save copy",
-            valid = { fitsTown(it) && !session.slots.containsName(it) },
-            dismiss = { naming = false }, save = session::saveCopy)
+            valid = { Town.fits(it) && !session.slots.containsName(it) },
+            dismiss = { naming = false }) {
+            session.saveCopy(it)
+            copied = it
+        }
     }
 }
 
@@ -73,7 +69,7 @@ private fun PracticeSheet(model: PlayModel, original: Slot, suggested: String, b
     var name by rememberSaveable { mutableStateOf(suggested) }
     var freeBuild by rememberSaveable { mutableStateOf(true) }
     val title = name.trim()
-    val valid = fitsTown(title) && !session.slots.containsName(title)
+    val valid = Town.fits(title) && !session.slots.containsName(title)
     Column(Modifier.fillMaxWidth()) {
         SheetTitle("All-tools copy", back = "Cancel" to back)
         Column(
@@ -111,24 +107,18 @@ fun SandboxButton(model: PlayModel, slot: Slot, exiting: Boolean, modifier: Modi
     ) { confirming = true }
     if (!confirming) return
     val dismiss = { confirming = false }
-    if (exiting) {
-        TownDialog("Leave the sandbox?", dismiss, "Discard everything in this sandbox and return to “${slot.title}”.") {
-            DialogButton("Cancel", action = dismiss)
-            DialogButton("Exit sandbox", destructive = true) {
-                dismiss()
-                openTown(model, Source.ExitSandbox)
-            }
-        }
-    } else {
-        TownDialog(
-            "Start a sandbox?", dismiss,
-            "Save “${slot.title}” and restart its map with all tools, unlimited buildings and free roads and buses. No missions or earnings. Choose Exit sandbox or quit the app to discard changes and return to “${slot.title}”.",
-        ) {
-            DialogButton("Cancel", action = dismiss)
-            DialogButton("Start sandbox", primary = true) {
-                dismiss()
-                openTown(model, Source.Sandbox)
-            }
+    TownDialog(
+        if (exiting) "Leave the sandbox?" else "Start a sandbox?", dismiss,
+        if (exiting) {
+            "Discard everything in this sandbox and return to “${slot.title}”."
+        } else {
+            "Save “${slot.title}” and restart its map with all tools, unlimited buildings and free roads and buses. No missions or earnings. Choose Exit sandbox or quit the app to discard changes and return to “${slot.title}”."
+        },
+    ) {
+        DialogButton("Cancel", action = dismiss)
+        DialogButton(if (exiting) "Exit sandbox" else "Start sandbox", primary = !exiting, destructive = exiting) {
+            dismiss()
+            openTown(model, if (exiting) Source.ExitSandbox else Source.Sandbox)
         }
     }
 }

@@ -28,8 +28,8 @@ import kotlinx.coroutines.withContext
 // it, so a town that will not open can still be recovered.
 class TownFiles(
     val import: () -> Unit,
-    val save: (Slot) -> Unit,
-    val send: (Slot) -> Unit,
+    // Save the town as a file, or send it to another app when `share`.
+    val export: (slot: Slot, share: Boolean) -> Unit,
 )
 
 val LocalTownFiles = staticCompositionLocalOf<TownFiles> { error("Wrap the screen in TownFiles") }
@@ -99,12 +99,8 @@ fun TownFiles(model: PlayModel, content: @Composable () -> Unit) {
     val files = remember(model) {
         TownFiles(
             import = { picker.launch(townTypes) },
-            save = { slot ->
-                waiting = slot.filename to false
-                session.export(slot.id)
-            },
-            send = { slot ->
-                waiting = slot.filename to true
+            export = { slot, share ->
+                waiting = slot.filename to share
                 session.export(slot.id)
             },
         )
