@@ -82,7 +82,9 @@ class Session(
     // inspector. The session calls it on its own thread.
     interface Watcher {
         // The town took steps. This runs in the queue before the new
-        // status shows, so a card can ask Rust about the same step.
+        // status shows, so a card can ask Rust about the same step. Keep
+        // what it reads until `shown`: state set here would show beside the
+        // old status. A failure here still lets the step show.
         suspend fun stepping(from: Status, to: Status) {}
 
         // A new status shows, after a step, an edit or a load. `previous`
@@ -337,10 +339,8 @@ class Session(
                 val next = playback.copy()
                 if (steps == 0) return@enqueue
                 val (frame, changed) = worker.tick(current.buildings, current.level, steps) ?: return@enqueue
-                watchers.forEach { it.stepping(current, frame) }
-                display(changed, frame)
+                stepped(current, frame, changed)
                 trafficDeadline = if (playing && playback == next) next.deadline else null
-                saved = false
                 if (frame.tick % Playback.SAVE_INTERVAL == 0uL) persist()
             }
             waitForInput()
@@ -355,7 +355,15 @@ class Session(
         enqueue {
             val current = status ?: return@enqueue
             val (frame, changed) = worker.tick(current.buildings, current.level, steps) ?: return@enqueue
+            stepped(current, frame, changed)
+        }
+    }
+
+    // Show steps that Rust has taken, even when a watcher fails on them.
+    private suspend fun stepped(current: Status, frame: Status, changed: MapPaths?) {
+        try {
             watchers.forEach { it.stepping(current, frame) }
+        } finally {
             display(changed, frame)
             saved = false
         }
