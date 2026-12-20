@@ -7,7 +7,7 @@ use super::{
 };
 use crate::curve::unit_vector;
 use crate::elevation;
-use crate::graph::{Graph, LANE_WIDTH, Lanes, NodeId, SLIP_ANGLE, SegmentId, runs_on};
+use crate::graph::{Graph, LANE_WIDTH, Lanes, NodeId, SegmentId, runs_on, within_slip_angle};
 use crate::junction;
 use glam::Vec2;
 
@@ -108,11 +108,6 @@ fn anchor_clear(
     Anchor::Road { segment, along }
 }
 
-/// Whether a road has lanes both ways.
-fn two_way(graph: &Graph, segment: SegmentId) -> bool {
-    !graph.segment(segment).is_one_way()
-}
-
 /// Whether a road is at `level` all along.
 fn at_level_all_along(graph: &Graph, segment: SegmentId, level: i8) -> bool {
     let road = graph.segment(segment);
@@ -170,9 +165,8 @@ pub(super) fn slip_anchor(
     // one-way road splits or joins at the junction itself, and so does the
     // other of a pair of one-way roads where a two-way road ends.
     let slides = |node: NodeId| {
-        two_way(graph, segment)
-            && graph.segments_at(node).len() > 1
-            && pair_start(graph, node).is_none()
+        let roads = graph.segments_at(node);
+        !road.is_one_way() && roads.len() > 1 && pair_start(graph, &roads).is_none()
     };
     let off = off_junction(graph, segment);
     let along = if along < off && slides(road.from) {
@@ -336,13 +330,14 @@ pub(super) fn fork_branches(
     }
 }
 
-/// Where `node` holds just a two-way road and a one-way road, as where a
-/// street ends and goes on as a pair of one-way roads: the two-way road and
-/// the one-way road.
-fn pair_start(graph: &Graph, node: NodeId) -> Option<(SegmentId, SegmentId)> {
-    match graph.segments_at(node)[..] {
-        [a, b] if two_way(graph, a) && !two_way(graph, b) => Some((a, b)),
-        [a, b] if two_way(graph, b) && !two_way(graph, a) => Some((b, a)),
+/// Where `roads`, those at a node, are just a two-way road and a one-way
+/// road, as where a street ends and goes on as a pair of one-way roads: the
+/// two-way road and the one-way road.
+fn pair_start(graph: &Graph, roads: &[SegmentId]) -> Option<(SegmentId, SegmentId)> {
+    let one_way = |road: SegmentId| graph.segment(road).is_one_way();
+    match *roads {
+        [a, b] if !one_way(a) && one_way(b) => Some((a, b)),
+        [a, b] if !one_way(b) && one_way(a) => Some((b, a)),
         _ => None,
     }
 }
@@ -363,7 +358,7 @@ fn pair_branch(
     let Anchor::Node(node) = anchor else {
         return None;
     };
-    let (street, other) = pair_start(graph, node)?;
+    let (street, other) = pair_start(graph, &graph.segments_at(node))?;
     // The pair runs opposite ways, and the new road carries on from the
     // street.
     let away = if leaving { direction } else { -direction };
@@ -426,7 +421,7 @@ pub(super) fn fork_heading(
     let heading = fork.heading * options.sign();
     let along = drawn
         .try_normalize()
-        .is_none_or(|drawn| heading.dot(drawn) >= libm::cosf(SLIP_ANGLE.to_radians()));
+        .is_none_or(|drawn| within_slip_angle(heading, drawn));
     along.then_some(heading)
 }
 
@@ -552,7 +547,7 @@ pub(super) fn guides(graph: &Graph, start: Option<Vec2>, pointer: Vec2) -> Vec<G
         let straight = |road: SegmentId| graph.segment(road).curve.is_straight();
         if let [a, b] = roads[..]
             && !(straight(a) && straight(b))
-            && graph.bend(node).is_some()
+            && graph.carries_on(node, a) == Some(b)
         {
             continue;
         }

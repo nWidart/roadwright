@@ -727,7 +727,7 @@ impl World {
     /// is still room for it there after this step.
     fn change_lanes(&mut self, id: Entity, lane: EdgeId) {
         let (from, at, place) = {
-            let traffic = self.traffic();
+            let traffic = self.traffic_without_lights();
             let me = traffic.get(id);
             let from = me.route.edge();
             let at = self.graph.across(from, lane, me.motion.pos);
@@ -805,7 +805,7 @@ impl World {
     fn move_off_edge(&mut self, edge: EdgeId) {
         while let Some(&id) = self.queues[edge.0 as usize].front() {
             let (end, overshoot, speed, next) = {
-                let traffic = self.traffic();
+                let traffic = self.traffic_without_lights();
                 let vehicle = traffic.get(id);
                 let end = traffic.end_of_leg(vehicle.route);
                 if vehicle.motion.pos < end {
@@ -827,7 +827,7 @@ impl World {
             let lane = self.graph.edge(next);
             let entry = (lane.lane_start() + overshoot).min(lane.lane_end());
             let no_room = self
-                .traffic()
+                .traffic_without_lights()
                 .rear_of_last(next)
                 .is_some_and(|rear| rear <= entry);
             let (route, motion, give_way, trip) = self
@@ -892,6 +892,21 @@ impl World {
     /// A read-only view of all vehicles, for the questions drivers ask.
     fn traffic(&self) -> Traffic<'_> {
         Traffic {
+            lights: (self.controls.lit(&self.graph))
+                .filter_map(|node| {
+                    let lights = self.controls.lights_now(&self.graph, node, self.time())?;
+                    Some((node, lights))
+                })
+                .collect(),
+            ..self.traffic_without_lights()
+        }
+    }
+
+    /// The same, but with no lights at all, which take some work to look
+    /// up: only for moves that no light decides, as into the lane beside
+    /// or on into the next lane.
+    fn traffic_without_lights(&self) -> Traffic<'_> {
+        Traffic {
             approach_space: Default::default(),
             code: self.code,
             graph: &self.graph,
@@ -902,12 +917,7 @@ impl World {
             vehicles: self.entities.view(),
             controls: &self.controls,
             waiting: &self.waiting,
-            lights: (self.controls.lit(&self.graph))
-                .filter_map(|node| {
-                    let lights = self.controls.lights_now(&self.graph, node, self.time())?;
-                    Some((node, lights))
-                })
-                .collect(),
+            lights: HashMap::new(),
         }
     }
 }
@@ -1448,26 +1458,25 @@ impl Traffic<'_> {
     /// follows them would wait for them as they follow it.
     fn merging_onto(&self, from: EdgeId, lane: EdgeId) -> Option<&Motion> {
         let road = self.graph.edge(lane);
+        // This is asked for every car at the front of its lane in every
+        // step, so look for a car first, and only then work out whether
+        // its lane merges, as `junction::merges_into_lane` does.
+        let mut carries_on = None;
         self.graph.in_edges(road.from).iter().find_map(|&entry| {
-            let queue = &self.queues[entry.0 as usize];
-            // As `junction::merges_into_lane`, worked out last: it is
-            // asked for every car at the front of its lane in every step.
-            if entry == from
-                || queue.is_empty()
-                || lanes::turning(self.graph, entry, lane) != lanes::Turning::Ahead
-                || self.graph.carries_on(road.from, road.segment)
-                    == Some(self.graph.edge(entry).segment)
-            {
+            if entry == from {
                 return None;
             }
             let line = self.graph.edge(entry).lane_end();
-            queue
-                .iter()
+            let car = (self.queues[entry.0 as usize].iter())
                 .map(|&id| self.get(id))
                 .take_while(|car| car.motion.pos > line)
                 .filter(|car| car.route.next() == Some(lane))
-                .last()
-                .map(|car| car.motion)
+                .last()?;
+            let carries_on =
+                *carries_on.get_or_insert_with(|| self.graph.carries_on(road.from, road.segment));
+            let merges = lanes::turning(self.graph, entry, lane) == lanes::Turning::Ahead
+                && carries_on != Some(self.graph.edge(entry).segment);
+            merges.then_some(car.motion)
         })
     }
 

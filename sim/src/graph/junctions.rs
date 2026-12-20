@@ -203,14 +203,17 @@ impl Graph {
     /// roads alone, so that it can be asked before the lanes through the
     /// node are laid.
     pub fn crosses_over(&self, node: NodeId) -> bool {
-        let mut roads = self.segments_at(node);
+        let roads = self.segments_at(node);
         if roads.len() != 4 || !roads.iter().all(|&road| self.segment(road).is_one_way()) {
             return false;
         }
         let out = |road: SegmentId| self.segment(road).direction_from(node);
-        let angle = |road: SegmentId| libm::atan2f(out(road).y, out(road).x);
-        roads.sort_by(|&a, &b| angle(a).total_cmp(&angle(b)));
-        let pairs = [[roads[0], roads[2]], [roads[1], roads[3]]];
+        // Round the node, each road's angle worked out once.
+        let mut round: Vec<(f32, SegmentId)> = (roads.iter())
+            .map(|&road| (libm::atan2f(out(road).y, out(road).x), road))
+            .collect();
+        round.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let pairs = [[round[0].1, round[2].1], [round[1].1, round[3].1]];
         let way_in =
             |[a, b]: [SegmentId; 2]| match (self.comes_into(a, node), self.comes_into(b, node)) {
                 (true, false) => Some(a),
