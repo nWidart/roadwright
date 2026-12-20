@@ -68,8 +68,10 @@ class RoundaboutSlipsTool(private val session: Session) : Tool {
 
     override val canGoBack: Boolean get() = pending != null
 
+    // Back drops the slips Build would confirm. With none, Back closes
+    // the tool, as Close in the bar says.
     override fun back(): Boolean {
-        if (pending == null && plan == null) return false
+        if (!canGoBack) return false
         session.cancelTouch()
         return true
     }

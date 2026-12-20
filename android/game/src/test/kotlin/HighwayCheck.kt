@@ -143,8 +143,10 @@ class HighwayCheck {
         val pick = Point(400.0, 680.0)
         session.beginRamp(RampMode.EXIT, road = UInt.MAX_VALUE, point = pick)
         session.settle()
-        assertTrue(session.rampSite == null && !session.rampCanBuild)
-        session.stopDrawing()
+        assertTrue(session.rampSite == null && !session.rampCanBuild && session.rampProblem != null)
+        // With no highway attachment, the bar shows Close, and Back closes
+        // the tool even while a refusal shows, as on iOS.
+        assertTrue(session.tool?.canGoBack == false && session.back() && session.tool == null)
         val inspection = Inspection(session)
         inspection.inspect(InspectionRequest.Map(400f, 680f, 8f))
         session.settle()

@@ -179,8 +179,9 @@ class RampTool(private val session: Session, val mode: RampMode) : Tool {
     override val canGoBack: Boolean get() = site != null
 
     // Back drops the highway attachment, so the next tap picks another.
+    // With none, Back closes the tool, as Close in the bar says.
     override fun back(): Boolean {
-        if (site == null && preview == null && problem == null) return false
+        if (!canGoBack) return false
         session.cancelTouch()
         return true
     }

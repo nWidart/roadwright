@@ -37,7 +37,7 @@ class RoundaboutSlipsCheck {
         val money = session.status!!.budget
 
         session.roundaboutSlips()
-        val slips = session.tool as RoundaboutSlipsTool
+        var slips = session.tool as RoundaboutSlipsTool
         assertEquals("Tap the centre of a four-way roundabout", slips.hint.text)
         tap(520.0, 600.0)
         session.settle()
@@ -45,6 +45,11 @@ class RoundaboutSlipsCheck {
         slips.build()
         session.settle()
         assertEquals(ring, session.map!!.snapshot.roads)
+        // A refused tap selects nothing, so the bar shows Close, and Back
+        // closes the tool, as on iOS.
+        assertTrue(!slips.canGoBack && session.back() && session.tool == null)
+        session.roundaboutSlips()
+        slips = session.tool as RoundaboutSlipsTool
         tap(610.0, 680.0)
         session.settle()
         val plan = slips.plan!!
