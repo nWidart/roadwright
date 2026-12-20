@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.playroadwright.game.ROAD_LAYOUTS_TAB
 import com.playroadwright.game.RoadRemovalTool
 import com.playroadwright.game.Session
 import com.playroadwright.game.StreetTool
@@ -81,9 +82,10 @@ fun RoadCatalogue(session: Session, close: () -> Unit) {
     val category = memory.group
     val bothWays = memory.bothWays
     val mode = rememberRoadModeChoice(session)
+    val layouts = category == ROAD_LAYOUTS_TAB
     Catalogue(
         title = "Roads",
-        tabs = roadTabs + roadToolsTab,
+        tabs = roadTabs + roadToolsTab + layoutsTab,
         category = category,
         choose = { memory.group = it },
         close = close,
@@ -93,11 +95,14 @@ fun RoadCatalogue(session: Session, close: () -> Unit) {
                 style = caption.copy(color = ink.copy(alpha = 0.72f), fontWeight = FontWeight.Bold), maxLines = 1)
         },
         options = {
-            if (category != ROAD_TOOLS_TAB) RoadModePicker(session, mode, close) {
+            if (layouts) {
+                LayoutOptions(session, close)
+            } else if (category != ROAD_TOOLS_TAB) RoadModePicker(session, mode, close) {
                 if (category == 2) {
                     RoadSegments(
                         listOf("Both ways", "One side"), if (bothWays) 0 else 1, "Divided highways",
                     ) { memory.bothWays = it == 0 }
+                    HighwayLinks(session, close)
                 }
             }
         },
@@ -126,6 +131,8 @@ fun RoadCatalogue(session: Session, close: () -> Unit) {
     ) {
         if (category == ROAD_TOOLS_TAB) {
             roadToolItems(session, close)
+        } else if (layouts) {
+            layoutCards(session, close)
         } else {
             items(StreetTool.roads.filter { it.group.toInt() == category }, key = { it.index.toInt() }) { road ->
                 val paired = mode.paired(road, bothWays)

@@ -101,12 +101,16 @@ fun openRoadGroup(group: Int, level: UInt): Int {
 }
 
 // The tab the road catalogue opens on, as the iOS catalogue picks it when
-// it appears: the road's group while a road is drawn or changed, Tools for
-// a tool of that tab, or the tab it showed last.
+// it appears: the road's group while a road is drawn or changed, Highways
+// for a ramp, Tools for a tool of that tab, Layouts for a layout, or the
+// tab it showed last.
 fun Session.roadEditGroup(): Int {
     val level = status?.level ?: 1u
     when (val open = tool) {
         is StreetTool -> return roadCatalogueGroup()
+        is RampTool -> return 2
+        is RoundaboutSlipsTool -> return ROAD_TOOLS_TAB
+        is LayoutTool -> return ROAD_LAYOUTS_TAB
         is RoadModeTool -> {
             if (open.mode.standalone) return ROAD_TOOLS_TAB
             if (open.mode != RoadEditMode.RESHAPE) return openRoadGroup(open.road.group.toInt(), level)

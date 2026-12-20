@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -76,11 +77,8 @@ fun Catalogue(
             }
         }
         options()
-        // iOS widens the cards at its accessibility sizes, which start past
-        // the size the bars stop at.
-        val large = LocalDensity.current.fontScale > BAR_FONT_SCALE
         LazyVerticalGrid(
-            GridCells.Adaptive(if (large) 155.dp else 98.dp),
+            GridCells.Adaptive(catalogueCardWidth()),
             Modifier.weight(1f, fill = false),
             horizontalArrangement = Arrangement.spacedBy(9.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -89,6 +87,11 @@ fun Catalogue(
         footer()
     }
 }
+
+// The narrowest a card may be. iOS widens the cards at its accessibility
+// sizes, which start past the size the bars stop at.
+@Composable
+fun catalogueCardWidth(): Dp = if (LocalDensity.current.fontScale > BAR_FONT_SCALE) 155.dp else 98.dp
 
 @Composable
 private fun CloseButton(close: () -> Unit) {

@@ -52,10 +52,9 @@ class JunctionPartner(private val tool: JunctionTool) : ToolPartner {
         }
     }
 
-    // The layouts the iOS bar offers here come with the road catalogue's
-    // Layouts tab.
     @Composable
     override fun RowScope.Actions(session: Session, sheets: Sheets) {
+        NewLayoutsButton(session, sheets)
         Spacer(Modifier.weight(1f))
         DoneButton(session)
         // The panel shows while a junction is picked. Closing the sheet, by

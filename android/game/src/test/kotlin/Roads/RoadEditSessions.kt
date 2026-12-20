@@ -22,4 +22,3 @@ internal fun Session.clearTraffic() = (tool as? TrafficTool)?.clear()
 private val Session.parallel: ParallelTool? get() = tool as? ParallelTool
 internal val Session.layoutPreview: LayoutPreview? get() = parallel?.preview
 internal val Session.canBuildLayout: Boolean get() = parallel?.canBuild == true
-internal fun Session.buildLayout() = parallel?.build()
