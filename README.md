@@ -4,9 +4,9 @@
 
 Draw the first street in a riverside hamlet and grow it into a city of thousands. Design motorway interchanges, run bus lines and find out why everyone takes the same left turn at eight in the morning.
 
-[**Play Roadwright in your browser →**](https://nwidart.github.io/roadwright/) · No download or account needed
+[**Play Roadwright in your browser →**](https://playroadwright.com/) · No download or account needed
 
-[![A 3D view of traffic passing homes, shops and factories in Roadwright](docs/screenshots/city.png)](https://nwidart.github.io/roadwright/)
+[![A 3D view of traffic passing homes, shops and factories in Roadwright](docs/screenshots/city.png)](https://playroadwright.com/)
 
 ## About the game
 
@@ -34,17 +34,17 @@ Follow a load of grain from a farm to a food factory, then watch the delivery va
 
 ## Choose your first town
 
-Start small in [**Hamlet**](https://nwidart.github.io/roadwright/?map=hamlet), roll a fresh map or open **Sandbox** for free roads and every tool unlocked. For a quicker challenge, jump straight into a scenario.
+Start small in [**Hamlet**](https://playroadwright.com/?map=hamlet), roll a fresh map or open **Sandbox** for free roads and every tool unlocked. For a quicker challenge, jump straight into a scenario.
 
-- [**River crossing**](https://nwidart.github.io/roadwright/?scenario=river) — Get six residents to work on the opposite bank.
-- [**Freight district**](https://nwidart.github.io/roadwright/?scenario=freight) — Deliver six loads from the eastern farms to shops in the west.
-- [**Morning peak**](https://nwidart.github.io/roadwright/?scenario=peak) — Get eight office workers to their desks on time in a single day.
+- [**River crossing**](https://playroadwright.com/?scenario=river) — Get six residents to work on the opposite bank.
+- [**Freight district**](https://playroadwright.com/?scenario=freight) — Deliver six loads from the eastern farms to shops in the west.
+- [**Morning peak**](https://playroadwright.com/?scenario=peak) — Get eight office workers to their desks on time in a single day.
 
 Play on desktop or phone. Regular towns autosave in your browser. Sandbox towns last for the current tab.
 
 Choose **Sign in with Google** on the main menu to back up new towns, copies and imported saves automatically. In **Cloud saves**, use **Upload** on an older local town or **Upload save** for an exported JSON file. Wait for **Local + cloud** before switching devices. **Restore** creates a separate local copy. Choose **Upload** on that copy to start its own backups. **Stop backup** leaves earlier cloud versions available.
 
-[**Play now →**](https://nwidart.github.io/roadwright/) · [Player guide](docs/playing.md) · [Controls](docs/playing.md#keyboard-controls) · [Phone & offline play](docs/playing.md#playing-on-a-phone)
+[**Play now →**](https://playroadwright.com/) · [Player guide](docs/playing.md) · [Controls](docs/playing.md#keyboard-controls) · [Phone & offline play](docs/playing.md#playing-on-a-phone)
 
 ---
 

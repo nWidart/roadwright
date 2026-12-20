@@ -182,10 +182,9 @@ use JSON export and import for the same transfer.
   deletion and store privacy disclosures. Apple login is not enabled by this
   plan. Decide how to link identities before offering a second provider.
 - The web project uses Cloudflare Pages Direct Upload at
-  [roadwright.pages.dev](https://roadwright.pages.dev/) with a
-  [GitHub Pages mirror](https://nwidart.github.io/roadwright/).
-  The target is [playroadwright.com](https://playroadwright.com/).
-  Browser storage is isolated per origin. Keep the old site available for
+  [playroadwright.com](https://playroadwright.com/).
+  Browser storage is isolated per origin. Keep the last
+  [GitHub Pages build](https://nwidart.github.io/roadwright/) available for
   exporting or backing up towns. See [hosting and release steps](hosting.md).
 - Work through PRs into protected `main` using Conventional Commits. Only run
   **Release** when requested. It publishes the web build and changelog.
