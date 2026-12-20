@@ -17,30 +17,47 @@
 //! Roads that turn off are reached from the lanes on their side: the lane by
 //! the kerb turns right and the lane next to the middle turns left. Where
 //! there is no way ahead, the lanes share the turns out between them, the
-//! right ones turning right and the left ones turning left. A U-turn is made
-//! from the lane next to the middle.
+//! right ones turning right and the left ones turning left.
+//!
+//! Nobody turns round where they were not asked to. A driver turns round
+//! when they go out the way they came: back along their own road, or, where
+//! roads meet, onto a road that heads back within `SLIP_ANGLE` of the way
+//! they came. The rule lets them do so only
+//! - at a dead end, where every lane turns back along the road;
+//! - from the lane next to the middle, where two streets meet or more, as
+//!   at a crossroads or a T junction (`streets_meet`), and not where a road
+//!   only runs on, or where a slip road leaves or joins it;
+//! - from one two-way road into another, as at a sharp corner between two
+//!   streets: that is a turn.
+//!
+//! So a one-way road that heads back, as a slip road for the traffic the
+//! other way, or the other carriageway at a crossover or where a road with
+//! a middle starts, is never a way back, and nor is a road the other way
+//! for drivers who come off a slip road.
 //!
 //! Every road in is joined to every road out by at least one lane, so that a
-//! route through the node can always be driven, except a road out that runs
-//! back beside the road in: a slip road is no way to turn round.
+//! route through the node can always be driven, except a road out that
+//! would turn the driver round.
 //!
 //! The player can say otherwise, lane by lane, with the arrows painted on a
 //! lane before a junction: left, ahead, right, or any of them together. A
 //! lane's arrows are kept with the lane, along with the ways it could go
 //! when they were set. Once the roads at the junction change so that the
 //! lane could go other ways, the arrows no longer fit and the rule above
-//! applies again. Turns back are always left to the rule. With arrows a turn
-//! can be taken from no lane at all: then no one makes it.
+//! applies again. Turns back along the road are always left to the rule.
+//! With arrows a turn can be taken from no lane at all: then no one makes
+//! it.
 //!
 //! Most precisely, the player can choose every connection at a junction,
 //! lane in to lane out, which then stands in place of both the rule and the
-//! arrows. The connections are kept with every lane at the junction when
-//! they were chosen; once a road there is added, taken away or rebuilt, they
-//! no longer fit and the rule and arrows apply again.
+//! arrows, so the player can join any lanes, even to turn round. The
+//! connections are kept with every lane at the junction when they were
+//! chosen; once a road there is added, taken away or rebuilt, they no
+//! longer fit and the rule and arrows apply again.
 
 use glam::Vec2;
 
-use crate::graph::{EdgeId, Graph, LANE_WIDTH, NodeId, runs_on};
+use crate::graph::{EdgeId, Graph, LANE_WIDTH, NodeId, SegmentId, runs_on, within_slip_angle};
 use crate::roundabout;
 
 /// Which way a driver goes at a junction, from going in by one lane to
@@ -232,7 +249,7 @@ pub fn links(graph: &Graph, node: NodeId) -> Vec<(EdgeId, EdgeId)> {
         let ways_out = graph.out_edges(node).iter().copied();
         for exit in ways_out.filter(|&edge| graph.edge(edge).lane == 0) {
             let turn = turning(graph, road, exit);
-            if !matches!(turn, Turning::Left | Turning::Right) {
+            if !matches!(turn, Turning::Left | Turning::Right) || turns_round(graph, road, exit) {
                 continue;
             }
             let mut turning_lanes: Vec<EdgeId> =
@@ -337,13 +354,20 @@ pub fn parted(graph: &Graph, lane: EdgeId, other: EdgeId, at: f32) -> bool {
 }
 
 /// The ways that the road of `lane` leads at its end: an arrow for each way
-/// that a road leaves the junction there.
+/// that a road leaves the junction there, but for ways that would turn the
+/// driver round.
 pub fn offered(graph: &Graph, lane: EdgeId) -> Arrows {
     let road = graph.way_of(lane);
     let node = graph.edge(lane).to;
     let ways_out = graph.out_edges(node).iter().copied();
     ways_out
-        .filter(|&edge| graph.edge(edge).lane == 0)
+        .filter(|&exit| {
+            let out = graph.edge(exit);
+            // A turn back along the road has no arrow.
+            out.lane == 0
+                && out.segment != graph.edge(road).segment
+                && !turns_round(graph, road, exit)
+        })
         .map(|exit| turning(graph, road, exit))
         .collect()
 }
@@ -383,12 +407,6 @@ fn default_links(graph: &Graph, node: NodeId) -> Vec<(EdgeId, EdgeId)> {
         ways(graph.out_edges(node), false),
     );
     let turn_between = |entry: &Way, exit: &Way| turning(graph, entry.lanes[0], exit.lanes[0]);
-    // A road out that runs back beside the road in, as a slip road does
-    // beside the traffic the other way, is no way to go.
-    let doubles_back = |entry: &Way, exit: &Way| {
-        let segment = |way: &Way| graph.edge(way.lanes[0]).segment;
-        runs_on(entry.direction, -exit.direction) && segment(entry) != segment(exit)
-    };
     // How far to the right of `heading` a lane meets the junction.
     // With y pointing down, `perp` is the right-hand side.
     let side = |edge: EdgeId, heading: Vec2, arriving: bool| {
@@ -451,7 +469,8 @@ fn default_links(graph: &Graph, node: NodeId) -> Vec<(EdgeId, EdgeId)> {
         let count = entry.lanes.len();
         let related = |wanted: Turning| {
             outs.iter().filter(move |exit| {
-                turn_between(entry, exit) == wanted && !doubles_back(entry, exit)
+                turn_between(entry, exit) == wanted
+                    && !turns_round(graph, entry.lanes[0], exit.lanes[0])
             })
         };
         let (rights, lefts) = (
@@ -500,7 +519,7 @@ fn default_links(graph: &Graph, node: NodeId) -> Vec<(EdgeId, EdgeId)> {
             let joined = links
                 .iter()
                 .any(|&(from, to)| entry.lanes.contains(&from) && exit.lanes.contains(&to));
-            if joined || doubles_back(entry, exit) {
+            if joined || turns_round(graph, entry.lanes[0], exit.lanes[0]) {
                 continue;
             }
             let nearest = entry
@@ -517,6 +536,82 @@ fn default_links(graph: &Graph, node: NodeId) -> Vec<(EdgeId, EdgeId)> {
         }
     }
     links
+}
+
+/// Whether a driver who comes in by lane `entry` would turn round by going
+/// out by lane `exit`, where the rule does not let them: see the top of this
+/// file. Worked out when asked, so that it is right after any edit.
+pub fn turns_round(graph: &Graph, entry: EdgeId, exit: EdgeId) -> bool {
+    let into = graph.edge(entry);
+    let node = into.to;
+    let back = -into.path.end_direction();
+    // Onto another road, at a junction, that heads back the way the
+    // driver came.
+    let heads_back = |exit: EdgeId| {
+        graph.is_junction(node) && within_slip_angle(back, graph.edge(exit).path.start_direction())
+    };
+    let road = graph.edge(exit).segment;
+    if road == into.segment {
+        let ways_out = graph.out_edges(node).iter().copied();
+        let dead_end = ways_out
+            .into_iter()
+            .all(|other| graph.edge(other).segment == into.segment || heads_back(other));
+        !dead_end && !streets_meet(graph, node)
+    } else {
+        let one_way = |road: SegmentId| graph.segment(road).backward.is_empty();
+        heads_back(exit) && (one_way(into.segment) || one_way(road))
+    }
+}
+
+/// Whether two streets or more meet at `node`, so that a driver may turn
+/// round there. A road and the road it carries on into are one street. A
+/// one-way road that leaves the traffic of another road, or joins it,
+/// within `SLIP_ANGLE` is a slip road, which is part of the street it
+/// serves.
+fn streets_meet(graph: &Graph, node: NodeId) -> bool {
+    let roads = graph.segments_at(node);
+    if roads.len() < 3 {
+        return false;
+    }
+    let on: Vec<Option<SegmentId>> = (roads.iter())
+        .map(|&road| graph.carries_on(node, road))
+        .collect();
+    let carries_on = |road: SegmentId| on[roads.iter().position(|&r| r == road).unwrap()];
+    let slip = |road: SegmentId| {
+        let segment = graph.segment(road);
+        if !segment.backward.is_empty() {
+            return false;
+        }
+        // Into the node, it meets the traffic out of it, and the other way.
+        let arriving = segment.to == node;
+        let heading = |lane: EdgeId, end: bool| {
+            let path = &graph.edge(lane).path;
+            if end {
+                path.end_direction()
+            } else {
+                path.start_direction()
+            }
+        };
+        let mine = heading(segment.forward[0], arriving);
+        let others = if arriving {
+            graph.out_edges(node)
+        } else {
+            graph.in_edges(node)
+        };
+        others.iter().any(|&other| {
+            let theirs = graph.edge(other).segment;
+            theirs != road
+                && Some(theirs) != carries_on(road)
+                && within_slip_angle(mine, heading(other, !arriving))
+        })
+    };
+    let streets: Vec<SegmentId> = roads.iter().copied().filter(|&road| !slip(road)).collect();
+    // Each street once: a road that carries on into another counts only
+    // if it is the first of the two.
+    let count = streets
+        .iter()
+        .filter(|&&road| carries_on(road).is_none_or(|on| on > road || !streets.contains(&on)));
+    count.count() >= 2
 }
 
 /// Lines up the lanes in and the lanes out of a group of roads that run on
@@ -557,7 +652,7 @@ mod tests {
     use super::*;
     use crate::curve::Bezier;
     use crate::graph::Lanes;
-    use crate::testing::{exits, slip_road, straight, wide_crossroads};
+    use crate::testing::{Arm, also_join, exits, slip_road, straight, wide_crossroads};
 
     #[test]
     fn at_a_crossroads_of_wide_roads_the_kerb_lane_turns_right_and_the_inner_one_left() {
@@ -692,12 +787,13 @@ mod tests {
     fn a_lane_that_no_lane_leads_into_starts_empty_and_one_that_leads_nowhere_ends() {
         // One lane each way runs on into two each way. Going out, the lane
         // by the kerb of the wide road starts empty; coming back, it ends.
-        // The turn back from the wide road into its kerb lane does not
-        // count.
+        // A turn back from the wide road into its kerb lane, which the
+        // player may join, does not count.
         let mut graph = Graph::new();
         let [a, b, c] = [(0.0, 0.0), (200.0, 0.0), (400.0, 0.0)].map(|(x, y)| graph.add_node(x, y));
         let (narrow, narrow_back) = straight(&mut graph, a, b, Lanes::two_way(1));
         let (wide, wide_back) = straight(&mut graph, b, c, Lanes::two_way(2));
+        also_join(&mut graph, wide_back[1], wide[0]);
         assert!(exits(&graph, wide_back[1]).contains(&wide[0]));
         assert!(starts_empty(&graph, wide[0]));
         assert!(!starts_empty(&graph, wide[1]));
@@ -752,11 +848,16 @@ mod tests {
     }
 
     #[test]
-    fn every_road_in_reaches_every_road_out() {
+    fn every_road_in_reaches_every_other_road_out() {
+        // Its own road too where streets meet, but not where a road only
+        // runs on.
         let graph = crate::maps::demo();
         for node in graph.live_nodes() {
             for &entry in graph.in_edges(node) {
                 for &exit in graph.out_edges(node) {
+                    if graph.edge(entry).segment == graph.edge(exit).segment {
+                        continue;
+                    }
                     let way = graph.way_of(exit);
                     let reached = graph
                         .lanes_beside(entry)
@@ -898,5 +999,188 @@ mod tests {
         assert!(ends(&graph, three[0]));
         assert_eq!(solid_line(&graph, three[0], three[1]), 0.0);
         assert_eq!(solid_line(&graph, three[1], three[2]), 0.0);
+    }
+
+    /// Every pair of lanes that a turn joins from one of `from` into one of
+    /// `to`.
+    fn joined(graph: &Graph, from: &[EdgeId], to: &[EdgeId]) -> Vec<(EdgeId, EdgeId)> {
+        from.iter()
+            .flat_map(|&entry| {
+                exits(graph, entry)
+                    .into_iter()
+                    .map(move |exit| (entry, exit))
+            })
+            .filter(|(_, exit)| to.contains(exit))
+            .collect()
+    }
+
+    /// A two-way road with `lanes` along the x axis, cut at the origin,
+    /// and a one-way road with one lane that leaves it there for `far` if
+    /// `leaving`, else comes from `far` and joins it. Returns the lanes east
+    /// and west on the piece east of the origin, those on the piece west of
+    /// it, and the lanes of the one-way road.
+    fn two_way_road_with_one_way(
+        lanes: Lanes,
+        far: (f32, f32),
+        leaving: bool,
+    ) -> (Graph, Arm, Arm, Vec<EdgeId>) {
+        let mut graph = Graph::new();
+        let [west, middle, east, far] =
+            [(-300.0, 0.0), (0.0, 0.0), (300.0, 0.0), far].map(|(x, y)| graph.add_node(x, y));
+        let west = straight(&mut graph, west, middle, lanes);
+        let east = straight(&mut graph, middle, east, lanes);
+        let (from, to) = if leaving {
+            (middle, far)
+        } else {
+            (far, middle)
+        };
+        let ramp = straight(&mut graph, from, to, Lanes::one_way(1)).0;
+        (graph, east, west, ramp)
+    }
+
+    #[test]
+    fn the_traffic_the_other_way_cannot_turn_back_onto_a_slip_road_that_leaves_at_an_angle() {
+        // Off the side of the traffic east, at 45 degrees and nearly 60: the
+        // traffic west would turn back by 135 degrees and 120 into it.
+        for far in [(100.0, 100.0), (60.0, 103.0)] {
+            let (mut graph, east, _, slip) =
+                two_way_road_with_one_way(Lanes::two_way(2), far, true);
+            assert_eq!(joined(&graph, &east.1, &slip), [], "{far:?}");
+            // Nor is it a way the arrows on their lanes offer.
+            assert!(!has_choice(&graph, east.1[1]), "{far:?}");
+            graph.set_arrows(east.1[1], Some(Arrows::LEFT | Arrows::AHEAD));
+            assert_eq!(joined(&graph, &east.1, &slip), [], "{far:?}");
+        }
+    }
+
+    #[test]
+    fn traffic_from_a_slip_road_that_joins_at_an_angle_cannot_turn_back_onto_the_road() {
+        // Onto the side of the traffic east from the south-west, at 45
+        // degrees: going west would be a turn back by 135 degrees.
+        let (graph, east, west, slip) =
+            two_way_road_with_one_way(Lanes::two_way(2), (-100.0, 100.0), false);
+        assert_eq!(joined(&graph, &slip, &west.1), []);
+        assert_eq!(joined(&graph, &slip, &east.0).len(), 1);
+    }
+
+    #[test]
+    fn nobody_turns_round_where_a_slip_road_leaves_or_joins_a_two_way_road() {
+        // Not where the slip road meets the road, nor where the lane beside
+        // it starts or ends.
+        for leaving in [true, false] {
+            let (graph, fork) = slip_road(Lanes::two_way(2), leaving);
+            let widening = (graph.live_nodes())
+                .find(|&node| {
+                    graph.node(node).pos == Vec2::new(-60.0, 0.0) * if leaving { 1.0 } else { -1.0 }
+                })
+                .unwrap();
+            for node in [fork, widening] {
+                for &entry in graph.in_edges(node) {
+                    for exit in exits(&graph, entry) {
+                        assert_ne!(
+                            turning(&graph, entry, exit),
+                            Turning::Back,
+                            "{leaving} {node:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn at_a_crossover_of_two_one_way_roads_every_lane_goes_straight_on() {
+        // As in a diverging diamond: two one-way roads cross in an X at 40
+        // degrees, so that a turn from one into the other would be a turn
+        // back by 140 degrees.
+        let mut graph = Graph::new();
+        let middle = graph.add_node(0.0, 0.0);
+        let (sin, cos) = 20f32.to_radians().sin_cos();
+        let roads: Vec<(Vec<EdgeId>, Vec<EdgeId>)> = [Vec2::new(cos, sin), Vec2::new(-cos, sin)]
+            .into_iter()
+            .map(|heading| {
+                let start = graph.add_node(-200.0 * heading.x, -200.0 * heading.y);
+                let end = graph.add_node(200.0 * heading.x, 200.0 * heading.y);
+                let into = straight(&mut graph, start, middle, Lanes::one_way(2)).0;
+                let out = straight(&mut graph, middle, end, Lanes::one_way(2)).0;
+                (into, out)
+            })
+            .collect();
+        for (k, (into, out)) in roads.iter().enumerate() {
+            let other = &roads[1 - k].1;
+            assert_eq!(joined(&graph, into, other), [], "{k}");
+            assert_eq!(joined(&graph, into, out).len(), 2, "{k}");
+        }
+    }
+
+    #[test]
+    fn where_a_two_way_road_splits_into_two_one_way_roads_nobody_turns_round() {
+        // The start of a road with a middle: the road from the west splits
+        // into a road out to the south-east and a road in from the
+        // north-east, 50 degrees apart.
+        let mut graph = Graph::new();
+        let (sin, cos) = 25f32.to_radians().sin_cos();
+        let [west, middle, out_end, in_start] = [
+            (-300.0, 0.0),
+            (0.0, 0.0),
+            (200.0 * cos, 200.0 * sin),
+            (200.0 * cos, -200.0 * sin),
+        ]
+        .map(|(x, y)| graph.add_node(x, y));
+        let road = straight(&mut graph, west, middle, Lanes::two_way(2));
+        let out = straight(&mut graph, middle, out_end, Lanes::one_way(2)).0;
+        let into = straight(&mut graph, in_start, middle, Lanes::one_way(2)).0;
+        assert_eq!(joined(&graph, &into, &out), []);
+        assert_eq!(joined(&graph, &road.0, &road.1), []);
+        assert!(!joined(&graph, &into, &road.1).is_empty());
+        assert!(!joined(&graph, &road.0, &out).is_empty());
+    }
+
+    #[test]
+    fn drivers_still_turn_round_at_a_dead_end_and_where_two_streets_meet() {
+        // At a dead end, from every lane.
+        let mut graph = Graph::new();
+        let [a, b] = [(0.0, 0.0), (200.0, 0.0)].map(|(x, y)| graph.add_node(x, y));
+        let (on, back) = straight(&mut graph, a, b, Lanes::two_way(2));
+        for &lane in &on {
+            assert_eq!(exits(&graph, lane).len(), 1);
+            assert!(back.contains(&exits(&graph, lane)[0]));
+        }
+        // Where it runs on into a one-way road that comes the other way.
+        let c = graph.add_node(400.0, 0.0);
+        straight(&mut graph, c, b, Lanes::one_way(1));
+        assert_eq!(joined(&graph, &on, &back).len(), 2);
+
+        // At a T junction with a one-way street at a right angle, from the
+        // lane next to the middle.
+        let (graph, east, _, _) = two_way_road_with_one_way(Lanes::two_way(2), (0.0, 200.0), true);
+        assert_eq!(joined(&graph, &east.1, &east.0), [(east.1[1], east.0[0])]);
+    }
+
+    #[test]
+    fn a_sharp_turn_between_two_two_way_streets_at_an_acute_junction_is_a_turn() {
+        // A street leaves the road at 20 degrees: the traffic west turns
+        // into it, sharply.
+        let (sin, cos) = 20f32.to_radians().sin_cos();
+        let mut graph = Graph::new();
+        let [west, middle, east, far] = [
+            (-300.0, 0.0),
+            (0.0, 0.0),
+            (300.0, 0.0),
+            (300.0 * cos, -300.0 * sin),
+        ]
+        .map(|(x, y)| graph.add_node(x, y));
+        straight(&mut graph, west, middle, Lanes::two_way(1));
+        let (into, _) = straight(&mut graph, east, middle, Lanes::two_way(1));
+        let (street, _) = straight(&mut graph, middle, far, Lanes::two_way(1));
+        assert_eq!(joined(&graph, &into, &street).len(), 1);
+    }
+
+    #[test]
+    fn the_player_can_still_join_a_lane_to_a_road_that_turns_back() {
+        let (mut graph, east, _, slip) =
+            two_way_road_with_one_way(Lanes::two_way(1), (100.0, 100.0), true);
+        also_join(&mut graph, east.1[0], slip[0]);
+        assert_eq!(joined(&graph, &east.1, &slip), [(east.1[0], slip[0])]);
     }
 }

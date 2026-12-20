@@ -116,6 +116,12 @@ pub fn runs_on(arriving: Vec2, leaving: Vec2) -> bool {
     arriving.dot(leaving) >= RUNS_ON
 }
 
+/// Whether two directions are within `SLIP_ANGLE` of each other, as a slip
+/// road and the traffic it leaves or joins.
+pub fn within_slip_angle(a: Vec2, b: Vec2) -> bool {
+    a.dot(b) >= libm::cosf(SLIP_ANGLE.to_radians())
+}
+
 /// The fastest that is comfortable round a bend of this radius, m/s.
 pub fn comfortable_speed(radius: f32) -> f32 {
     (LATERAL_ACCEL * radius).sqrt()

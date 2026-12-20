@@ -667,8 +667,10 @@ planned.
 - **Turn bans (C31) and no U-turn (C33).** 1975 art. 68; 2028 art. 66. The
   player removes a way through a junction in the junction panel, which
   does the same as a C31. **Follows** in effect; no sign is drawn. No
-  C33: U-turns are lawful wherever no sign or solid line forbids them,
-  which the sim allows.
+  C33: U-turns are lawful wherever no sign or solid line forbids them.
+  The sim allows them by its lane rule only at dead ends and where
+  streets meet (`road-rules.md` 2.7), and the player can add one
+  anywhere in the junction panel.
 - **Speed limit sign (C43).** 1975 art. 68; 2028 art. 66. Every road
   kind's limit stands in for a C43 or a zone. **Follows**.
 - **No overtaking (C35, C39).** 1975 art. 68; 2028 art. 66. **Not yet**: no

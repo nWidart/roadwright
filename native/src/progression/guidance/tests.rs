@@ -158,12 +158,13 @@ fn other_scenarios_explain_what_counts() {
             let sim = &state.sim;
             let mut m = sim.mission_status();
             assert_eq!(objective(sim, &m, None).hint, "Truck en route");
-            // Once the delivery goal is met, a truck cannot explain a worker's shift.
+            // Once the delivery goal is met, a truck cannot explain a worker's shift:
+            // a worker's trip does, waiting or on the road.
             m.challenge.as_mut().unwrap().done = true;
             assert!(m.waiting.iter().any(|row| row.0 == "Waiting for a shift"));
             assert!(matches!(
                 sim.opening_trip(&m),
-                Some(OpeningTrip::Scheduled { .. })
+                Some(OpeningTrip::Scheduled { .. } | OpeningTrip::Underway)
             ));
         }
     }

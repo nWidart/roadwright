@@ -490,8 +490,24 @@ so one would have to wait for the other.
 
 **The sim today.**
 
-- A U-turn is a turn at any node, made from the lane next to the middle
-  (lanes.rs:20, graph.rs:1651).
+- Nobody turns round where the player did not ask for it (`lanes.rs`).
+  By the lane rule a driver turns back along their road only at a dead
+  end, from every lane, or where two streets or more meet, as at a
+  crossroads or a T junction, from the lane next to the middle. Not where
+  a road only runs on, nor where a slip road leaves or joins it, nor where
+  a two-way road splits into two one-way roads. A one-way road that heads
+  back within 60 degrees of the way a driver came, as a slip road for the
+  traffic the other way or the other carriageway at a crossover, is never
+  a way back, and nor is a road the other way for drivers coming off a
+  slip road. A sharp turn from one two-way street into another stays a
+  turn. The law allows a U-turn anywhere no sign or solid line forbids
+  it; the game keeps to the places a player would expect one. The player
+  can still join any lanes by hand in the junction panel. Tests in
+  `lanes.rs`:
+  `nobody_turns_round_where_a_slip_road_leaves_or_joins_a_two_way_road`,
+  `at_a_crossover_of_two_one_way_roads_every_lane_goes_straight_on`,
+  `drivers_still_turn_round_at_a_dead_end_and_where_two_streets_meet`
+  and the others beside them.
 - A U-turning driver gives way to everyone who does not also turn back,
   first in `junction::gives_way` (junction.rs:122) and before any sign in
   `Controls::right_of_way` (controls.rs:573).
@@ -507,8 +523,8 @@ so one would have to wait for the other.
   the traffic they waited for stops (`stops_for_lights`, world.rs:2630).
 - (Step 11) A motorway is laid one carriageway at a time, each a one-way
   road, so it has no lane back to turn into. Where both carriageways end
-  at one node, the lane rule never joins one to the other, as a road out
-  that runs back beside the road in is no way to go (`lanes.rs`). So
+  at one node with another road, the lane rule never joins one to the
+  other, as a one-way road that heads back is no way to go (`lanes.rs`). So
   nobody turns round on a motorway (21.4.2°), and no mark is needed. Test:
   `a_motorway_has_no_u_turn` in `junction.rs`. Only connections the
   player sets by hand in the junction panel could still join the two.
