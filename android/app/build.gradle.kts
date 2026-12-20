@@ -5,13 +5,18 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// Only the store pipeline sets these together. It signs the bundle outside Gradle.
+val storeCode = providers.gradleProperty("storeCode").orNull?.toInt()
+val storeVersion = providers.gradleProperty("storeVersion").orNull
+require((storeCode == null) == (storeVersion == null))
+require(storeCode == null || storeCode in 1..2_100_000_000)
+
 android {
     namespace = "com.playroadwright"
     // Compose asks for 37.1 or later. Behaviour stays at 36, the level tested.
     compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
-        // The development ID, shared with iOS and the sign-in redirect.
         applicationId = "com.playroadwright.dev"
         minSdk = 28
         targetSdk = 36
@@ -28,15 +33,15 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Sign with the debug key until the store release has its own,
-            // so a release build can be tried on an emulator.
-            signingConfig = signingConfigs.getByName("debug")
+            // Keep local release APKs installable on an emulator.
+            if (storeCode == null) signingConfig = signingConfigs.getByName("debug")
         }
         // Times Alderhaven on a phone. Built and shrunk exactly like a
         // release, so the phone runs the code players get. It installs
         // beside the other builds. See android/README.md.
         create("benchmark") {
             initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
             applicationIdSuffix = ".benchmark"
         }
     }
@@ -72,6 +77,16 @@ android {
 
 // The screenshots need one build type. Skip the release one.
 androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        if (storeCode != null) {
+            variant.applicationId.set("com.playroadwright.android")
+            variant.outputs.forEach {
+                it.versionCode.set(storeCode)
+                it.versionName.set(storeVersion)
+            }
+        }
+    }
+
     beforeVariants(selector().withBuildType("release")) {
         it.hostTests[HostTestBuilder.UNIT_TEST_TYPE]?.enable = false
     }

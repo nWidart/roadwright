@@ -54,7 +54,9 @@ interface CloudNetwork {
 // the phone keeps the attempt. Android may close the app while the
 // browser is open. The attempt's one-use verifier then waits in the
 // activity's saved state, and the redirect finishes the sign-in.
-class GoogleBrowser {
+class GoogleBrowser(private val scheme: String = GoogleLogin.SCHEME) {
+    fun newLogin() = GoogleLogin(scheme = scheme)
+
     private var attempt: GoogleLogin? = null
     private var waiting: CompletableDeferred<String>? = null
 
@@ -99,7 +101,7 @@ class GoogleBrowser {
     fun saved(): Bundle = bundleOf(VERIFIER to attempt?.verifier)
 
     fun restore(state: Bundle) {
-        if (attempt == null) attempt = state.getString(VERIFIER)?.let(::GoogleLogin)
+        if (attempt == null) attempt = state.getString(VERIFIER)?.let { GoogleLogin(it, scheme) }
     }
 
     private companion object {
@@ -143,7 +145,7 @@ class CloudLifecycle(
 
     private fun redirected(intent: Intent?) {
         val url = intent?.data?.takeIf { intent.action == Intent.ACTION_VIEW } ?: return
-        if (url.scheme == GoogleLogin.SCHEME) model.browser.redirected(url.toString(), model.cloud, model.session)
+        if (url.scheme == activity.packageName) model.browser.redirected(url.toString(), model.cloud, model.session)
     }
 
     // Android tells of the network there is now at once, so this syncs on

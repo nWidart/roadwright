@@ -123,8 +123,9 @@ Leaving the app pauses the town and saves it. The next launch opens the
 same town with the same view, also with no network. A fresh launch starts
 at 2×.
 
-The release build is shrunk and signed with the debug key, so it runs on
-an emulator but cannot go to a store.
+The local release build is shrunk and signed with the debug key, so it
+runs on an emulator. See [Android releases](../docs/android-release.md)
+for the signed store bundle and Play testing tracks.
 
 ## Check that Android plays like the web
 
@@ -1133,8 +1134,8 @@ the `checkCopySync` case of `SandboxCheck` port the iOS checks.
 
 [app/src/main/kotlin/Cloud](app/src/main/kotlin/Cloud) opens Google's
 page in a Custom Tab, with no library. Supabase sends the browser back
-to `com.playroadwright.dev://auth/callback`, which the manifest gives to
-the app. The one-use verifier waits in the activity's saved state, so
+to `com.playroadwright.dev://auth/callback` for local builds or
+`com.playroadwright.android://auth/callback` for the store bundle. The one-use verifier waits in the activity's saved state, so
 the sign-in still ends well when Android closes the app while the browser
 is open. Coming back without a redirect drops the attempt quietly. The
 login is a file in `noBackupFilesDir`, sealed with an AES key in the

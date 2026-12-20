@@ -38,7 +38,7 @@
                 <data
                     android:host="auth"
                     android:path="/callback"
-                    android:scheme="com.playroadwright.dev" />
+                    android:scheme="${applicationId}" />
             </intent-filter>
         </activity>
         <!-- Hands a town file to the app the player shares it with. -->

@@ -178,7 +178,7 @@ private fun GoogleButton(model: PlayModel) {
         painterResource(R.drawable.google_sign_in), "Sign in with Google",
         Modifier.width(188.dp).defaultMinSize(minHeight = 48.dp)
             .clickable(!cloud.busy, role = Role.Button) {
-                cloud.signIn(model.session) { model.browser.authorize(context, it) }
+                cloud.signIn(model.session, model.browser.newLogin()) { model.browser.authorize(context, it) }
             }.alpha(if (cloud.busy) 0.45f else 1f),
     )
 }
