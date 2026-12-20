@@ -1,7 +1,7 @@
 //! Keep the starting point and direction between clicks.
 
 use super::build::build_with;
-use super::snapping::{anchor_at_level, dead_end_heading, fork_heading, start_at};
+use super::snapping::{anchor_at_level, dead_end_heading, fork_heading, only_crosses, start_at};
 use super::{Anchor, Options, Plan, plan_at_speed};
 use crate::curve::Bezier;
 use crate::graph::Graph;
@@ -25,13 +25,13 @@ struct Start {
 impl Start {
     /// The direction in which the piece of road from here is drawn to
     /// carry on smoothly from what is here.
-    fn carries_on_along(&self, graph: &Graph, options: Options) -> Option<Vec2> {
-        (self.heading).or_else(|| leaves(graph, self.anchor, options))
+    fn carries_on_along(&self, graph: &Graph, pointer: Vec2, options: Options) -> Option<Vec2> {
+        (self.heading).or_else(|| leaves(graph, self.anchor, pointer, options))
     }
 
     /// The piece of road from here to the pointer.
     fn piece(&self, graph: &Graph, pointer: Vec2, options: Options, speed: f32) -> Plan {
-        let heading = self.carries_on_along(graph, options);
+        let heading = self.carries_on_along(graph, pointer, options);
         let plan = plan_at_speed(
             graph,
             (self.anchor, self.level),
@@ -75,15 +75,17 @@ impl Start {
 }
 
 /// The direction in which the first piece of a road is drawn out of `anchor`
-/// to carry on smoothly from what is there: out of a road end, or along the
-/// one-way road that it splits from or joins there. Worked out for each
-/// plan, not when the road is started: the player may turn the road round
-/// after that.
-fn leaves(graph: &Graph, anchor: Anchor, options: Options) -> Option<Vec2> {
+/// towards `pointer` to carry on smoothly from what is there: out of a road
+/// end, or along the one-way road that it splits from or joins there (see
+/// `fork_heading`). Worked out for each plan, not when the road is started:
+/// the player may turn the road round after that.
+fn leaves(graph: &Graph, anchor: Anchor, pointer: Vec2, options: Options) -> Option<Vec2> {
     let Anchor::Node(node) = anchor else {
         return None;
     };
-    dead_end_heading(graph, node).or_else(|| fork_heading(graph, anchor, true, options))
+    let drawn = pointer - graph.node(node).pos;
+    dead_end_heading(graph, node, options.lanes)
+        .or_else(|| fork_heading(graph, anchor, drawn, true, options))
 }
 
 /// What the road tool would do at the pointer.
@@ -97,8 +99,10 @@ pub enum Preview {
 
 /// The road tool. A click starts a road, and each click after that builds a
 /// piece and starts the next at the pointer, until the road joins another
-/// there or the player stops. The pieces of a one-way road drawn from its end
-/// (see `Options::flipped`) are one road that runs towards the first click.
+/// there or the player stops. A road that could only cross the one it meets
+/// there goes on across (see `only_crosses`). The pieces of a one-way road
+/// drawn from its end (see `Options::flipped`) are one road that runs
+/// towards the first click.
 #[derive(Default)]
 pub struct RoadTool {
     /// Where each piece of the road being drawn started. The last is where
@@ -186,15 +190,24 @@ impl RoadTool {
         if plan.problem.is_some() {
             return false;
         }
+        // The end at the pointer: the start of a road drawn from its end.
+        let end = usize::from(!options.runs_back());
+        let at_pointer = [plan.start, plan.end][end];
+        // A road that could only cross the road it meets there, not turn
+        // onto it, goes on across, as it would if drawn past it.
+        let across = only_crosses(
+            graph,
+            at_pointer,
+            plan.curve.direction(end as f32),
+            options.lanes,
+        );
         let lanes = options.lanes;
         let Some(built) = world.try_edit(|graph| build_with(graph, &plan, speed_limit, lanes))
         else {
             // The budget does not cover it: the road stays as it was drawn.
             return false;
         };
-        // The end at the pointer: the start of a road drawn from its end.
-        let end = usize::from(!options.runs_back());
-        if [plan.start, plan.end][end].is_free() {
+        if at_pointer.is_free() || across {
             let t = end as f32;
             self.starts.push(Start {
                 corner: None,
@@ -210,11 +223,17 @@ impl RoadTool {
         true
     }
 
-    /// Returns the active start point and smooth continuation heading if the
-    /// road tool is currently drawing from a known direction.
-    pub fn active_start(&self, graph: &Graph, options: Options) -> Option<(Vec2, Vec2)> {
+    /// Returns the active start point and smooth continuation heading
+    /// towards `pointer` if the road tool is currently drawing from a known
+    /// direction.
+    pub fn active_start(
+        &self,
+        graph: &Graph,
+        pointer: Vec2,
+        options: Options,
+    ) -> Option<(Vec2, Vec2)> {
         let start = self.starts.last()?;
-        let heading = start.carries_on_along(graph, options)?;
+        let heading = start.carries_on_along(graph, pointer, options)?;
         Some((start.anchor.point(graph), heading))
     }
 

@@ -398,6 +398,24 @@ impl Segment {
             .copied()
     }
 
+    /// Whether all its lanes run one way.
+    pub fn is_one_way(&self) -> bool {
+        self.forward.is_empty() != self.backward.is_empty()
+    }
+
+    /// The direction its traffic runs in at `t` along its curve, if it is
+    /// one-way.
+    pub fn one_way_traffic(&self, t: f32) -> Option<Vec2> {
+        let ahead = self.curve.direction(t);
+        self.is_one_way().then(|| {
+            if self.forward.is_empty() {
+                -ahead
+            } else {
+                ahead
+            }
+        })
+    }
+
     /// Where the road runs, from its speed limit: see `catalogue::area`.
     pub fn area(&self) -> Area {
         catalogue::area(self.speed_limit)

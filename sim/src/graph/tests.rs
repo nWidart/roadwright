@@ -749,3 +749,29 @@ fn reshaping_a_slip_road_shapes_again_where_the_lane_beside_it_starts() {
     let shaped = graph.reshape(&[(slip, curve)], None);
     assert!(shaped.contains(&start), "{shaped:?}");
 }
+
+#[test]
+fn a_crossover_takes_only_the_room_where_its_roads_lie_across_each_other() {
+    for (degrees, lanes) in [(44.0, 1), (30.0, 1), (50.0, 2)] {
+        let lanes = Lanes::one_way(lanes);
+        let (graph, node, _) = crate::testing::crossover(degrees, lanes);
+        // Each road reaches as far as its far kerb crosses the near kerb
+        // of the other, and no further.
+        let half_angle = (degrees / 2.0_f32).to_radians();
+        let across = lanes.half_width() / libm::tanf(half_angle);
+        for road in graph.segments_at(node) {
+            let (start, end) = graph.setbacks(road);
+            let setback = start.max(end);
+            assert!(
+                (setback - across).abs() < 0.01,
+                "{degrees}°: {setback}, not {across}"
+            );
+        }
+    }
+    // One-way streets that cross square on are no crossover: their
+    // corners are rounded as at any junction.
+    let (graph, middle, _) = crate::testing::crossover(90.0, Lanes::one_way(1));
+    let road = graph.segments_at(middle)[0];
+    let (start, end) = graph.setbacks(road);
+    assert!(start.max(end) > square_room(LANE_WIDTH) - 0.01);
+}

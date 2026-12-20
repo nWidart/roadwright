@@ -111,6 +111,7 @@ fn median(
                     Anchor::Free(to),
                     None,
                     &[],
+                    to,
                     options,
                 )
                 .0

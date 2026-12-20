@@ -7,7 +7,8 @@ use super::{
 };
 use crate::curve::unit_vector;
 use crate::elevation;
-use crate::graph::{Graph, LANE_WIDTH, Lanes, NodeId, SegmentId, runs_on};
+use crate::graph::{Graph, LANE_WIDTH, Lanes, NodeId, SLIP_ANGLE, SegmentId, runs_on};
+use crate::junction;
 use glam::Vec2;
 
 /// What a road ending at `point` on the ground would attach to. See
@@ -253,11 +254,17 @@ pub fn segment_at(graph: &Graph, point: Vec2, reach: f32) -> Option<SegmentId> {
         .map(|(segment, _)| segment)
 }
 
-/// The direction in which a road would carry on out of a node that is the
-/// end of exactly one road.
-pub(super) fn dead_end_heading(graph: &Graph, node: NodeId) -> Option<Vec2> {
+/// The direction in which a road with `lanes` would carry on out of a node
+/// that is the end of exactly one road. Only a one-way road carries on a
+/// one-way road, and a two-way road a two-way one: a one-way road drawn
+/// from the end of a two-way street is one of the pair of one-way roads
+/// that the street splits into, and leaves it at the angle the player
+/// draws, as the other of the pair will.
+pub(super) fn dead_end_heading(graph: &Graph, node: NodeId, lanes: Lanes) -> Option<Vec2> {
     match graph.segments_at(node)[..] {
-        [only] => Some(-graph.segment(only).direction_from(node)),
+        [only] if two_way(graph, only) == (lanes.backward > 0) => {
+            Some(-graph.segment(only).direction_from(node))
+        }
         _ => None,
     }
 }
@@ -371,19 +378,53 @@ fn pair_branch(
         .then_some(other)
 }
 
+/// Whether a one-way road whose traffic runs `travel` at `anchor`, on a
+/// road there, could only cross that road: the road is one-way too and its
+/// traffic comes at the new road nearly head-on, within
+/// `junction::CROSSOVER` degrees, so that a turn from the one onto the
+/// other would be a turn back. So it is where the carriageways of a
+/// diverging diamond cross over. At a node, the road must run on through
+/// it.
+pub(super) fn only_crosses(graph: &Graph, anchor: Anchor, travel: Vec2, lanes: Lanes) -> bool {
+    if lanes.backward > 0 {
+        return false;
+    }
+    let meets = |segment: SegmentId, t: f32| {
+        let traffic = graph.segment(segment).one_way_traffic(t);
+        traffic.is_some_and(|traffic| junction::head_on(traffic, travel))
+    };
+    match anchor {
+        Anchor::Free(_) => false,
+        Anchor::Road { segment, along } => {
+            meets(segment, graph.segment(segment).centre.param_at(along))
+        }
+        Anchor::Node(node) => graph.bend(node).is_some_and(|roads| {
+            (roads.into_iter()).all(|road| meets(road, f32::from(graph.segment(road).to == node)))
+        }),
+    }
+}
+
 /// The direction in which a road is drawn at `anchor` to run with the
 /// traffic of the one-way road it splits from or joins there: out of the
-/// anchor if `out`, else into it.
+/// anchor if `out`, else into it. Only where the road is `drawn` within
+/// `SLIP_ANGLE` of that, as a slip road off the side of a road is: drawn
+/// further round, as an exit to the left, it leaves or arrives straight, so
+/// that it does not loop round to run with the traffic.
 pub(super) fn fork_heading(
     graph: &Graph,
     anchor: Anchor,
+    drawn: Vec2,
     out: bool,
     options: Options,
 ) -> Option<Vec2> {
     // A road drawn from its end joins where one drawn from its start leaves.
     let leaving = out != options.runs_back();
     let fork = one_way_fork(graph, anchor, leaving, options.lanes, None)?;
-    Some(fork.heading * options.sign())
+    let heading = fork.heading * options.sign();
+    let along = drawn
+        .try_normalize()
+        .is_none_or(|drawn| heading.dot(drawn) >= libm::cosf(SLIP_ANGLE.to_radians()));
+    along.then_some(heading)
 }
 
 /// The direction in which a road is drawn at `anchor` to run with the
@@ -492,12 +533,18 @@ impl Guide {
 }
 
 /// The guide lines from every junction and road end near the pointer, but
-/// not from where the road being drawn starts.
+/// not from where the road being drawn starts. None come from a node where
+/// one road only bends or carries on: a road drawn with many clicks has one
+/// at each, and their lines would pull the pointer off where the player
+/// aims.
 pub(super) fn guides(graph: &Graph, start: Option<Vec2>, pointer: Vec2) -> Vec<Guide> {
     let mut found = Vec::new();
     for node in graph.live_nodes() {
         let from = graph.node(node).pos;
         if from.distance(pointer) > GUIDE_RANGE || start.is_some_and(|at| from.distance(at) < 1.0) {
+            continue;
+        }
+        if graph.bend(node).is_some() {
             continue;
         }
         for segment in graph.segments_at(node) {

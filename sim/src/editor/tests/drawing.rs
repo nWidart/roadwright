@@ -178,7 +178,7 @@ fn help_squares_a_road_up_and_no_help_leaves_it_alone() {
 fn road_continuing_another_leaves_it_smoothly() {
     let (graph, segment) = street();
     let east = graph.segment(segment).to;
-    let heading = dead_end_heading(&graph, east);
+    let heading = dead_end_heading(&graph, east, HELP.lanes);
     assert_eq!(heading, Some(Vec2::X));
 
     // Off to one side: an arc that starts out along the street.

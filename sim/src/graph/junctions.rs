@@ -131,6 +131,9 @@ impl Graph {
         if count < 2 {
             return vec![0.0; count];
         }
+        if let Some(room) = self.crossover_room(node, arms) {
+            return room;
+        }
         // The arm that each arm carries straight on into, and how far the
         // kerb of the lanes between the two moves across the road.
         let on: Vec<Option<(usize, f32)>> = arms
@@ -193,6 +196,55 @@ impl Graph {
             .collect()
     }
 
+    /// Whether `node` is shaped as a crossover (see `junction::is_crossover`):
+    /// four one-way roads, where each two opposite round the node are one
+    /// road in and one out that carry on into each other, and the roads in
+    /// come at each other nearly head-on. Worked out from the shape of the
+    /// roads alone, so that it can be asked before the lanes through the
+    /// node are laid.
+    pub fn crosses_over(&self, node: NodeId) -> bool {
+        let mut roads = self.segments_at(node);
+        if roads.len() != 4 || !roads.iter().all(|&road| self.segment(road).is_one_way()) {
+            return false;
+        }
+        let out = |road: SegmentId| self.segment(road).direction_from(node);
+        let angle = |road: SegmentId| libm::atan2f(out(road).y, out(road).x);
+        roads.sort_by(|&a, &b| angle(a).total_cmp(&angle(b)));
+        let pairs = [[roads[0], roads[2]], [roads[1], roads[3]]];
+        let way_in =
+            |[a, b]: [SegmentId; 2]| match (self.comes_into(a, node), self.comes_into(b, node)) {
+                (true, false) => Some(a),
+                (false, true) => Some(b),
+                _ => None,
+            };
+        let (Some(a), Some(b)) = (way_in(pairs[0]), way_in(pairs[1])) else {
+            return false;
+        };
+        crate::junction::head_on(-out(a), -out(b))
+            && (pairs.iter()).all(|&[a, b]| self.carries_on(node, a) == Some(b))
+    }
+
+    /// At a crossover (see `crosses_over`) the room each road needs: only as
+    /// far as it lies across the other, since no lane turns there. So the
+    /// crossover is no wider than the two roads crossing. `None` at any
+    /// other node.
+    fn crossover_room(&self, node: NodeId, arms: &[Arm]) -> Option<Vec<f32>> {
+        if arms.len() != 4 || !self.crosses_over(node) {
+            return None;
+        }
+        // The angle between the two roads, and how far each lies across
+        // the other: as far as its far kerb reaches the near kerb of the
+        // other.
+        let gap = (arms[1].0 - arms[0].0).rem_euclid(PI);
+        let crossing = gap.min(PI - gap);
+        let room = (0..4).map(|place| {
+            let half_width = arms[place].2;
+            let other = arms[(place + 1) % 4].2.max(arms[(place + 3) % 4].2);
+            other / libm::sinf(crossing) + half_width / libm::tanf(crossing)
+        });
+        Some(room.collect())
+    }
+
     /// Cuts each of `arms` back from `node` by its setback, or by as much
     /// of each lane as a junction may take (see `Edge::lane_start`).
     fn cut_back(&mut self, node: NodeId, arms: &[Arm], setbacks: &[f32]) {
@@ -206,6 +258,15 @@ impl Graph {
                 self.edges[edge.0 as usize].end_trim = setback;
             }
         }
+    }
+
+    /// The two roads at `node` where one road only runs on through it,
+    /// straight or round a bend: no junction and no road end.
+    pub fn bend(&self, node: NodeId) -> Option<[SegmentId; 2]> {
+        let [a, b] = self.segments_at(node)[..] else {
+            return None;
+        };
+        (self.carries_on(node, a) == Some(b)).then_some([a, b])
     }
 
     /// The road that `segment` carries straight on into through `node`,

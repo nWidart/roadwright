@@ -348,7 +348,9 @@ fn round_join(
 /// along the road it is on, to straighten the road, square it up or make
 /// it round. The shape runs the way the road is drawn, from `start` to
 /// `end`, and so does `heading`. `beside` is the place on the side of a
-/// road that the pointer is by, if the road is one-way.
+/// road that the pointer is by, if the road is one-way. A free end stays
+/// within reach of `pointer`.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn shape(
     graph: &Graph,
     start: Anchor,
@@ -356,6 +358,7 @@ pub(super) fn shape(
     end: Anchor,
     beside: Option<Anchor>,
     guides: &[Guide],
+    pointer: Vec2,
     options: Options,
 ) -> (Shape, Anchor, Option<(Vec2, Vec2)>) {
     // A one-way road brought round to the side of a road runs into it as
@@ -370,18 +373,30 @@ pub(super) fn shape(
     let straight = |from: Vec2, to: Vec2| Shape::Curve(Bezier::straight(from, to));
     // The direction to arrive in to run smoothly into a road that ends here.
     let arrival = match end {
-        Anchor::Node(node) if Anchor::Node(node) != start => (dead_end_heading(graph, node)
-            .map(|out| -out))
-        .or_else(|| fork_heading(graph, end, false, options))
-        .or_else(|| slip_heading(graph, end, to - from, from, options, false)),
+        Anchor::Node(node) if Anchor::Node(node) != start => {
+            (dead_end_heading(graph, node, options.lanes).map(|out| -out))
+                .or_else(|| fork_heading(graph, end, to - from, false, options))
+                .or_else(|| slip_heading(graph, end, to - from, from, options, false))
+        }
         Anchor::Road { .. } => slip_heading(graph, end, to - from, from, options, false),
         _ => None,
     };
     let aim = (to - from).normalize_or_zero();
 
+    // A free end moves onto a line that straightens the road or squares it
+    // up only where that is close: no further from the pointer than it
+    // would jump to a junction, so that the end lands where the player
+    // aims, however long the road.
+    let onto = |direction: Vec2| {
+        let moved = onto_ray(guides, from, direction, to, options.reach());
+        (moved.distance(pointer) <= options.reach()).then_some(moved)
+    };
     if let (Some(heading), false) = (heading, options.straight) {
-        if options.assist && end.is_free() && straight_ahead(from, heading, to) {
-            let ahead = onto_ray(guides, from, heading, to, options.reach());
+        if options.assist
+            && end.is_free()
+            && straight_ahead(from, heading, to)
+            && let Some(ahead) = onto(heading)
+        {
             return (
                 straight(from, ahead),
                 Anchor::Free(ahead),
@@ -405,8 +420,7 @@ pub(super) fn shape(
         let round = round_direction(&arms(graph, start), to - from);
         match end {
             Anchor::Free(_) => {
-                if let Some(direction) = round {
-                    let to = onto_ray(guides, from, direction, to, options.reach());
+                if let Some(to) = round.and_then(onto) {
                     return (straight(from, to), Anchor::Free(to), Some((from, to)));
                 }
             }

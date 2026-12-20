@@ -379,7 +379,9 @@ pub(crate) fn paint(graph: &Graph, node: NodeId) -> Vec<(f32, Line)> {
 /// The dashed lines that guide drivers through a crossover (see
 /// `junction::is_crossover`): along both edges of each lane's way straight
 /// on through the node, so that the lanes of the two roads show as an X.
-/// Lanes side by side share the line between them.
+/// Lanes side by side share the line between them. They are painted with
+/// the long, bold dashes of a line down the middle of a road, not the fine
+/// ones between lanes, so that the X reads at a glance.
 fn crossover_guides(graph: &Graph, node: NodeId) -> Vec<(f32, Line)> {
     let mut lines = Vec::new();
     let ahead = |way: &Movement| lanes::turning(graph, way.entry, way.exit) == Turning::Ahead;
@@ -400,7 +402,7 @@ fn crossover_guides(graph: &Graph, node: NodeId) -> Vec<(f32, Line)> {
                 path.point_at(at) + path.direction_at(at).perp() * side * LANE_WIDTH / 2.0
             });
             let line = Line::through(graph, way, points.collect(), speed);
-            lines.push((MARKING_LANE, line));
+            lines.push((MARKING_CENTRE, line));
         }
     }
     lines
@@ -569,12 +571,13 @@ fn paint_gore(line: &Line, through: &Path, side: f32, lines: &mut Vec<(f32, Line
     }
 }
 
-/// The roads that carry on through the fork at `node`, as pairs: each road
-/// and the road it carries on into. They meet in a patch of their own, as
-/// at any node; the lanes of the other roads there are laid as sweeps.
-/// `None` where the node is no fork.
+/// The roads that carry on through the fork or the crossover at `node`, as
+/// pairs: each road and the road it carries on into. They meet in a patch
+/// of their own, as at any node; the lanes of the other roads at a fork are
+/// laid as sweeps. At a crossover the two roads each carry on, so their
+/// patches cross in an X. `None` where the node is neither.
 pub(crate) fn roads_through(graph: &Graph, node: NodeId) -> Option<Vec<[SegmentId; 2]>> {
-    if !junction::is_fork(graph, node) {
+    if !junction::is_crossover(graph, node) && !junction::is_fork(graph, node) {
         return None;
     }
     let roads = graph.segments_at(node).into_iter();
@@ -890,6 +893,29 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_two_roads_of_a_crossover_cross_in_an_x_with_no_patch_round_it() {
+        let (graph, node) = crossover(44.0, 1);
+        let patches = crate::surfaces::junction_patches(&graph, node);
+        // A patch for each road, along it and no wider than it.
+        assert_eq!(patches.len(), 2);
+        let half_width = Lanes::one_way(1).half_width();
+        let half = (44.0_f32 / 2.0).to_radians();
+        let roads = [
+            Vec2::new(half.cos(), -half.sin()),
+            Vec2::new(-half.cos(), -half.sin()),
+        ];
+        for (corners, ..) in &patches {
+            let wide = |along: Vec2| {
+                (corners.iter())
+                    .map(|&corner| along.perp_dot(corner).abs())
+                    .fold(0.0, f32::max)
+            };
+            let wide = wide(roads[0]).min(wide(roads[1]));
+            assert!(wide < half_width + 0.05, "{wide} m out");
+        }
+    }
+
+    #[test]
     fn dashed_lane_guides_run_through_a_crossover() {
         for lanes in [1, 2] {
             let (graph, node) = crossover(40.0, lanes);
@@ -904,7 +930,7 @@ pub(crate) mod tests {
             // carriageway.
             assert_eq!(guides.len(), 2 * (lanes as usize + 1), "{lanes} lanes");
             for (kind, line) in &guides {
-                assert_eq!(*kind, MARKING_LANE);
+                assert_eq!(*kind, MARKING_CENTRE);
                 assert!(line.points.len() > 5);
                 // Along the edge of a lane through the node.
                 let edge_of = |path: &&Path| {
@@ -926,7 +952,7 @@ pub(crate) mod tests {
             );
             // And they are among the markings that the map draws.
             let sim = sim_of(graph);
-            let drawn = painted(&sim, MARKING_LANE);
+            let drawn = painted(&sim, MARKING_CENTRE);
             for (_, guide) in &guides {
                 assert!(drawn.contains(&guide.points));
             }

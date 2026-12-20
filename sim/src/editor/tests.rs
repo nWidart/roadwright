@@ -286,6 +286,48 @@ fn guide_lines_carry_on_from_road_ends_and_the_end_sticks_to_them() {
     assert_eq!(on.problem, None);
 }
 
+#[test]
+fn no_guide_lines_come_from_where_one_road_only_bends() {
+    // A street drawn in two clicks, with a bend where they meet.
+    let mut world = World::new(Graph::new());
+    let mut tool = RoadTool::default();
+    for (x, y) in [(0.0, 0.0), (100.0, 0.0), (200.0, 30.0)] {
+        tool.click(&mut world, point(x, y), HELP, SPEED);
+    }
+    tool.stop();
+    // A click 3 m off the line square across the street from the bend
+    // stays where it is. One as close to the line from its end sticks.
+    let at = |pointer: Vec2| match tool.preview(world.graph(), pointer, HELP) {
+        Preview::Start(anchor, _) => anchor,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(at(point(103.0, 60.0)), Anchor::Free(point(103.0, 60.0)));
+    let graph = world.graph();
+    let node = node_at(graph, point(200.0, 30.0));
+    let (end, road) = (graph.node(node).pos, graph.segments_at(node)[0]);
+    let square = graph.segment(road).direction_from(node).perp();
+    let near_end = end + square * 60.0 + square.perp() * 3.0;
+    let Anchor::Free(stuck) = at(near_end) else {
+        panic!("not in open ground");
+    };
+    assert!(stuck.distance(end + square * 60.0) < 0.5, "{stuck}");
+}
+
+#[test]
+fn the_end_of_a_long_road_moves_no_further_than_the_reach_to_go_straight_on() {
+    let (graph, _) = street();
+    let east = Anchor::Node(node_at(&graph, point(200.0, 0.0)));
+    // 300 m on and 15 m to the side, under 3 degrees off straight on: the
+    // road bends gently to there rather than jump 15 m.
+    let wide = plan(&graph, east, Some(Vec2::X), point(500.0, 15.0), HELP);
+    assert_eq!(wide.end, Anchor::Free(point(500.0, 15.0)));
+    assert!(wide.radius.is_finite());
+    // Within reach of straight on, it goes straight on.
+    let close = plan(&graph, east, Some(Vec2::X), point(500.0, 4.0), HELP);
+    assert_eq!(close.end, Anchor::Free(point(500.0, 0.0)));
+    assert!(close.radius.is_infinite());
+}
+
 fn one_way(lanes: u8) -> Options {
     Options {
         lanes: Lanes::one_way(lanes),

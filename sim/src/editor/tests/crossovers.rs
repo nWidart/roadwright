@@ -8,33 +8,24 @@ use crate::junction;
 const STREET: f32 = 50.0 / 3.6;
 const MOTORWAY: f32 = 120.0 / 3.6;
 
-/// Where to click: x and y, the level, and whether to hold Shift for a
-/// straight piece to there.
-type Click = (f32, f32, i8, bool);
+/// Where to click: x and y, and the level.
+type Click = (f32, f32, i8);
 
-/// Draws a road through `points` with the road tool, clicking at each in
-/// turn, and stops. Panics with the tool's note if a piece cannot be built.
-/// A click near a junction or a road end lands on it, as the player
-/// aims at the one they see.
+/// Draws a road through `points` with the road tool, clicking exactly at
+/// each in turn, as a player who aims there would, and stops. Panics with
+/// the tool's note if a piece cannot be built, and if the road stops before
+/// the last click.
 fn draw(world: &mut World, points: &[Click], options: Options, speed: f32) {
     let mut tool = RoadTool::default();
-    let at = |graph: &Graph, &(x, y, ..): &Click| {
-        let near = |node: &NodeId| graph.node(*node).pos.distance(point(x, y)) < 8.0;
-        (graph.live_nodes().find(near)).map_or(point(x, y), |node| graph.node(node).pos)
-    };
-    tool.click(world, at(world.graph(), &points[0]), options, speed);
-    for (before, spot) in points.iter().zip(&points[1..]) {
+    let at = |&(x, y, _): &Click| point(x, y);
+    tool.click(world, at(&points[0]), options, speed);
+    for spot in &points[1..] {
         let options = Options {
             level: spot.2,
-            straight: spot.3,
             ..options
         };
-        if !tool.is_drawing() {
-            // The road joined another at the click before: start again
-            // there, as the player has to.
-            tool.click(world, at(world.graph(), before), options, speed);
-        }
-        let to = at(world.graph(), spot);
+        assert!(tool.is_drawing(), "the road stopped before {spot:?}");
+        let to = at(spot);
         if !tool.click(world, to, options, speed) {
             let Preview::Road(plan) = tool.preview_at_speed(world.graph(), to, options, speed)
             else {
@@ -44,24 +35,6 @@ fn draw(world: &mut World, points: &[Click], options: Options, speed: f32) {
         }
     }
     tool.stop();
-}
-
-/// A click `share` of the way along the road between the junctions at `a`
-/// and `b`.
-fn on_road(graph: &Graph, a: (f32, f32), b: (f32, f32), share: f32) -> Click {
-    let off = |road: SegmentId| {
-        let road = graph.segment(road);
-        let [from, to] = [road.from, road.to].map(|node| graph.node(node).pos);
-        let (a, b) = (point(a.0, a.1), point(b.0, b.1));
-        (from.distance(a) + to.distance(b)).min(from.distance(b) + to.distance(a))
-    };
-    let road = (graph.live_segments())
-        .min_by(|&x, &y| off(x).total_cmp(&off(y)))
-        .unwrap();
-    assert!(off(road) < 10.0, "no road from {a:?} to {b:?}");
-    let road = graph.segment(road);
-    let at = road.centre.point_at(road.centre.length() * share);
-    (at.x, at.y, 0, false)
 }
 
 #[test]
@@ -86,28 +59,28 @@ fn a_diverging_diamond_drawn_by_hand_crosses_over_under_lights_and_takes_every_w
     // over the motorway, comes down, crosses back over and joins the street.
     let eastbound = [
         along(-300.0, 0.0),
-        (-240.0, 12.0, 0, true),
+        along(-240.0, 12.0),
         along(-114.0, 0.0),
         along(-63.0, -10.0),
-        (-20.0, -10.0, 1, false),
-        (20.0, -10.0, 1, false),
+        (-20.0, -10.0, 1),
+        (20.0, -10.0, 1),
         along(63.0, -10.0),
         along(114.0, 0.0),
         along(240.0, 12.0),
         along(300.0, 0.0),
     ];
     draw(&mut world, &eastbound, one_way(1), STREET);
-    // Westbound, the same turned round.
-    let turned = |(x, y, level, straight): Click| (-x, -y, level, straight);
+    // Westbound, the same turned round. It crosses eastbound where the
+    // player clicks on it, and goes on across in one road.
+    let turned = |(x, y, level): Click| (-x, -y, level);
     draw(&mut world, &eastbound.map(turned), one_way(1), STREET);
 
     // The ramps on the west, then the same turned round on the east. Left
     // turns join and leave the street between the crossovers, from its
     // left; each ramp also has a branch for the right turn, which joins or
-    // leaves the street outside them.
+    // leaves the street outside them, at a place the player picks by eye.
     let ramp = one_way(1);
     for side in [1.0, -1.0] {
-        let at = |x: f32, y: f32| (side * x, side * y);
         let click = |x: f32, y: f32| along(side * x, side * y);
         // Off the southbound motorway: onto eastbound from its left, and a
         // branch onto westbound.
@@ -118,16 +91,22 @@ fn a_diverging_diamond_drawn_by_hand_crosses_over_under_lights_and_takes_every_w
             (-63.0, -10.0),
         ];
         draw(&mut world, &off.map(|(x, y)| click(x, y)), ramp, STREET);
-        let onto = on_road(world.graph(), at(-114.0, 0.0), at(-240.0, -12.0), 0.5);
-        draw(&mut world, &[click(-55.0, -80.0), onto], ramp, STREET);
-        // Onto the southbound motorway: off westbound to its left, turning
-        // off with Shift held, and a branch from eastbound.
-        let mut on = [(-63.0, 10.0), (-55.0, 80.0), (-40.0, 150.0), (-14.0, 350.0)]
-            .map(|(x, y)| click(x, y));
-        on[1].3 = true;
-        draw(&mut world, &on, ramp, STREET);
-        let from = on_road(world.graph(), at(-240.0, 12.0), at(-114.0, 0.0), 0.5);
-        draw(&mut world, &[from, click(-55.0, 80.0)], ramp, STREET);
+        draw(
+            &mut world,
+            &[click(-55.0, -80.0), click(-180.0, -20.0)],
+            ramp,
+            STREET,
+        );
+        // Onto the southbound motorway: off westbound to its left, and a
+        // branch from eastbound.
+        let on = [(-63.0, 10.0), (-55.0, 80.0), (-40.0, 150.0), (-14.0, 350.0)];
+        draw(&mut world, &on.map(|(x, y)| click(x, y)), ramp, STREET);
+        draw(
+            &mut world,
+            &[click(-180.0, 20.0), click(-55.0, 80.0)],
+            ramp,
+            STREET,
+        );
     }
 
     let graph = world.graph();
@@ -139,14 +118,13 @@ fn a_diverging_diamond_drawn_by_hand_crosses_over_under_lights_and_takes_every_w
     assert_eq!(crossovers.len(), 2, "{at:?}");
     assert!((at[0].distance(at[1]) - 228.0).abs() < 1.0, "{at:?}");
     for &node in &crossovers {
-        // The carriageways cross at a shallow angle. The second to come
-        // stops where it joins the first, and starts again with no bend to
-        // carry on, so its pieces come out straighter than the first's.
+        // The carriageways cross at a shallow angle, each bending the same
+        // way through the X.
         let from: Vec<Vec2> = (graph.in_edges(node).iter())
             .map(|&lane| graph.segment(graph.edge(lane).segment).direction_from(node))
             .collect();
         let degrees = 180.0 - degrees_between(from[0], from[1]);
-        assert!((30.0..50.0).contains(&degrees), "{degrees}");
+        assert!((40.0..50.0).contains(&degrees), "{degrees}");
         // One junction of the four carriageways, with no other close by.
         let here = graph.node(node).pos;
         assert_eq!(graph.segments_at(node).len(), 4);
@@ -235,9 +213,19 @@ fn a_street_splits_into_a_pair_of_one_way_roads_from_its_end() {
         let graph = world.graph();
         let split = node_at(graph, point(0.0, 0.0));
         assert_eq!(graph.segments_at(split).len(), 3, "{pair:?}");
-        let at = |x: f32, y: f32| node_at(graph, point(x, y));
+        // The far ends may stick to guide lines within reach.
+        let at = |x: f32, y: f32| nearest_node(graph, point(x, y));
         assert!(can_drive(graph, at(-200.0, 0.0), at(120.0, 14.0)));
         assert!(can_drive(graph, at(120.0, -14.0), at(-200.0, 0.0)));
+        // Each leaves the street at the angle it was drawn, the one as the
+        // other, with no bend to carry the street on.
+        let angles = (graph.segments_at(split).into_iter())
+            .map(|road| graph.segment(road).direction_from(split))
+            .filter(|out| out.x > 0.0)
+            .map(|out| degrees_between(Vec2::X, out));
+        for degrees in angles {
+            assert!((degrees - 6.7).abs() < 1.0, "{pair:?}: {degrees}");
+        }
     }
 }
 
@@ -265,5 +253,66 @@ fn a_slip_road_pin_near_where_a_street_ends_on_a_one_way_road_moves_off_the_junc
 
 /// A click at `x`, `y` on the ground.
 fn along(x: f32, y: f32) -> Click {
-    (x, y, 0, false)
+    (x, y, 0)
+}
+
+/// The node nearest `at`, within the reach of `HELP`.
+fn nearest_node(graph: &Graph, at: Vec2) -> NodeId {
+    let off = |node: &NodeId| graph.node(*node).pos.distance(at);
+    let node = (graph.live_nodes()).min_by(|a, b| off(a).total_cmp(&off(b)));
+    node.filter(|node| off(node) <= HELP.reach)
+        .expect("a node is there")
+}
+
+#[test]
+fn a_one_way_road_clicked_onto_one_that_comes_at_it_head_on_goes_on_across() {
+    // Eastbound, 400 m along the x axis.
+    let mut graph = Graph::new();
+    let [west, east] = [-200.0, 200.0].map(|x| graph.add_node(x, 0.0));
+    straight(&mut graph, west, east, Lanes::one_way(1));
+    let mut world = World::new(graph);
+    // Westbound, clicked onto it and on past, bending as it goes.
+    let mut tool = RoadTool::default();
+    for (x, y) in [(150.0, -60.0), (0.0, 0.0)] {
+        tool.click(&mut world, point(x, y), one_way(1), STREET);
+    }
+    // It cannot turn onto the road it meets, so it goes on across.
+    assert!(tool.is_drawing());
+    let to = point(-150.0, 70.0);
+    let next = planned(&tool, world.graph(), to, one_way(1));
+    assert_eq!(next.problem, None, "{}", next.summary());
+    assert!(tool.click(&mut world, to, one_way(1), STREET));
+    let graph = world.graph();
+    let node = node_at(graph, point(0.0, 0.0));
+    assert!(junction::is_crossover(graph, node));
+    // Through the X with no kink: the piece after leaves the way the one
+    // before arrives.
+    let (before, after) = (
+        road_between(graph, point(150.0, -60.0), point(0.0, 0.0)),
+        road_between(graph, point(0.0, 0.0), point(-150.0, 70.0)),
+    );
+    let arrives = -graph.segment(before).direction_from(node);
+    let leaves = graph.segment(after).direction_from(node);
+    assert!(arrives.distance(leaves) < 1e-3, "{arrives} then {leaves}");
+}
+
+#[test]
+fn a_road_clicked_onto_one_it_can_turn_onto_stops_there() {
+    // A road that meets another at a right angle, a one-way road that
+    // meets a one-way road it could turn onto, and one that meets a
+    // two-way street, which it could turn onto one way.
+    for (lanes, street, from) in [
+        (HELP, Lanes::two_way(1), (0.0, -100.0)),
+        (one_way(1), Lanes::one_way(1), (0.0, -100.0)),
+        (one_way(1), Lanes::two_way(1), (150.0, -60.0)),
+    ] {
+        let mut graph = Graph::new();
+        let [west, east] = [-200.0, 200.0].map(|x| graph.add_node(x, 0.0));
+        straight(&mut graph, west, east, street);
+        let mut world = World::new(graph);
+        let mut tool = RoadTool::default();
+        tool.click(&mut world, point(from.0, from.1), lanes, STREET);
+        assert!(tool.click(&mut world, Vec2::ZERO, lanes, STREET));
+        assert!(!tool.is_drawing(), "{street:?} from {from:?}");
+    }
 }

@@ -116,15 +116,10 @@ pub fn ahead_crosses(graph: &Graph, a: EdgeId, b: EdgeId) -> bool {
 /// Worked out when asked, from where the roads meet the node.
 pub fn is_crossover(graph: &Graph, node: NodeId) -> bool {
     // Cheap checks first: this is asked of every node the map draws.
-    if graph.in_edges(node).len() < 2 || graph.out_edges(node).len() < 2 {
-        return false;
-    }
-    let roads = graph.segments_at(node);
-    let one_way = |road: &SegmentId| {
-        let road = graph.segment(*road);
-        road.forward.is_empty() || road.backward.is_empty()
-    };
-    if roads.len() != 4 || !roads.iter().all(one_way) {
+    if graph.in_edges(node).len() < 2
+        || graph.out_edges(node).len() < 2
+        || !graph.crosses_over(node)
+    {
         return false;
     }
     let kerbs = |lanes: &[EdgeId]| -> Vec<EdgeId> {
@@ -137,11 +132,13 @@ pub fn is_crossover(graph: &Graph, node: NodeId) -> bool {
         return false;
     };
     let only_ahead = |entry: EdgeId| ahead_of(graph, entry).count() == 1;
-    let head_on = libm::cosf(CROSSOVER.to_radians());
-    only_ahead(a)
-        && only_ahead(b)
-        && arriving(graph, a).dot(arriving(graph, b)) < -head_on
-        && ahead_crosses(graph, a, b)
+    only_ahead(a) && only_ahead(b) && ahead_crosses(graph, a, b)
+}
+
+/// Whether traffic going `a` and traffic going `b` come at each other
+/// nearly head-on: within `CROSSOVER` degrees of it.
+pub fn head_on(a: Vec2, b: Vec2) -> bool {
+    a.dot(b) < -libm::cosf(CROSSOVER.to_radians())
 }
 
 /// Whether two ways through the same node cross each other: they come in by

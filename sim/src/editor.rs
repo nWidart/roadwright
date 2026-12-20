@@ -15,16 +15,29 @@
 //!   so that it stays round, all with one click. Asking for a straight
 //!   road, or pointing nearly all the way round, gives a straight one
 //!   instead of a refusal.
-//! - A road drawn across others makes a junction with each.
+//! - A road drawn across others makes a junction with each. A one-way road
+//!   clicked onto a one-way road that comes at it nearly head-on, which it
+//!   could only cross, goes on across with no new click, as it would if
+//!   drawn past it: so the two carriageways of a diverging diamond cross
+//!   over.
 //! - A plan that cannot be built says exactly why and where.
-//! - Faint guide lines carry on from the roads that are there, straight on
-//!   and at right angles, and the end of a road sticks to them.
+//! - Faint guide lines carry on from the junctions and road ends that are
+//!   there, straight on and at right angles, and the end of a road sticks
+//!   to them. A free end never moves further from the pointer than it
+//!   would to a junction, to go straight on or to square up either, so
+//!   that it lands where the player aims.
 //! - A one-way road drawn from the end of another one-way road carries on
 //!   from it, and one drawn onto the start of one runs into it, even where
 //!   another road already does: that splits a wide road into narrower ones,
 //!   or joins narrow ones into a wide one, lane by lane. Roads in a fork may
 //!   leave each other at any angle, as long as they come apart. The preview
-//!   shows which lanes lead into which.
+//!   shows which lanes lead into which. A road drawn off a one-way road at a
+//!   node, or onto it, runs with its traffic only where it is drawn within
+//!   `SLIP_ANGLE` of it; further round, as an exit to the left, it leaves
+//!   or arrives straight rather than loop round.
+//! - A one-way road drawn from the end of a two-way street does not carry
+//!   it on: it is one of the pair of one-way roads the street splits into,
+//!   and leaves at the angle drawn, as the other of the pair then does.
 //! - A one-way road drawn off the side of a road, out to the right of its
 //!   traffic and along it, is a slip road: it leaves along the road, and the
 //!   road gains a lane by the kerb before it, long enough to slow down in
@@ -864,7 +877,9 @@ fn plan_between(
     });
     let (curve, end, guide) = match round {
         Some((arc, end)) => (arc, end, None),
-        None => shape(graph, start, heading, end, beside, &guides, options),
+        None => shape(
+            graph, start, heading, end, beside, &guides, pointer, options,
+        ),
     };
     // The piece that ends at the pointer takes the whole climb between two
     // levels, and the pieces before it stay at the level of the start.
