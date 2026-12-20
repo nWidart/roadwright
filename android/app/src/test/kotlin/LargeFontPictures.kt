@@ -449,12 +449,22 @@ class LargeFontPictures : Pictures() {
         click("Map layers")
     }
 
-    @Test fun layerKey() = picture("layers-find-next-largest-font") {
+    @Test fun layerKey() = picture("layers-find-next-largest-font") { filteredKey() }
+
+    // The key beside its buttons on a narrow phone. LayerPictures takes
+    // it at the normal font.
+    @Test
+    @Config(qualifiers = "w300dp-h703dp-port-xxhdpi")
+    fun layerKeyLargestDisplay() = picture("layers-find-next-largest-display-largest-font") { filteredKey() }
+
+    private fun Picture.filteredKey() {
         millbrook()
         model.progress.layers.showLayer(MapLayer.ACCESS)
         settle()
         click("Has route")
         click("Find next")
+        assertWhole("Trip access · Has route")
+        assertWhole("Routes for needed trips · 40 plots")
     }
 
     @Test fun statistics() = picture("statistics-largest-font") {
