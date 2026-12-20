@@ -6,7 +6,12 @@ import { roadGroup } from './town.mjs';
 // lane through the X.
 test('a crossover drawn by hand gets lights and lane guides', { tag: '@interchanges' }, async ({ page, game, map }) => {
   const { commandOnce, chips, shot } = game;
-  const { click, move, focus, ALT } = map;
+  const { click: clickNow, move, focus, ALT } = map;
+  // Slow enough to follow in a video.
+  const click = async (...args) => {
+    await clickNow(...args);
+    if (process.env.ROADWRIGHT_VIDEO) await page.waitForTimeout(700);
+  };
   await commandOnce('free on');
   // Close up, as a player builds one, clear of the panels.
   await focus(370, 390, -1350);
@@ -28,6 +33,14 @@ test('a crossover drawn by hand gets lights and lane guides', { tag: '@interchan
   await move(300, 360, ALT);
   await shot('crossover-3-across');
   await click(300, 360, ALT);
+  await page.keyboard.press('Escape');
+  // A third drawn across them too steeply to cross over: the preview says
+  // how to make a crossover, and nothing is built.
+  await click(403, 335, ALT);
+  await move(408, 422, ALT);
+  await shot('crossover-4-too-steep');
+  await expect(page.locator('#note'), 'the note says how to cross over').toContainText('to make a crossover');
+  if (process.env.ROADWRIGHT_VIDEO) await page.waitForTimeout(1500);
   await page.keyboard.press('Escape');
   await page.keyboard.press('KeyV');
   await move(370, 470);
