@@ -72,12 +72,15 @@ class BadFileCheck {
     // What must not change: the open town, the list and the files.
     private class Kept(val session: Session, val store: TownStore) {
         val slots = store.slots()
-        val files = store.directory.list().orEmpty().toSet()
+        val files = contents()
+
+        // Each file by name, with its bytes as a list so they compare by value.
+        private fun contents() = store.directory.listFiles().orEmpty().associate { it.name to it.readBytes().toList() }
 
         suspend fun same(case: String) {
             assertEquals(slots, store.slots(), case)
             assertEquals(slots, session.slots, case)
-            assertEquals(files, store.directory.list().orEmpty().toSet(), case)
+            assertEquals(files, contents(), case)
         }
     }
 
@@ -260,7 +263,8 @@ class BadFileCheck {
             assertEquals(other.id, session.slots.first().id, name)
             assertNotNull(session.map, name)
             assertContentEquals(data, store.raw(last.id), name)
-            assertEquals(kept.files, store.directory.list().orEmpty().toSet(), name)
+            // Opening the other town reorders the list, so only the names stay.
+            assertEquals(kept.files.keys, store.directory.list().orEmpty().toSet(), name)
         }
     }
 

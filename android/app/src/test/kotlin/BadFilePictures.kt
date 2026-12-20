@@ -230,7 +230,8 @@ class SentFiles : ContentProvider() {
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         val data = files.getValue(uri).data ?: throw FileNotFoundException("$uri is gone")
         val file = File.createTempFile("sent", ".json").apply { writeBytes(data) }
-        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        // The open descriptor still reads the file once it is deleted.
+        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).also { file.delete() }
     }
 
     override fun getType(uri: Uri) = "application/json"
