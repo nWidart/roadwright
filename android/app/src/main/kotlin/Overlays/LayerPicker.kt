@@ -138,7 +138,7 @@ private fun LayerPicker(progress: Progress, sheets: Sheets) {
             }
         }
         Box(Modifier.padding(vertical = 6.dp).fillMaxWidth().height(1.dp).background(ink.copy(alpha = 0.16f)))
-        StatisticsLink(progress, sheets, back = { showLayerPicker(progress, sheets) })
+        StatisticsLink(progress, sheets, back = { showLayerPicker(progress, sheets) }, leave = sheets::close)
     }
 }
 

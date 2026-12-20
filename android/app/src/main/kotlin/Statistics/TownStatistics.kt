@@ -74,7 +74,7 @@ import uniffi.roadwright_native.TownReading
 // layer there shows it on the map and runs `leave`, which closes the
 // sheets, and the menu behind the overview.
 @Composable
-fun StatisticsLink(progress: Progress, sheets: Sheets, back: () -> Unit, leave: () -> Unit = sheets::close) {
+fun StatisticsLink(progress: Progress, sheets: Sheets, back: () -> Unit, leave: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
             .clickable(role = Role.Button) { sheets.show(tall = true) { TownStatistics(progress, back, leave) } },

@@ -158,12 +158,7 @@ class LayerPictures : Pictures() {
         scrollTo("Town statistics")
         click("Town statistics")
         waitFor("Average trip time")
-        scrollTo("Traffic flow")
-        click("Traffic flow")
-        settle()
-        assertEquals(MapLayer.FLOW, layers.overlay?.layer)
-        assertNull(model.sheets.shown)
-        assertFalse(model.menu)
+        leavesForFlow("Traffic flow")
     }
 
     // The queue's Lane delay, in the overview from the menu, shows the
@@ -177,20 +172,25 @@ class LayerPictures : Pictures() {
         click("Menu")
         click("Town overview")
         waitFor("Lane delay")
-        scrollTo("Lane delay")
-        click("Lane delay")
-        settle()
+        leavesForFlow("Lane delay")
+    }
+
+    // Tap `label` in a sheet over the menu. The traffic flow must show,
+    // with the sheets and the menu closed.
+    private fun Picture.leavesForFlow(label: String) {
+        scrollTo(label)
+        click(label)
         assertEquals(MapLayer.FLOW, layers.overlay?.layer)
         assertNull(model.sheets.shown)
         assertFalse(model.menu)
     }
 
-    // Drag the sheet up until `label` comes into sight.
+    // Drag the sheet up until `label` comes into sight. A slow drag, so the
+    // sheet does not fling past it.
     private fun Picture.scrollTo(label: String) {
         repeat(10) {
             if (!find(label).second.boundsInRoot.isEmpty) return
             drag(200f, 600f, 200f, 300f, steps = 30)
-            settle()
         }
     }
 }
