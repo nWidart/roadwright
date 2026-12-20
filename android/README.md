@@ -544,8 +544,8 @@ to open the catalogue again.
 For a developer: [BuildingTool](game/src/main/kotlin/Buildings/BuildingTool.kt)
 is the tool and [BuildingChoices](game/src/main/kotlin/Buildings/BuildingChoices.kt)
 reads the catalogue from Rust. The catalogue opens once the deck is read,
-and asks again whenever the map,
-the people or the level change, so it always shows the deck as it is. The
+and asks again whenever the map, the people or the level change, so it
+always shows the deck as it is. The
 [partner](app/src/main/kotlin/Buildings/BuildingPartner.kt) draws with the
 building art that `Partners` holds, and the
 [catalogue](app/src/main/kotlin/Buildings/BuildingCatalogue.kt) with the
