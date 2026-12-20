@@ -123,16 +123,17 @@ function alderhaven() {
   let made = 0;
   for (let k = 0; k < stops.length - 40 && made < 6; k += 7) {
     const line = [stops[k], stops[k + 20], stops[k + 40]].flatMap((stop) => Array.from(stop));
+    let id;
     try {
-      const id = sim.set_bus_line(0, new Float32Array(line), 3, 10);
-      sim.set_bus_service(id, new Float32Array(line), new Uint8Array([0, 0, 6, 3, 9, 1, 16, 3, 20, 1]), 10);
-      assert(sim.label_bus_line(id, 'Line ' + (made + 1), made % 8));
-      made++;
+      id = sim.set_bus_line(0, new Float32Array(line), 3, 10);
     } catch {
-      // No route between these stops.
+      continue;
     }
+    sim.set_bus_service(id, new Float32Array(line), new Uint8Array([0, 0, 6, 3, 9, 1, 16, 3, 20, 1]), 10);
+    assert(sim.label_bus_line(id, 'Line ' + (made + 1), made % 8));
+    made++;
   }
-  assert(made >= 4, 'Only ' + made + ' bus lines fit in Alderhaven');
+  assert.equal(made, 6, 'Bus lines in Alderhaven');
   for (let i = 0; i < 200; i++) sim.step();
   return [sim, name, town.camera, town.map];
 }
