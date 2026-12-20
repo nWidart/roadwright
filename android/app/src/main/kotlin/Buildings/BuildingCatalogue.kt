@@ -89,7 +89,7 @@ fun BuildingCatalogue(session: Session, close: () -> Unit) {
     val open = session.tool as? BuildingTool
     val choices = session.deck.choices
     // Null when the town has no deck.
-    val cards = if (choices.firstOrNull()?.remaining == null) null else choices.sumOf { (it.remaining ?: 0u).toInt() }
+    val cards = if (session.deck.limited) choices.sumOf { (it.remaining ?: 0u).toInt() } else null
     val lots = LocalLots.current
 
     fun pick(mode: Mode) {

@@ -151,7 +151,7 @@ class InspectionPictures : Pictures() {
         click("Menu")
         click("Town overview")
         val count = inspection.letters.open.size
-        Picture.run("the letters link") { runCatching { find("$count letters") }.isSuccess }
+        waitFor("$count letters")
         take("overview-letters")
         click("$count letters")
         settle()

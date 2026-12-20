@@ -170,10 +170,13 @@ class Inspection(internal val session: Session) : Session.Watcher {
     fun demolishInspected() {
         if (session.tool != null || session.loading) return
         val building = inspector.detail?.building ?: return
-        val (expanded, people) = inspector.expanded to inspector.people
+        // The card keeps only what it needs, not the whole report.
+        val id = building.id
+        val expanded = inspector.expanded
+        val people = inspector.people
         session.removeRoads()
-        (session.tool as? RoadRemovalTool)?.pick(building.point, building.id) {
-            inspect(InspectionRequest.Entity(building.id))
+        (session.tool as? RoadRemovalTool)?.pick(building.point, id) {
+            inspect(InspectionRequest.Entity(id))
             inspector = inspector.copy(expanded = expanded, people = people)
         }
     }

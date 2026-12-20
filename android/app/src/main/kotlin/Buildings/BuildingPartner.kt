@@ -151,7 +151,7 @@ class BuildingPartner(private val tool: BuildingTool) : ToolPartner {
     // Colours as 0xRRGGBB.
     private companion object {
         const val GREEN = 0x2cc686
-        const val RED = 0xf24b44
+        const val RED = MapArtwork.REMOVING
         const val YELLOW = 0xffda4f
         const val AIR = 0xf2695c
         const val NOISE = 0xa64df0

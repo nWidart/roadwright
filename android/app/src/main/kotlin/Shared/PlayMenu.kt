@@ -93,7 +93,6 @@ fun PlayMenu(model: PlayModel, modifier: Modifier = Modifier) {
             Divider()
         }
         if (!session.sandbox) MenuRow(model, "Saved games", Glyph.FOLDER) { showTowns(model) }
-        // The sound track adds the first section.
         MenuRow(model, "Settings", Glyph.GEAR) { showSettings(model) }
         if (town && slot != null) {
             Divider()

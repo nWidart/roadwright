@@ -38,8 +38,10 @@ class RoadRemovalTool(private val session: Session) : Tool {
             val (x, y) = stroke.point.let { it.x.toFloat() to it.y.toFloat() }
             // A road can be within finger reach even in the middle of a
             // home. The home comes first.
-            val plot = session.ask { it.buildingTarget(x, y) }
-            val segment = if (plot == null) session.ask { it.roadRemoval(x, y, stroke.reach) } else null
+            val (plot, segment) = session.ask { game ->
+                val plot = game.buildingTarget(x, y)
+                plot to if (plot == null) game.roadRemoval(x, y, stroke.reach) else null
+            } ?: (null to null)
             if (contact != session.gesture || session.tool !== this) return@enqueue
             if (ended) {
                 if (request != session.generation) return@enqueue
@@ -101,10 +103,7 @@ class RoadRemovalTool(private val session: Session) : Tool {
         val selected = selection ?: return
         card = null
         selection = null
-        session.enqueue {
-            session.commit { it.removeBuilding(selected) }
-            done()
-        }
+        session.enqueue { session.removeBuilding(selected) }
     }
 
     // Remove the selected piece of road. Undo brings it back.
@@ -113,13 +112,9 @@ class RoadRemovalTool(private val session: Session) : Tool {
         removal = null
         session.enqueue {
             session.commit(by = this) { it.removeRoad(selected.road, selected.revision) }
-            done()
+            session.cue(Cue.DEMOLISH)
+            session.notice = null
         }
-    }
-
-    private fun done() {
-        session.cue(Cue.DEMOLISH)
-        session.notice = null
     }
 
     // Undo and Redo may bring back or take away what was picked.

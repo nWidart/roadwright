@@ -4,7 +4,7 @@ import uniffi.roadwright_native.BuildingTarget
 import uniffi.roadwright_native.RoadRemoval
 
 // More of what the Swift road checks read from their session. Here the
-// street tool and the bulldozer each hold their own.
+// road memory, the street tool and the bulldozer each hold their own.
 internal var Session.options: RoadOptions
     get() = roadMemory.options
     set(value) {

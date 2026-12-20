@@ -210,6 +210,8 @@ class MapArtwork(private val lots: LotArt) {
         // Closer than this, the map shows lane markings and is drawn
         // fresh. Further out it shows a picture made in advance.
         const val MARKING_ZOOM = 0.65f
+        // The red of a building that would go, as 0xRRGGBB.
+        const val REMOVING = 0xf24b44
         val GRASS = paint(0xa8d672)
         val OUTLINE = paint(INK)
         // What the overview paints over the ground beyond its picture

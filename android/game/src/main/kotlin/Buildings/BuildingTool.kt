@@ -93,8 +93,8 @@ class BuildingTool(private val session: Session, mode: Mode) : Tool {
         val selected = selection ?: return
         selection = null
         session.enqueue {
-            session.commit { it.removeBuilding(selected) }
-            finish(Cue.DEMOLISH)
+            session.removeBuilding(selected)
+            selection = null
         }
     }
 
@@ -162,6 +162,13 @@ class BuildingTool(private val session: Session, mode: Mode) : Tool {
             Mode.Move -> "Move"
             Mode.Remove -> "Remove"
         }
+}
+
+// Remove a building, as the building tool and the bulldozer do. It is free.
+internal suspend fun Session.removeBuilding(target: BuildingTarget) {
+    commit { it.removeBuilding(target) }
+    cue(Cue.DEMOLISH)
+    notice = null
 }
 
 // Open the building tool in this mode, or switch the open one to it.

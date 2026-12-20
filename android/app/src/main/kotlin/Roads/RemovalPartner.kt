@@ -37,7 +37,7 @@ class RemovalPartner(private val tool: RoadRemovalTool) : ToolPartner {
 
     override fun draw(canvas: Canvas, shapes: MapShapes, art: MapArtwork, zoom: Float) {
         building?.let {
-            art.building(canvas, it.plot, zoom, BUILDING)
+            art.building(canvas, it.plot, zoom, MapArtwork.REMOVING)
             return
         }
         val road = shown ?: return
@@ -59,32 +59,27 @@ class RemovalPartner(private val tool: RoadRemovalTool) : ToolPartner {
 
     @Composable
     override fun RowScope.Actions(session: Session, sheets: Sheets) {
-        val selected = tool.selection != null
-        if (!selected && tool.removal == null) {
+        if (!tool.canGoBack) {
             RoadMenuButton("Bulldoze", session, sheets)
             Spacer(Modifier.weight(1f))
             DoneButton(session)
             return
         }
         Spacer(Modifier.weight(1f))
-        if (selected) {
-            RoadPill("Remove", removalRed, Color.White, "Confirm building removal", tool::removeSelected)
-        } else {
-            RoadPill("Remove", removalRed, Color.White, "Confirm road removal", tool::removeSelectedRoad)
-        }
+        val building = tool.selection != null
+        RoadPill(
+            "Remove", removalRed, Color.White, if (building) "Confirm building removal" else "Confirm road removal",
+            if (building) tool::removeSelected else tool::removeSelectedRoad)
     }
 
     // With something selected, the tool's own button drops it, as on iOS.
     @Composable
     override fun RowScope.Navigation(session: Session, sheets: Sheets) {
-        val selected = tool.selection != null || tool.removal != null
-        BackButton(session, if (selected) ({ ToolLabel("Cancel", Glyph.CLOSE) }) else null)
+        BackButton(session, if (tool.canGoBack) ({ ToolLabel("Cancel", Glyph.CLOSE) }) else null)
         HistoryButtons(session)
     }
 
     private companion object {
         val RED = paint(0xd13029, 0.92f)
-        // As 0xRRGGBB, the red of the building tool.
-        const val BUILDING = 0xf24b44
     }
 }
