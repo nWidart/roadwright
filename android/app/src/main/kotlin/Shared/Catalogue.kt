@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -121,18 +122,21 @@ private fun Categories(tabs: List<Pair<String, Glyph>>, category: Int, choose: (
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 GlyphImage(tab.second, size = 18.dp)
-                // A long name shrinks, as on iOS, then ends in dots. It
-                // shrinks far enough that the tab names still fit a phone
-                // at the largest font and display size.
+                // A long name shrinks, then ends in dots. At the normal
+                // font it stops at 78%, as on iOS. Past it, it goes to 60%,
+                // so the tab names still fit a phone at the largest font
+                // and display size.
                 BasicText(
                     tab.first, style = caption.copy(fontWeight = FontWeight.Bold), maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, autoSize = TAB_SIZE)
+                    overflow = TextOverflow.Ellipsis,
+                    autoSize = if (LocalDensity.current.fontScale > 1f) LARGE_TAB_SIZE else TAB_SIZE)
             }
         }
     }
 }
 
-private val TAB_SIZE = TextAutoSize.StepBased(minFontSize = caption.fontSize * 0.6f, maxFontSize = caption.fontSize)
+private val TAB_SIZE = TextAutoSize.StepBased(minFontSize = caption.fontSize * 0.78f, maxFontSize = caption.fontSize)
+private val LARGE_TAB_SIZE = TextAutoSize.StepBased(minFontSize = caption.fontSize * 0.6f, maxFontSize = caption.fontSize)
 
 // The frame of a card. The chosen one is yellow with a dark edge.
 fun Modifier.catalogueCard(selected: Boolean): Modifier {
