@@ -180,7 +180,10 @@ private class AreaFile(
         area.id, area.parent, area.name, area.market.ordinal, area.cells.map { listOf(it.x, it.y) })
 
     fun area() = MapArea(
-        id, parent, name, AreaMarket.entries.getOrElse(market) { AreaMarket.LOCAL },
+        id, parent, name,
+        // A market from a newer Rust is an error, as on iOS. Reading it as
+        // local shops would save it that way.
+        requireNotNull(AreaMarket.entries.getOrNull(market)) { "This game does not know market $market." },
         cells.map { AreaCell(it[0], it[1]) }.toSet())
 }
 

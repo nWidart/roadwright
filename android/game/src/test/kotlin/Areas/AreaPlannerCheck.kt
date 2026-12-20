@@ -2,6 +2,7 @@ package com.playroadwright.game
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -85,5 +86,15 @@ class AreaPlannerCheck {
         assertEquals(Camera(12.5, 12.5, 2.0), planner.camera)
         assertTrue(roads.zoom < 2.0)
         session.stopDrawing()
+    }
+
+    // A market this game does not know is an error, as on iOS, so a save
+    // cannot quietly turn it into local shops.
+    @Test
+    fun anUnknownMarketDoesNotRead() {
+        val area = """{"id": 1, "parent": 0, "name": "Millbrook", "cells": [[0, 0]]"""
+        assertEquals(AreaMarket.LOCAL, AreaReport.decode("""{"areas": [$area}]}""").areas.single().market)
+        assertEquals(AreaMarket.TOOLS, AreaReport.decode("""{"areas": [$area, "market": 3}]}""").areas.single().market)
+        assertFailsWith<IllegalArgumentException> { AreaReport.decode("""{"areas": [$area, "market": 4}]}""") }
     }
 }
