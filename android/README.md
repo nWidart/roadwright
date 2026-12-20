@@ -243,7 +243,7 @@ timeout does not stop the town:
 
 ```sh
 adb install -r android/app/build/outputs/apk/benchmark/app-benchmark.apk
-adb shell am instrument -w -e minutes 2 \
+adb shell am instrument -w -e minutes 3 \
   com.playroadwright.dev.benchmark/com.playroadwright.MapBenchmarkRunner \
   | tee target/android-benchmark/map.txt
 adb pull /sdcard/Android/data/com.playroadwright.dev.benchmark/files/map-benchmark.json \
@@ -270,7 +270,8 @@ ticks on, the evening town of the other benchmark. Then:
   runner falls behind, Android drops some frame times. A line then says
   how many are missing. Android tells of a lost time only with the next
   time it sends, so the count can be a little off at the start and end
-  of a trial. Under the frame times, a "Parts" line shows where
+  of a trial. A frame counts in a trial when its frame time, as the
+  app's frame callbacks see it, falls inside the trial. Under the frame times, a "Parts" line shows where
   the time went: the main thread (input, animation, layout and drawing),
   then sync, commands and swap on the render thread, and the graphics
   card's own time from Android 12. The JSON holds each part of each frame.
@@ -282,9 +283,10 @@ ticks on, the evening town of the other benchmark. Then:
   fresh drawing, or a picture with no sharper one on its way. The map
   view's own state says which, so the benchmark follows its rule. Each
   pinch starts as soon as the last zoom turned sharp, as on iOS. It also
-  counts the frames before that which showed no map (blank), a
-  picture while a sharper one was on its way (coarse), or an older map
-  than the town's (stale).
+  counts the frames that showed the new zoom before that, and how they
+  looked: no map (blank), a picture while a sharper one was on its way
+  (coarse), or an older map than the town's (stale). Frames drawn before
+  the map had the new zoom are not counted.
 - **Memory.** Samples after opening, after the frames, after zooming all
   the way in and out three times, and around a real trim, which asks for
   memory back as Android does when the phone runs low. The map must then
@@ -294,16 +296,22 @@ ticks on, the evening town of the other benchmark. Then:
   Each sample gives the PSS of the process, its Java heap, native heap
   and graphics parts,
   what the Java heap and native heap hold, and the bytes of the map's
-  pictures.
-- **Soak.** The town plays at Normal for `-e minutes`, 2 when left out,
+  pictures. The benchmark keeps its copy of the town and the frame times
+  of the trials in files until the end, so they do not count.
+- **Soak.** The town plays at Normal for `-e minutes`, 3 when left out,
   with a memory sample each minute. A line says when a measure grew at
-  every sample, which memory that is never given back does. Run 60
+  every sample, which memory that is never given back does. That needs
+  3 samples, so with fewer minutes a line says the check was skipped. Run 60
   minutes for a real answer.
 
 `adb logcat -s RoadwrightMapBenchmark` shows the same lines. The JSON
 holds every frame time and every sample. A failed check prints `Failed:`.
 The JSON is still written then, with what was measured before the
 failure, and its `failed` field says why. It is null after a full run.
+`am instrument` exits with 0 even when the run fails, and `tee` would
+hide its status anyway. Trust a result only when the output ends with
+`INSTRUMENTATION_CODE: -1` and the JSON's `failed` is null. A failed run
+ends with `INSTRUMENTATION_CODE: 0`.
 Each run deletes the file of the run before.
 An emulator draws with the Mac's graphics card, so its figures are a
 floor, not what a phone does. Only a phone, ideally a low-end one, gives
