@@ -7,38 +7,44 @@ import uniffi.roadwright_native.RoadChoice
 import uniffi.roadwright_native.StreetOptions
 import uniffi.roadwright_native.StreetPreview
 import uniffi.roadwright_native.StreetShape
+import uniffi.roadwright_native.elevationLevel
 
 // The finger chooses the next level. Moving it never changes the pinned end.
 data class RoadOptions(
     val startLevel: Int = 0,
     val level: Int = 0,
     val assisted: Boolean = true,
-    val smoothTaps: Boolean = false,
+    val smoothTaps: Boolean = true,
     val shortTurn: Boolean = false,
     val holding: Boolean = false,
     val radius: Float = 30f,
     val flipped: Boolean = false,
     val slipLane: Boolean = true,
     val busLanes: UByte = 0u,
-    val continuing: Boolean = false,
+    val pinKind: RoadPin.Kind = RoadPin.Kind.START,
 ) {
+    val continuing: Boolean get() = pinKind != RoadPin.Kind.START
+
     val settings: StreetOptions
         get() = StreetOptions(
             level = level, assisted = assisted, shortTurn = shortTurn,
             radius = if (holding && assisted) radius else null, flipped = flipped, slipLane = slipLane,
             busLanes = busLanes)
 
-    fun pin(level: Int, continuing: Boolean = false) =
-        copy(startLevel = level, level = level, continuing = continuing)
+    fun pin(level: Int, kind: RoadPin.Kind = RoadPin.Kind.START) =
+        copy(startLevel = level, level = level, pinKind = kind)
 
     fun restore(pin: RoadPin, oneWay: Boolean) =
-        pin(pin.level, pin.continuing).copy(flipped = oneWay && pin.flipped)
+        pin(pin.level, pin.kind).copy(flipped = oneWay && pin.flipped)
 
-    fun stop() = copy(flipped = false, continuing = false, startLevel = level)
+    fun stop() = copy(flipped = false, pinKind = RoadPin.Kind.START, startLevel = level)
 
     fun shape(stroke: Stroke, start: Point): StreetShape {
         val hold = holding && assisted
-        if (!stroke.dragged && (shortTurn || hold || smoothTaps)) return StreetShape.Follow
+        if (!stroke.dragged) {
+            if (shortTurn || hold) return StreetShape.Follow
+            return if (smoothTaps) StreetShape.Automatic else StreetShape.Straight
+        }
         return stroke.shape(start, holdRadius = hold)
     }
 
@@ -49,6 +55,18 @@ data class RoadOptions(
 
 // A road with no lanes the other way.
 val RoadChoice.oneWay: Boolean get() = backward.toInt() == 0
+
+// How many bus lanes a street of this kind can have: none, forward, or
+// both ways.
+val RoadChoice.maxBusLanes: UByte
+    get() = when {
+        forward < 2u || group == 2u -> 0u
+        backward >= 2u -> 2u
+        else -> 1u
+    }
+
+// Raised roads and ramps open at this city level.
+val Session.canElevate: Boolean get() = (status?.level ?: 0u) >= elevationLevel()
 
 val StreetPreview.onGuide: Boolean get() = allowed && (snapped || guides.isNotEmpty())
 

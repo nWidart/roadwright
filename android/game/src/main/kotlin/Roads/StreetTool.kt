@@ -12,12 +12,16 @@ import uniffi.roadwright_native.StreetTarget
 import uniffi.roadwright_native.roadCatalogue
 
 // Draw streets by tap and by drag. `start` is the pin the next street
-// grows from. Ported from the street part of the iOS session.
-class StreetTool(private val session: Session, choice: RoadChoice = roads[0]) : Tool {
+// grows from. With `paired`, a divided highway builds both carriageways
+// at once along the median. Ported from the street part of the iOS
+// session.
+class StreetTool(private val session: Session, choice: RoadChoice = roads[0], paired: Boolean = false) : Tool {
     var road by mutableStateOf(choice)
         private set
-    var options by mutableStateOf(RoadOptions())
+    var paired by mutableStateOf(paired)
         private set
+    // The road options sheet changes these while the tool is open.
+    var options by mutableStateOf(RoadOptions())
     var start by mutableStateOf<Point?>(null)
         private set
     var preview by mutableStateOf<StreetPreview?>(null)
@@ -26,7 +30,8 @@ class StreetTool(private val session: Session, choice: RoadChoice = roads[0]) : 
         private set
     var corner by mutableStateOf<Point?>(null)
         private set
-    private val singleOneWay: Boolean get() = road.oneWay
+    // A one-way road that is not half of a divided highway.
+    val singleOneWay: Boolean get() = road.oneWay && !paired
     // Whether the last preview met a road or a guide, so the tick sounds
     // once when it starts to.
     private var snapped = false
@@ -37,18 +42,24 @@ class StreetTool(private val session: Session, choice: RoadChoice = roads[0]) : 
     }
 
     init {
-        select(choice)
+        select(choice, paired)
     }
 
-    // Switch to another kind of road. Keep the pin.
-    fun choose(choice: RoadChoice) {
-        session.cancelTouch()
+    // Switch to another kind of road. A divided highway snaps to its
+    // median, so keep the pin only when the next road uses the same kind
+    // of anchor.
+    fun choose(choice: RoadChoice, paired: Boolean) {
+        if (paired == this.paired) session.cancelTouch() else clearStart()
         road = choice
-        select(choice)
+        this.paired = paired
+        select(choice, paired)
     }
 
-    private fun select(choice: RoadChoice) = session.enqueue {
-        if (session.ask { it.selectRoad(choice.index, false) } != true) throw EditError()
+    private fun select(choice: RoadChoice, paired: Boolean) = session.enqueue {
+        val oneWay = choice.backward.toInt() == 0 && !paired
+        options = options.copy(
+            busLanes = minOf(choice.maxBusLanes, options.busLanes), flipped = oneWay && options.flipped)
+        if (session.ask { it.selectRoad(choice.index, paired) } != true) throw EditError()
     }
 
     // Drop stale motion, never a release. Read the pin inside the queue so
@@ -59,6 +70,7 @@ class StreetTool(private val session: Session, choice: RoadChoice = roads[0]) : 
         session.enqueue {
             if (!ended && request != session.generation) return@enqueue
             if (ended) snapped = false
+            val median = paired
             val point = stroke.point
             // Once Rust has started, show the result until the next one
             // arrives. A fast drag can otherwise starve every preview.
@@ -66,7 +78,7 @@ class StreetTool(private val session: Session, choice: RoadChoice = roads[0]) : 
             var drawingOptions = options
             var origin = start
             if (origin == null) {
-                val direct = stroke.drawsFromOrigin && road.group != 2u
+                val direct = stroke.drawsFromOrigin && !median && road.group != 2u
                 val aim = if (direct) stroke.origin else point
                 val settings = options.settings
                 val snap = session.ask { it.aimStreet(aim.x.toFloat(), aim.y.toFloat(), stroke.reach, settings) }
@@ -103,7 +115,7 @@ class StreetTool(private val session: Session, choice: RoadChoice = roads[0]) : 
             // A snap can move the start sideways. Measure a traced bow
             // against the finger path so that offset never creates a bend.
             val shape = drawingOptions.shape(stroke, start ?: stroke.origin)
-            val draft = if (near && (stroke.dragged || point == origin)) {
+            val draft = if (near && (stroke.dragged || median || point == origin)) {
                 null
             } else {
                 val distance = hypot(point.x - origin.x, point.y - origin.y).toFloat()
@@ -141,7 +153,7 @@ class StreetTool(private val session: Session, choice: RoadChoice = roads[0]) : 
                 }
                 return@enqueue
             }
-            val segment = StreetSegment.of(draft, origin, paired = false, continuing = options.continuing)
+            val segment = StreetSegment.of(draft, origin, median, options.pinKind)
             session.commit(segment) { it.buildStreet(draft.id) }
             start = segment.end.point
             options = options.restore(segment.end, oneWay = singleOneWay)
@@ -179,14 +191,14 @@ class StreetTool(private val session: Session, choice: RoadChoice = roads[0]) : 
     // Undo puts the pin back where the undone street began. Redo puts it
     // where the street ended.
     override fun replayed(redo: Boolean, note: Any?) {
-        val pin = (note as? StreetSegment)?.takeIf { !it.paired }?.let { if (redo) it.end else it.start }
+        val pin = (note as? StreetSegment)?.takeIf { it.paired == paired }?.let { if (redo) it.end else it.start }
         start = pin?.point
         options = if (pin != null) options.restore(pin, oneWay = singleOneWay) else options.stop()
     }
 
     override val hint: Hint?
         get() {
-            if (start != null && preview == null && session.notice == null) return null
+            if (start != null && !options.continuing && preview == null && session.notice == null) return null
             preview?.let { draft ->
                 val roads = if (options.assisted) session.map?.snapshot?.roads.orEmpty() else emptyList()
                 val text = draft.feedback(roads)
@@ -200,6 +212,8 @@ class StreetTool(private val session: Session, choice: RoadChoice = roads[0]) : 
     private val streetHint: String
         get() {
             target?.let { return if (it.allowed && !it.snapped && it.guides.isNotEmpty()) "Aligned" else it.note }
+            if (options.continuing) return "Continue from + or choose New street"
+            if (paired) return "Tap the centre of the divided highway"
             if (options.flipped) return "Traffic runs back towards the start"
             if (road.oneWay) return "Draw in the direction of traffic"
             if (road.group == 2u) return "Tap the start · Drag to bend"
@@ -213,9 +227,10 @@ class StreetTool(private val session: Session, choice: RoadChoice = roads[0]) : 
 }
 
 // Open the street tool with this road, or switch the open one to it. A
-// road the town has not reached yet does nothing.
-fun Session.street(choice: RoadChoice = StreetTool.roads[0]) {
+// road the town has not reached yet does nothing, and only a divided
+// highway can build both ways.
+fun Session.street(choice: RoadChoice = StreetTool.roads[0], paired: Boolean = false) {
     val level = status?.level ?: return
-    if (loading || choice.level > level) return
-    (tool as? StreetTool)?.choose(choice) ?: open(StreetTool(this, choice))
+    if (loading || choice.level > level || (paired && !choice.divided)) return
+    (tool as? StreetTool)?.choose(choice, paired) ?: open(StreetTool(this, choice, paired))
 }

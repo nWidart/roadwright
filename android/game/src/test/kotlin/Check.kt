@@ -21,8 +21,8 @@ import kotlinx.serialization.json.jsonObject
 import uniffi.roadwright_native.StreetShape
 
 // Ports ios/Check.swift: the town file, the stroke, the magnifier, the
-// street tool and the building tool. The junction and other road cases
-// come with their tools.
+// road tools and the building tool. The junction cases come with their
+// tools.
 class Check {
     @Test
     fun main() = checking {
@@ -126,6 +126,7 @@ class Check {
         session.settle()
         assertTrue(session.status?.budget == 2760 && session.saved)
         assertTrue(session.start == right && session.drawing && session.canUndo)
+        assertTrue(session.options.continuing && session.options.pinKind == RoadPin.Kind.JOINED)
         session.export(session.slots[0].id)
         session.settle()
         val exported = Town.open(UUID.randomUUID(), session.document!!)
@@ -411,5 +412,54 @@ class Check {
         free.settle()
         assertEquals(listOf(slot), free.slots)
         assertNull(copies.directory.listFiles()!!.find { it.name.startsWith(copy.file.text) })
+    }
+
+    // The road cases at the end of the Swift check: kinds of road, a road
+    // the town has not reached and a divided highway.
+    @Test
+    fun roads() = checking {
+        val store = store("Roads")
+        val session = session(store)
+        session.load(Source.Import(river))
+        session.settle()
+        val original = session.slots[0].id
+        val originalRoads = session.map!!.snapshot.roads
+        fun tap(p: Point) = session.touch(Stroke(p, 1.05), ended = true)
+        val roads = StreetTool.roads
+        assertTrue(roads.size == 12 && session.status?.level == 1u)
+        session.street(roads[1])
+        assertFalse(session.drawing)
+        val oldBudget = session.status?.budget
+        allTools(session, store)
+        assertTrue(session.slots.first().id != original && session.status?.level == 5u)
+        assertEquals(oldBudget, session.status?.budget)
+        session.street(roads[0])
+        tap(Point(130.0, 170.0))
+        session.street(roads[1])
+        tap(Point(130.0, 75.0))
+        session.settle()
+        assertTrue(session.map!!.roads.any { it.width == roads[1].width })
+        session.undo()
+        session.settle()
+        assertEquals(Point(130.0, 170.0), session.start)
+        session.street(roads[11], paired = true)
+        session.settle()
+        assertTrue(session.start == null && session.paired)
+        tap(Point(150.0, 680.0))
+        tap(Point(350.0, 680.0))
+        session.settle()
+        assertTrue(session.canUndo && session.map!!.directions.size == 2)
+        session.street(roads[0])
+        session.undo()
+        session.settle()
+        assertTrue(session.start == null && session.map!!.snapshot.roads == originalRoads)
+        session.load(Source.Open(original))
+        session.settle()
+        // The Swift check reads the session's road here. A town opens with
+        // no tool, and the next street tool starts with the plain street.
+        session.street()
+        session.settle()
+        assertTrue((session.tool as StreetTool).road.index == 0u && !session.paired && session.status?.level == 1u)
+        assertEquals(originalRoads, session.map!!.snapshot.roads)
     }
 }

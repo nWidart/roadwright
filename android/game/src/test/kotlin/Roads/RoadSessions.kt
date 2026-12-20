@@ -1,0 +1,20 @@
+package com.playroadwright.game
+
+// More of what the Swift road checks read from their session. Here the
+// street tool holds its own.
+internal var Session.options: RoadOptions
+    get() = (tool as StreetTool).options
+    set(value) {
+        (tool as StreetTool).options = value
+    }
+internal val Session.paired: Boolean get() = (tool as StreetTool).paired
+internal val Session.streetHint: String? get() = (tool as? StreetTool)?.hint?.text
+
+// An all-tools copy of River crossing, as the Swift checks load it.
+internal suspend fun Checking.allTools(session: Session, store: TownStore) {
+    val town = store.add(river)
+    town.game.unlockTools()
+    store.save(town)
+    session.load(Source.Open(town.id))
+    session.settle()
+}
