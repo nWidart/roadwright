@@ -3,6 +3,9 @@ package com.playroadwright.game
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import uniffi.roadwright_native.Status
 
@@ -58,6 +61,62 @@ class LayerTimingCheck {
         session.settle()
         assertTrue(seen.isEmpty(), seen.joinToString("; "))
         assertEquals(null, layers.mismatch())
+    }
+
+    // A reading that fails drops the layer, as on iOS, whichever way it
+    // was asked for. The old reading must never stay on the map as if it
+    // were current.
+    @Test
+    fun aFailedReadingDropsTheLayer() = checking {
+        val store = store("LayerFailure")
+        store.add(river)
+        val session = session(store)
+        var failNext = false
+        val layers = MapLayers(session)
+        layers.reading = { game, layer, map, previous, filter, size ->
+            if (failNext) {
+                failNext = false
+                error("The layer could not be read")
+            }
+            TrafficOverlay.read(game, layer, map, previous, filter, size)
+        }
+        // Watched after the layers, so this sees what the map shows while
+        // the next status waits to show.
+        var watching = false
+        var droppedEarly = false
+        session.watch(object : Session.Watcher {
+            override suspend fun showing(previous: Status?, status: Status, map: MapPaths?) {
+                if (watching && layers.overlay == null) droppedEarly = true
+            }
+        })
+        session.load(Source.Resume)
+        session.settle()
+        val ways = listOf<Pair<String, () -> Unit>>(
+            "showLayer" to { layers.showLayer(MapLayer.FLOW) },
+            "filterLayer" to { layers.filterLayer(0) },
+            "clockStopped" to { layers.clockStopped() },
+            "updateOverlayZoom" to { layers.updateOverlayZoom(0.3) },
+            // The new status of an edit, of a paused step and of a new
+            // town: each drops the layer as it shows, not before.
+            "showing after an edit" to { session.enqueue { session.commit { it.buildBridge() } } },
+            "showing after a step" to { session.step(1) },
+            "showing a new town" to { session.load(Source.New(StartMap.Classic(ClassicMap.HAMLET), "Empty")) },
+        )
+        for ((name, ask) in ways) {
+            layers.updateOverlayZoom(1.0)
+            layers.showLayer(MapLayer.DEMAND)
+            session.settle()
+            assertNotNull(layers.overlay, name)
+            failNext = true
+            watching = true
+            ask()
+            session.waitForInput()
+            watching = false
+            assertFalse(droppedEarly, "$name dropped the layer before its status showed")
+            assertNull(layers.overlay, name)
+            assertEquals("The layer could not be read", session.error, name)
+            session.error = null
+        }
     }
 
     // A reading from another map lends nothing to the next: not its
