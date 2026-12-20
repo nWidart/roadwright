@@ -27,6 +27,12 @@ internal class Worker(private val store: TownStore, private val example: () -> B
             Source.Example -> store.add(example() ?: throw TownError(Reason.DAMAGED))
             is Source.Open -> store.open(source.id)
             is Source.Import -> store.add(source.data)
+            Source.Unlimited -> {
+                val current = town ?: throw TownError(Reason.DAMAGED)
+                val copy = Town.open(UUID.randomUUID(), current.export()).copy(name = "Unlimited buildings")
+                copy.game.allowAllBuildings()
+                store.add(copy.export())
+            }
         }
         town = next
         return Triple(MapPaths(next.game.map()), next.game.advance(0u), next.camera)

@@ -149,7 +149,7 @@ fun PlayView(model: PlayModel) {
                 }
             }
         }
-        SheetHost(sheets)
+        CompositionLocalProvider(LocalLots provides model.lots) { SheetHost(sheets) }
     }
     session.error?.let { message -> Alert(message) { session.error = null } }
 }
@@ -268,9 +268,10 @@ fun HintLine(hint: Hint) {
 }
 
 // Text in the bars grows with the system font size, up to the size they
-// have room for. iOS stops its bars at the same size.
+// have room for. iOS stops its bars at the same size. A catalogue's footer
+// is a bar too.
 @Composable
-private fun BarText(content: @Composable () -> Unit) {
+fun BarText(content: @Composable () -> Unit) {
     val density = LocalDensity.current
     val capped = Density(density.density, minOf(density.fontScale, 1.35f))
     CompositionLocalProvider(LocalDensity provides capped, content = content)

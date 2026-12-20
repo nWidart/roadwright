@@ -8,4 +8,5 @@ package com.playroadwright
 // iOS. The row scrolls if it ever holds more.
 val tools: List<ToolEntry> = listOf(
     roads,
+    buildings,
 )

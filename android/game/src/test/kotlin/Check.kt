@@ -20,9 +20,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import uniffi.roadwright_native.StreetShape
 
-// Ports ios/Check.swift: the town file, the stroke, the magnifier and the
-// street tool. The junction, building and other road cases come with
-// their tools.
+// Ports ios/Check.swift: the town file, the stroke, the magnifier, the
+// street tool and the building tool. The junction and other road cases
+// come with their tools.
 class Check {
     @Test
     fun main() = checking {
@@ -212,6 +212,117 @@ class Check {
         session.stopDrawing()
         session.settle()
         assertTrue(!session.drawing && session.start == null && session.preview == null)
+        // River crossing starts with no cards. An unlimited copy leaves
+        // the original slot, deck, camera and roads alone.
+        // Swift names this value original. Here it is originalSlot, because
+        // a later case in this check already has a value named original.
+        val originalSlot = session.slots[0].id
+        val originalRoads = session.map!!.snapshot.roads
+        // No tool is open, so this reads what the catalogue shows.
+        val deck = session.buildingChoices()
+        assertTrue(deck.all { it.remaining == 0u })
+        assertTrue(deck.none { it.available })
+        assertTrue(deck[0].shortName == "Small home" && deck[0].summary == "3 residents")
+        assertTrue(deck[3].shortName == "Small shop" && deck[3].summary.contains("shoppers"))
+        assertTrue(deck[9].summary.contains("only") && deck[9].summary.contains("workers"))
+        assertTrue(deck[15].summary.contains("Iron ore → Steel"))
+        assertTrue(deck[0].copy(remaining = 1u).available)
+        session.copyWithUnlimitedBuildings()
+        session.settle()
+        assertTrue(session.slots.size == 2 && session.slots[0].id != originalSlot)
+        val unlimited = session.choices
+        assertTrue(unlimited.size == 16 && unlimited.all { it.remaining == null && it.available })
+        assertEquals(setOf(0u, 1u, 2u, 3u), unlimited.map { it.kind }.toSet())
+        assertEquals(originalRoads, session.map!!.snapshot.roads)
+        fun buildingCount() = session.map!!.snapshot.buildings.size
+        val count = buildingCount()
+        val home = Point(150.0, 405.0)
+        val destination = Point(150.0, 470.0)
+        assertEquals(BuildingTool.Mode.Place(0u), session.buildingMode)
+        session.touch(Stroke(Point(350.0, 345.0), 1.0), ended = false)
+        session.settle()
+        val office = Point(215.0, 346.0)
+        val lines = session.site!!.sourceLines(tip) { Point(it.x - 172, it.y + 1) }
+        assertEquals(listOf(listOf(tip, office)), lines)
+        val clearOffice = Magnifier(tip, portrait, avoiding = lines)
+        assertFalse(clearOffice.frame.contains(office))
+        session.touch(Stroke(home, 1.0), ended = false)
+        session.settle()
+        assertTrue(session.site?.allowed == true && buildingCount() == count)
+        assertTrue(session.site!!.sources.isEmpty())
+        session.cancelTouch()
+        assertNull(session.site)
+        session.touch(Stroke(home, 1.0), ended = false)
+        session.buildings(BuildingTool.Mode.Place(1u))
+        session.settle()
+        assertNull(session.site)
+        session.buildings(BuildingTool.Mode.Place(0u))
+        tap(home)
+        tap(home)
+        session.settle()
+        assertTrue(buildingCount() == count + 6 && session.notice != null)
+        assertTrue(session.choices.all { it.remaining == null })
+        session.buildings(BuildingTool.Mode.Move)
+        tap(home)
+        session.touch(Stroke(destination, 1.0), ended = false)
+        session.settle()
+        assertEquals(true, session.site?.allowed)
+        session.touch(Stroke(home, 1.0), ended = false)
+        session.cancelTouch()
+        session.settle()
+        assertTrue(session.site == null && session.selection != null)
+        session.touch(Stroke(destination, 1.0), ended = false)
+        session.settle()
+        assertEquals(true, session.site?.allowed)
+        tap(destination)
+        assertNull(session.site)
+        session.settle()
+        assertTrue(session.selection == null && session.saved)
+        session.export(session.slots[0].id)
+        session.settle()
+        output(".buildings.json").writeBytes(session.document!!)
+        session.buildings(BuildingTool.Mode.Remove)
+        tap(destination)
+        session.settle()
+        assertTrue(session.selection?.plot?.y == 470f && buildingCount() == count + 6)
+        // The Swift check calls clearStart, which Back calls on iOS.
+        session.back()
+        session.removeSelected()
+        session.settle()
+        assertEquals(count + 6, buildingCount())
+        tap(destination)
+        session.settle()
+        session.removeSelected()
+        session.settle()
+        assertEquals(count, buildingCount())
+        session.undo()
+        session.settle()
+        assertEquals(count + 6, buildingCount())
+        session.redo()
+        session.settle()
+        assertEquals(count, buildingCount())
+        assertEquals(16, session.choices.size)
+        session.undo()
+        session.settle()
+        assertEquals(count + 6, buildingCount())
+        // Interleave roads and buildings. The first Undo restores the
+        // road pin. The next one must not leave a pin on a removed plot.
+        session.street()
+        tap(Point(130.0, 100.0))
+        tap(Point(140.0, 200.0))
+        session.settle()
+        assertNotEquals(originalRoads, session.map!!.snapshot.roads)
+        session.undo()
+        session.settle()
+        assertEquals(Point(130.0, 100.0), session.start)
+        session.undo()
+        session.settle()
+        assertTrue(session.start == null && buildingCount() == count + 6)
+        session.load(Source.Open(originalSlot))
+        session.settle()
+        // The load closed the tool, so this reads what the catalogue shows.
+        assertTrue(session.buildingChoices().all { it.remaining == 0u })
+        assertEquals(count, buildingCount())
 
         val broken = Json.parseToJsonElement(river.decodeToString()).jsonObject
         fun file(town: Map<String, JsonElement>) = JsonObject(town).toString().encodeToByteArray()

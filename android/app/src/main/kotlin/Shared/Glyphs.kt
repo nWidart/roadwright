@@ -47,6 +47,15 @@ class Glyph(vararg lines: FloatArray) {
         val CHECK = Glyph(floatArrayOf(5f, 12.5f, 10f, 17.5f, 19f, 7f))
         val UP = Glyph(floatArrayOf(12f, 20f, 12f, 4f), floatArrayOf(6f, 10f, 12f, 4f, 18f, 10f))
         val DOWN = Glyph(floatArrayOf(12f, 4f, 12f, 20f), floatArrayOf(6f, 14f, 12f, 20f, 18f, 14f))
+        // A home: the Buildings button, the Homes tab and a letter's home.
+        val HOUSE = Glyph(
+            floatArrayOf(3.5f, 11.5f, 12f, 4f, 20.5f, 11.5f), floatArrayOf(6f, 10f, 6f, 20f, 18f, 20f, 18f, 10f),
+            floatArrayOf(10f, 20f, 10f, 15f, 14f, 15f, 14f, 20f))
+        // Remove or delete.
+        val TRASH = Glyph(
+            floatArrayOf(4f, 6.5f, 20f, 6.5f), floatArrayOf(9f, 6.5f, 9f, 3.5f, 15f, 3.5f, 15f, 6.5f),
+            floatArrayOf(6f, 6.5f, 7f, 21f, 17f, 21f, 18f, 6.5f), floatArrayOf(10f, 10f, 10f, 17.5f),
+            floatArrayOf(14f, 10f, 14f, 17.5f))
     }
 }
 

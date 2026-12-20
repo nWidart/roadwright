@@ -509,3 +509,45 @@ The app decides once, when its process starts, so stop it first with
 `adb shell am force-stop com.playroadwright.dev`. A device test passes
 `ROADWRIGHT_AUDIO` as `0`, unless the phone is in test harness mode. No real phone has played
 the sounds yet. Listen there for gaps where the ambience loops.
+
+## Buildings
+
+Tap **Buildings** on the play bar to open the building catalogue. Pick
+Homes, Shops, Offices or Production and tap a card to go back to the map
+with that building. Undo and Redo are in the catalogue too, with **Move**
+and **Remove**. Close it or tap beside it to keep the tool you had.
+
+In a deck, each card shows how many are left, and the top of the
+catalogue shows how many cards the deck holds. A building with none left
+stays on the map but cannot be picked. River crossing starts with no
+cards. **Copy with unlimited buildings** saves a copy of the town named
+Unlimited buildings, with no deck, opens it and picks a small home. The
+original keeps its deck. The catalogue opens on the tab you saw last,
+and on Homes after a copy.
+
+Hold near a street and slide to see where the building would go: its
+lot with a green edge, or a red one where it cannot go, and above the bar
+the satisfaction it can expect and what spoils it. Rings show the
+buildings whose air (solid) or noise (dashed) would reach it, and a
+shaded circle shows how far a shop, office or producer reaches. The
+magnifier keeps clear of the rings. Lift to place the building, and tap
+another spot to place another of the same kind. Tap the name in the bar
+to open the catalogue again.
+
+- **Move**: tap a building, then tap or drag to a new spot beside a
+  road. Back drops the building you picked.
+- **Remove**: tap a building to see it in red. The bar says that
+  removing is free, and who leaves. Tap **Remove** in the bar to remove
+  it, or Back to keep it.
+- **Undo** takes back the last building, as it does a street.
+
+For a developer: [BuildingTool](game/src/main/kotlin/Buildings/BuildingTool.kt)
+is the tool and [BuildingChoices](game/src/main/kotlin/Buildings/BuildingChoices.kt)
+reads the catalogue from Rust. The catalogue opens once the deck is read,
+and asks again whenever the map, the people or the level change, so it
+always shows the deck as it is. The
+[partner](app/src/main/kotlin/Buildings/BuildingPartner.kt) draws with the
+building art that `Partners` holds, and the
+[catalogue](app/src/main/kotlin/Buildings/BuildingCatalogue.kt) with the
+art in `LocalLots`. The building cases of `Check` and `BuildingToolCheck`
+test the tool, and `BuildingPictures` takes its pictures.

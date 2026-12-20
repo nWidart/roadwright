@@ -58,9 +58,10 @@ interface ToolPartner {
 // that opens them. `partner` answers null for a tool that is not its
 // own. A tool with no `button` opens from somewhere else, such as a tab
 // of a catalogue or the menu, as the iOS layouts, clipboard and district
-// planner do.
+// planner do. A partner may draw with what `Partners` holds, such as the
+// building art.
 class ToolEntry(
-    val partner: (Tool) -> ToolPartner?,
+    val partner: Partners.(Tool) -> ToolPartner?,
     val button: ToolButton? = null,
 )
 
@@ -73,12 +74,13 @@ class ToolButton(
 
 // The partner of the open tool, made once for each tool that opens. The
 // model keeps it, so nothing holds a closed town once the model is gone.
-class Partners {
+// `lots` paints the buildings, for a partner that draws one.
+class Partners(val lots: LotArt) {
     private var last: Pair<Tool, ToolPartner>? = null
 
     fun of(tool: Tool): ToolPartner {
         last?.let { (known, partner) -> if (known === tool) return partner }
-        val partner = tools.firstNotNullOfOrNull { it.partner(tool) } ?: error("Tools.kt has no partner for $tool")
+        val partner = tools.firstNotNullOfOrNull { it.partner(this, tool) } ?: error("Tools.kt has no partner for $tool")
         last = tool to partner
         return partner
     }
