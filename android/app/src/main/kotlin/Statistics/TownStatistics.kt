@@ -100,10 +100,14 @@ private fun TownStatistics(progress: Progress, sheets: Sheets, back: () -> Unit)
         progress.refreshReport { history = progress.session.townReadings() }
     }
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            BasicText(
-                "Town statistics", Modifier.weight(1f).semantics { heading() }, style = heading.copy(fontSize = 22.sp))
-            ReportButton("Done", action = back)
+        // Large system text is capped above the charts, as in the bar, so
+        // the charts keep room below and no word breaks.
+        BarText {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BasicText(
+                    "Town statistics", Modifier.weight(1f).semantics { heading() }, style = heading.copy(fontSize = 22.sp))
+                ReportButton("Done", action = back)
+            }
         }
         if (history.isEmpty()) {
             Box(Modifier.fillMaxWidth().height(120.dp))
@@ -111,7 +115,7 @@ private fun TownStatistics(progress: Progress, sheets: Sheets, back: () -> Unit)
         }
         val range = remember(history, hours, selection) { ReadingWindow(history, hours, selection) }
         val clock = range.samples[range.index].clock
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        BarText { Row(verticalAlignment = Alignment.CenterVertically) {
             BasicText(clock, Modifier.weight(1f), style = heading)
             val spans = listOf(6, 12, 24)
             Box(Modifier.widthIn(max = 210.dp)) {
@@ -120,12 +124,14 @@ private fun TownStatistics(progress: Progress, sheets: Sheets, back: () -> Unit)
                     selection = null
                 }
             }
-        }
-        if (range.last > 0) {
-            ReadingSlider(range, clock) { selection = it }
-            Row {
-                BasicText(range.samples[0].clock, Modifier.weight(1f), style = caption)
-                BasicText(range.samples[range.last].clock, style = caption)
+        } }
+        if (range.last > 0) BarText {
+            Column {
+                ReadingSlider(range, clock) { selection = it }
+                Row {
+                    BasicText(range.samples[0].clock, Modifier.weight(1f), style = caption)
+                    BasicText(range.samples[range.last].clock, style = caption)
+                }
             }
         }
         Column(

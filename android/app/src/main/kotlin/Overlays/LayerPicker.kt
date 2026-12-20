@@ -116,7 +116,9 @@ private fun LayerPicker(progress: Progress, sheets: Sheets) {
         Modifier.widthIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        for (row in options.chunked(2)) {
+        // Large system text is capped, as in the bar, so each name fits
+        // its half of the sheet.
+        for (row in options.chunked(2)) BarText {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (layer in row) {
                     val selected = layer == active || (layer == MapLayer.DEMAND && active == MapLayer.LIVE)
