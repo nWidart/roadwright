@@ -28,6 +28,7 @@ class TrafficView(context: Context, private val blend: () -> Float) : View(conte
     private val vehicles = VehicleLayer()
     private var status: Status? = null
     // The float arrays of the status, or empty ones before the first step.
+    // Every reader shares them, so never write to them.
     private var positions = FloatArray(0)
     private var motion = FloatArray(0)
     private var lights = FloatArray(0)

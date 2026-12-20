@@ -231,9 +231,9 @@ clips on the emulator.
 ## The one known bridge problem
 
 UniFFI gives Kotlin a `List<Float>` for every `Vec<f32>`. Each number is a
-separate object. Swift gets a flat `[Float]`. The generated Kotlin has 60
-such lists, and `Status` carries three of them on every step: about ten
-numbers for each vehicle, 20 to 80 times a second.
+separate object. Swift gets a flat `[Float]`. The generated Kotlin had 60
+such lists, and `Status` carried three of them on every step until they
+were packed: about ten numbers for each vehicle, 20 to 80 times a second.
 
 Measure before changing anything. Port the
 [benchmark](../ios/README.md#benchmark-a-large-town-on-a-mac) and run
@@ -253,7 +253,9 @@ rather than a `FloatBuffer`; the next section says why.
 **Done: `positions`, `motion` and `lamps` are packed.** Rust sends each
 as little-endian bytes behind the UniFFI custom type `PackedFloats`, in
 `native/src/packed.rs` and `native/uniffi.toml`. The `TownMap` arrays
-stay as they are.
+stay as they are. Tests pin the byte order in Rust and in Kotlin. The
+Swift one, in `native/check.swift`, runs only by hand, with
+`scripts/native.sh`.
 
 **For the tracks:**
 
@@ -293,7 +295,7 @@ after:
 
 | Alderhaven | Whole call | Reading the `Status` | Allocated by the reading | Unboxing for `TrafficView` |
 | --- | --- | --- | --- | --- |
-| From 09:00, before | 1.1 to 1.2 ms | 0.04 ms | 161 KiB | |
+| From 09:00, before | 1.1 to 1.2 ms | 0.04 ms | 161 KiB | 0.01 ms |
 | From 09:00, packed | 1.2 to 1.3 ms | 0.01 ms | 64 KiB | none |
 | From 22:00, before | 3.4 to 3.6 ms | 0.06 to 0.10 ms, p95 0.12 to 0.13 | 473 KiB | 0.01 to 0.02 ms, 95 KiB |
 | From 22:00, packed | 3.3 to 3.7 ms | 0.01 to 0.02 ms, p95 0.02 to 0.04 | 190 KiB | none |
@@ -306,12 +308,11 @@ under a load of 61, it fell from 8.72 to 6.19 ms.
 
 Before packing, on the Mac, the lists were about 3% of a step and 1% of
 the 12.5 ms budget at Fastest. Reading the same floats from bytes, as
-packed lists would,
-took 0.009 to 0.019 ms for the evening step at p50, against 0.07 to
-0.13 ms for the reading and the unboxing it replaces, and allocated
-190 KiB instead of 473. No live step missed its budget. The only misses
-are the batches with an autosave at Fastest, 12 to 29 ms, which have
-nothing to do with the lists.
+packed lists would, took 0.009 to 0.019 ms for the evening step at p50,
+against 0.07 to 0.13 ms for the reading and the unboxing it replaces,
+and allocated 190 KiB instead of 473. No live step missed its budget.
+The only misses are the batches with an autosave at Fastest, 12 to
+29 ms, which have nothing to do with the lists.
 
 HotSpot hides the cost that matters. The same build ran on the builder
 emulator, `Roadwright_Builder_API_36`: Android 16, ART, arm64, on the
@@ -463,7 +464,7 @@ O to Q can run together. R needs the owner's Play Console account.
 
 | Risk | Guard |
 | --- | --- |
-| Boxed float lists cost frames | Measure in F4, pack the arrays if needed |
+| Boxed float lists cost frames | The `Status` arrays are packed. Pack the `TownMap` arrays only if "Map, reading the TownMap" takes more than 50 ms on a phone |
 | Release build breaks JNA | Shrinking on from F1, release APK run on the emulator in F1 |
 | Canvas is slow on cheap phones | Static map lives in bitmaps. Batch vehicles if the benchmark says so. Track P |
 | Tracks collide in shared files | Tool classes, `Tools.kt`, and the rule to land shared changes first |
