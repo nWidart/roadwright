@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -72,9 +73,11 @@ fun BuildingCatalogue(session: Session, close: () -> Unit) {
     val open = session.tool as? BuildingTool
     var category by remember { mutableIntStateOf(open?.category ?: 0) }
     var choices by remember { mutableStateOf(open?.choices.orEmpty()) }
-    // A new building, a new level or new people may change the deck.
-    val status = session.status
-    LaunchedEffect(session.map, status?.people, status?.level) { choices = session.buildingChoices() }
+    // A new building, a new level or new people may change the deck. A
+    // new status comes with every step, so read only those two of it.
+    val people by remember(session) { derivedStateOf { session.status?.people } }
+    val level by remember(session) { derivedStateOf { session.status?.level } }
+    LaunchedEffect(session.map, people, level) { choices = session.buildingChoices() }
     // Null when the town has no deck.
     val cards = if (choices.firstOrNull()?.remaining == null) null else choices.sumOf { (it.remaining ?: 0u).toInt() }
     val lots = LocalLots.current
