@@ -39,6 +39,10 @@ class TrafficView(context: Context, private val blend: () -> Float) : View(conte
     private var paced = 0L
     private var drawn = 0L
 
+    // Drawn over the vehicles in metres, with the same step, zoom and
+    // blend, such as the route of an inspected car.
+    var above: ((Canvas, Status, Double, Float) -> Unit)? = null
+
     // Show this step from this camera. `moving` is true while the town
     // plays and has vehicles: then every frame is drawn.
     fun update(next: Status?, view: Camera, moving: Boolean) {
@@ -105,7 +109,9 @@ class TrafficView(context: Context, private val blend: () -> Float) : View(conte
         canvas.scale(density, density)
         canvas.look(camera, width / density, height / density)
         lamps.controls(lights, canvas, camera.zoom.toFloat())
-        vehicles.draw(canvas, positions, motion, camera.zoom, blend())
+        val blend = blend()
+        vehicles.draw(canvas, positions, motion, camera.zoom, blend)
+        status?.let { above?.invoke(canvas, it, camera.zoom, blend) }
     }
 }
 
