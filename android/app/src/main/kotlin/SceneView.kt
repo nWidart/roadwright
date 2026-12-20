@@ -28,7 +28,6 @@ class SceneView(context: Context, private val session: Session, private val part
     private val art = MapArtwork(lots)
     private val signs = JunctionMap()
     private val vehicles = VehicleLayer()
-    private val townPins = AreaPins()
     private var partner: ToolPartner? = null
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -71,12 +70,8 @@ class SceneView(context: Context, private val session: Session, private val part
 
     override fun onDraw(canvas: Canvas) {
         val shapes = shapes ?: return
-        canvas.scale(density, density)
-        // The names of the towns, unless a tool draws.
-        if (!session.drawing) {
-            townPins.draw(canvas, shapes.paths, center, camera)
-        }
         val tool = partner ?: return
+        canvas.scale(density, density)
         canvas.withSave {
             look(camera, center)
             tool.draw(this, shapes, camera.zoom.toFloat())
