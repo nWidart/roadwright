@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,11 +17,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -32,6 +33,7 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.playroadwright.game.RoadOptions
@@ -85,11 +87,12 @@ private fun RoadOptionsSheet(session: Session, tool: StreetTool, close: () -> Un
     val held = options.holds
     val elevates = session.canElevate
     Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            BasicText("Road options", style = heading.copy(fontSize = 17.sp))
-            Spacer(Modifier.weight(1f))
-            HistoryButtons(session)
-            RoadPill("Done", sun, ink, onClick = close)
+        Capped {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BasicText("Road options", Modifier.weight(1f), style = heading.copy(fontSize = 17.sp))
+                HistoryButtons(session)
+                RoadPill("Done", sun, ink, onClick = close)
+            }
         }
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
@@ -174,9 +177,17 @@ private fun RoadToggle(title: String, on: Boolean, enabled: Boolean = true, chan
     }
 }
 
+// Text that stops growing before the largest system font sizes, as the
+// bars do, so a title, a button or a choice still fits on its line.
+@Composable
+private fun Capped(content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, minOf(density.fontScale, 1.35f)), content = content)
+}
+
 // A row of choices, one of them chosen, as an iOS segmented picker.
 @Composable
-fun RoadSegments(titles: List<String>, chosen: Int, name: String, enabled: Boolean = true, choose: (Int) -> Unit) {
+fun RoadSegments(titles: List<String>, chosen: Int, name: String, enabled: Boolean = true, choose: (Int) -> Unit) = Capped {
     Row(
         Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.4f)
             .background(ink.copy(alpha = 0.07f), RoundedCornerShape(10.dp)).padding(2.dp)

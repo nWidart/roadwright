@@ -19,7 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,11 +68,11 @@ fun RoadCatalogue(session: Session, close: () -> Unit) {
     val open = session.tool as? StreetTool
     // Open on the group of the road being drawn, or on a group with a road
     // the town can build.
-    var category by remember {
+    var category by rememberSaveable {
         val group = open?.road?.group?.toInt() ?: 0
         mutableIntStateOf(if (StreetTool.roads.any { it.group.toInt() == group && it.level <= level }) group else 0)
     }
-    var bothWays by remember { mutableStateOf(open?.takeIf { it.road.divided }?.paired ?: true) }
+    var bothWays by rememberSaveable { mutableStateOf(open?.takeIf { it.road.divided }?.paired ?: true) }
     Catalogue(
         title = "Roads",
         tabs = roadTabs,

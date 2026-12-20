@@ -98,6 +98,14 @@ class RoadPictures : Pictures() {
         click("Road options")
     }
 
+    // At the largest font size the title, Done and the choices still fit.
+    @Test
+    @Config(fontScale = 2f)
+    fun roadOptionsLargestFont() = picture("road-options-largest-font") {
+        session.street()
+        click("Road options")
+    }
+
     // The bulldozer slides over the bridge.
     @Test fun bulldozeSliding() = picture("bulldoze-sliding") {
         bridge()
