@@ -3,6 +3,9 @@ package com.playroadwright.game
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.abs
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import uniffi.roadwright_native.Game
 import uniffi.roadwright_native.Status
 
 // An amount of money, as every screen writes it. A gain only gets its plus
@@ -10,6 +13,12 @@ import uniffi.roadwright_native.Status
 fun dollars(value: Int, signed: Boolean = true): String {
     val sign = if (value < 0) "−" else if (signed && value > 0) "+" else ""
     return sign + "$" + grouping().format(abs(value.toLong()))
+}
+
+// The same for an amount that need not be whole, such as a forecast.
+fun dollars(value: Double, signed: Boolean = true): String {
+    val sign = if (value < 0) "−" else if (signed && value > 0) "+" else ""
+    return sign + "$" + NumberFormat.getNumberInstance().format(abs(value))
 }
 
 // Making a formatter is slow, and the bar asks for one with every step.
@@ -24,3 +33,110 @@ private fun grouping(): NumberFormat {
 
 // What the bar at the top shows for the town's money.
 val Status.budgetLabel: String get() = if (freeBuild) "Free build" else dollars(budget, signed = false)
+
+// The same report as the web game's finance window. Ported from the iOS
+// Accounts.
+@Serializable
+data class Accounts(
+    val cash: Int,
+    val free: Boolean,
+    val unfunded: Int,
+    val today: Activity,
+    val todayNet: Int,
+    val days: List<Statement>,
+    val previous: Previous? = null,
+    val forecast: Forecast,
+) {
+    // The cash a week from now, if every day goes as forecast.
+    val week: Double get() = cash + 7 * forecast.operating
+
+    @Serializable
+    data class Activity(
+        val deliveries: Int, val letters: Int, val grants: Int, val fares: Int,
+        val funding: Int, val costs: Int, val purchases: Int, val roads: Int,
+    ) {
+        val entries: List<AccountEntry>
+            get() = listOf(
+                AccountEntry("Deliveries", deliveries),
+                AccountEntry("Bus fares", fares),
+                AccountEntry("Transit funding", funding),
+                AccountEntry("Bus service", -costs),
+                AccountEntry("Level rewards", grants),
+                AccountEntry("Letters", letters),
+                AccountEntry("Roads after refunds", -roads),
+                AccountEntry("Bus purchases", -purchases),
+            )
+    }
+
+    @Serializable
+    data class Assessment(val residential: Int, val commercial: Int, val maintenance: Int)
+
+    // One day, as it was paid at midnight.
+    @Serializable
+    data class Statement(
+        val day: Int,
+        val free: Boolean,
+        val activity: Activity,
+        val assessment: Assessment,
+        val base: Int, val workers: Int, val toll: Int, val relief: Int, val operating: Int, val net: Int,
+    ) {
+        val entries: List<AccountEntry>
+            get() = activity.entries + listOfNotNull(
+                AccountEntry("Daily grant", base),
+                AccountEntry("On-time workers", workers),
+                AccountEntry("Tolls", toll),
+                AccountEntry("Residential tax", assessment.residential),
+                AccountEntry("Commercial tax", assessment.commercial),
+                AccountEntry("Road upkeep", -assessment.maintenance),
+                if (relief > 0) AccountEntry("Repair relief", relief) else null,
+            )
+    }
+
+    // Some older saves only have a midnight payment and possibly a ledger.
+    @Serializable
+    data class Previous(val day: Int, val earned: Int, val activity: Activity? = null, val net: Int? = null)
+
+    @Serializable
+    data class Forecast(
+        val samples: Int, val base: Int, val workers: Int, val toll: Int, val deliveries: Int, val transit: Int,
+        val assessment: Assessment,
+        val service: Double,
+        val operating: Double,
+    ) {
+        // Variable income waits for a full paid day.
+        fun variable(amount: Int): String = if (samples == 0) "Pending" else dollars(amount)
+    }
+
+    companion object {
+        private val json = Json { ignoreUnknownKeys = true }
+
+        // Read the town's report. It changes nothing in the town.
+        fun read(game: Game): Accounts = decode(game.accounts())
+
+        internal fun decode(report: String): Accounts = json.decodeFromString(report)
+    }
+}
+
+data class AccountEntry(val title: String, val amount: Int)
+
+val List<AccountEntry>.income: Int get() = sumOf { maxOf(0, it.amount) }
+val List<AccountEntry>.expenses: Int get() = sumOf { -minOf(0, it.amount) }
+
+// All daily bars meet at zero, even when every day made a loss. In points.
+class AccountScale(values: List<Int>) {
+    val zero: Double
+    private val unit: Double
+
+    init {
+        val high = maxOf(0, values.maxOrNull() ?: 0)
+        val low = minOf(0, values.minOrNull() ?: 0)
+        unit = HEIGHT / maxOf(1, high - low)
+        zero = if (high == low) HEIGHT / 2 else high * unit
+    }
+
+    fun length(value: Int): Double = abs(value) * unit
+
+    companion object {
+        const val HEIGHT = 54.0
+    }
+}
