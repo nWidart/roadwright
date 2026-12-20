@@ -238,7 +238,8 @@ and memory. It is the port of
 [the iOS zoom benchmark](../ios/Benchmark/Zoom.md): the app itself moves
 the play camera once per frame along a fixed path, so a slow phone shows
 the same views as a fast one. Unlock the phone and leave it alone while
-it runs:
+it runs. The runner keeps the screen on for the run, so a short screen
+timeout does not stop the town:
 
 ```sh
 adb install -r android/app/build/outputs/apk/benchmark/app-benchmark.apk
@@ -264,11 +265,15 @@ ticks on, the evening town of the other benchmark. Then:
   frames were dropped: they took longer than the time Android gave them,
   or longer than 16.7 ms before Android 12, which does not tell. A paused
   view that does not move may draw no frame at all. Each trial also
-  prints the ticks and vehicles it covered and the garbage collected.
+  prints the ticks and vehicles it covered and the garbage collected. A
+  trial at Normal or Fastest fails if the town did not play. When the
+  runner falls behind, Android drops some frame times. A line then says
+  how many are missing.
 - **Zoom settle.** A short pinch to each zoom from 0.03× to 4× over the
   busy road, paused and at Normal. The time is from the last camera move
-  to the first frame where the map is as sharp as the screen needs: fresh
-  drawing, or a picture with enough pixels and no sharper one on its way.
+  until the first frame where the map is as sharp as the screen needs is
+  done, as Android times that frame. Sharp means fresh drawing, or a
+  picture with enough pixels and no sharper one on its way.
   It also counts the frames before that which showed no map (blank), a
   picture with too few pixels (coarse), or an older map than the town's
   (stale).
@@ -276,9 +281,10 @@ ticks on, the evening town of the other benchmark. Then:
   the way in and out three times, and around a real trim, which asks for
   memory back as Android does when the phone runs low. The map must then
   let go of its sharp pictures, or the run fails. Their memory comes
-  back only when the garbage collector frees them, so the PSS right after
-  the trim may not drop yet. Each sample gives the
-  PSS of the process, its Java heap, native heap and graphics parts,
+  back only when the garbage collector frees them, so the sample right
+  after the trim may not drop yet. A last sample follows a collection.
+  Each sample gives the PSS of the process, its Java heap, native heap
+  and graphics parts,
   what the Java heap and native heap hold, and the bytes of the map's
   pictures.
 - **Soak.** The town plays at Normal for `-e minutes`, 2 when left out,
@@ -288,6 +294,9 @@ ticks on, the evening town of the other benchmark. Then:
 
 `adb logcat -s RoadwrightMapBenchmark` shows the same lines. The JSON
 holds every frame time and every sample. A failed check prints `Failed:`.
+The JSON is still written then, with what was measured before the
+failure, and its `failed` field says why. It is null after a full run.
+Each run deletes the file of the run before.
 An emulator draws with the Mac's graphics card, so its figures are a
 floor, not what a phone does. Only a phone, ideally a low-end one, gives
 the result.

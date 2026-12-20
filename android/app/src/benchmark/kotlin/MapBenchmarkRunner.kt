@@ -18,6 +18,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.Window
+import android.view.WindowManager
 import com.playroadwright.benchmark.BenchmarkError
 import com.playroadwright.benchmark.FrameTime
 import com.playroadwright.benchmark.Garbage
@@ -109,23 +110,34 @@ private class MapBenchmark(
         // This build has a data folder of its own. Start with no towns, so
         // each run opens the same ones.
         File(context.filesDir, "towns").deleteRecursively()
-        device()
-        val launch = Intent(Intent.ACTION_MAIN).setClassName(context, MainActivity::class.java.name)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            // No sound, on a phone or an emulator. See GameSound.
-            .putExtra("ROADWRIGHT_AUDIO", "0")
-        activity = instrumentation.startActivitySync(launch) as MainActivity
-        try {
-            withContext(Dispatchers.Main.immediate) { measure(evening) }
-        } finally {
-            withContext(Dispatchers.Main.immediate) {
-                session.playing = false
-                activity.finish()
-            }
-        }
+        // A file left by an earlier run must never pass for this one's.
         val file = File(context.getExternalFilesDir(null), "map-benchmark.json")
-        file.writeText(json.toString(1))
-        print("Wrote the samples to ${file.path}")
+        file.delete()
+        try {
+            device()
+            val launch = Intent(Intent.ACTION_MAIN).setClassName(context, MainActivity::class.java.name)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                // No sound, on a phone or an emulator. See GameSound.
+                .putExtra("ROADWRIGHT_AUDIO", "0")
+            activity = instrumentation.startActivitySync(launch) as MainActivity
+            try {
+                withContext(Dispatchers.Main.immediate) { measure(evening) }
+            } finally {
+                withContext(Dispatchers.Main.immediate) {
+                    session.playing = false
+                    activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    activity.finish()
+                }
+            }
+            json.put("failed", JSONObject.NULL)
+        } catch (failure: Throwable) {
+            // Keep what was measured before the failure, and say why it stopped.
+            json.put("failed", failure.toString())
+            throw failure
+        } finally {
+            file.writeText(json.toString(1))
+            print("Wrote the samples to ${file.path}")
+        }
     }
 
     private fun device() {
@@ -151,6 +163,9 @@ private class MapBenchmark(
     private suspend fun measure(evening: ByteArray) {
         // The app decides once whether it may play sound. The launch said no.
         if (GameSound.enabled(activity.intent)) throw BenchmarkError("The app may play sound")
+        // A screen that goes off stops the app and pauses the town. Keep it
+        // on for this run only. The game itself never sets this.
+        activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // No touch feedback either. This build keeps its own settings.
         val feedback = activity.model.feedback
         feedback.mix = feedback.mix.copy(muted = true, haptics = false)
@@ -203,7 +218,7 @@ private class MapBenchmark(
     // Each view paused, at Normal and at Fastest, from a fresh copy of the
     // town, as iOS does.
     private suspend fun trials(evening: ByteArray) {
-        val results = JSONArray()
+        val results = JSONArray().also { json.put("trials", it) }
         val views = listOf<Pair<String, (Int) -> Camera>>(
             "full" to { _ -> full },
             "close" to { _ -> MapCameras.CLOSE },
@@ -217,13 +232,12 @@ private class MapBenchmark(
             if (index > 0) open(evening)
             val (name, path) = view
             for (speed in listOf(null, Playback.Speed.NORMAL, Playback.Speed.FASTEST)) {
-                results.put(trial(name, speed, path))
+                trial(name, speed, path, results)
             }
         }
-        json.put("trials", results)
     }
 
-    private suspend fun trial(view: String, speed: Playback.Speed?, path: (Int) -> Camera): JSONObject {
+    private suspend fun trial(view: String, speed: Playback.Speed?, path: (Int) -> Camera, results: JSONArray) {
         session.camera = path(0)
         repeat(30) { frame() }
         if (speed != null) session.play(speed)
@@ -239,7 +253,7 @@ private class MapBenchmark(
         val collected = garbage() - garbage
         session.playing = false
         session.waitForInput()
-        val drawn = frames.between(start, end)
+        val (drawn, lost) = frames.between(start, end)
         val playing = speed?.title ?: "paused"
         print(
             "$view, $playing, $TRIAL_FRAMES frames asked, ${drawn.size} drawn, " +
@@ -247,22 +261,29 @@ private class MapBenchmark(
                 "${collected.collections} collections, ${collected.ms} ms collecting",
         )
         drawn.report("Frame", print)
+        // Android drops the times of frames when this listener falls behind.
+        if (lost > 0) print("  $lost frame times lost, missing from the line above")
+        results.put(
+            JSONObject().put("view", view).put("speed", playing)
+                .put("tick", before.tick.toLong()).put("endTick", after.tick.toLong())
+                .put("vehicles", before.vehicles.toLong()).put("endVehicles", after.vehicles.toLong())
+                .put("collections", collected.collections).put("collectionMs", collected.ms)
+                .put("lostFrameTimes", lost)
+                .put("totalMs", JSONArray(drawn.map { it.totalMs }))
+                .put("deadlineMs", JSONArray(drawn.map { it.deadlineMs ?: JSONObject.NULL })),
+        )
         // A moving camera or a playing town must draw.
         if (drawn.isEmpty() && (speed != null || view != "full" && view != "close")) {
             throw BenchmarkError("No frame times for $view, $playing")
         }
-        return JSONObject().put("view", view).put("speed", playing)
-            .put("tick", before.tick.toLong()).put("endTick", after.tick.toLong())
-            .put("vehicles", before.vehicles.toLong()).put("endVehicles", after.vehicles.toLong())
-            .put("collections", collected.collections).put("collectionMs", collected.ms)
-            .put("totalMs", JSONArray(drawn.map { it.totalMs }))
-            .put("deadlineMs", JSONArray(drawn.map { it.deadlineMs ?: JSONObject.NULL }))
+        // Session.play does nothing while a tool is open or a town loads.
+        if (speed != null && after.tick == before.tick) throw BenchmarkError("The town did not play during $view, $playing")
     }
 
     // Pinch to each zoom over the busy road, paused and at Normal, and time
     // how long the map takes to show it at full sharpness.
     private suspend fun settling() {
-        val results = JSONArray()
+        val results = JSONArray().also { json.put("settle", it) }
         // Each frame drawn: when, the camera of the map, what it showed,
         // and whether a sharper picture was on its way.
         val looks = mutableListOf<Drawn>()
@@ -279,6 +300,7 @@ private class MapBenchmark(
                 session.camera = MapCameras.CLOSE.copy(zoom = MapCameras.LEVELS.last())
                 waitForMap()
                 if (speed != null) session.play(speed)
+                val firstTick = session.status!!.tick
                 for (level in MapCameras.LEVELS) {
                     val from = session.camera!!
                     val to = MapCameras.CLOSE.copy(zoom = level)
@@ -300,7 +322,8 @@ private class MapBenchmark(
                     val blank = seen.count { it == MapLook.BLANK }
                     val coarse = seen.count { it == MapLook.COARSE }
                     val stale = seen.count { it == MapLook.STALE }
-                    val ms = settled?.let { (it - changed) / 1e6 }
+                    // End when the sharp frame was done, as Android timed it.
+                    val ms = settled?.let { (frames.doneAfter(it) - changed) / 1e6 }
                     print(
                         "  Zoom $level: " + (ms?.let { "sharp after %.1f ms".format(Locale.ROOT, it) } ?: "not sharp after 5 s") +
                             ", frames before it: ${seen.size} ($blank blank, $coarse coarse, $stale stale)",
@@ -310,13 +333,15 @@ private class MapBenchmark(
                             .put("framesBefore", seen.size).put("blank", blank).put("coarse", coarse).put("stale", stale),
                     )
                 }
+                if (speed != null && session.status!!.tick == firstTick) {
+                    throw BenchmarkError("The town did not play during the zoom settle")
+                }
                 session.playing = false
                 session.waitForInput()
             }
         } finally {
             overview.viewTreeObserver.removeOnDrawListener(listener)
         }
-        json.put("settle", results)
     }
 
     private fun look(): MapLook {
@@ -352,6 +377,14 @@ private class MapBenchmark(
         waitFor("the sharp pictures to go", 5_000) { overview.showing().detailBytes == 0L }
         if (before == 0L) print("  The map held no sharp picture to let go of")
         memory("After trimming memory")
+        // The pictures' pixels go only once their bitmaps are collected.
+        withContext(Dispatchers.Default) {
+            repeat(2) {
+                Runtime.getRuntime().gc()
+                delay(500.milliseconds)
+            }
+        }
+        memory("After trimming memory and collecting garbage")
     }
 
     // Play at Normal and sample memory once a minute, so memory that keeps
@@ -444,7 +477,8 @@ private suspend fun frame(): Long = suspendCancellableCoroutine { wait ->
 
 // Every frame the window draws, as Android times it.
 private class FrameRecorder(private val window: Window) : Window.OnFrameMetricsAvailableListener {
-    private class Frame(val start: Long, val time: FrameTime)
+    // `lost` counts the reports Android dropped just before this one.
+    private class Frame(val start: Long, val time: FrameTime, val totalNanos: Long, val lost: Int)
 
     private val thread = HandlerThread("frame times").apply { start() }
     private val frames = mutableListOf<Frame>()
@@ -456,18 +490,34 @@ private class FrameRecorder(private val window: Window) : Window.OnFrameMetricsA
     override fun onFrameMetricsAvailable(window: Window, metrics: FrameMetrics, dropCountSinceLastInvocation: Int) {
         if (metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L) return
         val deadline = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) metrics.getMetric(FrameMetrics.DEADLINE) / 1e6 else null
-        val frame = Frame(metrics.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP), FrameTime(metrics.getMetric(FrameMetrics.TOTAL_DURATION) / 1e6, deadline))
+        val total = metrics.getMetric(FrameMetrics.TOTAL_DURATION)
+        val frame = Frame(
+            metrics.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP), FrameTime(total / 1e6, deadline), total,
+            dropCountSinceLastInvocation)
         synchronized(frames) { frames += frame }
     }
 
-    // The frames meant to start from `start` to before `end`. Android
-    // reports a frame after it shows, so wait for the last ones.
-    suspend fun between(start: Long, end: Long): List<FrameTime> {
+    // The frames meant to start after `start` and before `end`, and how
+    // many reports Android lost among them. Android reports a frame after
+    // it shows, so wait for the last ones.
+    suspend fun between(start: Long, end: Long): Pair<List<FrameTime>, Int> {
         delay(500.milliseconds)
         return synchronized(frames) {
-            val within = frames.filter { it.start > start && it.start < end }.map { it.time }
+            val within = frames.filter { it.start > start && it.start < end }
             frames.removeAll { it.start < end }
-            within
+            within.map { it.time } to within.sumOf { it.lost }
+        }
+    }
+
+    // When the frame drawn at `drawn` was done: the last frame meant to
+    // start by then, plus how long Android says it took. `drawn` itself
+    // when Android lost that frame's report.
+    suspend fun doneAfter(drawn: Long): Long {
+        delay(500.milliseconds)
+        return synchronized(frames) {
+            val frame = frames.filter { it.start <= drawn }.maxByOrNull { it.start }
+            frames.removeAll { it.start <= drawn }
+            frame?.let { it.start + it.totalNanos }?.takeIf { it >= drawn } ?: drawn
         }
     }
 

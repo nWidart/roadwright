@@ -66,6 +66,8 @@ object MapCameras {
     // A short pinch from one zoom to another around the same place, even
     // on the zoom's own scale.
     fun pinch(from: Camera, to: Camera, step: Int, steps: Int): Camera {
+        // End on `to` itself, so the last step matches it exactly.
+        if (step >= steps) return to
         val progress = step.toDouble() / steps
         return to.copy(zoom = from.zoom * (to.zoom / from.zoom).pow(progress))
     }
@@ -132,6 +134,8 @@ fun checkMapMeasurements() {
     check(MapCameras.pan(121, 240, pan, 4.0) == Camera(108.0, 50.0, 0.5))
     val pinch = MapCameras.pinch(Camera(0.0, 0.0, 1.0), Camera(5.0, 6.0, 4.0), 1, 2)
     check(pinch == Camera(5.0, 6.0, 2.0))
+    val target = Camera(-765.0, -1700.0, 0.65)
+    check(MapCameras.pinch(Camera(0.0, 0.0, 0.5), target, 12, 12) === target)
 
     // A town of 1,000 metres in a 500-pixel picture: half a pixel a metre.
     val town = MapImageRegion(Bounds(0.0, 0.0, 1000.0, 1000.0), 500, 500)
