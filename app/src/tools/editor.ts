@@ -259,13 +259,12 @@ export function setupEditor(
     roads.reset();
   }
 
-  /** A drag turns an interchange around the press in five-degree steps. */
+  /** A drag turns an interchange around the press in one-degree steps. */
   function layoutAt(pointer: Point, press: Press | null): [number, number, number] {
-    if (!press?.dragged) return [...toMap(pointer), highways.angle];
+    if (!press?.dragged) return [...toMap(pointer), highways.degrees];
     const [x, y] = toMap(press), [u, v] = toMap(pointer);
-    const angle = Math.atan2(v - y, u - x);
-    const step = Math.PI / 36;
-    return [x, y, Math.round(angle / step) * step];
+    const degrees = Math.round(Math.atan2(v - y, u - x) * 180 / Math.PI);
+    return [x, y, (degrees + 360) % 360];
   }
 
   function showContinuation() {
@@ -712,6 +711,8 @@ export function setupEditor(
     if (picker && action === tool) {
       // The key of the tool in hand, pressed again: its next group.
       nextGroup(picker);
+    } else if (tool === 'layout' && isInterchange(chosen('layout')) && (action === 'smaller' || action === 'larger')) {
+      highways.rotateBy(action === 'smaller' ? -1 : 1);
     } else if (tool === 'road' && roadMode() === 'road' && action === 'curve') {
       choose('road-curve', { index: 1 - chosen('road-curve') });
     } else if (mode) {

@@ -101,11 +101,13 @@ func checkLayouts(input: Data, directory: URL) async throws {
     session.touch(turn, ended: true)
     session.touch(Stroke(CGPoint(x: 610, y: 350), zoom: 1), ended: true)
     await session.waitForInput()
-    precondition(session.layout.site?.degrees == 30)
+    precondition(session.layout.site?.degrees == 32)
+    session.rotateInterchange(by: -1)
+    await session.waitForInput()
     session.touch(Stroke(turn.origin, zoom: 1), ended: true)
     await session.waitForInput()
     let diamond = session.layout.preview!
-    precondition(session.layout.canBuild && diamond.note == "30°" && !diamond.roads.isEmpty)
+    precondition(session.layout.canBuild && diamond.note == "31°" && !diamond.roads.isEmpty)
     session.buildLayout()
     await session.waitForInput()
     let placed = session.map!.snapshot.roads

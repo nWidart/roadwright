@@ -95,11 +95,11 @@ export class LayoutTool {
   /** Draws the layout of button `value` where a click at `x`, `y` on the
    *  map would build it. Returns the chips to show beside the pointer, and
    *  whether they say why it cannot be built. */
-  preview(layer: Graphics, value: number, x: number, y: number, angle: number, reach: number, pixel: number): [string[], boolean] {
+  preview(layer: Graphics, value: number, x: number, y: number, degrees: number, reach: number, pixel: number): [string[], boolean] {
     const { kind, shape, name } = layouts[value];
     if (kind === 'turn') return this.previewTurnLanes(layer, shape, x, y, reach);
     if (kind === 'ring') return this.previewRoundabout(layer, shape, x, y, reach, pixel);
-    this.sim.interchange_preview(x, y, reach, shape, angle);
+    this.sim.interchange_preview(x, y, reach, shape, degrees * Math.PI / 180);
     const hits = this.sim.interchange_conflicts();
     this.drawing.paintLayout({ blocked: blockedRoads(hits) });
     drawConflicts(layer, hits, pixel);
@@ -108,7 +108,7 @@ export class LayoutTool {
       const fit = note === 'On highway' ? 'On highway · Through lanes connected' : note + ' · Open ends · Aim at a highway to align';
       return [priced(this.sim, [name, fit], this.sim.preview_cost()), false];
     }
-    const heading = this.sim.interchange_aligned() ? 'On highway' : `${(Math.round(angle * 180 / Math.PI) % 360 + 360) % 360}°`;
+    const heading = this.sim.interchange_aligned() ? 'On highway' : `${degrees}°`;
     if (note.includes('still locked')) {
       return [[name, `Preview only · Unlocks at City Level ${this.sim.interchange_unlocks_at()}`, heading], true];
     }
@@ -117,10 +117,10 @@ export class LayoutTool {
 
   /** Builds the layout of button `value` where a click at `x`, `y` on the
    *  map asks. */
-  click(value: number, x: number, y: number, angle: number, reach: number) {
+  click(value: number, x: number, y: number, degrees: number, reach: number) {
     const { kind, shape, name } = layouts[value];
     if (kind === 'interchange') {
-      const built = this.sim.interchange_build(x, y, reach, shape, angle);
+      const built = this.sim.interchange_build(x, y, reach, shape, degrees * Math.PI / 180);
       this.report(built ? name + ' built' : this.sim.preview_note(), built ? 'roadBuilt' : 'refused');
       return built;
     }

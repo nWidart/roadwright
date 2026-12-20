@@ -31,11 +31,11 @@ val LayoutChoice.hint: String
             return if (it == 0u) "Tap a junction or the middle of a road"
             else "Tap a junction or tap on the road, just off centre on the side you want"
         }
-        return if (interchange) "Dry land or straight highway · Drag to rotate · Two fingers to pan"
+        return if (interchange) "Dry land or straight highway · Drag to rotate in 1° steps · Two fingers to pan"
         else "Tap a road, junction or open ground"
     }
 
-// Where a layout goes and which way it faces, in steps of 5°. A drag
+// Where a layout goes and which way it faces, in steps of 1°. A drag
 // picks a new heading for an interchange. A tap only moves the centre.
 class LayoutSite(choice: LayoutChoice, stroke: Stroke, degrees: Int = 0) {
     val point: Point
@@ -48,8 +48,8 @@ class LayoutSite(choice: LayoutChoice, stroke: Stroke, degrees: Int = 0) {
             point = stroke.origin
             val direction = atan2(stroke.point.y - point.y, stroke.point.x - point.x)
             // Round halves away from zero, as Swift does.
-            val steps = direction * 36 / PI
-            this.degrees = ((sign(steps) * floor(abs(steps) + 0.5)).toInt() * 5 + 360) % 360
+            val steps = direction * 180 / PI
+            this.degrees = ((sign(steps) * floor(abs(steps) + 0.5)).toInt() + 360) % 360
         } else {
             point = stroke.point
             this.degrees = if (choice.interchange) degrees else 0

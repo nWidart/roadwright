@@ -458,7 +458,8 @@ The message explains why. Tap another spot to move the preview.
   roads will join the ring. Incoming traffic yields.
 - **Interchanges**. Preview a locked card on the map. At level 5, choose Diamond, Cloverleaf, Partial
   cloverleaf, Trumpet or Diverging diamond. On open ground, press at the centre and drag
-  to turn in steps of 5°, or use the rotation menu after tapping. A straight
+  to turn in steps of 1°. Tap the rotation button to adjust the preview by
+  1°, 5°, 15° or 90° in either direction. A straight
   highway sets the angle itself. Tap away from it to use your last manual
   angle again, even if the previous spot was blocked. Pan or zoom with two
   fingers. Back or a new layout resets the angle.

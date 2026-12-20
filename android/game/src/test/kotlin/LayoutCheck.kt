@@ -110,11 +110,13 @@ class LayoutCheck {
         session.touch(turn, ended = true)
         session.touch(Stroke(Point(610.0, 350.0), 1.0), ended = true)
         session.settle()
-        assertEquals(30, session.layoutSite?.degrees)
+        assertEquals(32, session.layoutSite?.degrees)
+        session.rotateInterchange(-1)
+        session.settle()
         session.touch(Stroke(turn.origin, 1.0), ended = true)
         session.settle()
         val diamond = session.layoutDraft!!
-        assertTrue(session.layoutCanBuild && diamond.note == "30°" && diamond.roads.isNotEmpty())
+        assertTrue(session.layoutCanBuild && diamond.note == "31°" && diamond.roads.isNotEmpty())
         session.buildLayout()
         session.settle()
         val placed = session.map!!.snapshot.roads
