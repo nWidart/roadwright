@@ -127,7 +127,10 @@ class VehicleLayer {
     private val pose = VehiclePose()
     private val clip = Rect()
     // Thousands of small vehicles, drawn in one call.
-    private val batch = VehicleBatch(::drawBody)
+    private val batch = VehicleBatch { canvas, left, top, right, bottom, bus ->
+        outline(bottom - top)
+        drawBody(canvas, left, top, right, bottom, bus)
+    }
 
     fun draw(canvas: Canvas, positions: FloatArray, motion: FloatArray, zoom: Double, blend: Float) {
         if (!canvas.getClipBounds(clip)) return
@@ -138,9 +141,10 @@ class VehicleLayer {
         val top = body.minY.toFloat()
         val right = body.maxX.toFloat()
         val bottom = body.maxY.toFloat()
-        for (i in 0..positions.size - VehiclePose.STRIDE step VehiclePose.STRIDE) {
-            pose.place(positions, motion, i, blend)
-            if (pose.x < clip.left || pose.x > clip.right || pose.y < clip.top || pose.y > clip.bottom) continue
+        outline(bottom - top)
+        pose.each(
+            positions, motion, blend, clip.left.toFloat(), clip.top.toFloat(), clip.right.toFloat(), clip.bottom.toFloat(),
+        ) {
             canvas.withTranslation(pose.x, pose.y) {
                 rotate(Math.toDegrees(pose.heading.toDouble()).toFloat())
                 drawBody(this, left, top, right, bottom, pose.isBus)
@@ -153,10 +157,15 @@ class VehicleLayer {
         }
     }
 
-    // One vehicle's body, filled and outlined, in metres.
+    // The outline width for bodies this tall, in metres.
+    private fun outline(height: Float) {
+        line.strokeWidth = VehicleSprites.OUTLINE.toFloat() * height
+    }
+
+    // One vehicle's body, filled and outlined, in metres. Set the outline
+    // width first.
     private fun drawBody(canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, bus: Boolean) {
         fill.color = if (bus) BUS else CAR
-        line.strokeWidth = VehicleSprites.OUTLINE.toFloat() * (bottom - top)
         canvas.drawRect(left, top, right, bottom, fill)
         canvas.drawRect(left, top, right, bottom, line)
     }
