@@ -64,7 +64,6 @@ private fun TownLibrary(model: PlayModel) {
     var newGame by rememberSaveable { mutableStateOf(false) }
     // Something went wrong: show it over the map, as iOS does.
     LaunchedEffect(session.error) { if (session.error != null) model.sheets.close() }
-    BackHandler(newGame) { newGame = false }
     Column(Modifier.fillMaxWidth()) {
         if (newGame) {
             SheetTitle("New game", back = "Towns" to { newGame = false })
@@ -180,9 +179,12 @@ private fun SavedTown(model: PlayModel, slot: Slot) {
     }
     if (deleting) {
         val dismiss = { deleting = false }
+        // With cloud saves, say as iOS does: "This cannot be undone. Changes
+        // that haven’t backed up will be lost. Cloud versions stay
+        // available. Export first to keep a copy."
         TownDialog(
             "Delete “${slot.title}” from this device?", dismiss,
-            "This cannot be undone. Changes that haven’t backed up will be lost. Cloud versions stay available. Export first to keep a copy.",
+            "This cannot be undone. Export first to keep a copy.",
         ) {
             DialogButton("Cancel", action = dismiss)
             DialogButton("Delete local save", destructive = true) {
@@ -225,9 +227,11 @@ private fun TownTitle(slot: Slot) {
 }
 
 // The top of a town sheet: its title in the middle, Done at the end, and
-// the way back at the start when there is one.
+// the way back at the start when there is one. System Back takes that way
+// too, as it does on iOS, where the sheet sits over the one it came from.
 @Composable
 fun SheetTitle(title: String, back: Pair<String, () -> Unit>? = null, done: (() -> Unit)? = null) {
+    BackHandler(back != null) { back?.second?.invoke() }
     Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp)) {
         back?.let { (label, action) ->
             Row(

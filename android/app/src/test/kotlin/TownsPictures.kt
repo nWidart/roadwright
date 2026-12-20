@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -36,6 +37,21 @@ class TownsPictures : Pictures() {
         click("Save a copy")
         click("Save copy")
         assertEquals(listOf("River crossing", "River crossing copy"), session.slots.map { it.title })
+    }
+
+    // The note names the copy only once it is saved, and goes with it.
+    @Test fun townsCopyNote() = app {
+        val note = "Saved “River crossing copy” below. Autosave stays here."
+        click("Menu")
+        click("Saved games")
+        assertThrows(IllegalStateException::class.java) { click(note) }
+        click("Save a copy")
+        click("Save copy")
+        click(note)
+        click("Delete River crossing copy from this device")
+        click("Delete local save")
+        assertEquals(listOf("River crossing"), session.slots.map { it.title })
+        assertThrows(IllegalStateException::class.java) { click(note) }
     }
 
     @Test fun townsRename() = picture("towns-rename") {
@@ -107,6 +123,16 @@ class TownsPictures : Pictures() {
         assertEquals(listOf("River crossing copy", "River crossing"), session.slots.map { it.title })
         assertEquals(5u, session.status?.level)
         assertTrue(session.status?.freeBuild == true)
+    }
+
+    // System Back from the all-tools sheet goes back to the library, as
+    // Cancel does.
+    @Test fun practiceBack() = app {
+        showTowns(model)
+        click("All-tools copy")
+        activity.onBackPressedDispatcher.onBackPressed()
+        click("Save a copy")
+        assertTrue(model.sheets.shown != null)
     }
 
     @Test fun sandboxAsk() = picture("sandbox-ask") {

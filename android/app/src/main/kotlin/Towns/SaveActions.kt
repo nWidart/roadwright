@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -29,6 +31,13 @@ fun TownSaveActions(model: PlayModel, slot: Slot) {
     // The name of the copy just saved. A failed copy shows its error over
     // the map and closes the sheet.
     var copied by remember { mutableStateOf<String?>(null) }
+    val count = session.slots.size
+    var before by remember { mutableIntStateOf(count) }
+    LaunchedEffect(count) {
+        // Only a named copy adds a slot while this town stays open.
+        copied = if (count > before && session.slots.firstOrNull()?.id == slot.id) session.slots.getOrNull(1)?.title else null
+        before = count
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PracticeButton(model, back = { showTowns(model) })
         Body("Practice in a separate autosave with this layout. Free roads and buses are optional. Sandbox starts fresh and saves nothing.")
@@ -43,10 +52,7 @@ fun TownSaveActions(model: PlayModel, slot: Slot) {
             "Save a named copy", "Choose a unique name up to 48 characters. Autosave will continue in “${slot.title}”.",
             session.slots.suggestedName(slot.title, copy = true), "Save copy",
             valid = { Town.fits(it) && !session.slots.containsName(it) },
-            dismiss = { naming = false }) {
-            session.saveCopy(it)
-            copied = it
-        }
+            dismiss = { naming = false }) { session.saveCopy(it) }
     }
 }
 
