@@ -683,10 +683,9 @@ checks in the round trip.
 The level button sits left of the balance at the top of the map. Tap it
 for the goals of this level, the next reward and the level guide. The
 yellow action opens the suggested tool, picks the building to place,
-opens the card of a building or a commuter, shows a problem on the map or
-runs the clock. Steps that need a map layer have no button yet. The button
-stays while the menu is open, hides while a tool or a card is open, and
-never shows in a sandbox.
+opens the card of a building or a commuter, shows a problem on the map,
+opens a map layer or runs the clock. The button stays while the menu is
+open, hides while a tool or a card is open, and never shows in a sandbox.
 
 A banner above the tools shows, in this order, a level reward, the report
 at midnight and the comparison of commutes after a road edit. The reward
@@ -717,6 +716,7 @@ Left for other tracks, as the iOS rules have them:
 - The commute banner also hides under a map layer. The Access and
   Logistics steps, Show congestion and the queue's Lane delay open map
   layers.
+- The queue's Lane delay should open a map layer.
 - The overview links to the statistics.
 
 ## Towns and districts
@@ -798,3 +798,46 @@ the road catalogue's **Edit junctions** should call the first. The
 junctions and keeps the [panel](app/src/main/kotlin/Junctions/JunctionPanel.kt)
 in the sheet while one is picked. `JunctionCheck` ports the junction
 cases of the iOS `Check`, and `JunctionPictures` takes the pictures.
+
+## Map layers and town statistics
+
+Tap **Layers** at the right of the bottom bar and pick a layer.
+**Congestion** compares each road's slowest lane with travel at the speed
+limit. **Traffic flow** shows seconds lost per lane, and **Lane usage**
+counts the vehicles on each lane. **Logistics** traces freight from
+suppliers to buyers. **Trip access**, **Noise** and **Air pollution** colour
+each plot, and **Happiness** colours the homes and shows how far parks
+reach. **Bus demand** shows where workers live and work: **Estimated reach**
+counts them by the bus lines they could use, and **Commuting now** by how
+they travel at this moment. The key under the balance uses the same colours
+and ranges as the web map.
+
+Tap a colour in the key to show only that group. **Find next** centres the
+next match and folds the key. On the bus map it follows one commute at a
+time, from the busiest group of homes and jobs. Tap the title to fold or
+unfold the key, **All** to clear the filter and **×** to turn the layer off.
+The key hides while you draw a road. The layer stays on when you open
+another town. The Access and Logistics goal steps and **Show congestion** in
+the town overview open their layers, and the commute banner hides while a
+layer shows.
+
+**Town statistics** opens from the layers sheet and from the town overview.
+Six charts show trip time, queues, budget, happiness, people and vehicles
+over 6, 12 or 24 game hours, with a point every 30 game minutes. Tap or drag
+on a chart, or slide the time control, to read all six at one time. Back or
+**Done** closes the page. Layers, filters and readings stay out of saves.
+
+For developers: the layers and the survey are plain Kotlin in
+[game/src/main/kotlin/Overlays](game/src/main/kotlin/Overlays), and the
+statistics windows in
+[game/src/main/kotlin/Statistics](game/src/main/kotlin/Statistics).
+[MapLayers](game/src/main/kotlin/Overlays/MapLayers.kt) follows the town
+through `Session.Watcher`: it reads the shown layer while the town steps,
+and again after an edit, an undo or a load.
+[OverlayView](app/src/main/kotlin/Overlays/OverlayView.kt) draws it between
+the map and the traffic, and the lens draws it too. The key, the picker and
+the statistics live in [app/src/main/kotlin/Overlays](app/src/main/kotlin/Overlays)
+and [app/src/main/kotlin/Statistics](app/src/main/kotlin/Statistics). The
+checks `OverlayCheck` and `SurveyCheck` are ports of the iOS ones and write
+the layers and the survey for the round trip. `OverlayDrawingCheck` checks
+the pixels the layer paints, and `LayerPictures` takes the pictures.
