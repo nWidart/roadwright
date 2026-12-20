@@ -1,5 +1,6 @@
 package com.playroadwright.game
 
+import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -128,5 +129,54 @@ class LayoutCheck {
         session.settle()
         assertTrue(session.layoutDraft == null && !session.drawing)
         assertNull(session.tool)
+    }
+
+    // Ports checkDivergingDiamond in ios/LayoutCheck.swift. The diverging
+    // diamond comes after the other interchanges, with the turn lanes still
+    // last. On dry land it builds with lights and dashed guides at its two
+    // crossovers, and one Undo takes it all back. The guides are painted
+    // with the dashes of a centre line, kind 0, as every centre line is, so
+    // only those that pass by a light are counted.
+    @Test
+    fun checkDivergingDiamond() = checking {
+        val store = store("Diverging")
+        store.add(river)
+        val session = session(store)
+        session.load(Source.Resume)
+        session.settle()
+        session.load(Source.AllTools("Diverging diamond", freeBuild = true))
+        session.settle()
+        val ddi = LayoutTool.choices.last { it.group == 1 }
+        assertEquals("Diverging diamond", ddi.name)
+        assertEquals(5u, ddi.level)
+        assertEquals(listOf(0u, 1u), LayoutTool.choices.filter { it.index > ddi.index }.map { it.turn })
+        val before = session.map!!.snapshot.roads
+        val lamps = { session.status!!.lamps.size / JunctionControl.STRIDE }
+        val guides = {
+            val lights = session.status!!.lamps
+            fun byLight(x: Float, y: Float) = (lights.indices step JunctionControl.STRIDE)
+                .any { hypot(x - lights[it + 1], y - lights[it + 2]) < 10 }
+            session.map!!.markings.count { mark ->
+                mark.kind == 0 && (mark.line.indices step 2).any { byLight(mark.line[it], mark.line[it + 1]) }
+            }
+        }
+        val paint = guides()
+        val lit = lamps()
+
+        session.chooseLayout(ddi)
+        session.touch(Stroke(Point(-300.0, 350.0), 1.0).moved(Point(-200.0, 350.0)), ended = true)
+        session.settle()
+        val preview = session.layoutDraft!!
+        assertTrue(session.layoutCanBuild && preview.note == "0°" && preview.roads.isNotEmpty(), preview.note)
+        session.buildLayout()
+        session.settle()
+        assertTrue(session.map!!.snapshot.roads != before)
+        // Two crossovers, each with a light on both of its ways in and a
+        // guide along both edges of each of its one-lane ways.
+        assertTrue(lamps() >= lit + 4, "${lamps()} lamps, $lit before")
+        assertTrue(guides() >= paint + 8, "${guides()} guides, $paint before")
+        session.undo()
+        session.settle()
+        assertTrue(session.map!!.snapshot.roads == before && lamps() == lit && guides() == paint)
     }
 }
