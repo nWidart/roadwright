@@ -438,3 +438,25 @@ holds the Android library. The jar stays off the app's classpath.
 whole. JNA finds Rust by name while the game runs, so a missing rule fails
 on the phone and not in the build. Try the release build on an emulator
 after changing them.
+
+## Inspect the map and resident letters
+
+With no tool open, tap a road, a building or a car to see its card above
+the bar. A home card lists its residents; tap one to see their day and
+their usual drive. Follow keeps the camera on a car until you drag the
+map. System Back goes from a resident to their home, then closes the card.
+Opening a tool, loading a town, Undo and Redo close it too.
+
+Envelopes over the map are letters from residents with a slow drive. Tap
+one to read it. Pin shows the slowest part of the drive, Home shows where
+the writer lives and Next opens the next letter. When a letter is answered,
+a heart shows over the home for a while. Tap it to read the thanks and the
+payment.
+
+For developers: [Inspection](game/src/main/kotlin/Inspection/Inspector.kt)
+asks the game what lies under a tap and keeps the card up to date as
+traffic steps. It follows the session through `Session.Watcher`.
+[Letters](game/src/main/kotlin/Letters/Letters.kt) keeps the open letters
+and the thanks from each status. The app draws the card, the marks on the
+map and the pins. `InspectionCheck` and `LettersCheck` in `game/src/test`
+port the iOS checks, and `InspectionPictures` takes their pictures.

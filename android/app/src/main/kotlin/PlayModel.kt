@@ -6,6 +6,7 @@ import android.provider.OpenableColumns
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import com.playroadwright.game.Cue
+import com.playroadwright.game.Inspection
 import com.playroadwright.game.Session
 import com.playroadwright.game.Source
 import com.playroadwright.game.TownError
@@ -35,6 +36,8 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
     // The sheet over the map, kept through a turn of the phone.
     val sheets = Sheets { session.cue(Cue.TOOL) }
     val partners = Partners()
+    // The card of what the player tapped on the map, and the letters.
+    val inspection = Inspection(session)
     // Town files sent to the app open one at a time.
     private val opening = Mutex()
     val lots = LotArt { app.assets.open("lots.json").use { it.readBytes().decodeToString() } }

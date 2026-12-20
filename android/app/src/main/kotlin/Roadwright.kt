@@ -89,13 +89,18 @@ fun PlayView(model: PlayModel) {
     val sheets = model.sheets
     val partners = model.partners
     val tool = session.tool
+    val inspection = model.inspection
+    // The card changes at every step while it follows a car; only whether
+    // it shows matters here.
+    val inspecting by remember(inspection) { derivedStateOf { inspection.showing } }
     // System Back closes the sheet on top. Then it is the tool's Back:
-    // drop the pin, then leave the tool. Then it leaves the app.
-    BackHandler(sheets.shown != null || tool != null) {
-        if (sheets.shown != null) sheets.close() else session.back()
+    // drop the pin, then leave the tool. Then it closes the card over the
+    // map. Then it leaves the app.
+    BackHandler(sheets.shown != null || tool != null || inspecting) {
+        if (sheets.shown != null) sheets.close() else if (!session.back()) inspection.back()
     }
     Box(Modifier.fillMaxSize()) {
-        TownSurface(session, partners, model.lots, covers::contains, Modifier.fillMaxSize())
+        TownSurface(session, partners, inspection, model.lots, covers::contains, Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
             if (ready && !session.loading) {
                 Row(
@@ -124,6 +129,7 @@ fun PlayView(model: PlayModel) {
                         Modifier.covering(covers).shadow(5.dp, CircleShape, ambientColor = ink, spotColor = ink)
                             .background(paper, CircleShape))
                 }
+                if (ready && tool == null) InspectionCards(inspection, model.lots, Modifier.covering(covers))
                 if (ready) {
                     val shape = RoundedCornerShape(24.dp)
                     val wide = wideBar()

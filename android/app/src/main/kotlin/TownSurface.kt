@@ -10,10 +10,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.ViewCompat
+import androidx.core.view.isVisible
 import androidx.core.view.WindowInsetsCompat
 import com.playroadwright.game.Bounds
 import com.playroadwright.game.Camera
 import com.playroadwright.game.IdleTap
+import com.playroadwright.game.Inspection
 import com.playroadwright.game.MapPaths
 import com.playroadwright.game.Point
 import com.playroadwright.game.Session
@@ -38,11 +40,14 @@ import kotlinx.coroutines.withContext
 fun TownSurface(
     session: Session,
     partners: Partners,
+    inspection: Inspection,
     lots: LotArt,
     covered: (Float, Float) -> Boolean,
     modifier: Modifier = Modifier,
 ) {
-    AndroidView(factory = { MapView(it, session, partners, lots, covered) }, modifier = modifier, update = { it.refresh() })
+    AndroidView(
+        factory = { MapView(it, session, partners, inspection, lots, covered) }, modifier = modifier,
+        update = { it.refresh() })
 }
 
 // Holds the plain views that draw the map, stacked from the ground up, and
@@ -54,6 +59,7 @@ class MapView(
     context: Context,
     private val session: Session,
     partners: Partners,
+    private val inspection: Inspection,
     lots: LotArt,
     private val covered: (Float, Float) -> Boolean,
 ) : FrameLayout(context) {
@@ -61,6 +67,11 @@ class MapView(
     private val overview = OverviewView(context, lots)
     private val traffic = TrafficView(context) { session.trafficBlend() }
     private val scene = SceneView(context, session, partners, lots)
+    // What the inspector draws over the traffic, and the letters above it.
+    private val marks = InspectionMarks(inspection)
+    private val pins = LetterPinsView(context, inspection)
+    // The card the camera last made room for.
+    private var shownSheet: Bounds? = null
     private var shapes: MapShapes? = null
     // The map whose shapes are being built, and the work that builds them.
     private var building: MapPaths? = null
@@ -83,9 +94,10 @@ class MapView(
     init {
         setBackgroundColor(MapArtwork.GRASS)
         // Traffic stands still under the tools while a tool is open.
-        for (layer in listOf(overview, traffic, scene)) {
+        for (layer in listOf(overview, traffic, scene, pins)) {
             addView(layer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
+        traffic.above = marks::draw
     }
 
     private val center: Point get() = Point(width / density / 2.0, height / density / 2.0)
@@ -126,7 +138,30 @@ class MapView(
         traffic.update(status, camera, session.playing && (status?.vehicles ?: 0u) > 0u)
         scene.safeArea = safe
         scene.update(shapes, camera, status)
+        if (marks.changed()) traffic.invalidate()
+        // Pins hide while a tool is open.
+        pins.isVisible = session.tool == null && !session.loading
+        if (pins.isVisible) pins.update(camera, center)
+        if (!session.loading) revealSelection(camera)
         guardEdges(session.drawing)
+    }
+
+    // Move the camera once when the card appears or grows, so it does not
+    // cover what it is about. Leave later pans alone.
+    private fun revealSelection(camera: Camera) {
+        val sheet = inspection.inspector.sheet
+        if (shownSheet == sheet) return
+        shownSheet = sheet
+        if (sheet == null) return
+        val origin = IntArray(2).also(::getLocationInWindow)
+        val next = inspection.revealing(camera, center, sheet.offset(-origin[0] / density.toDouble(), -origin[1] / density.toDouble()))
+        if (next == camera) return
+        val request = inspection.inspector.request
+        post {
+            if (inspection.inspector.request == request && shownSheet == sheet && fingers.isEmpty() && viewCamera == camera) {
+                session.camera = next
+            }
+        }
     }
 
     // A stroke that starts at the left or right edge would go back instead
@@ -207,8 +242,8 @@ class MapView(
     private fun place(event: MotionEvent, index: Int) =
         Point(event.getX(index) / density.toDouble(), event.getY(index) / density.toDouble())
 
-    // A tap does nothing yet, so there is no click to report. The
-    // inspector gives the map one.
+    // A tap picks what lies under the finger, which a screen reader
+    // cannot aim at, so there is no click to report.
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
@@ -277,6 +312,7 @@ class MapView(
         }
         val previous = tap.origin ?: fingers[event.getPointerId(0)] ?: p
         if (tap.accepts(p)) return
+        inspection.stopFollowing()
         var before = previous
         var after = p
         var scale = 1.0
@@ -297,13 +333,16 @@ class MapView(
     private fun ended(at: Point, x: Float, y: Float) {
         if (fingers.isEmpty() && tap.accepts(at)) {
             tap.cancel()
-            // A tool that does not draw takes a tap on the map, as the iOS
-            // bus tool does. A tap over a bar is the bar's.
-            if (session.tool != null && !session.drawing && x >= 0 && y >= 0 && x < width && y < height &&
-                !covered(x, y)
-            ) {
+            // With no tool open, a tap inspects what is under the finger. A
+            // tool that does not draw takes it, as the iOS bus tool does. A
+            // tap over a bar is the bar's.
+            if (x >= 0 && y >= 0 && x < width && y < height && !covered(x, y)) {
                 val camera = viewCamera
-                session.tap(Stroke(camera.world(at, center), camera.zoom))
+                if (session.tool == null) {
+                    inspection.tap(at, camera, center)
+                } else if (!session.drawing) {
+                    session.tap(Stroke(camera.world(at, center), camera.zoom))
+                }
             }
             return
         }
