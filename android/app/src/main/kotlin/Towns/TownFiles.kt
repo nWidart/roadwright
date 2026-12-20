@@ -84,8 +84,10 @@ fun TownFiles(model: PlayModel, content: @Composable () -> Unit) {
         val app = context.applicationContext
         try {
             val file = withContext(Dispatchers.IO) {
-                // One file for each name, in a folder the app clears as it likes.
-                app.cacheDir.resolve("shared").apply { mkdirs() }.resolve("$name.json").apply { writeBytes(data) }
+                // Only the latest file, so that sent towns do not build up.
+                // Android may also clear the cache as it likes.
+                val folder = app.cacheDir.resolve("shared").apply { deleteRecursively(); mkdirs() }
+                folder.resolve("$name.json").apply { writeBytes(data) }
             }
             val link = FileProvider.getUriForFile(app, "${app.packageName}.files", file)
             val intent = Intent(Intent.ACTION_SEND).setType("application/json").putExtra(Intent.EXTRA_STREAM, link)

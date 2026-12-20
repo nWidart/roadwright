@@ -10,7 +10,7 @@ import kotlin.math.sin
 
 // Part of a circle round (x, y), from `from` to `to` in degrees, clockwise
 // on the screen from three o'clock.
-internal fun arc(x: Float, y: Float, radius: Float, from: Float = 0f, to: Float = 360f): FloatArray {
+private fun arc(x: Float, y: Float, radius: Float, from: Float = 0f, to: Float = 360f): FloatArray {
     val steps = maxOf(4, (abs(to - from) / 15).toInt())
     return FloatArray(2 * (steps + 1)) {
         val angle = (from + (to - from) * (it / 2) / steps) * PI / 180
