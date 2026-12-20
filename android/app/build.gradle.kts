@@ -153,4 +153,6 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.roborazzi)
+    // A fake fold for the pictures of a half-open foldable.
+    testImplementation(libs.window.testing)
 }
