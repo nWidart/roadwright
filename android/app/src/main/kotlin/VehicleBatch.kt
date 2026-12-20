@@ -20,12 +20,12 @@ class VehicleBatch(private val body: (Canvas, Float, Float, Float, Float, Boolea
     private val matrix = Matrix()
     private val atlas = VehicleAtlas()
     private val quads = VehicleQuads(atlas)
-    private var paint: Paint? = null
+    private val paint by lazy(LazyThreadSafetyMode.NONE) { atlasPaint() }
     // Where the quads of this frame go, while `draw` runs.
     private var canvas: Canvas? = null
     private val vertices = VehicleQuads.Draw { corners, texture, count ->
         canvas!!.drawVertices(
-            Canvas.VertexMode.TRIANGLES, count * 8, corners, 0, texture, 0, null, 0, INDICES, 0, count * 6, paint!!)
+            Canvas.VertexMode.TRIANGLES, count * 8, corners, 0, texture, 0, null, 0, INDICES, 0, count * 6, paint)
     }
 
     // Draw the vehicles of one step, or return false when they are too
@@ -42,7 +42,6 @@ class VehicleBatch(private val body: (Canvas, Float, Float, Float, Float, Boolea
         canvas.getMatrix(matrix)
         val size = VehicleSprites.size(zoom, matrix.mapRadius(1f).toDouble())
         if (size < 0) return false
-        if (paint == null) paint = paint()
         this.canvas = canvas
         try {
             quads.fill(
@@ -57,7 +56,7 @@ class VehicleBatch(private val body: (Canvas, Float, Float, Float, Float, Boolea
     // Paint every sprite into the atlas, and the paint that draws quads
     // from it. The bitmap blends its pixels, as the clear margin around
     // each sprite smooths its edges.
-    private fun paint(): Paint {
+    private fun atlasPaint(): Paint {
         val bitmap = createBitmap(atlas.width, atlas.height)
         val canvas = Canvas(bitmap)
         val shape = VehicleSprites.BODY
