@@ -34,7 +34,7 @@ data class BuildingReport(
         val fix: String? = null,
         private val focus: List<Float>? = null,
     ) {
-        val point: Point? get() = focus?.let { Point(it[0].toDouble(), it[1].toDouble()) }
+        val point: Point? get() = focus?.point(0)
     }
 
     @Serializable
@@ -51,11 +51,11 @@ data class BuildingReport(
         val letter: Boolean,
     ) {
         // The other end of their commute: work for a resident, home for a worker.
-        val otherPoint: Point? get() = other?.let { Point(it[0].toDouble(), it[1].toDouble()) }
+        val otherPoint: Point? get() = other?.point(0)
     }
 
     // Its middle.
-    val point: Point get() = Point(at[0].toDouble(), at[1].toDouble())
+    val point: Point get() = at.point(0)
 
     val provisional: Boolean get() = !hasTrip || needs.any { it.state == "pending" }
     val residents: Boolean get() = kind == "home"

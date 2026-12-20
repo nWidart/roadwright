@@ -41,24 +41,22 @@ import java.text.DecimalFormat
 import uniffi.roadwright_native.LetterThanks
 import uniffi.roadwright_native.ResidentLetter
 
-private val bold = cardText.copy(fontWeight = FontWeight.Bold)
-private val heartRed = Color(paint(0xd73558))
+private val heartRed = Color(paint(HEART))
 
 // The letter of the resident under inspection: what happened, what would
 // help, and how far the town is from an answer.
 @Composable
 fun LetterDetails(inspection: Inspection, letter: ResidentLetter) {
-    val words = letter.said.split(": ", limit = 2).last()
+    val words = letter.said.substringAfter(": ").replaceFirstChar { it.uppercase() }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         GlyphImage(Glyph.ENVELOPE, size = 16.dp)
         CardWords(
-            "“${words.take(1).uppercase()}${words.drop(1)}”",
-            cardText.copy(fontSize = cardText.fontSize * 15 / 13, fontWeight = FontWeight.Medium))
+            "“$words”", cardQuote.copy(fontWeight = FontWeight.Medium))
     }
     CardWords(letter.guidance)
     if (letter.needed > 0u) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            CardWords("${letter.quick} of ${letter.needed} quick drives in a row", bold)
+            CardWords("${letter.quick} of ${letter.needed} quick drives in a row", cardBold)
             val share = (letter.quick.toFloat() / letter.needed.toFloat()).coerceIn(0f, 1f)
             Canvas(Modifier.fillMaxWidth().height(4.dp)) {
                 val corner = CornerRadius(size.height / 2)
@@ -69,7 +67,7 @@ fun LetterDetails(inspection: Inspection, letter: ResidentLetter) {
                 "A quick drive takes at most ${DecimalFormat("0.##").format(letter.quickLimit)}× the time on " +
                     "empty roads. Late starts don’t count.")
             CardWords("Latest drive · ${DecimalFormat("0").format(letter.latest)} s")
-            if (letter.reward > 0u) CardWords("Answering pays ${dollars(letter.reward.toInt(), signed = false)}.", bold)
+            if (letter.reward > 0u) CardWords("Answering pays ${dollars(letter.reward.toInt(), signed = false)}.", cardBold)
         }
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -105,14 +103,13 @@ private fun LetterAction(title: String, glyph: Glyph, name: String = title, acti
 @Composable
 fun ThanksCard(inspection: Inspection, heart: LetterThanks, modifier: Modifier) {
     Row(
-        modifier.padding(horizontal = 8.dp).shadow(5.dp, RoundedCornerShape(22.dp), ambientColor = ink, spotColor = ink)
-            .background(paper, RoundedCornerShape(22.dp)).padding(start = 12.dp, top = 12.dp, bottom = 12.dp),
+        modifier.padding(horizontal = 8.dp).card().padding(start = 12.dp, top = 12.dp, bottom = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         GlyphImage(Glyph.HEART, Modifier.padding(top = 2.dp), size = 18.dp, colour = heartRed)
         Column(Modifier.weight(1f).padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            CardWords(heart.said, cardText.copy(fontSize = cardText.fontSize * 15 / 13))
-            if (heart.paid > 0u) CardWords("${dollars(heart.paid.toInt(), signed = false)} paid", bold)
+            CardWords(heart.said, cardQuote)
+            if (heart.paid > 0u) CardWords("${dollars(heart.paid.toInt(), signed = false)} paid", cardBold)
         }
         CardButton(Glyph.CLOSE, "Close thank-you", inspection::dismiss)
     }
@@ -135,7 +132,7 @@ fun LettersLink(inspection: Inspection, close: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             GlyphImage(Glyph.ENVELOPE, size = 16.dp)
-            BasicText(if (mail.open.size == 1) "1 letter" else "${mail.open.size} letters", style = bold)
+            BasicText(if (mail.open.size == 1) "1 letter" else "${mail.open.size} letters", style = cardBold)
             BasicText(
                 "Next · " + writerOf(next.said), Modifier.weight(1f), style = cardText.copy(textAlign = TextAlign.End),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -153,7 +150,7 @@ fun LettersLink(inspection: Inspection, close: () -> Unit) {
         ) {
             GlyphImage(Glyph.HEART, size = 16.dp, colour = heartRed)
             BasicText("Thanks from " + writerOf(heart.said), Modifier.weight(1f), style = cardText)
-            if (heart.paid > 0u) BasicText(dollars(heart.paid.toInt()), style = bold)
+            if (heart.paid > 0u) BasicText(dollars(heart.paid.toInt()), style = cardBold)
             GlyphImage(Glyph.FORWARD, size = 12.dp)
         }
     }

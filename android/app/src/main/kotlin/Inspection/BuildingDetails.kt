@@ -30,7 +30,6 @@ import com.playroadwright.game.Inspection
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private val bold = cardText.copy(fontWeight = FontWeight.Bold)
 
 @Composable
 fun BuildingDetails(inspection: Inspection, building: BuildingReport, lots: LotArt) {
@@ -39,7 +38,7 @@ fun BuildingDetails(inspection: Inspection, building: BuildingReport, lots: LotA
             Image(it.asImageBitmap(), null, Modifier.size(40.dp))
         }
         Column {
-            BasicText(building.occupancy, style = bold)
+            BasicText(building.occupancy, style = cardBold)
             BasicText(
                 if (building.shoppers > 0) "${building.shopping} of ${building.shoppers} here now"
                 else "${building.shopping} here now",
@@ -47,7 +46,7 @@ fun BuildingDetails(inspection: Inspection, building: BuildingReport, lots: LotA
         }
     }
     val score = "${(building.satisfaction * 100).roundToInt()}%"
-    CardWords("Satisfaction · $score${if (building.provisional) " · Provisional" else ""}", bold)
+    CardWords("Satisfaction · $score${if (building.provisional) " · Provisional" else ""}", cardBold)
     if (building.needs.any { it.state == "pending" }) {
         CardWords("No measured drive to work yet.")
     } else if (!building.hasTrip) {
@@ -65,7 +64,7 @@ fun BuildingDetails(inspection: Inspection, building: BuildingReport, lots: LotA
                     .clickable(role = Role.Tab) { inspection.inspector = inspection.inspector.copy(people = choice) },
                 contentAlignment = Alignment.Center,
             ) {
-                BasicText(title, style = bold)
+                BasicText(title, style = cardBold)
             }
         }
     }
@@ -77,7 +76,7 @@ private fun Needs(inspection: Inspection, building: BuildingReport) {
     val locale = LocalConfiguration.current.locales[0]
     val supplied = building.supplied
     if (supplied != null) {
-        CardWords("${supplied.size} of ${building.takes.size} products supplied", bold)
+        CardWords("${supplied.size} of ${building.takes.size} products supplied", cardBold)
         for (product in building.takes) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 GlyphImage(if (product in supplied) Glyph.SUPPLIED else Glyph.WAITING, size = 16.dp)
@@ -92,7 +91,7 @@ private fun Needs(inspection: Inspection, building: BuildingReport) {
     for (need in building.needs) {
         Divider()
         Row(verticalAlignment = Alignment.CenterVertically) {
-            BasicText(need.title, Modifier.weight(1f), style = bold)
+            BasicText(need.title, Modifier.weight(1f), style = cardBold)
             BasicText(
                 when (need.state) {
                     "pending" -> "Pending"
@@ -113,7 +112,7 @@ private fun Needs(inspection: Inspection, building: BuildingReport) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 GlyphImage(Glyph.SCOPE, size = 16.dp)
-                BasicText("Show on map", style = bold)
+                BasicText("Show on map", style = cardBold)
             }
         }
     }
@@ -139,7 +138,7 @@ private fun ResidentsAndWorkers(inspection: Inspection, building: BuildingReport
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                BasicText(person.name, style = bold)
+                BasicText(person.name, style = cardBold)
                 BasicText(person.doing, style = cardText)
                 val feeling = person.feeling.split("-").joinToString(" ") { word ->
                     word.replaceFirstChar { it.titlecase(locale) }

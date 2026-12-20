@@ -39,6 +39,13 @@ import com.playroadwright.game.InspectionDetail
 import com.playroadwright.game.selectedLetter
 
 val cardText = TextStyle(color = ink, fontSize = 13.sp)
+val cardBold = cardText.copy(fontWeight = FontWeight.Bold)
+// What a resident wrote, a little larger than the rest of the card.
+val cardQuote = cardText.copy(fontSize = 15.sp)
+
+// The rounded paper of a card over the map.
+fun Modifier.card(): Modifier = shadow(5.dp, RoundedCornerShape(22.dp), ambientColor = ink, spotColor = ink)
+    .background(paper, RoundedCornerShape(22.dp))
 
 // The card above the play bar: what was tapped on the map, or the thanks
 // of a resident. It stays on the map so the clock, Undo and the next tap
@@ -70,16 +77,15 @@ private fun InspectionSheet(
 ) {
     val inspector = inspection.inspector
     val expanded = inspector.expanded
-    val density = LocalDensity.current.density
+    val density = LocalDensity.current.density.toDouble()
+    val road = detail.frame.road
     Column(
         modifier.padding(horizontal = 8.dp).onGloballyPositioned { coordinates ->
             val box = coordinates.boundsInWindow()
             val sheet = Bounds(
-                box.left / density.toDouble(), box.top / density.toDouble(),
-                box.right / density.toDouble(), box.bottom / density.toDouble())
+                box.left / density, box.top / density, box.right / density, box.bottom / density)
             if (inspection.inspector.sheet != sheet) inspection.inspector = inspection.inspector.copy(sheet = sheet)
-        }.shadow(5.dp, RoundedCornerShape(22.dp), ambientColor = ink, spotColor = ink)
-            .background(paper, RoundedCornerShape(22.dp)).padding(6.dp),
+        }.card().padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -96,7 +102,6 @@ private fun InspectionSheet(
             ) {
                 GlyphImage(if (expanded) Glyph.LESS else Glyph.MORE, size = 12.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    val road = detail.frame.road
                     Line(road?.name ?: detail.title, heading)
                     if (road != null) {
                         Line(
@@ -126,7 +131,6 @@ private fun InspectionSheet(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 val building = detail.building
-                val road = detail.frame.road
                 val picked = inspector.pickedPoint
                 when {
                     building != null -> BuildingDetails(inspection, building, lots)

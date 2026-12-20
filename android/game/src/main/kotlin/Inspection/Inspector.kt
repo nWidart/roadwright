@@ -12,14 +12,8 @@ import uniffi.roadwright_native.Status
 // thread: it reads the building report.
 class InspectionDetail(val frame: InspectionFrame) {
     val building: BuildingReport? = if (frame.report.isEmpty()) null else BuildingReport.read(frame.report)
-    val title: String
-    val summary: String?
-
-    init {
-        val parts = frame.note.split("\n", limit = 3)
-        title = building?.name ?: parts.first()
-        summary = building?.occupancy ?: parts.getOrNull(1)
-    }
+    val title: String = building?.name ?: frame.note.substringBefore("\n")
+    val summary: String? = building?.occupancy ?: frame.note.split("\n", limit = 3).getOrNull(1)
 
     val canFollow: Boolean get() = frame.vehicle != null || frame.marks.isNotEmpty()
 
@@ -104,7 +98,7 @@ class Inspection(internal val session: Session) : Session.Watcher {
 
     fun inspect(request: InspectionRequest, back: BuildingReport? = null) {
         if (session.tool != null || session.loading || session.map == null) return
-        if (letters.reading != null) letters = letters.copy(reading = null)
+        closeThanks()
         val begun = Inspector.begin(request, back)
         inspector = begun
         val id = begun.request!!
@@ -119,10 +113,14 @@ class Inspection(internal val session: Session) : Session.Watcher {
     }
 
     fun dismiss() {
-        if (letters.reading != null) letters = letters.copy(reading = null)
+        closeThanks()
         if (inspector.request == null) return
         inspector = Inspector()
         session.enqueue { session.ask { it.inspect(InspectionRequest.Clear) } }
+    }
+
+    private fun closeThanks() {
+        if (letters.reading != null) letters = letters.copy(reading = null)
     }
 
     // System Back: back to the building of a resident or worker, or close.
@@ -145,11 +143,9 @@ class Inspection(internal val session: Session) : Session.Watcher {
 
     fun toggleFollowing() {
         if (inspector.detail?.canFollow != true) return
-        inspector = inspector.copy(following = !inspector.following)
-        if (inspector.following) {
-            inspector = inspector.copy(expanded = false)
-            followSelection()
-        }
+        val following = !inspector.following
+        inspector = inspector.copy(following = following, expanded = inspector.expanded && !following)
+        if (following) followSelection()
     }
 
     fun stopFollowing() {
@@ -179,7 +175,12 @@ class Inspection(internal val session: Session) : Session.Watcher {
     override suspend fun stepping(from: Status, to: Status) {
         val id = inspector.request ?: return
         if (!inspector.needsRefresh(from.tick, to.tick)) return
-        val detail = session.ask { game -> game.inspect(InspectionRequest.Refresh)?.let(::InspectionDetail) }
+        // An unchanged frame keeps its detail, so nothing reads the report or
+        // draws again.
+        val current = inspector.detail
+        val detail = session.ask { game ->
+            game.inspect(InspectionRequest.Refresh)?.let { if (it == current?.frame) current else InspectionDetail(it) }
+        }
         inspector = inspector.received(detail, id)
     }
 

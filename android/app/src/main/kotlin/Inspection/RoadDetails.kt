@@ -15,7 +15,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.text.DecimalFormat
 import uniffi.roadwright_native.InspectedRoad
@@ -32,7 +31,7 @@ fun RoadDetails(road: InspectedRoad) {
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BasicText("Properties", Modifier.weight(1f), style = cardText.copy(fontWeight = FontWeight.Bold))
+        BasicText("Properties", Modifier.weight(1f), style = cardBold)
         GlyphImage(if (properties) Glyph.LESS else Glyph.FORWARD, size = 14.dp)
     }
     if (properties) {

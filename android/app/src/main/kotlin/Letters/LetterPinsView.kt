@@ -10,6 +10,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.View
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.withSave
 import com.playroadwright.game.Camera
 import com.playroadwright.game.Inspection
@@ -24,6 +25,9 @@ import com.playroadwright.game.selectedLetter
 // The map view makes it in code, so it needs none of the constructors
 // that a layout file asks for.
 @SuppressLint("ViewConstructor")
+// The red of a thank-you heart, on the map and on its card.
+const val HEART = 0xd73558
+
 class LetterPinsView(context: Context, private val inspection: Inspection) : View(context) {
     private data class Pin(
         val tip: Point,
@@ -43,7 +47,12 @@ class LetterPinsView(context: Context, private val inspection: Inspection) : Vie
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 2f
-        color = INK
+        color = MapArtwork.OUTLINE
+    }
+    private val flap = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f
+        color = PAPER
     }
     private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
@@ -51,6 +60,7 @@ class LetterPinsView(context: Context, private val inspection: Inspection) : Vie
         typeface = Typeface.DEFAULT_BOLD
         textAlign = Paint.Align.CENTER
     }
+    private val labelMetrics = label.fontMetrics
     private val shape = Path()
     private val box = RectF()
     private val inner = RectF()
@@ -104,7 +114,7 @@ class LetterPinsView(context: Context, private val inspection: Inspection) : Vie
             shape.lineTo(0f, 0f)
             shape.lineTo(6f, -10f)
             shape.close()
-            fill.color = INK
+            fill.color = MapArtwork.OUTLINE
             fill.alpha = alpha
             drawPath(shape, fill)
             val corner = if (pin.heart) size / 2 else 8f
@@ -117,29 +127,26 @@ class LetterPinsView(context: Context, private val inspection: Inspection) : Vie
             val payout = pin.payout ?: return@withSave
             val width = label.measureText(payout)
             val bottom = box.top - 6
-            val top = bottom - (label.fontMetrics.descent - label.fontMetrics.ascent)
-            fill.color = INK
+            val top = bottom - (labelMetrics.descent - labelMetrics.ascent)
+            fill.color = MapArtwork.OUTLINE
             fill.alpha = 255
             drawRoundRect(-width / 2 - 6, top - 2, width / 2 + 6, bottom + 2, 8f, 8f, fill)
-            drawText(payout, 0f, bottom - label.fontMetrics.descent, label)
+            drawText(payout, 0f, bottom - labelMetrics.descent, label)
         }
     }
 
     // A filled envelope with its flap, inside the pin's box.
     private fun envelope(canvas: Canvas, alpha: Int) {
         inner.set(box.left + 6, box.top + 8, box.right - 6, box.bottom - 8)
-        fill.color = INK
+        fill.color = MapArtwork.OUTLINE
         fill.alpha = alpha
         canvas.drawRoundRect(inner, 2.5f, 2.5f, fill)
         shape.rewind()
         shape.moveTo(inner.left + 1.5f, inner.top + 1.5f)
         shape.lineTo(inner.centerX(), inner.centerY() + 1)
         shape.lineTo(inner.right - 1.5f, inner.top + 1.5f)
-        edge.color = PAPER
-        edge.strokeWidth = 1.5f
-        canvas.drawPath(shape, edge)
-        edge.color = INK
-        edge.strokeWidth = 2f
+        flap.alpha = alpha
+        canvas.drawPath(shape, flap)
     }
 
     // A filled heart, inside the pin's box.
@@ -155,15 +162,13 @@ class LetterPinsView(context: Context, private val inspection: Inspection) : Vie
         shape.cubicTo(left - width * 0.1f, top + height * 0.55f, left + width * 0.05f, top - height * 0.1f, middle, top + height * 0.28f)
         shape.cubicTo(left + width * 0.95f, top - height * 0.1f, left + width * 1.1f, top + height * 0.55f, middle, bottom)
         shape.close()
-        fill.color = HEART
+        fill.color = paint(HEART)
         fill.alpha = alpha
         canvas.drawPath(shape, fill)
     }
 
     private companion object {
-        val INK = paint(0x2b3350)
-        val PAPER = paint(0xfffcf5)
-        val SELECTED = paint(0xffd94d)
-        val HEART = paint(0xd73558)
+        val PAPER = paper.toArgb()
+        val SELECTED = sun.toArgb()
     }
 }
