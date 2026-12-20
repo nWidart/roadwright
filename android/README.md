@@ -125,14 +125,17 @@ at 2×.
 
 A playing town also saves itself every 100 steps. That step only reads
 the save from Rust. Another thread turns it into the town file and
-writes it while the next steps run. Saves still reach the disk in the
-order they were made, so anything else that reads or writes town files
-waits for a write still under way: a save after an edit, Undo or Redo,
-a saved view, a rename, a copy, a town switch, a cloud upload, and the
-next autosave when the last write is slow. So does a panel that waits
-for the town to catch up, such as Road options. The save button shows
-its tick only once the file is written, and leaving the app waits for
-that write.
+writes it, and the town plays on meanwhile. Saves still reach the disk
+in the order they were made, so everything else that reads or writes
+town files waits for a write still under way: any other save, such as
+the one after an edit, Undo, Redo or a moved view, and opening,
+renaming, copying, deleting, exporting, uploading or backing up a town.
+The town does one thing at a time, so steps behind such a call wait
+for the disk too, as does the step that starts the next autosave when
+the last write is slow. A panel that waits for the town to catch up,
+such as Road options, waits for the write as well. The save button
+shows its tick only once the file is written, and leaving the app
+waits for that write.
 
 The local release build is shrunk and signed with the debug key, so it
 runs on an emulator. See [Android releases](../docs/android-release.md)
