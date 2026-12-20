@@ -90,10 +90,13 @@ fun PlayView(model: PlayModel) {
     val partners = model.partners
     val tool = session.tool
     val inspection = model.inspection
+    // The card changes at every step while it follows a car; only whether
+    // it shows matters here.
+    val inspecting by remember(inspection) { derivedStateOf { inspection.showing } }
     // System Back closes the sheet on top. Then it is the tool's Back:
     // drop the pin, then leave the tool. Then it closes the card over the
     // map. Then it leaves the app.
-    BackHandler(sheets.shown != null || tool != null || inspection.showing) {
+    BackHandler(sheets.shown != null || tool != null || inspecting) {
         if (sheets.shown != null) sheets.close() else if (!session.back()) inspection.back()
     }
     Box(Modifier.fillMaxSize()) {
