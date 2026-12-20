@@ -21,6 +21,9 @@ import uniffi.roadwright_native.Status
 // starts it with the town and the file for the samples.
 fun main(arguments: Array<String>) {
     val (town, output) = arguments
+    // The phone's map benchmark measures with these. Check them here too,
+    // where no phone is needed.
+    checkMapMeasurements()
     val root = Files.createTempDirectory("roadwright-benchmark").toFile()
     val results = try {
         runBlocking { Benchmark(Host, root, ::PoseLayer, ::println).run(File(town).readBytes()) }

@@ -229,6 +229,72 @@ the end of the run; a failed check prints `Failed:` and ends with code 0.
 The benchmark plays no sound. An emulator on this Mac is faster than a
 mid-range phone, so only a real phone says how fast a phone is.
 
+#### The map on a phone
+
+The same app holds a second runner, the map benchmark. It opens
+Alderhaven in the real game on screen and measures what the first one
+cannot: how long each frame takes, how long a zoom takes to turn sharp,
+and memory. It is the port of
+[the iOS zoom benchmark](../ios/Benchmark/Zoom.md): the app itself moves
+the play camera once per frame along a fixed path, so a slow phone shows
+the same views as a fast one. Unlock the phone and leave it alone while
+it runs:
+
+```sh
+adb install -r android/app/build/outputs/apk/benchmark/app-benchmark.apk
+adb shell am instrument -w -e minutes 2 \
+  com.playroadwright.dev.benchmark/com.playroadwright.MapBenchmarkRunner \
+  | tee target/android-benchmark/map.txt
+adb pull /sdcard/Android/data/com.playroadwright.dev.benchmark/files/map-benchmark.json \
+  target/android-benchmark/map.json
+adb uninstall com.playroadwright.dev.benchmark
+```
+
+It starts with the phone, its Android version, the screen and the most
+memory Android gives the app. Each run starts with no towns, plays no
+sound and gives no touch feedback. It opens a copy of Alderhaven 1,300
+ticks on, the evening town of the other benchmark. Then:
+
+- **Frames.** Five views, each paused, at Normal and at Fastest, for 240
+  frames: the whole town, the busy road at 4×, the iOS zoom from one to
+  the other and back four times, and two steady pans, one at 0.3× where
+  the map shows a picture and one at 4× where it draws fresh. Each view
+  opens a fresh copy of the town. Android times every frame the app
+  draws. The line gives the percentiles of those times, and how many
+  frames were dropped: they took longer than the time Android gave them,
+  or longer than 16.7 ms before Android 12, which does not tell. A paused
+  view that does not move may draw no frame at all. Each trial also
+  prints the ticks and vehicles it covered and the garbage collected.
+- **Zoom settle.** A short pinch to each zoom from 0.03× to 4× over the
+  busy road, paused and at Normal. The time is from the last camera move
+  to the first frame where the map is as sharp as the screen needs: fresh
+  drawing, or a picture with enough pixels and no sharper one on its way.
+  It also counts the frames before that which showed no map (blank), a
+  picture with too few pixels (coarse), or an older map than the town's
+  (stale).
+- **Memory.** Samples after opening, after the frames, after zooming all
+  the way in and out three times, and around a real trim, which asks for
+  memory back as Android does when the phone runs low. The map must then
+  let go of its sharp pictures, or the run fails. Their memory comes
+  back only when the garbage collector frees them, so the PSS right after
+  the trim may not drop yet. Each sample gives the
+  PSS of the process, its Java heap, native heap and graphics parts,
+  what the Java heap and native heap hold, and the bytes of the map's
+  pictures.
+- **Soak.** The town plays at Normal for `-e minutes`, 2 when left out,
+  with a memory sample each minute. A line says when a measure grew at
+  every sample, which memory that is never given back does. Run 60
+  minutes for a real answer.
+
+`adb logcat -s RoadwrightMapBenchmark` shows the same lines. The JSON
+holds every frame time and every sample. A failed check prints `Failed:`.
+An emulator draws with the Mac's graphics card, so its figures are a
+floor, not what a phone does. Only a phone, ideally a low-end one, gives
+the result.
+
+The benchmark build can also be profiled with simpleperf and Perfetto,
+since its manifest marks it profileable from the shell.
+
 ## Screenshots
 
 Pictures of the app for reviews come from this machine, with no emulator.
