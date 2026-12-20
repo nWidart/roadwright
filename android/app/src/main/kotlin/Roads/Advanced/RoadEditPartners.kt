@@ -64,6 +64,7 @@ class RoadEditPartner(private val tool: RoadEditTool) : ToolPartner {
     private var ghosts = emptyList<Pair<Path, FloatArray>>()
     private var pin: RoadAnchor? = null
     private var grid = RoadGrid()
+    private var stops = emptyList<Point>()
     private var colour = RoadEditDrawing.YELLOW
     private val guide = Path()
 
@@ -72,6 +73,7 @@ class RoadEditPartner(private val tool: RoadEditTool) : ToolPartner {
         if (next !== plan) ghosts = next?.roads.orEmpty().map { it.line.toFloatArray().let { line -> line.path() to line } }
         plan = next
         pin = next?.anchor ?: tool.pin
+        if (tool.grid != grid) stops = tool.grid.guide(tool.block)
         grid = tool.grid
         val red = tool.refused || tool.mode.cutting || tool.mode == RoadEditMode.REMOVE_LANE
         colour = if (red) RoadEditDrawing.RED else RoadEditDrawing.YELLOW
@@ -97,7 +99,7 @@ class RoadEditPartner(private val tool: RoadEditTool) : ToolPartner {
 
     // The first side of the grid with a tick at each cross street.
     private fun grid(canvas: Canvas, zoom: Float) {
-        val stops = grid.guide(tool.block)
+        val stops = stops
         val first = stops.firstOrNull() ?: return
         val last = stops.last()
         if (stops.size > 1) {
@@ -141,12 +143,20 @@ class ParallelPartner(private val tool: ParallelTool) : ToolPartner {
     private var preview: LayoutPreview? = null
     private var roads = emptyList<Pair<Path, FloatArray>>()
     private var lanes = emptyList<Pair<Path, FloatArray>>()
+    // Which roads cross another, by index.
+    private var blocked = BooleanArray(0)
 
     override fun read() {
         val next = tool.preview
         if (next !== preview) {
             roads = next?.roads.orEmpty().map { it.points.toFloatArray().let { line -> line.path() to line } }
             lanes = next?.lanes.orEmpty().map { it.toFloatArray().let { line -> line.path() to line } }
+            blocked = BooleanArray(roads.size)
+            val conflicts = next?.conflicts.orEmpty()
+            for (i in 2 until conflicts.size step 3) {
+                val road = conflicts[i].toInt()
+                if (road in blocked.indices) blocked[road] = true
+            }
         }
         preview = next
     }
@@ -155,21 +165,25 @@ class ParallelPartner(private val tool: ParallelTool) : ToolPartner {
     override fun draw(canvas: Canvas, shapes: MapShapes, zoom: Float) {
         drawing.targets(canvas, shapes, tool.mode, zoom)
         val draft = preview ?: return
-        val colour = if (draft.allowed) GREEN else RED
+        val colour = if (draft.allowed) RoadEditDrawing.GREEN else RED
         val surface = if (draft.conflicts.isEmpty()) colour else BLUE
-        val blocked = (2 until draft.conflicts.size step 3).map { draft.conflicts[it].toInt() }.toSet()
-        for (raised in listOf(false, true)) {
-            val layer = draft.roads.withIndex().filter { it.value.raised == raised }
-            for (outline in listOf(true, false)) {
-                for ((i, road) in layer) {
+        // Ground roads first, each layer outlined before it is filled.
+        for (raised in BOTH) {
+            for (filled in BOTH) {
+                for (i in draft.roads.indices) {
+                    val road = draft.roads[i]
+                    if (road.raised != raised) continue
                     val width = maxOf(road.width, 1.6f / zoom)
-                    val fill = if (i in blocked) RED else surface
+                    val fill = if (blocked[i]) RED else surface
                     drawing.stroke(
-                        canvas, roads[i].first, if (outline) MapArtwork.OUTLINE else fill,
-                        width + if (outline) 2 / zoom else 0f)
+                        canvas, roads[i].first, if (filled) fill else MapArtwork.OUTLINE,
+                        width + if (filled) 0f else 2 / zoom)
                 }
             }
-            for ((i, road) in layer) if (road.oneWay) drawing.arrow(canvas, roads[i].second, zoom)
+            for (i in draft.roads.indices) {
+                val road = draft.roads[i]
+                if (road.raised == raised && road.oneWay) drawing.arrow(canvas, roads[i].second, zoom)
+            }
         }
         for (i in 0..draft.conflicts.size - 3 step 3) {
             val x = draft.conflicts[i]
@@ -187,11 +201,8 @@ class ParallelPartner(private val tool: ParallelTool) : ToolPartner {
             canvas.drawLine(x - cross, y + cross, x + cross, y - cross, drawing.line)
         }
         for ((path, line) in lanes) {
-            for (outline in listOf(true, false)) {
-                drawing.stroke(
-                    canvas, path, if (outline) MapArtwork.OUTLINE else RoadEditDrawing.YELLOW,
-                    maxOf(2f, 2 / zoom) + if (outline) 1.5f / zoom else 0f)
-            }
+            drawing.stroke(canvas, path, MapArtwork.OUTLINE, maxOf(2f, 2 / zoom) + 1.5f / zoom)
+            drawing.stroke(canvas, path, RoadEditDrawing.YELLOW, maxOf(2f, 2 / zoom))
             drawing.arrow(canvas, line, zoom)
         }
         val meets = draft.meets
@@ -216,8 +227,9 @@ class ParallelPartner(private val tool: ParallelTool) : ToolPartner {
     }
 
     private companion object {
-        val GREEN = paint(0x44dbad)
         val RED = paint(0xf24b44)
+        // False, then true, with no list made on each frame.
+        val BOTH = booleanArrayOf(false, true)
         val BLUE = paint(0x9fc8df)
     }
 }

@@ -28,45 +28,46 @@ import uniffi.roadwright_native.StreetShape
 class RoadEditPictures : Pictures() {
     private val Picture.inspection: Inspection get() = model.inspection
 
+    // The card of the street, tapped in its middle.
+    private fun Picture.inspectStreet() {
+        street()
+        inspection.inspect(InspectionRequest.Map(540f, 683f, 8f))
+        settle()
+    }
+
     @Test fun roadToolsTab() = picture("road-tools-tab") {
-        allTools()
-        click("Roads")
+        openRoads()
         click("Tools")
     }
 
     @Test
     @Config(qualifiers = "+land")
     fun roadToolsLandscape() = picture("road-tools-landscape") {
-        allTools()
-        click("Roads")
+        openRoads()
         click("Tools")
     }
 
     @Test
     @Config(fontScale = 2f)
     fun roadToolsLargestFont() = picture("road-tools-largest-font") {
-        allTools()
-        click("Roads")
+        openRoads()
         click("Tools")
     }
 
     @Test fun roadModeGrid() = picture("road-mode-grid") {
-        allTools()
-        click("Roads")
+        openRoads()
         click("Grid")
     }
 
     @Test fun roadModeParallel() = picture("road-mode-parallel") {
-        allTools()
-        click("Roads")
+        openRoads()
         click("Parallel")
     }
 
     @Test
     @Config(qualifiers = "+land")
     fun roadModeLandscape() = picture("road-mode-landscape") {
-        allTools()
-        click("Roads")
+        openRoads()
         click("Highways")
         click("Grid")
     }
@@ -162,32 +163,24 @@ class RoadEditPictures : Pictures() {
 
     // The card of a street offers its edits above its properties.
     @Test fun inspectRoadActions() = picture("inspect-road-actions") {
-        street()
-        inspection.inspect(InspectionRequest.Map(540f, 683f, 8f))
-        settle()
+        inspectStreet()
         assertNotNull(inspection.inspector.detail)
     }
 
     @Test
     @Config(qualifiers = "+land")
     fun inspectRoadActionsLandscape() = picture("inspect-road-actions-landscape") {
-        street()
-        inspection.inspect(InspectionRequest.Map(540f, 683f, 8f))
-        settle()
+        inspectStreet()
     }
 
     @Test fun inspectRoadUpgrade() = picture("inspect-road-upgrade") {
-        street()
-        inspection.inspect(InspectionRequest.Map(540f, 683f, 8f))
-        settle()
+        inspectStreet()
         click("Upgrade")
     }
 
     // Upgrade from the card: the preview waits for Apply.
     @Test fun inspectRoadUpgradeApply() = picture("inspect-road-upgrade-apply") {
-        street()
-        inspection.inspect(InspectionRequest.Map(540f, 683f, 8f))
-        settle()
+        inspectStreet()
         click("Upgrade")
         click("Avenue")
     }
@@ -198,6 +191,12 @@ private fun Picture.allTools() {
     val town = Town.open(UUID.randomUUID(), File(System.getProperty("roadwright.assets"), "River.json").readBytes())
     town.game.unlockTools()
     open(town.export())
+}
+
+// The road catalogue of an all-tools town.
+private fun Picture.openRoads() {
+    allTools()
+    click("Roads")
 }
 
 // A street on the empty tiles east of the river, as the Swift checks

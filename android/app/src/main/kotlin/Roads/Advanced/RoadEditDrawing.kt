@@ -68,7 +68,8 @@ class RoadEditDrawing {
             line.strokeCap = Paint.Cap.BUTT
             line.color = YELLOW
             line.strokeWidth = 1.5f / zoom
-            for ((i, road) in shapes.paths.roads.withIndex()) {
+            for (i in shapes.paths.roads.indices) {
+                val road = shapes.paths.roads[i]
                 val box = road.bounds
                 if (box.maxX < left || box.minX > right || box.maxY < top || box.minY > bottom) continue
                 if (road.width * zoom < 7) continue

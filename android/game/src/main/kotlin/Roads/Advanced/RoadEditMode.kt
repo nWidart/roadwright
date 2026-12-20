@@ -43,7 +43,17 @@ enum class RoadEditMode(val title: String) {
 // The path of a stroke as x and y pairs: where it began and every point
 // it passed, or only the point of a tap.
 val Stroke.roadPath: List<Float>
-    get() = (if (dragged) listOf(origin) + trace else listOf(point)).flatMap { listOf(it.x.toFloat(), it.y.toFloat()) }
+    get() {
+        val points = if (dragged) trace else emptyList()
+        val path = ArrayList<Float>((points.size + 1) * 2)
+        fun add(p: Point) {
+            path.add(p.x.toFloat())
+            path.add(p.y.toFloat())
+        }
+        add(if (dragged) origin else point)
+        points.forEach(::add)
+        return path
+    }
 
 // The edit a stroke asks Rust for in each mode. A small wobble must still
 // count as a tap on a one-way street. `pin` is the kerb or the junction

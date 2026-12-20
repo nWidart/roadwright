@@ -17,7 +17,7 @@ class RoadEditTool(
     override val road: RoadChoice,
     override val mode: RoadEditMode,
     // The width of a grid block, in metres.
-    val block: Int = 64,
+    val block: Int,
 ) : RoadModeTool {
     // The kerb or junction a first tap chose. The next tap reshapes or
     // widens from it.
@@ -65,10 +65,11 @@ class RoadEditTool(
             }
             val reach = pin?.reach ?: stroke.reach
             val draft = session.ask { it.changeRoad(edit, reach, false) }
+            // An allowed edit that changes no road chose a kerb or a junction.
+            val anchor = draft?.takeIf { it.allowed && it.roads.isEmpty() }?.anchor
             if (mode.confirms) {
                 if (contact != session.gesture || request != session.generation) return@enqueue
-                val anchor = draft?.anchor
-                if (mode.widening && ended && draft != null && draft.allowed && draft.roads.isEmpty() && anchor != null) {
+                if (mode.widening && ended && anchor != null) {
                     pin = anchor
                     plan = null
                     session.cue(Cue.CHOOSE)
@@ -86,14 +87,11 @@ class RoadEditTool(
                 return@enqueue
             }
             plan = null
-            val anchor = draft?.anchor
-            if (draft != null && draft.allowed && draft.roads.isEmpty() && anchor != null) {
+            if (anchor != null) {
                 pin = anchor
                 session.cue(Cue.CHOOSE)
             } else if (draft?.allowed == true) {
-                // Nothing changes between the check and the edit: both run
-                // in this one action.
-                session.commit(by = this) { it.changeRoad(edit, reach, true)?.allowed == true }
+                commit(edit, reach)
                 pin = null
                 if (mode == RoadEditMode.GRID) grid = RoadGrid()
                 session.cue(if (mode == RoadEditMode.GRID) Cue.ROAD_BUILT else Cue.UPGRADE)
@@ -119,10 +117,16 @@ class RoadEditTool(
                 session.cue(Cue.REFUSED)
                 return@enqueue
             }
-            session.commit(by = this) { it.changeRoad(edit, reach, true)?.allowed == true }
+            commit(edit, reach)
             session.cue(if (cutting) Cue.DEMOLISH else Cue.ROAD_BUILT)
             session.notice = null
         }
+    }
+
+    // Nothing changes between the check and the edit: both run in one
+    // queued action.
+    private suspend fun commit(edit: RoadEdit, reach: Float) {
+        session.commit(by = this) { it.changeRoad(edit, reach, true)?.allowed == true }
     }
 
     override fun cancelTouch() {
