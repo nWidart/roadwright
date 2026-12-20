@@ -60,6 +60,8 @@ class SandboxCheck {
         }
         session.waitForInput()
         assertTrue(session.canUndo && session.status?.budget == 2760)
+        val notes = session.notes
+        assertEquals(1, notes.size)
         session.stopDrawing()
         val view = Camera(150.0, 300.0, 2.0)
         session.camera = view
@@ -77,7 +79,7 @@ class SandboxCheck {
         index.writeBytes(contents)
         session.load(Source.Sandbox)
         session.waitForInput()
-        val before = store.raw(original.id)
+        var before = store.raw(original.id)
         assertTrue(session.sandbox && session.status?.freeBuild == true && session.camera == null)
         assertNull(session.cameraSave)
         session.camera = view
@@ -94,8 +96,17 @@ class SandboxCheck {
         session.setFreeBuild(false)
         session.saveCopy("Leak")
         session.rename("Leak")
+        // Not in the Swift check: a town to open, such as a file sent from
+        // another app, waits until the player leaves, and they hear why.
         session.load(Source.AllTools("All tools", freeBuild = false))
+        assertEquals(Session.EXIT_SANDBOX_FIRST, session.error)
+        session.error = null
         session.load(Source.Open(copy.id))
+        assertEquals(Session.EXIT_SANDBOX_FIRST, session.error)
+        session.error = null
+        session.load(Source.Import(river))
+        assertEquals(Session.EXIT_SANDBOX_FIRST, session.error)
+        session.error = null
         session.save()
         session.waitForInput()
         assertTrue(session.sandbox && session.slots == listOf(slot, copy) && session.status?.freeBuild == true)
@@ -105,6 +116,19 @@ class SandboxCheck {
         assertTrue(session.status?.budget == 2760 && session.status?.freeBuild == false)
         assertContentEquals(before, store.raw(original.id))
         assertEquals(listOf(slot, copy), store.slots())
+        // Not in the Swift check: the street keeps its note, so Undo puts
+        // the street tool's pin back where the street began. Undo and Redo
+        // save the town again.
+        assertEquals(notes, session.notes)
+        session.street()
+        session.undo()
+        session.waitForInput()
+        assertNotNull((session.tool as StreetTool).start)
+        session.redo()
+        session.waitForInput()
+        session.stopDrawing()
+        assertTrue(session.status?.budget == 2760 && session.error == null)
+        before = store.raw(original.id)
         session.deleteLocal(slot)
         session.waitForInput()
         assertTrue(store.resume()?.id == original.id && session.slots.size == 2)
@@ -197,6 +221,8 @@ class SandboxCheck {
         assertTrue(!relaunch.sandbox && relaunch.status?.tick == 0uL && relaunch.slots == listOf(slot))
         // A second sandbox waits until the player leaves the first.
         session.load(Source.Sandbox)
+        assertEquals(Session.EXIT_SANDBOX_FIRST, session.error)
+        session.error = null
         session.settle()
         assertTrue(session.sandbox && session.status!!.tick >= Playback.SAVE_INTERVAL)
         session.load(Source.ExitSandbox)
