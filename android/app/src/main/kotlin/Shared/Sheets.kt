@@ -53,11 +53,14 @@ class Sheets(private val opened: () -> Unit = {}) {
 
 // Shows the open sheet at the bottom of the screen. A tap beside it
 // closes it. It is as tall as its content, up to 490 points, as the iOS
-// sheets open. On a short screen, or when it is tall, it may use all of it.
+// sheets open. On a short screen, when it is tall, or past the font size
+// the bars stop at, it may use all of it, as iOS opens its sheets large
+// at the accessibility sizes.
 @Composable
 fun SheetHost(sheets: Sheets) {
     val content = sheets.shown ?: return
     val short = windowHeight() < 600.dp
+    val large = LocalDensity.current.fontScale > BAR_FONT_SCALE
     Box(
         Modifier.fillMaxSize().background(ink.copy(alpha = 0.22f))
             .pointerInput(sheets) { detectTapGestures { sheets.close() } },
@@ -67,7 +70,7 @@ fun SheetHost(sheets: Sheets) {
         Column(
             Modifier.widthIn(max = 640.dp).fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                .then(if (short || sheets.tall) Modifier else Modifier.heightIn(max = 490.dp))
+                .then(if (short || large || sheets.tall) Modifier else Modifier.heightIn(max = 490.dp))
                 .background(paper, shape)
                 // Taps on the sheet stay on the sheet.
                 .pointerInput(Unit) { detectTapGestures { } }

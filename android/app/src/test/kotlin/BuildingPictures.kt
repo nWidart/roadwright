@@ -39,6 +39,18 @@ class BuildingPictures : Pictures() {
         assertEquals(0, catalogueTab)
     }
 
+    // A tall phone at the largest font: the sheet takes the whole height,
+    // as iOS opens it at its accessibility sizes, so the third home shows
+    // whole below the first two.
+    @Test
+    @Config(qualifiers = "w411dp-h914dp-port-xxhdpi", fontScale = 2f)
+    fun deckLargest() = picture("buildings-deck-largest") {
+        click("Buildings")
+        val home = session.deck.choices.first { it.shortName == "Large home" }
+        val (_, card) = find("${home.shortName}, ${home.facts}")
+        assertEquals(card.size.height.toFloat(), card.boundsInRoot.height)
+    }
+
     // The copy opens with a small home picked. Its catalogue has no deck.
     @Test fun unlimited() = picture("buildings-unlimited") {
         unlimited()
