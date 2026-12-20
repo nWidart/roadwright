@@ -826,6 +826,13 @@ impl Sim {
             .map_or(Vec::new(), |preview| preview.roads.clone())
     }
 
+    /// Road paint in the same order as `turn_lanes_roads`.
+    pub fn turn_lanes_styles(&self) -> Vec<f32> {
+        self.turn_lanes
+            .as_ref()
+            .map_or_else(Vec::new, |preview| preview.styles.clone())
+    }
+
     /// How wide each of `turn_lanes_roads` is, m.
     pub fn turn_lanes_widths(&self) -> Vec<f32> {
         self.turn_lanes
@@ -879,6 +886,7 @@ pub struct TurnLanesPreview {
     /// As `turn_lanes_roads` and `turn_lanes_lanes` give them.
     pub roads: Vec<f32>,
     pub widths: Vec<f32>,
+    styles: Vec<f32>,
     pub one_way: Vec<bool>,
     pub lanes: Vec<f32>,
 }
@@ -894,6 +902,7 @@ impl TurnLanesPreview {
                     cost: 0,
                     roads: Vec::new(),
                     widths: Vec::new(),
+                    styles: Vec::new(),
                     lanes: Vec::new(),
                     one_way: Vec::new(),
                 };
@@ -905,6 +914,7 @@ impl TurnLanesPreview {
         };
         let (mut roads, mut widths, mut lanes) = (Vec::new(), Vec::new(), Vec::new());
         let mut one_way = Vec::new();
+        let mut styles = Vec::new();
         // Widening a new arm splits it. Include the short outer piece
         // on the phone, but leave the unchanged approaches unpainted.
         let mut shown = built.roads;
@@ -926,6 +936,7 @@ impl TurnLanesPreview {
         for road in shown {
             let road = trial.segment(road);
             widths.push(road.lanes().width());
+            styles.extend(crate::preview::road_style(road.lanes(), road.speed_limit));
             one_way.push(road.lanes().backward == 0);
             line(&mut roads, &road.centre);
         }
@@ -953,6 +964,7 @@ impl TurnLanesPreview {
             cost: sim::budget::cost(&trial, &edit),
             roads,
             widths,
+            styles,
             one_way,
             lanes,
         }

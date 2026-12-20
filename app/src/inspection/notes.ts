@@ -24,7 +24,11 @@ export function setupNotes(
     const pointer = input.point;
     const found = pointer && input.moved ? null : letters.focused();
     if (found) showNote([found.said], false, 0, found);
-    else showNote(chips, refused, level, clearance && input.press ? input.press : pointer, clearance);
+    else {
+      const followEnd = typeof clearance !== 'number' && activeTool() === 'road';
+      const at = clearance && input.press && !followEnd ? input.press : pointer;
+      showNote(chips, refused, level, at, clearance);
+    }
   }
 
   /** Shows the note with a chip for each of `chips`, beside the place `at`
@@ -53,7 +57,10 @@ export function setupNotes(
     // Leave the ramps in a large layout visible where the window allows.
     const plot = typeof clearance === 'number' ? null : clearance;
     const space = typeof clearance === 'number' ? clearance : Math.max(x - clearance.left, clearance.right - x) + 6;
-    const gap = Math.max(20, Math.min(space, Math.max(x, window.innerWidth - x) - width - 5));
+    // A long road can fill the screen. Keep the price by its moving end
+    // and use the vertical clearance below instead of the full road length.
+    const gap = plot && activeTool() === 'road' ? 20
+      : Math.max(20, Math.min(space, Math.max(x, window.innerWidth - x) - width - 5));
     const fitsRight = x + gap + width < window.innerWidth;
     // The road options and help can take several rows.
     const roadNote = (activeTool() === 'road' && at === input.point) || space > 0;

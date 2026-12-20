@@ -11,12 +11,12 @@ import { drawMarkings } from './roads';
 import { BRIDGE, INK, LEVELS, LEVEL_TINT, PILLAR, SHADE, mix, roadColour } from '../theme';
 
 /** How far the deck of a raised road reaches beyond each kerb, m. */
-const DECK = 1.2;
+export const DECK = 1.2;
 /** How far the shadow of a road falls to the south east for each level it
  *  is up, m. More than the sun would give, so that height reads clearly. */
 export const SHADOW_PER_LEVEL = 2.6;
 /** How dark the shadow of a raised road is. */
-const SHADOW_ALPHA = 2.4 * SHADE;
+export const SHADOW_ALPHA = 2.4 * SHADE;
 /** How far apart the pillars along a raised road are, m, and how thick. */
 const PILLAR_EVERY = 26;
 const PILLAR_WIDTH = 1.3;
@@ -55,36 +55,35 @@ type Line = number[];
 
 /** The stretches of `line` drawn at `level`. Where the line goes from one
  *  level to the next, both stretches run to the place between them. */
-function stretches(line: ArrayLike<number>, level: number, highest: number): Line[] {
+export function stretches(line: ArrayLike<number>, level: number, highest: number): Line[] {
   const found: Line[] = [];
-  let current: Line | null = null;
-  for (let at = 0; at < line.length; at += 3) {
-    const here = levelOf(line[at + 2], highest);
-    if (at > 0) {
-      const there = levelOf(line[at - 1], highest);
-      if (here !== there) {
-        // Where the line crosses from one level to the next.
-        const between = Math.min(here, there) === 0 ? RAISED_FROM : Math.min(here, there) + 0.5;
-        const [h0, h1] = [line[at - 1], line[at + 2]];
-        const share = h1 === h0 ? 0 : (between - h0) / (h1 - h0);
-        const point = [0, 1, 2].map((k) => line[at - 3 + k] + (line[at + k] - line[at - 3 + k]) * share);
-        if (current) current.push(...point);
-        current = here === level ? [...point] : null;
-        if (current) found.push(current);
-      }
+  let current: Line | undefined;
+  for (let at = 0; at + 5 < line.length; at += 3) {
+    const h0 = line[at + 2], h1 = line[at + 5];
+    const start = levelOf(h0, highest), end = levelOf(h1, highest);
+    if (level < Math.min(start, end) || level > Math.max(start, end)) continue;
+    // A straight road may climb through two levels with only two points.
+    const cut = (side: number) => {
+      const lower = side < level ? level - 1 : level;
+      const h = lower === 0 ? RAISED_FROM : lower + 0.5;
+      const t = (h - h0) / (h1 - h0);
+      return [line[at] + t * (line[at + 3] - line[at]), line[at + 1] + t * (line[at + 4] - line[at + 1]), h];
+    };
+    if (!current) {
+      current = start === level ? [line[at], line[at + 1], h0] : cut(start);
+      found.push(current);
     }
-    if (here === level) {
-      if (!current) found.push((current = []));
-      current.push(line[at], line[at + 1], line[at + 2]);
-    } else {
-      current = null;
+    if (end === level) current.push(line[at + 3], line[at + 4], h1);
+    else {
+      current.push(...cut(end));
+      current = undefined;
     }
   }
-  return found.filter((stretch) => stretch.length >= 6);
+  return found;
 }
 
 /** A line moved by its shadow at each point. */
-function shadowOf(line: Line): number[] {
+export function shadowOf(line: Line): number[] {
   return line.flatMap((value, at) => {
     const kind = at % 3;
     return kind === 2 ? [] : [value + line[at - kind + 2] * SHADOW_PER_LEVEL];
@@ -134,6 +133,32 @@ function along(line: Line, every: number, visit: (x: number, y: number, h: numbe
     done += length;
   }
 }
+
+export function drawPillars(pillars: Graphics, surfaces: { width: number; stretches: Line[] }[],
+  standing: [number, number, number][] = []) {
+  // A pillar under each side of the deck every so often, and under
+  // each junction, seen from the north west.
+  for (const { width, stretches } of surfaces) {
+    const side = width / 2 + DECK / 2;
+    for (const stretch of stretches) {
+      along(stretch, PILLAR_EVERY, (x, y, h, dx, dy) => {
+        if (h < PILLAR_FROM) return;
+        standing.push([x - dy * side, y + dx * side, h], [x + dy * side, y - dx * side, h]);
+      });
+    }
+  }
+  for (const [width, color] of [
+    [PILLAR_WIDTH + 2 * KERB, INK],
+    [PILLAR_WIDTH, PILLAR],
+  ]) {
+    for (const [x, y, h] of standing) {
+      pillars.moveTo(x, y).lineTo(x + h * SHADOW_PER_LEVEL, y + h * SHADOW_PER_LEVEL);
+    }
+    pillars.stroke({ width, color, cap: 'round' });
+  }
+}
+
+export const deckOf = (height: number) => DECK * Math.min(1, height / PILLAR_FROM);
 
 /** What is drawn at one level, from the bottom up. */
 interface Level {
@@ -220,27 +245,7 @@ export class Decks {
       }
       shadow.alpha = SHADOW_ALPHA;
 
-      // A pillar under each side of the deck every so often, and under
-      // each junction, seen from the north west.
-      const standing: [number, number, number][] = meets.map(({ x, y }) => [x, y, level]);
-      for (const { width, stretches } of surfaces) {
-        const side = width / 2 + DECK / 2;
-        for (const stretch of stretches) {
-          along(stretch, PILLAR_EVERY, (x, y, h, dx, dy) => {
-            if (h < PILLAR_FROM) return;
-            standing.push([x - dy * side, y + dx * side, h], [x + dy * side, y - dx * side, h]);
-          });
-        }
-      }
-      for (const [width, color] of [
-        [PILLAR_WIDTH + 2 * KERB, INK],
-        [PILLAR_WIDTH, PILLAR],
-      ]) {
-        for (const [x, y, h] of standing) {
-          pillars.moveTo(x, y).lineTo(x + h * SHADOW_PER_LEVEL, y + h * SHADOW_PER_LEVEL);
-        }
-        pillars.stroke({ width, color, cap: 'round' });
-      }
+      drawPillars(pillars, surfaces, meets.map(({ x, y }) => [x, y, level]));
 
       // The deck and the kerbs under every surface, then the surfaces. The
       // deck grows out of the ground at the foot of a ramp.
@@ -254,7 +259,6 @@ export class Decks {
         );
         return bands.map(run => ({ ...run, width, colour }));
       });
-      const deckOf = (height: number) => DECK * Math.min(1, height / PILLAR_FROM);
       for (const [color, extra] of [
         [INK, (height: number) => KERB + deckOf(height)],
         [BRIDGE, deckOf],

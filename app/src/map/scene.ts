@@ -120,6 +120,15 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   // lanes on them.
   const decks = new Decks(sim.highest_level());
   map.addChildAt(decks.layer, map.getChildIndex(treeLayer) + 1);
+  // A planned road covers the traffic at its level but passes under higher decks.
+  const roadPlans = [new Graphics()];
+  map.addChildAt(roadPlans[0], map.getChildIndex(decks.layer));
+  for (const { marks } of decks.levels.slice(1)) roadPlans.push(marks.addChild(new Graphics()));
+  function clearPreview() {
+    preview.clear();
+    for (const layer of roadPlans) layer.clear();
+    if (ghost) ghost.visible = false;
+  }
   const RoadOverlay = app.renderer.type === RendererType.CANVAS ? CanvasTrafficOverlay : TrafficOverlay;
   // flatMap, not map: `levels` has nothing at the ground, and flatMap skips it.
   const raisedOverlays = decks.levels.flatMap(({ overlays }, level) => {
@@ -492,7 +501,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   }
 
   return {
-    map, preview, selection, roadTargets, demand, shelters, controlLayer, cars, parking, decks, ringLayers, bounds, plots, terrain,
+    map, preview, roadPlans, clearPreview, selection, roadTargets, demand, shelters, controlLayer, cars, parking, decks, ringLayers, bounds, plots, terrain,
     get elevation() { return lifted ? levelHeight : 0; },
     advanceWater: surface?.advance,
     drawRoads, drawTown, drawBuildingsIfChanged, ghost, pickRoad, pickPlot, lookAt, showOverlay, showDirections, refreshOverlays,

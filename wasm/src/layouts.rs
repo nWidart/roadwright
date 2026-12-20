@@ -205,7 +205,7 @@ impl Sim {
         let graph = self.world.graph();
         let mut trial = graph.clone();
         let (edit, layout) = editor::lay_with_lanes(&mut trial, &styled, speed_limit);
-        self.shown = show_layout_with_lanes(graph, &layout, about, &laid.piece_lanes);
+        self.shown = show_layout_with_lanes(graph, &layout, about, &laid.piece_lanes, speed_limit);
         if self.shown.buildable {
             self.show_trial(&trial, &edit);
         }

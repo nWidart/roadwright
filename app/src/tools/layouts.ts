@@ -1,14 +1,16 @@
 // Layouts share one strip. Each button names a tool and its shape in the sim.
 
-import { interchanges, drawInterchange } from './interchanges';
+import { interchanges, blockedRoads, drawConflicts } from './interchanges';
 import type { Graphics } from 'pixi.js';
-import { drawRoad, eachLine, polyline } from '../map/draw';
+import { PLAN, roadStyle, type RoadPlan } from '../map/road-plans';
+import type { Drawing } from './context';
+import { eachLine, polyline } from '../map/draw';
 import { shapeIcon } from '../icons';
 import { priced } from '../progress/pay';
 import type { Sim } from '../pkg/sim_wasm.js';
 import type { SoundName } from '../sound';
 import type { Item } from './strip';
-import { BUILDABLE, INK, MEETS, REFUSED, STREET, hex, mix } from '../theme';
+import { INK, MEETS, REFUSED, STREET, hex } from '../theme';
 
 /** The dot where a road meets the ring of a roundabout, px. */
 const MEET_PX = 6;
@@ -85,6 +87,7 @@ export class LayoutTool {
 
   constructor(
     private sim: Sim,
+    private drawing: Drawing,
     private report: (message: string, sound?: SoundName) => void,
   ) {}
 
@@ -96,7 +99,9 @@ export class LayoutTool {
     if (kind === 'turn') return this.previewTurnLanes(layer, shape, x, y, reach);
     if (kind === 'ring') return this.previewRoundabout(layer, shape, x, y, reach, pixel);
     this.sim.interchange_preview(x, y, reach, shape, angle);
-    drawInterchange(layer, this.sim, pixel);
+    const hits = this.sim.interchange_conflicts();
+    this.drawing.paintLayout({ blocked: blockedRoads(hits) });
+    drawConflicts(layer, hits, pixel);
     const note = this.sim.preview_note();
     if (this.sim.preview_buildable()) {
       const fit = note === 'On highway' ? 'On highway · Through lanes connected' : note + ' · Open ends · Aim at a highway to align';
@@ -136,9 +141,15 @@ export class LayoutTool {
   private previewTurnLanes(layer: Graphics, shape: number, x: number, y: number, reach: number): [string[], boolean] {
     const [ok, note, cost] = this.sim.turn_lanes_preview(x, y, reach, shape).split('\t');
     const buildable = ok === '1';
-    const color = buildable ? BUILDABLE : REFUSED;
+    const color = buildable ? PLAN : REFUSED;
     const widths = this.sim.turn_lanes_widths();
-    drawRoad(layer, this.sim.turn_lanes_roads(), (road) => widths[road], mix(color, INK, 0.45), mix(color, 0xffffff, 0.45), true);
+    const styles = this.sim.turn_lanes_styles(), lines = this.sim.turn_lanes_roads();
+    const roads: RoadPlan[] = [];
+    eachLine(lines, 0, (a, b) => {
+      const i = roads.length;
+      roads.push({ line: lines.subarray(a, b), width: widths[i], heights: [], color, ...roadStyle(styles, i) });
+    });
+    this.drawing.paintPlans(roads);
     const lanes = this.sim.turn_lanes_lanes();
     eachLine(lanes, 0, (from, to) => polyline(layer, lanes, from, to));
     layer.stroke({ width: TURN_LANE_WIDTH, color: MEETS, cap: 'round', join: 'round' });
@@ -151,12 +162,16 @@ export class LayoutTool {
       .roundabout_preview(x, y, reach, size)
       .split('\t');
     const buildable = ok === '1';
-    const color = buildable ? BUILDABLE : REFUSED;
+    const color = buildable ? PLAN : REFUSED;
     const [cx, cy, r, width] = [centreX, centreY, radius, across].map(Number);
-    layer.circle(cx, cy, r);
-    layer.stroke({ width: width + 1.1, color: mix(color, INK, 0.45) });
-    layer.circle(cx, cy, r);
-    layer.stroke({ width, color: mix(color, 0xffffff, 0.45) });
+    // The ring runs anticlockwise in map coordinates, where y grows down.
+    const line = [];
+    for (let i = 0; i <= 96; i++) {
+      const angle = -i * Math.PI / 48;
+      line.push(cx + r * Math.cos(angle), cy + r * Math.sin(angle));
+    }
+    this.drawing.paintPlans([{ line, width, heights: [], color, shift: 0, speed: 30 / 3.6,
+      backward: 0, shoulder: size < 2, sidewalk: false }]);
     // A dot where each road would meet the ring.
     for (let at = 0; at < meets.length; at += 2) {
       layer.circle(Number(meets[at]), Number(meets[at + 1]), MEET_PX * pixel);

@@ -1,11 +1,9 @@
 // Motorway layouts, in the order of interchange::Shape::ALL.
 import type { Graphics } from 'pixi.js';
 import { svgElement, svgIcon } from '../icons';
-import { eachLine, polyline } from '../map/draw';
-import { drawArrows } from '../map/roads';
-import { surfaceAt } from '../map/decks';
+import { eachLine } from '../map/draw';
 import type { Sim } from '../pkg/sim_wasm.js';
-import { MOTORWAY, BUILDABLE, INK, LEVELS, REFUSED, hex, mix } from '../theme';
+import { MOTORWAY, INK, LEVELS, REFUSED, hex } from '../theme';
 
 /** At toolbar size, show the outline of each ramp and a blue bridge. */
 function icon(ramps: string, bridge = 'M16 1V31') {
@@ -38,38 +36,7 @@ export const interchanges = [
   },
 ];
 
-/** Draw the upper deck last so the two roads visibly pass over each other. */
-export function drawInterchange(layer: Graphics, sim: Sim, pixel: number) {
-  const lines = sim.preview_lines();
-  const kinds = sim.preview_line_kinds();
-  const levels = sim.preview_heights();
-  const hits = sim.interchange_conflicts();
-  const blocked = blockedRoads(hits);
-  const clear = sim.preview_buildable() ? BUILDABLE : 0x9fc8df;
-  for (const raised of [false, true]) {
-    const arrows: number[] = [];
-    for (const outline of [true, false]) {
-      let i = 0;
-      eachLine(lines, 0, (from, to, at) => {
-        const color = blocked.has(i / 2) ? REFUSED : clear;
-        const base = blocked.has(i / 2) ? color : mix(color, 0xffffff, 0.48);
-        const height = (levels[i] + levels[i + 1]) / 2;
-        const width = kinds[i];
-        const oneWay = kinds[i + 1] === 1;
-        i += 2;
-        if ((height > 0) !== raised) return;
-        polyline(layer, lines, from, to);
-        const border = Math.max(1.2, 1.8 * pixel);
-        layer.stroke({
-          width: width + (outline ? border : 0),
-          color: outline ? mix(color, INK, 0.7) : surfaceAt(base, height),
-          join: 'round', cap: 'round',
-        });
-        if (!outline && oneWay) arrows.push(...lines.subarray(at, to));
-      });
-    }
-    drawArrows(layer, arrows, INK, 0.75);
-  }
+export function drawConflicts(layer: Graphics, hits: Float32Array, pixel: number) {
   for (let i = 0; i < hits.length; i += 3) {
     const x = hits[i], y = hits[i + 1], r = 3 * pixel;
     layer.circle(x, y, 7 * pixel).fill(REFUSED).stroke({ width: 1.5 * pixel, color: INK });

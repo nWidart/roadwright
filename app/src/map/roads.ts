@@ -88,12 +88,12 @@ function traceArrows(layer: Graphics, lanes: Points, from: number, to: number) {
 }
 
 // The kinds of paint in Sim.markings. Draw broad shading before the lines.
-const CENTRE = 0;
+export const CENTRE = 0;
 const STOP = 1;
-const LANE = 2;
+export const LANE = 2;
 const SOLID = 3;
-const SHOULDER = 5;
-const EDGE = 6;
+export const SHOULDER = 5;
+export const EDGE = 6;
 const BUS = 7;
 const BUS_INK = 8;
 

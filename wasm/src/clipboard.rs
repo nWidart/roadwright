@@ -10,6 +10,8 @@ use wasm_bindgen::prelude::*;
 
 impl Shown {
     fn street(&mut self, road: &Segment, offset: Vec2) {
+        self.styles
+            .extend(crate::preview::road_style(road.lanes(), road.speed_limit));
         let points = road.centre.points();
         self.lines.push(points.len() as f32);
         self.lines

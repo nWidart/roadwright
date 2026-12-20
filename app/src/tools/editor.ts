@@ -133,7 +133,7 @@ export function setupEditor(
   let buildingPlot: DOMRect | null = null;
   const { showRoadNotes, placeRoadNotes } = setupRoadNotes(town, find('#note'), () => buildingPlot ?? mapTip.bounds);
   const context = { ...town, input, reach, report, showChips, showPreview };
-  const drawing = roadPreview(town, roadSpeed, oneWayChosen, showChips, (free) =>
+  const drawing = roadPreview(town, showChips, (free) =>
     canvas.classList.toggle('road-start', free && input.mouse),
   );
   const controls = setupRoadControls(context, clickByClick, oneWayChosen);
@@ -159,7 +159,7 @@ export function setupEditor(
   const buses = setupBuses(context, look, townChanged, showHistory);
   const brushes = setupBrushes(context, drawing.drawFootprint, edits);
   const junctions = new JunctionTool(sim, view, report, roadsChanged, previewJunction, toolbar.slip);
-  const layouts = new LayoutTool(sim, report);
+  const layouts = new LayoutTool(sim, drawing, report);
   const hints = setupToolHints(context, junctions);
   const highways = setupHighways(context, drawing, layouts, toolbar.slip, () => {
     hints.edited();
@@ -286,8 +286,7 @@ export function setupEditor(
   /** Redraws what the tool in hand would do where the pointer is. */
   function showPreview() {
     if (edits.open) return edits.map?.redraw();
-    preview.clear();
-    if (scene.ghost) scene.ghost.visible = false;
+    scene.clearPreview();
     if (!clickByClick() || highways.ramp || !input.point || input.press?.pans) canvas.classList.remove('road-start');
     buildingPlot = null;
     brushes.reset();

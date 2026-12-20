@@ -225,13 +225,13 @@ export class Ghost extends Solids {
     return this.plotHeight;
   }
 
-  show(faces: Faces, colour: number) {
+  show(faces: Faces, colour: number, strength = 0.48) {
     this.plotKey = undefined;
     this.position.set(0, 0);
     this.rotation = 0;
     const tint = [colour >> 16, (colour >> 8) & 255, colour & 255];
     for (let i = 0; i < faces.paint.length; i++) {
-      faces.paint[i] = faces.paint[i] * 0.52 + tint[i % 3] * 0.48 / 255;
+      faces.paint[i] = faces.paint[i] * (1 - strength) + tint[i % 3] * strength / 255;
     }
     this.replace(faces);
     this.visible = true;

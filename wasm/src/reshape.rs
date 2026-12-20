@@ -96,6 +96,10 @@ impl Sim {
             let graph = self.world.graph();
             for (line, id) in plan.lines() {
                 let lanes = graph.segment(id).lanes();
+                shown.styles.extend(crate::preview::road_style(
+                    lanes,
+                    graph.segment(id).speed_limit,
+                ));
                 shown
                     .line_sidewalks
                     .push(crate::sidewalks::has_sidewalk(graph, id) as u8);
