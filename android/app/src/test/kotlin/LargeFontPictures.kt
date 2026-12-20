@@ -373,21 +373,23 @@ class LargeFontPictures : Pictures() {
     }
 
     @Test fun busTimetable() = picture("transport-schedule-largest-font") {
-        drawLine()
-        click("Review")
-        bus.schedule(bus.transit.draft!!.copy(periods = listOf(listOf(6, 2), listOf(16, 1), listOf(20, 0))))
-        settle()
+        timetable()
         scrollTo("Return")
     }
 
     // The periods of the day, each with its buses an hour.
     @Test fun busPeriods() = picture("transport-periods-largest-font") {
+        timetable()
+        scrollTo("Each period runs until the next starts. Set zero buses for time off.")
+        for (buses in listOf("2 buses", "1 bus", "0 buses")) assertWhole(buses)
+    }
+
+    // A line under review with three periods in its timetable.
+    private fun Picture.timetable() {
         drawLine()
         click("Review")
         bus.schedule(bus.transit.draft!!.copy(periods = listOf(listOf(6, 2), listOf(16, 1), listOf(20, 0))))
         settle()
-        scrollTo("Each period runs until the next starts. Set zero buses for time off.")
-        for (buses in listOf("2 buses", "1 bus", "0 buses")) assertWhole(buses)
     }
 
     @Test fun busLine() = picture("transport-line-largest-font") {
@@ -468,21 +470,20 @@ class LargeFontPictures : Pictures() {
         assertWhole("Routes for needed trips · 40 plots")
     }
 
-    @Test fun statistics() = picture("statistics-largest-font") {
-        millbrook()
-        click("Map layers")
-        click("Town statistics")
-        waitFor("Average trip time")
-    }
+    @Test fun statistics() = picture("statistics-largest-font") { openStatistics() }
 
     @Test fun statisticsReading() = picture("statistics-reading-largest-font") {
-        millbrook()
-        click("Map layers")
-        click("Town statistics")
-        waitFor("Average trip time")
+        openStatistics()
         click("6 h")
         // A point on the trip time chart.
         tap(173f, 415f)
+    }
+
+    private fun Picture.openStatistics() {
+        millbrook()
+        click("Map layers")
+        click("Town statistics")
+        waitFor("Average trip time")
     }
 
     // Town progress.
@@ -677,19 +678,14 @@ class LargeFontPictures : Pictures() {
         settle()
     }
 
-    @Test fun letterThanks() = picture("letter-thanks-largest-font") {
-        open(letterTown("nearly"))
-        step(200)
-        session.save()
-        session.load(Source.Resume)
-        settle()
-        inspection.readMark(LetterMark.Heart(inspection.letters.thanks.single()))
-        settle()
-    }
+    @Test fun letterThanks() = picture("letter-thanks-largest-font") { thanks() }
 
     @Test
     @Config(qualifiers = "+land")
-    fun letterThanksLandscape() = picture("letter-thanks-landscape-largest-font") {
+    fun letterThanksLandscape() = picture("letter-thanks-landscape-largest-font") { thanks() }
+
+    // A thank-you letter, read from its heart on the map.
+    private fun Picture.thanks() {
         open(letterTown("nearly"))
         step(200)
         session.save()
@@ -871,9 +867,9 @@ class LargeFontPictures : Pictures() {
         return JSONObject(file.readText()).getString(name).encodeToByteArray()
     }
 
-    private fun Picture.tap(point: Point) = touch(Stroke(point, session.camera?.zoom ?: 1.0), ended = true)
+    private fun Picture.tap(point: Point) = touch(point, ended = true)
 
-    private fun Picture.aim(point: Point) = touch(Stroke(point, session.camera?.zoom ?: 1.0))
+    private fun Picture.aim(point: Point) = touch(point)
 
     private fun Picture.touch(point: Point, ended: Boolean = false) =
         touch(Stroke(point, session.camera?.zoom ?: 1.0), ended)
