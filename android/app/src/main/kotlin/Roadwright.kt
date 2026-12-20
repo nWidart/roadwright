@@ -122,12 +122,14 @@ private fun PlayScreen(model: PlayModel) {
             // the balance and the card, which do nothing while it is open.
             val menuFills = menuFills(model)
             // Above the fold of a foldable on a table, the key of a map
-            // layer may need more room than there is. It scrolls then.
+            // layer may need more room than there is. It scrolls then, and
+            // only then takes drags, which otherwise pan the map.
             val top = foldInsets(FoldPart.TOP)
             val above = top.getBottom(LocalDensity.current) > 0
             val scroll = rememberScrollState()
             if (ready && !session.loading && !menuFills) Column(
-                Modifier.floating(top, Alignment.TopCenter).then(if (above) Modifier.verticalScroll(scroll) else Modifier),
+                Modifier.floating(top, Alignment.TopCenter)
+                    .then(if (above) Modifier.verticalScroll(scroll, enabled = scroll.maxValue > 0) else Modifier),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // The level on the left and the balance on the right. The
