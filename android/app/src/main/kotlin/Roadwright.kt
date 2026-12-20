@@ -372,6 +372,12 @@ fun BarText(content: @Composable () -> Unit) {
 // The largest font scale of the bars, the iOS xxxLarge.
 const val BAR_FONT_SCALE = 1.35f
 
+// Whether the font is past the size the bars stop at, as iOS's
+// accessibility sizes are. Screens change their layout from here on.
+// Inside BarText it is never true.
+@Composable
+fun largeFont(): Boolean = LocalDensity.current.fontScale > BAR_FONT_SCALE
+
 // A town is on its way in.
 @Composable
 private fun Spinner() = Spinner("Opening the town")

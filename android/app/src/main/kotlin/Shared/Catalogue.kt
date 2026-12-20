@@ -25,7 +25,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -91,7 +90,7 @@ fun Catalogue(
 // The narrowest a card may be. iOS widens the cards at its accessibility
 // sizes, which start past the size the bars stop at.
 @Composable
-fun catalogueCardWidth(): Dp = if (LocalDensity.current.fontScale > BAR_FONT_SCALE) 155.dp else 98.dp
+fun catalogueCardWidth(): Dp = if (largeFont()) 155.dp else 98.dp
 
 @Composable
 private fun CloseButton(close: () -> Unit) {
