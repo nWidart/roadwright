@@ -660,3 +660,31 @@ pins in the session's history, so Undo and Redo put the pin back. The checks are
 `RoadOptionsCheck`, `RemovalCheck` and the road cases of `Check`, ported
 from iOS. `RoadOptionsCheck` writes the ramps that the web game then
 checks in the round trip.
+
+## Town progress
+
+The level button sits left of the balance at the top of the map. Tap it
+for the goals of this level, the next reward and the level guide. The
+yellow action opens the suggested tool, shows a problem on the map or runs
+the clock. Steps that need a building, an inspector or a layer have no
+button yet. The button hides while a tool is open.
+
+A banner above the tools shows, in this order, a level reward, the report
+at midnight and the comparison of commutes after a road edit. A banner
+hides while a sheet is open. The midnight report stays for 15 seconds of
+play.
+
+The town overview holds the town, its traffic results, free build and
+links to the accounts and the map tiles. The accounts show today, the
+recent days and the forecast. Map tiles shows the town's land. With a
+token, tap a + next to the town, then **Unlock**. The play menu will open
+the overview with `showOverview(progress, sheets)`.
+
+[Progress](game/src/main/kotlin/Progression/Progress.kt) follows the town
+through `Session.Watcher`. It reads the reward, the day report and the
+buildings while the town steps, before the new status shows, so a level
+reward or midnight is never missed between two frames. The
+screens live in [Progression](app/src/main/kotlin/Progression),
+[Accounts](app/src/main/kotlin/Accounts) and [Land](app/src/main/kotlin/Land).
+The checks are ports of the iOS ones: `ProgressionCheck`, `DailyCheck` and
+`AccountsCheck`.
