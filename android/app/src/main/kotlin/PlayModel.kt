@@ -6,6 +6,7 @@ import android.provider.OpenableColumns
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import com.playroadwright.game.Cue
+import com.playroadwright.game.GameFeedback
 import com.playroadwright.game.Inspection
 import com.playroadwright.game.Session
 import com.playroadwright.game.Source
@@ -41,8 +42,11 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
     // Town files sent to the app open one at a time.
     private val opening = Mutex()
     val lots = LotArt { app.assets.open("lots.json").use { it.readBytes().decodeToString() } }
+    // Sound and touch for what the player does. See Feedback.
+    val feedback = GameFeedback(PhoneSpeaker(app), PhoneDefaults(app))
 
     init {
+        session.cue = feedback::play
         // An app opened again at once can find the last town still saving.
         // Read it once it is saved, or this session would write it back
         // older.
@@ -105,6 +109,7 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
     // just before this one may still be saving the town this one never
     // got to open, so the next model must wait for both.
     override fun onCleared() {
+        feedback.close()
         session.playing = false
         val earlier = closing
         closing = scope.launch {
