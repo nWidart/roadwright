@@ -60,7 +60,8 @@ impl Game {
         self.0.lock().unwrap().sim.bus_finances()
     }
     pub fn bus_paths(&self, id: u32) -> String {
-        self.0.lock().unwrap().sim.bus_paths(id)
+        let state = self.0.lock().unwrap();
+        state.sim.bus_paths_for_view(id, state.orbit_enabled)
     }
     pub fn bus_arrivals(&self, id: u32) -> String {
         self.0.lock().unwrap().sim.bus_arrivals(id)
@@ -75,7 +76,10 @@ impl Game {
         self.0.lock().unwrap().sim.bus_stop(x, y, reach)
     }
     pub fn bus_plan(&self, stops: Vec<f32>, id: u32) -> Option<String> {
-        valid_stops(&stops).then(|| self.0.lock().unwrap().sim.bus_plan(&stops, Some(id)))
+        valid_stops(&stops).then(|| {
+            let state = self.0.lock().unwrap();
+            state.sim.bus_plan_for_view(&stops, id, state.orbit_enabled)
+        })
     }
     pub fn change_bus(&self, edit: BusEdit) -> BusResult {
         use BusEdit::*;

@@ -243,7 +243,7 @@ enum OrbitRoadOverlay {
         drawRoad(road, in: ctx, view: view, width: width, oneWay: oneWay, allowed: allowed)
     }
 
-    private static func drawRoad(_ road: OrbitRoadProjection.Road, in ctx: CGContext,
+    static func drawRoad(_ road: OrbitRoadProjection.Road, in ctx: CGContext,
                                  view: OrbitRoadProjection, width: CGFloat, oneWay: Bool, allowed: Bool) {
         let path = view.surface(road, width: width)
         guard path.boundingBox.intersects(ctx.boundingBoxOfClipPath.insetBy(dx: -8, dy: -8)) else { return }

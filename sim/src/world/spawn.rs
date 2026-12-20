@@ -121,6 +121,17 @@ impl World {
         under.into_iter().map(|(.., point)| point).collect()
     }
 
+    /// Keep the lane with each hit so overlapping decks can be marked separately.
+    pub fn traffic_under_with_levels(&self, stroke: &[Vec2], radius: f32) -> Vec<(Vec2, f32)> {
+        self.under_brush(stroke, radius)
+            .into_iter()
+            .map(|(_, lane, point)| {
+                let path = &self.graph.edge(lane).path;
+                (point, self.graph.lane_height(lane, path.nearest(point).0))
+            })
+            .collect()
+    }
+
     /// Takes the vehicles under a brush of `radius` m drawn along `stroke`
     /// off the road. Returns how many went.
     pub fn clear_traffic_under(&mut self, stroke: &[Vec2], radius: f32) -> usize {

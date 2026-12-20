@@ -16,10 +16,10 @@ struct JunctionSelection {
 
     // Keep a finger-sized target at every zoom, including small streets.
     static func nearest(_ stroke: Stroke, in points: [JunctionPoint]) -> UInt32? {
-        var reach = 24 / stroke.zoom
+        var reach: CGFloat = 24
         var node: UInt32?
         for point in points {
-            let distance = hypot(CGFloat(point.x) - stroke.point.x, CGFloat(point.y) - stroke.point.y)
+            let distance = stroke.screenDistance(to: CGPoint(x: CGFloat(point.x), y: CGFloat(point.y)), level: point.level)
             if distance <= reach {
                 reach = distance
                 node = point.node

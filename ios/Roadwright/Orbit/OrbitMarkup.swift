@@ -7,6 +7,7 @@ import UIKit
 final class OrbitMarkup: UIView {
     private let session: Session
     private var camera: OrbitCamera?
+    var planner: AreaPlanner?
 
     init(session: Session) {
         self.session = session
@@ -18,17 +19,49 @@ final class OrbitMarkup: UIView {
 
     required init?(coder: NSCoder) { nil }
 
+    var bottomInset: CGFloat {
+        if session.bar == .clipboard && !session.clipboard.pasting { return 154 }
+        return session.site?.allowed == true ? 140 : 125
+    }
+
     func display(_ view: OrbitCamera) {
         camera = view
         setNeedsDisplay()
     }
 
     override func draw(_ rect: CGRect) {
-        guard let ctx = UIGraphicsGetCurrentContext(), let camera, let tool = session.orbitTool else { return }
+        guard let ctx = UIGraphicsGetCurrentContext(), let camera else { return }
+        if let planner {
+            planner.draw(in: ctx, bounds: bounds, camera: camera)
+            return
+        }
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
+        guard let map = session.map else { return }
+        let ground = OrbitHighway.ground(camera: camera, center: center)
+        guard let tool = session.orbitTool else {
+            drawAreaPins(map.townPins, in: ctx, bounds: bounds, ground: ground)
+            return
+        }
+        let projection = OrbitRoadProjection(camera: camera, center: center,
+                                             levelHeight: Double(map.snapshot.orbit?.levelHeight ?? 5))
         switch tool {
+        case .building, .clipboard:
+            OrbitBuildings.draw(in: ctx, session: session, camera: camera, center: center)
+        case .bulldoze where session.selection != nil || session.plotPreview != nil:
+            OrbitBuildings.draw(in: ctx, session: session, camera: camera, center: center)
+        case .bulldoze, .roadChange:
+            OrbitRoadChanges.draw(in: ctx, session: session, camera: camera, center: center)
+        case .junction:
+            let selected = session.junction.panel?.node ?? session.junction.hover
+            JunctionMap.targets(map.snapshot.junctions, selected: selected, in: ctx, zoom: 1, project: projection.point)
+            if camera.camera.zoom >= 0.85 {
+                JunctionMap.controls(map.snapshot.signs, in: ctx, zoom: 1, project: projection.point)
+                JunctionMap.controls(session.status?.lamps ?? [], in: ctx, zoom: 1, project: projection.point)
+            }
+        case .buses:
+            session.transit.draw(in: ctx, zoom: 1, project: projection.point, ground: ground)
         case .street:
             OrbitRoadOverlay.draw(in: ctx, session: session, camera: camera, center: center)
         case .ramp, .layout:
@@ -36,12 +69,10 @@ final class OrbitMarkup: UIView {
         case .grid:
             // Grids always lie on the ground plane.
             let zoom = camera.camera.zoom
-            let ground = OrbitHighway.ground(camera: camera, center: center)
             let color = paint(session.roadRefused ? 0xde4946 : 0xffd84d)
             if let plan = session.roadPlan {
-                let view = OrbitRoadProjection(camera: camera, center: center, levelHeight: 0)
                 for road in plan.roads {
-                    OrbitRoadOverlay.road(road.line, in: ctx, view: view, width: CGFloat(road.width),
+                    OrbitRoadOverlay.road(road.line, in: ctx, view: projection, width: CGFloat(road.width),
                                           oneWay: false, from: 0, to: 0, allowed: !session.roadRefused)
                 }
                 ctx.concatenate(ground)
@@ -88,7 +119,7 @@ final class OrbitLens: MTKView {
     func display(_ view: OrbitCamera, at finger: CGPoint, avoiding lines: [[CGPoint]]) {
         guard let owner else { return }
         var insets = owner.window?.safeAreaInsets ?? owner.safeAreaInsets
-        insets.bottom += 125
+        insets.bottom += markup.bottomInset
         let area = owner.bounds.inset(by: insets)
         guard min(area.width, area.height) > 40 else { hide(); return }
         let lens = Magnifier(finger: finger, bounds: area, avoiding: lines, previous: side)

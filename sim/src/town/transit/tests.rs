@@ -555,3 +555,28 @@ mod arrivals;
 
 mod economy;
 mod schedule;
+
+#[test]
+fn orbit_bus_path_keeps_the_level_of_each_lane_and_turn() {
+    let mut graph = Graph::new();
+    let a = graph.add_node(0., 0.);
+    let b = graph.add_node_at_level(150., 0., 1);
+    let c = graph.add_node_at_level(300., 0., 1);
+    let (up, _) = graph.add_road(a, b, 14.);
+    let (across, _) = graph.add_road(b, c, 14.);
+    let way = Way {
+        edges: vec![up, across],
+        start: 0.,
+        stop: graph.edge(across).length,
+    };
+    let flat = view::path(&graph, &way, false);
+    let orbit = view::path(&graph, &way, true);
+    let flat = flat.as_array().unwrap();
+    let orbit = orbit.as_array().unwrap();
+    assert_eq!(flat.len(), orbit.len());
+    for (p, q) in flat.iter().zip(orbit) {
+        assert_eq!(p.as_array().unwrap(), &q.as_array().unwrap()[..2]);
+    }
+    assert_eq!(orbit[0][2], 0.);
+    assert_eq!(orbit.last().unwrap()[2], 1.);
+}

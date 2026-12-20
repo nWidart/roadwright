@@ -168,6 +168,48 @@ impl Sim {
     /// is wrong, in `preview_note`.
     pub fn upgrade_preview(&mut self, path: &[f32], reach: f32, speed_limit: f32) {
         let upgrade = self.upgrade(path, reach, speed_limit);
+        self.show_upgrade(&upgrade);
+    }
+}
+
+impl Sim {
+    pub fn projected_upgrade(
+        &mut self,
+        path: &[f32],
+        roads: &[u32],
+        speed: f32,
+        commit: bool,
+    ) -> bool {
+        let graph = self.world.graph();
+        let picks = upgrade::picks_by(graph, &points(path), |i, p| {
+            let id = sim::graph::SegmentId(*roads.get(i)?);
+            if !graph.segment_is_live(id) {
+                return None;
+            }
+            let road = graph.segment(id);
+            let (along, _) = road
+                .centre
+                .nearest_within(p, 36.0_f32.max(road.lanes().half_width()))?;
+            Some((id, along))
+        });
+        let plan = upgrade::plan(
+            graph,
+            &self.town,
+            self.town.level(),
+            &picks,
+            self.road_lanes,
+            speed,
+        );
+        if commit {
+            plan.room.removed.is_empty()
+                && self.building(|sim| upgrade::build(&mut sim.world, &plan))
+        } else {
+            self.show_upgrade(&plan);
+            self.shown.buildable
+        }
+    }
+
+    fn show_upgrade(&mut self, upgrade: &Upgrade) {
         let mut lines = Vec::new();
         let mut line_kinds = Vec::new();
         let mut heights = Vec::new();
@@ -206,7 +248,10 @@ impl Sim {
             self.price(upgrade.cost);
         }
     }
+}
 
+#[wasm_bindgen]
+impl Sim {
     /// Changes the roads that `upgrade_preview` shows, and the buildings
     /// in their way, as one change. Returns whether any road changed.
     pub fn upgrade_build(&mut self, path: &[f32], reach: f32, speed_limit: f32) -> bool {

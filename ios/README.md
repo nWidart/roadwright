@@ -38,7 +38,7 @@ For a manual listening session only, set `ROADWRIGHT_AUDIO=1` in the Xcode
 Run scheme. On a physical device, use `ROADWRIGHT_AUDIO=0` for silent tests.
 Neither override changes saved sound settings. Close the game after testing.
 
-## Try the 3D camera and road tools
+## Try the 3D camera and editing tools
 
 After running `scripts/ios.sh`, run `ios/Benchmark/build-orbit.sh river` or
 `ios/Benchmark/build-orbit.sh alderhaven`. The script prints the simulator
@@ -62,11 +62,25 @@ You can also draw a curve with one finger. Putting a second finger down
 cancels the unfinished stroke and lets you move the map. Use the compass
 slider to tilt while building.
 
-The 3D tools cover new streets, highways, ramps, grids, parallel roads
-and layouts including interchanges. When heights are unlocked, choose
-**Ground**, **L1** or **L2** for the next point. Switch to **2D** at any
-time, even with a street pinned. Use 2D for inspection. Other editors,
-including upgrades, reshaping and demolition, still open overhead.
+When heights are unlocked, choose **Ground**, **L1** or **L2** for the
+next point. Switch to **2D** at any time, even with a street pinned.
+Use 2D for inspection and map layers.
+
+Try these edits with the camera turned.
+
+- Upgrade a road, reshape a bend or change a lane. At a crossing, check
+  the highlighted deck. If the kerb is ambiguous, tap farther along it.
+  The cut and traffic brushes cover every level inside the brush.
+- Tap a roof to move a building. Turn the map, then hold beside a road
+  to check the new entrance. The bulldozer highlights the building or
+  road before asking for confirmation.
+- Copy a block with the clipboard and preview it across the river.
+  Try a block with a raised road to check the deck height.
+- Open **Junctions** to edit a highlighted junction. In **Transport**,
+  add two stops on ground roads and turn the map to check the route.
+- Open **Towns & districts**, paint a border, then turn the map and undo
+  the stroke. The planner has its own camera. **Map tiles** uses the
+  orientation of the play map.
 
 The view switch and 3D angles are saved on this device for each signed-in
 player and separately for guests. Town files still store only the centre

@@ -21,13 +21,33 @@ struct LandTile: Hashable {
 struct LandGrid: View {
     let map: MapPaths
     @Binding var selection: LandTile?
+    #if ORBIT_EXPLORATION
+    let projection: OrbitAreaGrid?
+    #endif
 
     var body: some View {
+        #if ORBIT_EXPLORATION
+        if let projection {
+            GeometryReader { geo in
+                // Project the whole grid so the terrain and button hit regions stay together.
+                grid.frame(width: geo.size.width, height: geo.size.width)
+                    .transformEffect(projection.transform(width: geo.size.width))
+            }
+            .aspectRatio(1 / projection.squash, contentMode: .fit)
+        } else {
+            grid
+        }
+        #else
+        grid
+        #endif
+    }
+
+    private var grid: some View {
         let info = map.snapshot.tiles
         let radius = Int32(info[4])
         let owned = LandTile.tiles(map.snapshot.unlocked)
         let neighbours = LandTile.tiles(map.snapshot.unlockable)
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             ForEach(-radius...radius, id: \.self) { y in
                 HStack(spacing: 0) {
                     ForEach(-radius...radius, id: \.self) { x in
@@ -55,13 +75,20 @@ struct LandGrid: View {
                 if selected {
                     Rectangle().strokeBorder(sun, lineWidth: 4)
                 }
-                if available {
-                    Image(systemName: selected ? "checkmark" : "plus")
-                        .font(.subheadline.bold()).frame(width: 30, height: 30)
-                        .background(selected ? sun : paper, in: Circle())
-                } else if adjacent {
-                    Image(systemName: "lock.fill").font(.caption).opacity(0.65)
+                Group {
+                    if available {
+                        Image(systemName: selected ? "checkmark" : "plus")
+                            .font(.subheadline.bold()).frame(width: 30, height: 30)
+                            .background(selected ? sun : paper, in: Circle())
+                    } else if adjacent {
+                        Image(systemName: "lock.fill").font(.caption).opacity(0.65)
+                    }
                 }
+                #if ORBIT_EXPLORATION
+                // Keep the glyphs upright and circular after the grid tilts.
+                .scaleEffect(x: 1, y: 1 / (projection?.squash ?? 1))
+                .rotationEffect(.radians(-(projection?.angle ?? 0)))
+                #endif
             }
             .contentShape(Rectangle())
         }

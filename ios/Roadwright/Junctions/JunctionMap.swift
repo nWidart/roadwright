@@ -1,15 +1,17 @@
 import UIKit
 
 enum JunctionMap {
-    static func controls(_ values: [Float], in ctx: CGContext, zoom: CGFloat) {
+    static func controls(_ values: [Float], in ctx: CGContext, zoom: CGFloat,
+                         project: (CGPoint, Double) -> CGPoint = { point, _ in point }) {
         guard zoom >= 0.85, !values.isEmpty else { return }
         let visible = ctx.boundingBoxOfClipPath.insetBy(dx: -10, dy: -10)
         for i in stride(from: 0, to: values.count, by: JunctionControl.stride) {
             let control = JunctionControl(values, at: i)
             let kind = control.kind
-            guard visible.contains(control.point), kind <= 7 else { continue }
+            let position = project(control.point, Double(values[i + 4]))
+            guard visible.contains(position), kind <= 7 else { continue }
             ctx.saveGState()
-            ctx.translateBy(x: control.point.x, y: control.point.y)
+            ctx.translateBy(x: position.x, y: position.y)
             let size = kind < 4 ? max(2.4 / zoom, 1.15) : max(4.5 / zoom, 2.4)
             ctx.scaleBy(x: size, y: size)
             ctx.setLineWidth(0.26)
@@ -52,10 +54,11 @@ enum JunctionMap {
         }
     }
 
-    static func targets(_ points: [JunctionPoint], selected: UInt32?, in ctx: CGContext, zoom: CGFloat) {
+    static func targets(_ points: [JunctionPoint], selected: UInt32?, in ctx: CGContext, zoom: CGFloat,
+                        project: (CGPoint, Double) -> CGPoint = { point, _ in point }) {
         let visible = ctx.boundingBoxOfClipPath.insetBy(dx: -18 / zoom, dy: -18 / zoom)
         for point in points {
-            let p = CGPoint(x: CGFloat(point.x), y: CGFloat(point.y))
+            let p = project(CGPoint(x: CGFloat(point.x), y: CGFloat(point.y)), Double(point.level))
             guard visible.contains(p) else { continue }
             let active = point.node == selected
             MapHighlight.ring(ctx, at: p, radius: active ? 18 : 13,

@@ -303,6 +303,7 @@ struct Stroke {
         let screenOrigin: CGPoint
         let projectPin: @Sendable (CGPoint) -> CGPoint
         let areaScale: CGFloat
+        var levelRise: CGFloat = 0
     }
 
     let origin: CGPoint
@@ -310,6 +311,11 @@ struct Stroke {
     private let projection: Projection?
     private var screenPoint: CGPoint?
     private(set) var point: CGPoint
+    // nil means a 2D pick. A 3D miss must never fall back to a road underneath.
+    var orbitBuilding = false
+    var orbitRoad: UInt32?
+    var orbitHeight: Double?
+    var orbitTrace: [UInt32] = []
     var placingPin = false
     private(set) var drawsFromOrigin = false
     private(set) var dragged = false
@@ -345,8 +351,16 @@ struct Stroke {
         // A lift can repeat the last sample. Keep the preview's exact trace.
         if projection != nil && trace.last == next { return }
         // Keep long, slow drags cheap even on a high refresh rate display.
-        if trace.count >= 128 { trace = stride(from: 0, to: trace.count, by: 2).map { trace[$0] } }
+        if trace.count >= 128 {
+            let kept = stride(from: 0, to: trace.count, by: 2)
+            // Road ids also include the origin, which is separate from trace.
+            if let first = orbitTrace.first {
+                orbitTrace = [first] + kept.map { orbitTrace[$0 + 1] }
+            }
+            trace = kept.map { trace[$0] }
+        }
         trace.append(next)
+        if let orbitRoad { orbitTrace.append(orbitRoad) }
     }
 
     private func distanceToPin(_ start: CGPoint, from world: CGPoint, screen: CGPoint?) -> CGFloat {
@@ -355,6 +369,15 @@ struct Stroke {
             return hypot(screen.x - pin.x, screen.y - pin.y)
         }
         return hypot(world.x - start.x, world.y - start.y) * zoom
+    }
+
+    // Stops and junctions are finger-sized targets, even on a tilted map.
+    func screenDistance(to target: CGPoint, level: UInt8 = 0) -> CGFloat {
+        guard let screenPoint, let projection else {
+            return hypot(target.x - point.x, target.y - point.y) * zoom
+        }
+        let p = projection.projectPin(target)
+        return hypot(p.x - screenPoint.x, p.y - CGFloat(level) * projection.levelRise - screenPoint.y)
     }
 
     func near(_ start: CGPoint) -> Bool {

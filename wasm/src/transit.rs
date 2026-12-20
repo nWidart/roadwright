@@ -28,7 +28,7 @@ impl Sim {
     }
 
     pub fn bus_paths(&self, id: u32) -> String {
-        self.town.bus_paths(self.world.graph(), id).to_string()
+        self.bus_paths_for_view(id, false)
     }
 
     pub fn shelter_preview(&self, x: f32, y: f32) -> Vec<f32> {
@@ -181,6 +181,18 @@ pub(super) struct Boarding {
 }
 
 impl Sim {
+    pub fn bus_paths_for_view(&self, id: u32, orbit: bool) -> String {
+        self.town
+            .bus_paths(self.world.graph(), id, orbit)
+            .to_string()
+    }
+
+    pub fn bus_plan_for_view(&self, stops: &[f32], editing: u32, orbit: bool) -> String {
+        self.town
+            .bus_plan_for_view(&self.world, &points(stops), editing, orbit)
+            .to_string()
+    }
+
     // Both clients use the same edits. Only the browser can construct a JsError.
     pub fn try_place_bus_stop(&mut self, x: f32, y: f32) -> Result<u32, String> {
         let id = self

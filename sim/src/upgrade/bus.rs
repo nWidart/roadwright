@@ -31,6 +31,10 @@ fn nearest(
         .map(|(hit, ..)| hit)
 }
 
+pub fn bus_road_at(graph: &Graph, point: Vec2, reach: f32) -> Option<SegmentId> {
+    nearest(graph, graph.live_segments(), point, reach).map(|p| p.0)
+}
+
 /// Fill the gaps between pointer events. After the first pick only
 /// inspect adjoining roads, ignoring the mouths of crossing streets.
 fn trace(graph: &Graph, path: &[Vec2], reach: f32) -> Result<Vec<EdgeId>, &'static str> {

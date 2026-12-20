@@ -24,7 +24,7 @@ struct AreaScreen: View {
         .foregroundStyle(ink).tint(ink).background(paper)
         .task {
             guard planner == nil else { return }
-            do { planner = try await AreaPlanner(report: session.areaReport()) }
+            do { planner = try await AreaPlanner(report: session.areaReport(), session: session) }
             catch { failure = error.localizedDescription }
         }
     }
@@ -39,34 +39,43 @@ private struct AreaEditor: View {
     @State private var busy = false
     @State private var failure: String?
     @State private var size = CGSize.zero
+    @Environment(\.scenePhase) private var phase
+
+    @ViewBuilder private var surface: some View {
+        #if ORBIT_EXPLORATION
+        if planner.orbitEnabled {
+            OrbitSurface(session: session, controls: planner.controls, planner: planner)
+                // Menu selections, Undo and Fit also change a paused Metal view.
+                .onReceive(planner.objectWillChange.receive(on: RunLoop.main)) {
+                    planner.controls.view?.refresh()
+                }
+                .onReceive(planner.controls.$failed) { failed in
+                    if failed { planner.orbitEnabled = false }
+                }
+                .onChange(of: phase) { _, next in
+                    if next != .active { planner.controls.view?.finishNavigation() }
+                }
+        } else {
+            AreaMap(session: session, planner: planner)
+        }
+        #else
+        AreaMap(session: session, planner: planner)
+        #endif
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             header.padding(.horizontal, 12)
             GeometryReader { geo in
-                AreaMap(session: session, planner: planner)
+                surface
                     .clipped()
                     .onAppear {
+                        guard size == .zero else { return }
                         size = geo.size
                         planner.fit(size, map: session.map)
                     }
                     .onChange(of: geo.size) { _, value in size = value }
-                    .overlay(alignment: .topLeading) {
-                        if planner.draft == nil, let map = session.map, map.snapshot.tiles[0] == 1 {
-                            Button(action: expand) {
-                                Label("Map tiles · \(map.landSummary)", systemImage: "square.grid.3x3.square")
-                                    .padding(.horizontal, 12).frame(minHeight: 44).background(paper, in: Capsule())
-                            }
-                            .padding(8)
-                        }
-                    }
-                    .overlay(alignment: .topTrailing) {
-                        Button { planner.fit(size, map: session.map) } label: {
-                            Image(systemName: "scope").frame(width: 44, height: 44).background(paper, in: Circle())
-                        }
-                        .accessibilityLabel("Fit all areas").padding(8)
-                        .disabled(planner.draft?.cursor != nil)
-                    }
+                    .overlay(alignment: .top) { mapTools }
                     .overlay(alignment: .bottom) {
                         if let draft = planner.draft {
                             hint(draft.hint)
@@ -107,6 +116,36 @@ private struct AreaEditor: View {
         )) {
             Button("OK") { failure = nil }
         } message: { Text(failure ?? "") }
+    }
+
+    private var mapTools: some View {
+        HStack(spacing: 6) {
+            if planner.draft == nil, let map = session.map, map.snapshot.tiles[0] == 1 {
+                Button(action: expand) {
+                    Label("Map tiles · \(map.landSummary)", systemImage: "square.grid.3x3.square")
+                        .padding(.horizontal, 12).frame(minHeight: 44).background(paper, in: Capsule())
+                }
+            }
+            Spacer(minLength: 0)
+            #if ORBIT_EXPLORATION
+            if !planner.controls.failed, session.map?.snapshot.orbit != nil {
+                Button {
+                    planner.controls.view?.finishNavigation()
+                    planner.orbitEnabled.toggle()
+                } label: {
+                    Text(planner.orbitEnabled ? "2D" : "3D")
+                        .frame(width: 44, height: 44).background(paper, in: Circle())
+                }
+                .accessibilityLabel(planner.orbitEnabled ? "Switch planner to 2D" : "Switch planner to 3D")
+            }
+            #endif
+            Button { planner.fit(size, map: session.map) } label: {
+                Image(systemName: "scope").frame(width: 44, height: 44).background(paper, in: Circle())
+            }
+            .accessibilityLabel("Fit all areas")
+        }
+        .padding(8)
+        .disabled(planner.draft?.cursor != nil)
     }
 
     private func hint(_ text: String) -> some View {

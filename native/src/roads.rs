@@ -65,15 +65,11 @@ impl Game {
         let state = self.0.lock().unwrap();
         let sim = &state.sim;
         let road = u32::try_from(sim.road_at(x, y, reach)).ok()?;
-        Some(RoadRemoval {
-            road,
-            revision: sim.edit_revision(),
-            line: sim.road_line(road),
-            width: sim.road_width(road),
-            refund: sim.demolish_gives(road),
-            lost_access: sim.demolish_access_loss(road),
-            auxiliary_lane: sim.removes_auxiliary_lane(road),
-        })
+        removal(sim, road)
+    }
+
+    pub fn road_removal_by_id(&self, road: u32) -> Option<RoadRemoval> {
+        removal(&self.0.lock().unwrap().sim, road)
     }
 
     pub fn remove_road(&self, road: u32, revision: u32) -> bool {
@@ -153,4 +149,19 @@ pub(super) fn carriageways(lines: &[f32]) -> Option<(Vec<f32>, Vec<Vec<f32>>)> {
         (end[end.len() - 1] + to[1]) / 2.,
     ];
     Some((pins, paths))
+}
+
+fn removal(sim: &sim_wasm::Sim, road: u32) -> Option<RoadRemoval> {
+    if !sim.live_road(road) {
+        return None;
+    }
+    Some(RoadRemoval {
+        road,
+        revision: sim.edit_revision(),
+        line: sim.road_line(road),
+        width: sim.road_width(road),
+        refund: sim.demolish_gives(road),
+        lost_access: sim.demolish_access_loss(road),
+        auxiliary_lane: sim.removes_auxiliary_lane(road),
+    })
 }
