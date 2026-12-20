@@ -13,6 +13,7 @@ import com.playroadwright.game.openClipboard
 import java.io.File
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
@@ -120,7 +121,10 @@ class ClipboardPictures : Pictures() {
     // let it go. Every thread of the default dispatcher waits here.
     @OptIn(DelicateCoroutinesApi::class)
     private fun holdingWorker(body: () -> Unit) {
-        val threads = Runtime.getRuntime().availableProcessors().coerceAtLeast(2)
+        // As many threads as the dispatcher has, counted as kotlinx
+        // counts them.
+        val threads = System.getProperty("kotlinx.coroutines.scheduler.core.pool.size")?.toInt()
+            ?: Runtime.getRuntime().availableProcessors().coerceAtLeast(2)
         val started = CountDownLatch(threads)
         val release = CountDownLatch(1)
         repeat(threads) {
@@ -129,7 +133,7 @@ class ClipboardPictures : Pictures() {
                 release.await()
             }
         }
-        started.await()
+        check(started.await(60, TimeUnit.SECONDS)) { "the default dispatcher never freed its threads" }
         try {
             body()
         } finally {
