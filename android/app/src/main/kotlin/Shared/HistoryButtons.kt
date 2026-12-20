@@ -1,13 +1,8 @@
 package com.playroadwright
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -16,9 +11,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.playroadwright.game.Session
 
 // Undo and Redo. Each is dimmed when there is nothing to take back or
@@ -50,15 +43,8 @@ fun LabelledHistoryButtons(session: Session) {
 
 @Composable
 private fun LabelledHistoryButton(glyph: Glyph, name: String, enabled: Boolean, action: () -> Unit) {
-    Column(
-        Modifier.size(44.dp, 48.dp).clickable(enabled, role = Role.Button, onClick = action)
-            .clearAndSetSemantics { contentDescription = name }.alpha(if (enabled) 1f else 0.32f),
-        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        GlyphImage(glyph, Modifier.height(23.dp), size = 18.dp)
-        BasicText(
-            name, style = caption.copy(fontWeight = FontWeight.Bold), maxLines = 1,
-            autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 12.sp))
-    }
+    ToolLabel(
+        name, glyph,
+        Modifier.clickable(enabled, role = Role.Button, onClick = action)
+            .clearAndSetSemantics { contentDescription = name }.alpha(if (enabled) 1f else 0.32f))
 }
