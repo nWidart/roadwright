@@ -1,0 +1,331 @@
+package com.playroadwright
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.playroadwright.game.JunctionTool
+import com.playroadwright.game.Session
+import com.playroadwright.game.approaches
+import com.playroadwright.game.direction
+import com.playroadwright.game.entries
+import com.playroadwright.game.exitOrder
+import com.playroadwright.game.exits
+import com.playroadwright.game.junctionTurn
+import com.playroadwright.game.label
+import com.playroadwright.game.trafficSummary
+import uniffi.roadwright_native.JunctionEdit
+import uniffi.roadwright_native.JunctionLane
+import uniffi.roadwright_native.JunctionView
+
+// The sheet of the picked junction: its plan and the tabs Signs, Lights
+// and Lanes, Undo and Redo, Reset junction and Done. Every edit saves at
+// once. Ported from the iOS JunctionPanel. The third tab is Lanes. The iOS Layouts tab comes with
+// the layout cards of the road catalogue.
+@Composable
+internal fun JunctionPanel(session: Session, tool: JunctionTool, sheets: Sheets) {
+    val junction = tool.panel
+    // Undo took the junction away, the tool closed, or something failed.
+    val gone = junction == null || session.tool !== tool || session.error != null
+    LaunchedEffect(gone) { if (gone) sheets.close() }
+    if (junction == null) return
+    var tab by rememberSaveable { mutableIntStateOf(SIGNS) }
+    var picked by rememberSaveable { mutableLongStateOf(-1) }
+    var confirmReset by rememberSaveable { mutableStateOf(false) }
+    fun choose(lane: JunctionLane) {
+        picked = lane.id.toLong()
+        tool.message = null
+    }
+    Column(
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Title("Junction", Modifier.weight(1f))
+            HistoryButtons(session)
+            ReportButton("Done", action = sheets::close)
+        }
+        JunctionTabs(tab) {
+            tab = it
+            tool.message = null
+        }
+        key(tab) {
+            Column(
+                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(2.dp)
+                    .padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (tab == LIGHTS) {
+                    SignalControls(junction, tool::change)
+                } else {
+                    Approaches(junction, tool, tab == SIGNS, picked, ::choose) { tab = LIGHTS }
+                }
+                BasicText(
+                    junction.trafficSummary, Modifier.fillMaxWidth(),
+                    style = junctionFootnote.copy(textAlign = TextAlign.Center))
+                Divider()
+                JunctionButton("Reset junction", enabled = !junction.standard) { confirmReset = true }
+            }
+        }
+    }
+    if (confirmReset) {
+        val dismiss = { confirmReset = false }
+        TownDialog(
+            "Reset this junction?", dismiss,
+            "Restore automatic lanes and remove local lights and signs. Priority roads stay marked.",
+        ) {
+            DialogButton("Cancel", action = dismiss)
+            DialogButton("Reset", destructive = true) {
+                dismiss()
+                tool.change(JunctionEdit.Reset)
+            }
+        }
+    }
+}
+
+private const val SIGNS = 0
+private const val LIGHTS = 1
+
+@Composable
+private fun JunctionTabs(tab: Int, choose: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(ink.copy(alpha = 0.06f), RoundedCornerShape(15.dp)).padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        for ((index, title) in listOf("Signs", "Lights", "Lanes").withIndex()) {
+            val selected = index == tab
+            Box(
+                Modifier.weight(1f).defaultMinSize(minHeight = 44.dp)
+                    .background(if (selected) sun else Color.Transparent, RoundedCornerShape(12.dp))
+                    .clickable(role = Role.Tab) { choose(index) }.semantics { this.selected = selected },
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(title, style = junctionText)
+            }
+        }
+    }
+}
+
+// The Signs and Lanes tabs: the plan, a row of the roads or lanes that
+// come in, and what the chosen one can change.
+@Composable
+private fun Approaches(
+    junction: JunctionView,
+    tool: JunctionTool,
+    signs: Boolean,
+    picked: Long,
+    choose: (JunctionLane) -> Unit,
+    lights: () -> Unit,
+) {
+    val options = if (signs) junction.approaches else junction.entries
+    val chosen = options.firstOrNull { it.id.toLong() == picked } ?: options.firstOrNull()
+    if (chosen == null) {
+        BasicText("No traffic enters here.", Modifier.padding(16.dp), style = junctionText)
+        return
+    }
+    JunctionDiagram(junction, chosen, null, signs, Modifier.fillMaxWidth().height(182.dp), choose)
+    BasicText(
+        if (signs) "Traffic from the ${chosen.direction.lowercase()}"
+        else "Choose a lane by where traffic comes from. Lane 1 is beside the right kerb.",
+        Modifier.fillMaxWidth(), style = junctionText.copy(textAlign = TextAlign.Center))
+    JunctionGrid(88.dp, options, spacing = 5.dp) { lane ->
+        val selected = lane.id == chosen.id
+        Box(
+            Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
+                .background(if (selected) sun else ink.copy(alpha = 0.06f), CircleShape)
+                .clickable(role = Role.Button) { choose(lane) }.semantics { this.selected = selected },
+            contentAlignment = Alignment.Center,
+        ) {
+            BasicText(if (signs) lane.direction else lane.label, style = junctionCaption.copy(fontWeight = FontWeight.Bold))
+        }
+    }
+    if (signs) Signs(junction, chosen, tool, lights) else Links(junction, chosen, tool)
+}
+
+@Composable
+private fun Signs(junction: JunctionView, lane: JunctionLane, tool: JunctionTool, lights: () -> Unit) {
+    if (junction.motorway) {
+        BasicText("Joining traffic gives way to the motorway.", style = junctionText)
+        return
+    }
+    if (junction.lit) {
+        Row(
+            Modifier.fillMaxWidth().defaultMinSize(minHeight = 64.dp)
+                .background(sun.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                .clickable(role = Role.Button, onClick = lights),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GlyphImage(JunctionGlyphs.OPEN, size = 20.dp)
+            BasicText("Turn off lights to edit signs", style = junctionText)
+        }
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((index, name) in listOf("None", "Yield", "Stop").withIndex()) {
+                val kind = index.toUInt()
+                Column(
+                    Modifier.weight(1f).defaultMinSize(minHeight = 76.dp).catalogueCard(lane.sign == kind)
+                        .clickable(role = Role.Button) {
+                            if (lane.sign != kind) tool.change(JunctionEdit.Sign(lane.road, kind))
+                        },
+                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    SignIcon(kind, Modifier.size(29.dp))
+                    BasicText(name, style = junctionText)
+                }
+            }
+        }
+    }
+    JunctionSwitch(
+        "Priority road",
+        when {
+            junction.lit -> "Lights take precedence here."
+            lane.sign > 0u -> "This sign overrides priority here."
+            else -> "Applies along the whole road."
+        },
+        lane.priority,
+    ) { tool.change(JunctionEdit.Priority(lane.road, it)) }
+}
+
+// Where drivers in the chosen lane may go: turns first, U-turns last.
+@Composable
+private fun Links(junction: JunctionView, lane: JunctionLane, tool: JunctionTool) {
+    val exits = junction.exits
+    tool.message?.let {
+        BasicText(it, Modifier.fillMaxWidth(), style = junctionCaption.copy(color = junctionRed, fontWeight = FontWeight.Bold))
+    }
+    BasicText("Allowed exits from ${lane.label}", Modifier.fillMaxWidth(), style = junctionText)
+    for (i in lane.exitOrder) {
+        val exit = exits[i]
+        val active = exit.id in lane.exits
+        val turn = lane.turns[i]
+        Row(
+            Modifier.fillMaxWidth().defaultMinSize(minHeight = 46.dp)
+                .background(if (active) sun.copy(alpha = 0.45f) else ink.copy(alpha = 0.06f), RoundedCornerShape(12.dp))
+                .clickable(role = Role.Button) { tool.change(JunctionEdit.Link(lane.id, exit.id)) }
+                .semantics { stateDescription = if (active) "Allowed" else "Off" }
+                .padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GlyphImage(TURN_GLYPHS[turn.toInt()], Modifier.width(26.dp), size = 20.dp)
+            BasicText(junctionTurn(turn), Modifier.weight(1f), style = junctionText)
+            BasicText("To ${exit.label}", style = junctionText)
+            GlyphImage(if (active) JunctionGlyphs.ALLOWED else JunctionGlyphs.OFF, size = 22.dp)
+        }
+    }
+}
+
+private val TURN_GLYPHS = listOf(JunctionGlyphs.U_TURN, JunctionGlyphs.LEFT, Glyph.UP, JunctionGlyphs.RIGHT)
+
+// The words of the panel, in the bold of the iOS panel.
+internal val junctionText = heading
+internal val junctionCaption = caption
+internal val junctionFootnote = caption.copy(fontSize = 13.sp)
+
+// A switch with its words, and a line under them, as the iOS Toggle.
+@Composable
+internal fun JunctionSwitch(
+    title: String,
+    detail: String?,
+    on: Boolean,
+    enabled: Boolean = true,
+    change: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().defaultMinSize(minHeight = 46.dp)
+            .toggleable(on, enabled, role = Role.Switch, onValueChange = change).alpha(if (enabled) 1f else 0.45f),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            BasicText(title, style = junctionText)
+            detail?.let { BasicText(it, style = junctionCaption.copy(color = ink.copy(alpha = 0.75f))) }
+        }
+        Box(
+            Modifier.size(51.dp, 31.dp).background(if (on) ink else ink.copy(alpha = 0.16f), CircleShape).padding(2.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Box(Modifier.offset(x = if (on) 20.dp else 0.dp).size(27.dp).background(Color.White, CircleShape))
+        }
+    }
+}
+
+// Bold words that do something, dimmed while they cannot.
+@Composable
+internal fun JunctionButton(
+    title: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    style: TextStyle = junctionText,
+    action: () -> Unit,
+) {
+    BasicText(
+        title,
+        modifier.defaultMinSize(minHeight = 44.dp).clickable(enabled, role = Role.Button, onClick = action)
+            .alpha(if (enabled) 1f else 0.45f).padding(horizontal = 8.dp, vertical = 12.dp),
+        style = style)
+}
+
+// Items in as many equal columns of at least `minimum` as fit, as the
+// iOS adaptive grid lays them out. It does not scroll by itself.
+@Composable
+internal fun <T> JunctionGrid(
+    minimum: Dp,
+    items: List<T>,
+    spacing: Dp = 8.dp,
+    item: @Composable (T) -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = maxOf(1, ((maxWidth + spacing) / (minimum + spacing)).toInt())
+        Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
+            for (row in items.chunked(columns)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
+                    for (entry in row) Box(Modifier.weight(1f)) { item(entry) }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
