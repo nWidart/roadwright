@@ -981,10 +981,9 @@ junction it shows, through `previewJunction` and `previewSlips`; see
 
 ## Copy, cut and paste an area
 
-**Copy area** opens the clipboard. The card comes with the Tools tab
-of the road catalogue, which is not on Android yet. Drag a box over the
-map, or tap two opposite corners. The box takes whole roads and whole
-buildings only: blue shows what it holds.
+**Copy area**, in the Tools tab of the road catalogue, opens the
+clipboard. Drag a box over the map, or tap two opposite corners. The box
+takes whole roads and whole buildings only: blue shows what it holds.
 **Roads** and **Buildings** under the line above the bar choose what it
 takes, with how many of each. **Copy** keeps the original. **Cut** asks
 first, then removes what the box holds and refunds the roads; residents
@@ -1004,8 +1003,8 @@ For developers: [ClipboardTool](game/src/main/kotlin/Roads/Clipboard/ClipboardTo
 is the tool. Rust holds the copy and the one preview it may confirm.
 `ClipboardMemory` keeps the filters and what was copied while the player
 moves between tools, and forgets them when another town opens. Open the
-tool with `session.openClipboard()`. `CopyAreaCard` holds the card for
-the road catalogue's Tools tab. The
+tool with `session.openClipboard()`, as the Tools tab's
+`copyAreaToolCard` does. The
 [partner](app/src/main/kotlin/Roads/Clipboard/ClipboardPartner.kt) draws
 the box and the preview, and
 [ClipboardControls](app/src/main/kotlin/Roads/Clipboard/ClipboardControls.kt)

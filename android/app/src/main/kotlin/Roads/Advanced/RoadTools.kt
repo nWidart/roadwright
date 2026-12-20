@@ -42,11 +42,11 @@ private fun modeCard(mode: RoadEditMode, glyph: Glyph, detail: String) =
     RoadToolCard(mode.title, glyph, detail, active = { it.roadEditMode == mode }) { it.editRoads(mode) }
 
 // The cards of the Tools tab, in the order iOS shows them. Another tool
-// adds its card with one line, in its place: Copy area comes before
-// Paint bus lane.
+// adds its card with one line, in its place.
 val roadToolCards: List<RoadToolCard> = listOf(
     rampToolCard(RampMode.EXIT),
     rampToolCard(RampMode.ENTRANCE),
+    copyAreaToolCard,
     modeCard(RoadEditMode.PAINT, Glyph.PAINT_LANE, "Reserve or reopen a lane"),
     modeCard(RoadEditMode.ADD_LANE, Glyph.ADD_LANE, "Widen for all traffic"),
     modeCard(RoadEditMode.REMOVE_LANE, Glyph.REMOVE_LANE, "Remove one kerb lane"),

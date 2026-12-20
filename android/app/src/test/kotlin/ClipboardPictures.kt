@@ -15,6 +15,23 @@ import org.robolectric.annotation.Config
 class ClipboardPictures : Pictures() {
     @Test fun clipboardOpen() = picture("clipboard-open") { session.openClipboard() }
 
+    // The road catalogue's Tools tab holds Copy area, as on iOS.
+    @Test fun clipboardToolsCard() = picture("clipboard-tools-card") {
+        click("Roads")
+        click("Tools")
+        find("Copy area")
+    }
+
+    // The card opens the clipboard and closes the catalogue.
+    @Test fun clipboardFromToolsCard() = picture("clipboard-from-tools-card") {
+        click("Roads")
+        click("Tools")
+        click("Copy area")
+        settle()
+        check(session.tool is ClipboardTool) { "Copy area did not open the clipboard" }
+        check(runCatching { find("Copy area") }.isFailure) { "the catalogue stayed open" }
+    }
+
     // The first of two corners is tapped.
     @Test fun clipboardCorner() = picture("clipboard-corner") {
         session.openClipboard()
