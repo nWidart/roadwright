@@ -76,8 +76,6 @@ class AreaDraft(report: AreaReport, parent: Long, existing: MapArea? = null) {
         val cursor = cursor ?: return
         val before = before ?: return
         if (warning != null) return
-        // A box changes only when the finger reaches another cell.
-        if (brush == Brush.BOX && p !== cursor && areaCell(p) == areaCell(cursor)) return
         val start = if (brush == Brush.BOX) origin else cursor
         val r = brush.radius.toDouble()
         val low = areaCell(Point(min(start.x, p.x) - r, min(start.y, p.y) - r))
