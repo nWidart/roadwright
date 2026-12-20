@@ -32,7 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
@@ -135,7 +134,7 @@ fun CloudAccount(model: PlayModel, openCloud: (() -> Unit)? = null) {
             // Past the font size the bars stop at, the address wraps whole
             // and Sign out goes below it. Otherwise it keeps to one line,
             // cut in the middle, as on iOS.
-            val large = LocalDensity.current.fontScale > BAR_FONT_SCALE
+            val large = largeFont()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 GlyphImage(Glyph.CLOUD_ACCOUNT, size = 18.dp)
                 if (large) {

@@ -20,7 +20,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -55,7 +54,7 @@ fun RoadActions(inspection: Inspection) {
     )
     // Two to a row, or one past the font size the bars stop at, so each
     // name reads whole.
-    val perRow = if (LocalDensity.current.fontScale > BAR_FONT_SCALE) 1 else 2
+    val perRow = if (largeFont()) 1 else 2
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (row in actions.chunked(perRow)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

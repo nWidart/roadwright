@@ -94,7 +94,7 @@ private fun InspectionSheet(
     val expanded = inspector.expanded
     val density = LocalDensity.current.density.toDouble()
     val road = detail.frame.road
-    val large = LocalDensity.current.fontScale > BAR_FONT_SCALE
+    val large = largeFont()
     Column(
         modifier.padding(horizontal = 8.dp).onGloballyPositioned { coordinates ->
             val box = coordinates.boundsInWindow()
@@ -207,7 +207,7 @@ private fun RowScope.CardAction(title: String, colour: Color, name: String, acti
 // largest fonts still read whole.
 @Composable
 private fun Line(text: String, style: TextStyle) =
-    if (LocalDensity.current.fontScale > BAR_FONT_SCALE) {
+    if (largeFont()) {
         BasicText(text, style = style)
     } else {
         BasicText(text, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
