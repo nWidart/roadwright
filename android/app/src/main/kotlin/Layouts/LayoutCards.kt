@@ -1,0 +1,199 @@
+package com.playroadwright
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.graphics.withSave
+import com.playroadwright.game.LayoutTool
+import com.playroadwright.game.Session
+import com.playroadwright.game.chooseLayout
+import com.playroadwright.game.group
+import com.playroadwright.game.interchange
+import com.playroadwright.game.layoutMemory
+import uniffi.roadwright_native.LayoutChoice
+
+// The Layouts tab of the road catalogue.
+val layoutsTab = "Layouts" to Glyph.LAYOUT_ROUNDABOUTS
+
+private val layoutGroups = listOf("Roundabouts", "Interchanges", "Turn lanes")
+
+private fun layoutGroupHint(group: Int) = when (group) {
+    0 -> "For a junction, a road or open ground"
+    1 -> "Preview any layout · Drag to rotate"
+    else -> "Add left-turn lanes to a road or junction"
+}
+
+// Above the layout cards: the group and what its layouts do. The iOS
+// catalogue also has Edit junctions here, which opens the junction tool.
+@Composable
+fun LayoutOptions(session: Session) {
+    val memory = session.layoutMemory
+    RoadSegments(layoutGroups, memory.group, "Junction layouts") { memory.group = it }
+    BasicText(layoutGroupHint(memory.group), style = heading.copy(fontWeight = FontWeight.Normal))
+}
+
+// The layout cards of the group the catalogue shows. A card the town has
+// not reached shows its level, and only an interchange may still be
+// previewed. At a junction, `atJunction` takes the choice in place of
+// the layout tool, as the iOS junction panel does. Ported from the iOS
+// LayoutCards.
+fun LazyGridScope.layoutCards(
+    session: Session,
+    close: () -> Unit,
+    atJunction: ((LayoutChoice) -> Unit)? = null,
+) {
+    val group = session.layoutMemory.group
+    items(LayoutTool.choices.filter { it.group == group }, key = { it.index.toInt() }) { choice ->
+        val locked = choice.level > (session.status?.level ?: 1u)
+        val selected = (session.tool as? LayoutTool)?.choice?.index == choice.index
+        LayoutCard(
+            choice, locked, selected,
+            Modifier.clickable(
+                !(locked && !choice.interchange) && !session.loading, role = Role.Button,
+                onClickLabel = if (locked) "Preview on the map without building" else null,
+            ) {
+                if (atJunction != null) {
+                    atJunction(choice)
+                } else {
+                    session.chooseLayout(choice, previewOnly = locked)
+                    close()
+                }
+            })
+    }
+}
+
+@Composable
+private fun LayoutCard(choice: LayoutChoice, locked: Boolean, selected: Boolean, modifier: Modifier) {
+    Column(modifier.catalogueCard(selected)) {
+        Box(Modifier.fillMaxWidth().height(96.dp)) {
+            LayoutIllustration(choice, Modifier.matchParentSize().then(if (locked) Modifier.layoutGreyed() else Modifier))
+            if (locked) {
+                Row(
+                    Modifier.align(Alignment.TopEnd).padding(4.dp).background(paper, CircleShape).padding(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    GlyphImage(Glyph.LOCK, size = 11.dp)
+                    BasicText("Level ${choice.level}", style = caption.copy(fontWeight = FontWeight.Bold))
+                }
+            } else if (selected) {
+                Box(Modifier.align(Alignment.TopEnd).padding(5.dp).background(ink, CircleShape).padding(3.dp)) {
+                    GlyphImage(Glyph.CHECK, size = 14.dp, colour = sun)
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().defaultMinSize(minHeight = 54.dp).padding(4.dp), contentAlignment = Alignment.Center) {
+            BasicText(choice.name, style = heading.copy(fontSize = 14.sp, textAlign = TextAlign.Center))
+        }
+    }
+}
+
+// A roundabout from above, a junction with a left-turn arrow, or an
+// interchange drawn from its own roads.
+@Composable
+private fun LayoutIllustration(choice: LayoutChoice, modifier: Modifier) {
+    val map = remember { LayoutMap() }
+    val paths = remember(choice) { choice.illustration.map { it.points.toFloatArray().path() } }
+    Canvas(modifier.background(Color(0xFFBAE08A))) {
+        val turn = choice.turn
+        when {
+            turn != null -> turnLanes(crossroads = turn == 0u)
+            choice.interchange -> {
+                val zoom = size.minDimension / 490
+                drawIntoCanvas {
+                    it.nativeCanvas.withSave {
+                        translate(size.width / 2, size.height / 2)
+                        scale(zoom, zoom)
+                        map.ramps(this, choice.illustration, paths, zoom / density)
+                    }
+                }
+            }
+            else -> roundabout(choice.index.toInt())
+        }
+    }
+}
+
+private fun DrawScope.roundabout(index: Int) {
+    val radius = (if (index == 0) 14 else if (index == 1) 23 else 29).dp.toPx()
+    val twoLanes = index == 2
+    val middle = center
+    for (outline in listOf(true, false)) {
+        val colour = if (outline) ink else paper
+        for (sign in listOf(-1f, 1f)) {
+            val arms = (if (outline) 14 else 10).dp.toPx()
+            drawLine(colour, middle + Offset(0f, sign * radius), Offset(middle.x, middle.y + sign * size.height / 2), arms)
+            drawLine(colour, middle + Offset(sign * radius, 0f), Offset(middle.x + sign * size.width / 2, middle.y), arms)
+        }
+        val ring = ((if (twoLanes) 12 else 7) + if (outline) 4 else 0).dp.toPx()
+        drawCircle(colour, radius, middle, style = Stroke(ring))
+    }
+    for (sign in listOf(-1f, 1f)) {
+        val faint = ink.copy(alpha = 0.5f)
+        val hair = 1.dp.toPx()
+        drawLine(faint, middle + Offset(0f, sign * radius), Offset(middle.x, middle.y + sign * size.height / 2), hair)
+        drawLine(faint, middle + Offset(sign * radius, 0f), Offset(middle.x + sign * size.width / 2, middle.y), hair)
+    }
+    if (twoLanes) {
+        val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
+        drawCircle(ink, radius, middle, style = Stroke(1.dp.toPx(), pathEffect = dash))
+    }
+}
+
+// A road across, with a side road down, or a crossroads, and the arrow of
+// a left turn.
+private fun DrawScope.turnLanes(crossroads: Boolean) {
+    val y = center.y + if (crossroads) 0f else -14.dp.toPx()
+    for ((colour, width) in listOf(ink to 29.dp.toPx(), paper to 25.dp.toPx())) {
+        drawLine(colour, Offset(0f, y), Offset(size.width, y), width)
+        drawLine(colour, Offset(center.x, if (crossroads) 0f else y), Offset(center.x, size.height), width)
+    }
+    val box = 22.dp.toPx()
+    drawGlyph(Glyph.LAYOUT_TURN_LANES, ink, Offset(center.x - box * 0.75f, y - box / 3), box)
+}
+
+// Little colour, as iOS draws a layout the town has not reached.
+private val layoutGrey = Paint().apply {
+    colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.2f) })
+}
+
+private fun Modifier.layoutGreyed() = drawWithContent {
+    drawIntoCanvas { canvas ->
+        canvas.saveLayer(Size(size.width, size.height).toRect(), layoutGrey)
+        drawContent()
+        canvas.restore()
+    }
+}
