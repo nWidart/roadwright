@@ -456,6 +456,8 @@ map. System Back goes from a resident to their home, then closes the card.
 Opening a tool, loading a town, Undo and Redo close it too. A building's
 card has **Move**, which opens the building tool with the building
 picked, and **Demolish**, which opens the bulldozer with it picked.
+**Cancel** or Back there closes the bulldozer and gives the card back as
+it was. Picking something else in the bulldozer forgets the card.
 
 Envelopes over the map are letters from residents with a slow drive. Tap
 one to read it. Pin shows the slowest part of the drive, Home shows where

@@ -57,6 +57,17 @@ class InspectionPictures : Pictures() {
         find("Confirm building removal")
     }
 
+    // Cancel in the bulldozer gives the card back.
+    @Test fun demolishCancelled() = app {
+        bridged()
+        pick(115f, 305f)
+        val home = inspection.inspector.detail!!.building!!.id
+        click("Demolish this building")
+        click("Cancel")
+        settle()
+        assertTrue(session.tool == null && inspection.inspector.detail?.building?.id == home)
+    }
+
     // Move on a home's card opens the building tool with the home picked.
     @Test fun moveFromCard() = picture("move-from-card") {
         bridged()

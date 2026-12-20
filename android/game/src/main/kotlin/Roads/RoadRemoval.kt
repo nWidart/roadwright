@@ -23,8 +23,12 @@ class RoadRemovalTool(private val session: Session) : Tool {
         private set
     var removal by mutableStateOf<RoadRemoval?>(null)
         private set
+    // Gives back the card that Demolish came from, until the player picks
+    // something else.
+    private var card: (() -> Unit)? = null
 
     override fun touch(stroke: Stroke, ended: Boolean) {
+        card = null
         removal = null
         selection = null
         val request = session.generation
@@ -53,8 +57,9 @@ class RoadRemovalTool(private val session: Session) : Tool {
         }
     }
 
-    // Select the building at `at`, as long as it is still `key`.
-    internal fun pick(at: Point, key: String) {
+    // Select the building at `at`, as long as it is still `key`. Back then
+    // runs `card` after the tool closes.
+    internal fun pick(at: Point, key: String, card: () -> Unit) {
         val request = session.generation
         session.enqueue {
             val target = session.ask { it.buildingTarget(at.x.toFloat(), at.y.toFloat()) }
@@ -63,11 +68,13 @@ class RoadRemovalTool(private val session: Session) : Tool {
                 session.notice = "Building changed. Select it again."
                 return@enqueue
             }
+            this.card = card
             selection = target
         }
     }
 
     override fun cancelTouch() {
+        card = null
         plotPreview = null
         preview = null
         selection = null
@@ -76,8 +83,14 @@ class RoadRemovalTool(private val session: Session) : Tool {
 
     override val canGoBack: Boolean get() = selection != null || removal != null
 
-    // Back clears the selection.
+    // Back gives the card back that Demolish came from, or clears the
+    // selection.
     override fun back(): Boolean {
+        card?.let { back ->
+            session.stopDrawing()
+            back()
+            return true
+        }
         if (selection == null && removal == null && plotPreview == null && preview == null) return false
         session.cancelTouch()
         return true
@@ -86,6 +99,7 @@ class RoadRemovalTool(private val session: Session) : Tool {
     // Remove the selected building. It is free.
     fun removeSelected() {
         val selected = selection ?: return
+        card = null
         selection = null
         session.enqueue {
             session.commit { it.removeBuilding(selected) }

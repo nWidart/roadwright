@@ -123,8 +123,9 @@ class InspectionCheck {
         session.removeSelected()
         session.settle()
         assertTrue(session.selection == null && session.map!!.snapshot.buildings == intact.buildings)
-        session.stopDrawing()
 
+        assertTrue(session.tool == null && inspection.inspector.detail?.building?.id == building.id)
+        assertTrue(!inspection.inspector.expanded && !inspection.inspector.people)
         session.removeRoads()
         // At this zoom the street next to the home is also within reach.
         val plot = Stroke(home, 0.5)

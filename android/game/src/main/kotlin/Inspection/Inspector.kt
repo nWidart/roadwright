@@ -165,12 +165,17 @@ class Inspection(internal val session: Session) : Session.Watcher {
     }
 
     // Demolish on the card of a building: the bulldozer picks it, waiting
-    // for Remove. Ported from the iOS demolishInspectedBuilding.
+    // for Remove. Back or Cancel there gives this card back as it was.
+    // Ported from the iOS demolishInspectedBuilding.
     fun demolishInspected() {
         if (session.tool != null || session.loading) return
         val building = inspector.detail?.building ?: return
+        val (expanded, people) = inspector.expanded to inspector.people
         session.removeRoads()
-        (session.tool as? RoadRemovalTool)?.pick(building.point, building.id)
+        (session.tool as? RoadRemovalTool)?.pick(building.point, building.id) {
+            inspect(InspectionRequest.Entity(building.id))
+            inspector = inspector.copy(expanded = expanded, people = people)
+        }
     }
 
     fun toggleFollowing() {
