@@ -272,6 +272,20 @@ class TownStore(val directory: File) {
 
     fun add(data: ByteArray, owner: UUID? = null): Town = insert(data, owner, after = null)
 
+    // A copy of the open town with every tool, tile and building, saved
+    // as a town of its own. Free build makes roads and buses free.
+    fun practice(town: Town, name: String, freeBuild: Boolean): Town {
+        val title = checkedName(name)
+        val all = slots()
+        if (all.firstOrNull()?.id != town.id) throw TownError(Reason.CHANGED)
+        if (all.containsName(title)) throw TownError(Reason.DUPLICATE_NAME)
+        // The game is shared. Reopen the bytes before changing the rules.
+        val copy = Town.open(UUID.randomUUID(), town.export()).copy(name = title)
+        copy.game.unlockTools()
+        copy.game.setFreeBuild(freeBuild)
+        return add(copy.export())
+    }
+
     fun saveCopy(town: Town, name: String, owner: UUID? = null) {
         insert(town.copy(name = checkedName(name)).export(), owner, after = town.id)
     }
