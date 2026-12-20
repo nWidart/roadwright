@@ -4,6 +4,16 @@ from unittest.mock import Mock, patch, mock_open
 from android_release import API, next_code, promotion, check_destination, publish
 
 
+def play_session(result):
+    # Create an edit, read the empty destination, upload or look up a build,
+    # then update the destination and commit the edit.
+    session = Mock()
+    session.request.side_effect = [
+        Mock(**{"json.return_value": body}) for body in [{"id": "42"}, {}, result, {}, {}]
+    ]
+    return session
+
+
 class AndroidRelease(unittest.TestCase):
     def test_code_uses_all_android_versions(self):
         tags = ["web-v2.0.0", "ios-v3.0.0-b100", "android-v1.0.0-b12", "android-v2.0.0-b9"]
@@ -28,15 +38,10 @@ class AndroidRelease(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_destination([dict(status=status, versionCodes=[code])], 23)
 
-
     def test_promote_without_rebuilding_or_uploading(self):
         for track, source, destination in [("closed", "internal", "alpha"), ("production", "alpha", "production")]:
-            session = Mock()
             release = dict(versionCodes=["23"], status="completed", releaseNotes=[{"text": "Test"}])
-            session.request.side_effect = [
-                Mock(**{"json.return_value": result})
-                for result in [{"id": "42"}, {}, {"releases": [release]}, {}, {}]
-            ]
+            session = play_session({"releases": [release]})
             publish(session, track, 23)
             calls = session.request.call_args_list
             self.assertEqual([call.args for call in calls], [
@@ -50,11 +55,7 @@ class AndroidRelease(unittest.TestCase):
     @patch("android_release.Path.read_text", return_value="Player notes")
     def test_internal_upload_checks_bundle_before_committing(self, notes):
         for code in [23, 24]:
-            session = Mock()
-            session.request.side_effect = [
-                Mock(**{"json.return_value": result})
-                for result in [{"id": "42"}, {}, {"versionCode": code}, {}, {}]
-            ]
+            session = play_session({"versionCode": code})
             if code == 23:
                 publish(session, "internal", 23)
                 body = session.request.call_args_list[3].kwargs["json"]

@@ -50,9 +50,13 @@ def publish(session, track, code):
     def releases(name):
         return request("GET", f"{url}/tracks/{name}").get("releases", [])
 
-    destination = {"internal": "internal", "closed": "alpha", "production": "production"}[track]
+    source, destination = {
+        "internal": (None, "internal"),
+        "closed": ("internal", "alpha"),
+        "production": ("alpha", "production"),
+    }[track]
     check_destination(releases(destination), code)
-    if track == "internal":
+    if source is None:
         notes = Path("target/player-notes.txt").read_text().strip()
         if not 1 <= len(notes) <= 500:
             raise ValueError("Play needs release notes of 1 to 500 characters")
@@ -65,7 +69,6 @@ def publish(session, track, code):
         release = dict(status="completed", versionCodes=[str(code)],
                        releaseNotes=[dict(language="en-US", text=notes)])
     else:
-        source = "internal" if track == "closed" else "alpha"
         release = promotion(releases(source), code)
     request("PUT", f"{url}/tracks/{destination}", json=dict(track=destination, releases=[release]))
     request("POST", f"{url}:commit")
