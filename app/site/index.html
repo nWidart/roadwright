@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#08132b">
+    <title>Roadwright · Build roads, connect towns</title>
+    <meta name="description" content="Build a road network from your first street to a whole region. In Roadwright, every driver remembers the last rush hour. Play in your browser without an account.">
+    <link rel="icon" href="./sign.svg">
+    <link rel="stylesheet" href="./site.css">
+    <link rel="stylesheet" href="./home.css">
+    <script type="module" src="./home.js"></script>
+  </head>
+  <body>
+    <!-- header -->
+    <main id="main">
+      <section class="scene" aria-label="Rush hour">
+        <div class="artwork" role="img" aria-label="An illustration of Alderhaven’s roads at night">
+          <canvas id="ground"></canvas>
+          <canvas id="flow"></canvas>
+          <canvas id="blocks"></canvas>
+        </div>
+        <div class="copy">
+          <div aria-live="polite" aria-atomic="true">
+            <h1>One street.<br> A thousand <em>ways home.</em></h1>
+            <p>Connect towns. Build vast road networks. Every driver remembers the last rush hour.</p>
+          </div>
+          <div class="launch">
+            <a class="play" href="https://playroadwright.com/">Play now <span aria-hidden="true">↗</span></a>
+            <small>In your browser.<br>No account needed.</small>
+          </div>
+        </div>
+        <div class="dock" hidden>
+          <div class="switch" aria-label="Map view" role="group">
+            <button aria-pressed="false">Street</button>
+            <button aria-pressed="false">Junction</button>
+            <button aria-pressed="true">Region</button>
+          </div>
+          <span class="numbers">Alderhaven <i></i> <!-- people --> residents</span>
+          <button class="pause" aria-label="Pause traffic">
+            <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M4 3h4v14H4ZM12 3h4v14h-4Z"/></svg>
+          </button>
+        </div>
+      </section>
+
+      <section id="story" aria-label="Life on the road">
+        <article>
+          <div>
+            <h2>Follow the <em>morning rush.</em></h2>
+            <p>The bus is stuck behind the very people it could be carrying. Give it a lane of its own, then watch who’s waiting at the stop tomorrow.</p>
+            <a class="text-link" href="./gallery/">View gallery <span aria-hidden="true">↗</span></a>
+          </div>
+          <img src="./images/bus.webp" width="1600" height="1000" alt="Buses on a curved street between homes, shops and offices in Millwater">
+        </article>
+        <article>
+          <div>
+            <h2>Out past the <em>town limits.</em></h2>
+            <p>The factory needs grain from the next town. Bridge the river and weave ramps through the valley to keep trucks off residential streets.</p>
+            <a class="text-link" href="https://playroadwright.com/?sandbox">Build in Sandbox <span aria-hidden="true">↗</span></a>
+          </div>
+          <img src="./images/valley.webp" width="1600" height="1000" loading="lazy" alt="Alderhaven’s motorways cross the river and meet at a cloverleaf interchange">
+        </article>
+      </section>
+
+      <section class="invitation">
+        <h2>Six commuters. Two&nbsp;banks. <em>No bridge.</em></h2>
+        <div>
+          <a class="play" href="https://playroadwright.com/?scenario=river">Play River crossing <span aria-hidden="true">↗</span></a>
+          <a class="text-link" href="./challenges/">All challenges <span aria-hidden="true">↗</span></a>
+        </div>
+      </section>
+    </main>
+    <!-- footer -->
+  </body>
+</html>

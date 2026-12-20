@@ -3,6 +3,19 @@
 The website runs from `app/dist`. The simulation runs on the player's device.
 There is no application server to start. Local play works without a Supabase project.
 
+## Marketing website
+
+The release includes the homepage at `/about/`, screenshots at `/about/gallery/` and
+the three scenarios at `/about/challenges/`. The game still starts at `/`. Build
+the site after the game so its pictures and fonts stay out of the offline game cache.
+You can also serve the contents of `app/dist/about` at the root of a separate host.
+Keep the directory URLs with their trailing slashes so relative links resolve.
+
+The site build reads the level 100 demo town with the local WebAssembly bindings.
+Only the map geometry and population go into the illustration. The night lighting
+and traffic are drawn for the site. Gallery pictures are game captures with the
+controls hidden. The game and site share the goals in `app/src/towns/scenarios.json`.
+
 ## Releases
 
 A push runs checks. To publish, open **Actions → Release → Run workflow** on

@@ -69,9 +69,19 @@ Open `/admin.html` while `npm run dev` is running to tune `tuning/*.json`.
 - `wasm` — WebAssembly bindings and undo history.
 - `app` — TypeScript, Vite, and PixiJS frontend.
 - `tuning` — JSON files for buildings, levels, and freight.
+- `app/site` — The public website at `/about/`, its gallery and playable challenge links.
 - `app/browser` — Playwright specs and game fixtures.
 - `app/test` — Node tests, including the simulation’s WebAssembly bindings.
 - `tools` — Browser check launcher and frame-time benchmark.
+
+### Marketing website
+
+Run `npm --prefix app run wasm` once, then `npm --prefix app run site:dev` to work on the site.
+The development server shows the site at its root. Play links open the live game.
+
+For a release preview, run `npm --prefix app run build` and `npm --prefix app run preview`.
+Visit `/about/` for the site or `/` for the game. Use
+`node tools/browser-check.mjs target/site site shots` to check the pages and capture screenshots.
 
 ### Measured PR reports
 
@@ -125,7 +135,7 @@ After building, run `ROADWRIGHT_SOAK=1 node --test app/test/playtests.test.mjs` 
 
 Playwright starts a preview of the built game if needed. The default gameplay checks cover the town, day card, letters, short roads, brush and interchanges. `quick` covers the town with less simulation time, short roads and the brush. Add `shots` to save screenshots in the output folder.
 
-To run one group, pass `town`, `desktop`, `library`, `settings`, `scenarios`, `sandbox`, `letters`, `card`, `short`, `brush` or `interchanges` instead of `quick`. The benchmark needs a running preview (`npm --prefix app run preview`). Both commands mute Chromium. Set `PORT` to change the preview port from 4173 or `CHROME` to use a local Chrome executable.
+To run one group, pass `town`, `desktop`, `library`, `settings`, `scenarios`, `sandbox`, `letters`, `card`, `short`, `brush`, `interchanges` or `site` instead of `quick`. The benchmark needs a running preview (`npm --prefix app run preview`). Both commands mute Chromium. Set `PORT` to change the preview port from 4173 or `CHROME` to use a local Chrome executable.
 
 Use `libm` for trigonometry and exponential decay in the simulation. For a direction in radians, use `curve::unit_vector` so every platform rounds the same way. This keeps `glam` free to use the native square root for vector lengths. The replay check compares native and WebAssembly saves after each of 16 demo days and at the start of 32 seeded maps.
 
