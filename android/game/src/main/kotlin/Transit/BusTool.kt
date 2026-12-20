@@ -33,6 +33,10 @@ class BusTool(private val session: Session) : Tool {
     // It ends with the draft.
     var discarding by mutableStateOf(false)
 
+    // Undo, Back or Discard asked for the manager while a request was
+    // busy. It opens when that request ends.
+    private var reopen = false
+
     override val draws: Boolean get() = transit.editing
 
     private fun update(change: Transit.() -> Unit) {
@@ -43,9 +47,14 @@ class BusTool(private val session: Session) : Tool {
     // request goes through `session.change`, because a tap may place a
     // stop. One that changes nothing leaves the town unshown and unsaved.
     // A page the player opened or closed while Rust answered stays as they
-    // left it.
+    // left it. Only Open waits for a busy request: the others follow a tap
+    // that the player can make again.
     fun request(request: Transit.Request) {
-        if (session.loading || busy || session.tool !== this) return
+        if (session.loading || session.tool !== this) return
+        if (busy) {
+            if (request == Transit.Request.Open) reopen = true
+            return
+        }
         if (request == Transit.Request.Open) transit = Transit()
         busy = true
         session.enqueue {
@@ -65,6 +74,10 @@ class BusTool(private val session: Session) : Tool {
                 session.cue(if (next.problem != null) Cue.REFUSED else if (changed) Cue.PLACE else Cue.CHOOSE)
             } finally {
                 busy = false
+                if (reopen) {
+                    reopen = false
+                    this.request(Transit.Request.Open)
+                }
             }
         }
     }

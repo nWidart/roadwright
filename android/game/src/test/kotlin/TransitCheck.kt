@@ -227,4 +227,46 @@ class TransitCheck {
         assertTrue(session.back())
         assertNull(session.tool)
     }
+
+    // Undo, Back and Discard start again from the manager. One that comes
+    // while a tap is on its way runs after the tap.
+    @Test
+    fun `the bus tool keeps a refresh that comes while it is busy`() = checking {
+        val session = session(store("Bus refresh"))
+        session.load(Source.Import(river))
+        session.settle()
+        session.enqueue { session.commit { it.buildBridge() } }
+        session.settle()
+        session.buses()
+        session.settle()
+        val bus = session.tool as BusTool
+
+        // Undo, then a tap on a stop before Undo has run.
+        bus.placeStop()
+        session.touch(Stroke(Point(130.0, 360.0), 1.0), ended = true)
+        session.settle()
+        val stop = bus.transit.stops.single()
+        assertEquals(Transit.Page.Stop(stop.id), bus.transit.page)
+        assertTrue(session.canUndo)
+        session.undo()
+        session.tap(Stroke(stop.pos, 1.0))
+        session.settle()
+        assertEquals(Transit.Page.Manager, bus.transit.page)
+
+        // Back while a stop is being placed.
+        bus.placeStop()
+        session.touch(Stroke(Point(130.0, 460.0), 1.0), ended = true)
+        assertTrue(session.back())
+        session.settle()
+        assertTrue(!bus.transit.placing && bus.transit.page == Transit.Page.Manager)
+
+        // Discard while a tap adds a stop to the draft.
+        bus.startLine()
+        session.settle()
+        session.touch(Stroke(Point(130.0, 360.0), 1.0), ended = true)
+        bus.discarding = true
+        session.buses()
+        session.settle()
+        assertTrue(bus.transit.draft == null && !bus.discarding)
+    }
 }
