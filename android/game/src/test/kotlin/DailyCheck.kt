@@ -68,6 +68,13 @@ class DailyCheck {
         val quicker = CommuteSample(count = 4u, before = 42f, after = 31f, faster = 3u)
         progress.commutes = progress.commutes.receive(quicker)
         assertEquals(quicker, progress.visibleCommutes)
+        // The banner hides under a map layer.
+        progress.layers.showLayer(MapLayer.FLOW)
+        session.waitForInput()
+        assertNull(progress.visibleCommutes)
+        progress.layers.showLayer(null)
+        session.waitForInput()
+        assertEquals(quicker, progress.visibleCommutes)
         progress.daily = notice
         assertEquals(notice.id, progress.visibleDay?.id)
         // TalkBack reads a report once, even when its banner comes back
