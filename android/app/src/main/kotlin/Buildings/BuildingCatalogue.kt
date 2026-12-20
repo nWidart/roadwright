@@ -130,12 +130,14 @@ fun BuildingCatalogue(session: Session, close: () -> Unit) {
                 }
             }
             Divider()
-            Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                HistoryButtons(session)
-                Spacer(Modifier.weight(1f))
-                Action("Move", Glyph.MOVE, ink) { pick(Mode.Move) }
-                Spacer(Modifier.weight(1f))
-                Action("Remove", Glyph.TRASH, REMOVE) { pick(Mode.Remove) }
+            BarText {
+                Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    HistoryButtons(session)
+                    Spacer(Modifier.weight(1f))
+                    Action("Move", Glyph.MOVE, ink) { pick(Mode.Move) }
+                    Spacer(Modifier.weight(1f))
+                    Action("Remove", Glyph.TRASH, REMOVE) { pick(Mode.Remove) }
+                }
             }
         },
     ) {
