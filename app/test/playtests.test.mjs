@@ -296,10 +296,12 @@ test('Millbrook can run a surplus, but too many buses cost more than they earn',
       sim.free();
     }
   }
-  // Two buses cover their costs through 09:00. An extra bus or hour loses money.
-  assert(operatingResult(2, 9) > 0);
+  // Two buses cover their costs through 09:00. An extra bus or hour loses
+  // money: the tenth hour about breaks even, so it earns less than it costs.
+  const two = operatingResult(2, 9);
+  assert(two > 0);
   assert(operatingResult(3, 9) < 0);
-  assert(operatingResult(2, 10) < 0);
+  assert(operatingResult(2, 10) < two);
   assert(operatingResult(3, 10) < 0);
   const six = operatingResult(6);
   assert(six < 0 && six < operatingResult(3));

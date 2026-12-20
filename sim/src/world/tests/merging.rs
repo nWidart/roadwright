@@ -328,6 +328,24 @@ fn a_driver_on_the_road_does_not_slow_for_an_empty_slip_road_that_joins_their_la
     assert!(slowest > 13.5, "slowed to {slowest} m/s");
 }
 
+/// A driver who has passed the line of a slip road in a town is merging,
+/// as on a motorway ramp: the driver on the road follows them from then.
+#[test]
+fn a_driver_on_the_road_follows_one_already_merging_from_a_slip_road() {
+    let (mut world, [road, slip]) = slip_road_onto_a_lane();
+    let line = |world: &World, route: &[EdgeId]| world.graph.edge(route[0]).lane_end();
+    let (on_road, on_slip) = (line(&world, &road) - 40.0, line(&world, &slip) + 25.0);
+    put(&mut world, slip, on_slip, 10.0);
+    put(&mut world, road, on_road, 14.0);
+    let mut hardest: f32 = 0.0;
+    while world.vehicle_count() > 0 && world.time() < 60.0 {
+        world.step();
+        hardest = hardest.max(world.hardest_braking());
+    }
+    assert_eq!(world.vehicle_count(), 0);
+    assert!(hardest < 6.5, "braked at {hardest} m/s²");
+}
+
 #[test]
 fn removing_the_merge_sign_lets_the_driver_on_the_right_go_first() {
     for signed in [true, false] {
