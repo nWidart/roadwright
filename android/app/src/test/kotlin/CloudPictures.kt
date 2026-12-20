@@ -132,6 +132,10 @@ class CloudPictures : Pictures() {
 
     private fun Picture.towns() {
         click("Menu")
+        settle()
+        // A turned phone shows three rows of the menu, so Saved games shows
+        // only once the menu scrolls up.
+        if (find("Saved games").second.boundsInRoot.isEmpty) drag(450f, 320f, 450f, 250f, steps = 30)
         click("Saved games")
     }
 
