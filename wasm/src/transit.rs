@@ -293,6 +293,13 @@ mod tests {
             assert_eq!(sim.frame[8], 3.);
             assert!(sim.inspect().contains("Bus 1"));
             assert_eq!(sim.inspected_vehicle_row(), Some(0));
+            let targets = sim.vehicle_targets(|_| None, |line, index| Some((line, index)));
+            let (line, index) = targets[0].expect("A bus keeps its fleet slot at a stop");
+            assert!(sim.pick_bus(line, index));
+            assert_eq!(
+                sim.inspection_levels().len() * 2,
+                sim.native_inspection_route().len()
+            );
             let on_road = sim.vehicle_count() > 0;
             if moving && !on_road {
                 stops.push(sim.frame[0].round() as i32);

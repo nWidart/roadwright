@@ -92,7 +92,7 @@ struct OrbitBuildings {
     }
 }
 
-private extension OrbitMesh.Building {
+extension OrbitMesh.Building {
     init?(_ plot: Plot) {
         self.init(plot.x, plot.y, facing: plot.facing, model: Int(plot.model), width: plot.width, depth: plot.depth)
     }

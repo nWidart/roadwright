@@ -99,8 +99,10 @@ struct Inspector {
     mutating func begin(_ pick: InspectionRequest, back: BuildingReport?) -> UUID {
         let id = UUID()
         self = Inspector(request: id, back: back)
-        if case .map(let x, let y, _) = pick {
+        switch pick {
+        case .map(let x, let y, _), .road(_, let x, let y):
             pickedPoint = CGPoint(x: CGFloat(x), y: CGFloat(y))
+        default: break
         }
         if case .entity = pick {
             expanded = true

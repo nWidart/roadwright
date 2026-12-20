@@ -7,6 +7,7 @@ import UIKit
 final class OrbitMarkup: UIView {
     private let session: Session
     private var camera: OrbitCamera?
+    private var blend: CGFloat = 1
     var planner: AreaPlanner?
 
     init(session: Session) {
@@ -24,7 +25,8 @@ final class OrbitMarkup: UIView {
         return session.site?.allowed == true ? 140 : 125
     }
 
-    func display(_ view: OrbitCamera) {
+    func display(_ view: OrbitCamera, blend: CGFloat = 1) {
+        self.blend = blend
         camera = view
         setNeedsDisplay()
     }
@@ -40,7 +42,21 @@ final class OrbitMarkup: UIView {
         ctx.setLineJoin(.round)
         guard let map = session.map else { return }
         let ground = OrbitHighway.ground(camera: camera, center: center)
+        let inspection = OrbitInspection(camera: camera, center: center, map: map)
+        if let overlay = session.overlay {
+            ctx.saveGState()
+            if let survey = overlay.survey {
+                overlay.drawDemand(survey, in: ctx, zoom: camera.camera.zoom, projection: ground)
+            } else {
+                ctx.concatenate(ground)
+                overlay.draw(in: ctx, zoom: camera.camera.zoom, lift: inspection.levelOffset)
+            }
+            ctx.restoreGState()
+        }
         guard let tool = session.orbitTool else {
+            if let detail = session.inspector.detail, let status = session.status {
+                detail.draw(in: ctx, status: status, zoom: 1, blend: blend, view: inspection)
+            }
             drawAreaPins(map.townPins, in: ctx, bounds: bounds, ground: ground)
             return
         }

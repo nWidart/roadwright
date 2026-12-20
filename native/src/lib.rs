@@ -22,7 +22,7 @@ mod statistics;
 mod transit;
 pub use buildings::{BuildingChoice, BuildingSite, BuildingTarget, Plot};
 pub use clipboard::{ClipboardPreview, ClipboardTarget};
-pub use inspection::{InspectedRoad, InspectionFrame, InspectionRequest};
+pub use inspection::{InspectedRoad, InspectionFrame, InspectionRequest, VehicleTarget};
 pub use junctions::{
     JunctionEdit, JunctionLane, JunctionPoint, JunctionView, SignalMovement, SignalPhase,
 };
@@ -113,6 +113,7 @@ pub struct Status {
     /// Previous and current heights in metres, then grade in metres per metre,
     /// in positions order. Empty until the client enables orbit.
     pub orbit: PackedFloats,
+    pub targets: Vec<VehicleTarget>,
 }
 
 #[derive(uniffi::Record)]
@@ -127,6 +128,7 @@ pub struct RampKerb {
 #[derive(uniffi::Record)]
 pub struct OrbitMap {
     pub road_ids: Vec<u32>,
+    pub road_heights: Vec<f32>,
     pub level_height: f32,
     pub pavement: Vec<f32>,
     pub junctions: Vec<f32>,
@@ -271,6 +273,14 @@ impl Game {
             positions: sim.vehicle_positions().into(),
             motion: sim.vehicle_motion().into(),
             lamps: sim.traffic_lamps().into(),
+            targets: if orbit_enabled {
+                sim.vehicle_targets(
+                    |id| VehicleTarget::Moving { id },
+                    |line, index| VehicleTarget::Bus { line, index },
+                )
+            } else {
+                Vec::new()
+            },
             orbit: if orbit_enabled {
                 sim.vehicle_orbit().into()
             } else {
@@ -320,6 +330,7 @@ impl Game {
                 .collect(),
             orbit: state.orbit_enabled.then(|| OrbitMap {
                 road_ids: sim.road_ids(),
+                road_heights: sim.overlay_heights(false),
                 level_height: sim.level_height(),
                 pavement: sim.pavement(true),
                 junctions: sim.junctions_for_view(true),

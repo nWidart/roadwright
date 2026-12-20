@@ -8,6 +8,23 @@ final class OverlayGeometry {
         let width: CGFloat
         let path: CGPath
 
+        var heights: [Float] = []
+
+        // Express raised samples on the rotated ground plane. The same
+        // transform then draws the lane width and both edges of a ramp.
+        func lifted(by offset: CGVector) -> Line {
+            guard offset != .zero, !heights.isEmpty else { return self }
+            var points = [CGPoint]()
+            path.applyWithBlock { element in
+                let p = element.pointee.points[0]
+                let level = CGFloat(heights[points.count])
+                points.append(CGPoint(x: p.x + offset.dx * level, y: p.y + offset.dy * level))
+            }
+            let lifted = CGMutablePath()
+            lifted.addLines(between: points)
+            return Line(width: width, path: lifted)
+        }
+
         func strokeWidth(zoom: CGFloat) -> CGFloat { max(width, 2.5 / zoom) }
     }
     let lines: [Line]
@@ -20,8 +37,21 @@ final class OverlayGeometry {
         buildings = map.snapshot.buildings
         park = layer == .mood ? game.buildingCatalogue().first { $0.name == "Park" }?.model : nil
         let levels: [Float]
+        var sample = 0
+        func heights(_ data: [Float], count: Int) -> [Float] {
+            defer { sample += count }
+            guard sample + count <= data.count else { return [] }
+            let values = data[sample..<(sample + count)]
+            return values.contains(where: { $0 != 0 }) ? Array(values) : []
+        }
         if layer == .congestion {
-            lines = map.roads.map { Line(width: $0.width, path: $0.path) }
+            var index = 0
+            let data = map.snapshot.orbit?.roadHeights ?? []
+            lines = map.roads.map {
+                let count = Int(map.snapshot.roads[index])
+                index += 3 + count * 2
+                return Line(width: $0.width, path: $0.path, heights: heights(data, count: count))
+            }
             levels = game.roadLevels()
         } else if layer == .flow || layer == .usage {
             let lanes = game.trafficLanes()
@@ -30,7 +60,8 @@ final class OverlayGeometry {
             var i = 0
             while i < lanes.lines.count {
                 let count = Int(lanes.lines[i])
-                paths.append(Line(width: 0.8 * CGFloat(lanes.width), path: lanes.lines.path(i + 1, count)))
+                paths.append(Line(width: 0.8 * CGFloat(lanes.width), path: lanes.lines.path(i + 1, count),
+                                  heights: heights(lanes.heights, count: count)))
                 i += 1 + 2 * count
             }
             lines = paths
@@ -111,7 +142,7 @@ struct TrafficOverlay {
         groups[i] >= 0 && (filter == nil || groups[i] == filter)
     }
 
-    private func drawRoads(in ctx: CGContext, zoom: CGFloat) {
+    private func drawRoads(in ctx: CGContext, zoom: CGFloat, lift: CGVector) {
         let bands = layer.scale.bands
         let edge = max(0.9, 1 / zoom)
         let visible = ctx.boundingBoxOfClipPath
@@ -126,7 +157,7 @@ struct TrafficOverlay {
             var fills = Array(repeating: [OverlayGeometry.Line](), count: bands.count)
             ctx.setStrokeColor(outline)
             for i in deck where self.visible(i) {
-                let line = geometry.lines[i]
+                let line = geometry.lines[i].lifted(by: lift)
                 let radius = line.strokeWidth(zoom: zoom) / 2 + edge
                 guard visible.intersects(line.path.boundingBox.insetBy(dx: -radius, dy: -radius)) else { continue }
                 stroke(line, extra: 2 * edge)
@@ -145,7 +176,8 @@ struct TrafficOverlay {
         return DemandSurvey.districtSize(zoom)
     }
 
-    mutating func findNext(in viewport: CGSize, zoom: CGFloat) -> Camera? {
+    mutating func findNext(in viewport: CGSize, zoom: CGFloat, basis: CGAffineTransform = .identity,
+                           lift: CGVector = .zero) -> Camera? {
         guard let filter, counts[filter] > 0 else { return nil }
         let start = (selected ?? -1) + 1
         guard let i = groups[start...].firstIndex(of: filter) ?? groups.firstIndex(of: filter) else { return nil }
@@ -159,22 +191,27 @@ struct TrafficOverlay {
             let from = freight.links.point(i * 5), to = freight.links.point(i * 5 + 2)
             box = CGRect(origin: from, size: .zero).union(CGRect(origin: to, size: .zero))
         } else {
-            let p = position(i)
+            let p = position(i, lift: lift)
             return Camera(x: p.x, y: p.y, zoom: max(2, zoom))
         }
-        let fit = min(viewport.width / max(1, box.width), viewport.height / max(1, box.height))
+        return Self.fit(box, in: viewport, basis: basis)
+    }
+
+    static func fit(_ box: CGRect, in viewport: CGSize, basis: CGAffineTransform) -> Camera {
+        let projected = box.applying(basis)
+        let fit = min(viewport.width / max(1, projected.width), viewport.height / max(1, projected.height))
         return Camera(x: box.midX, y: box.midY, zoom: max(0.03, min(3, fit * 0.75)))
     }
 
-    private func position(_ i: Int) -> CGPoint {
+    private func position(_ i: Int, lift: CGVector) -> CGPoint {
         if geometry.lines.isEmpty { return geometry.buildings.point(i * 6) }
         var points = [CGPoint]()
-        geometry.lines[i].path.applyWithBlock { points.append($0.pointee.points[0]) }
+        geometry.lines[i].lifted(by: lift).path.applyWithBlock { points.append($0.pointee.points[0]) }
         let a = points[(points.count - 1) / 2], b = points[points.count / 2]
         return CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
     }
 
-    func draw(in ctx: CGContext, zoom: CGFloat) {
+    func draw(in ctx: CGContext, zoom: CGFloat, lift: CGVector = .zero) {
         ctx.saveGState()
         defer { ctx.restoreGState() }
         ctx.setLineCap(.round)
@@ -190,10 +227,10 @@ struct TrafficOverlay {
         if geometry.lines.isEmpty {
             drawPlots(in: ctx, zoom: zoom)
         } else {
-            drawRoads(in: ctx, zoom: zoom)
+            drawRoads(in: ctx, zoom: zoom, lift: lift)
         }
         if let selected {
-            let at = position(selected)
+            let at = position(selected, lift: lift)
             let ring = CGRect(origin: at, size: .zero).insetBy(dx: -16 / zoom, dy: -16 / zoom)
             ctx.setStrokeColor(outline)
             ctx.setLineWidth(5 / zoom)

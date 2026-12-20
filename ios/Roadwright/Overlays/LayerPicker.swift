@@ -175,6 +175,8 @@ struct LayerKey: View {
             .background(paper, in: RoundedRectangle(cornerRadius: 18))
             .shadow(color: ink.opacity(0.18), radius: 4, y: 2)
             .frame(maxWidth: .infinity).padding(.horizontal, 6).padding(.top, 6)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { session.legendHeight = $0 }
+            .onDisappear { session.legendHeight = 0 }
         }
     }
 

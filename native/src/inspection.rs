@@ -1,8 +1,17 @@
 //! Inspect without making an edit or changing the clock.
 use super::{Game, valid_point};
 
+#[derive(Clone, Copy, uniffi::Enum)]
+pub enum VehicleTarget {
+    Moving { id: u64 },
+    Bus { line: u32, index: u32 },
+}
+
 #[derive(uniffi::Enum)]
 pub enum InspectionRequest {
+    Road { road: u32, x: f32, y: f32 },
+    Building { x: f32, y: f32 },
+    Vehicle { target: VehicleTarget },
     Map { x: f32, y: f32, reach: f32 },
     Entity { id: String },
     Refresh,
@@ -61,6 +70,8 @@ pub struct InspectionFrame {
     pub route: Vec<f32>,
     pub usual: Vec<f32>,
     pub marks: Vec<f32>,
+    pub route_levels: Vec<f32>,
+    pub usual_levels: Vec<f32>,
     /// Row in this step's vehicle positions, including buses at stops.
     pub vehicle: Option<u32>,
 }
@@ -69,12 +80,21 @@ pub struct InspectionFrame {
 impl Game {
     pub fn inspect(&self, request: InspectionRequest) -> Option<InspectionFrame> {
         let mut state = self.0.lock().unwrap();
+        let orbit = state.orbit_enabled;
         let sim = &mut state.sim;
         let picked = match request {
             // A nearby car must not steal a tap inside a building.
             InspectionRequest::Map { x, y, reach } => {
                 valid_point(x, y, reach) && (sim.pick_building(x, y) || sim.pick(x, y, reach))
             }
+            InspectionRequest::Road { road, x, y } => valid_point(x, y, 1.) && sim.pick_road(road),
+            InspectionRequest::Building { x, y } => {
+                valid_point(x, y, 1.) && sim.pick_building(x, y)
+            }
+            InspectionRequest::Vehicle { target } => match target {
+                VehicleTarget::Moving { id } => sim.pick_vehicle(id),
+                VehicleTarget::Bus { line, index } => sim.pick_bus(line, index),
+            },
             InspectionRequest::Entity { id } => sim.pick_by_id(&id),
             InspectionRequest::Refresh => true,
             InspectionRequest::Clear => false,
@@ -96,6 +116,16 @@ impl Game {
             route: sim.native_inspection_route(),
             usual: sim.inspect_usual_way(),
             marks: sim.inspect_marks(),
+            route_levels: if orbit {
+                sim.inspection_levels()
+            } else {
+                Vec::new()
+            },
+            usual_levels: if orbit {
+                sim.usual_levels()
+            } else {
+                Vec::new()
+            },
             vehicle: sim.inspected_vehicle_row().map(|row| row as u32),
         })
     }

@@ -46,6 +46,28 @@ impl Sim {
             == Some(SegmentId(road))
     }
 
+    pub fn overlay_heights(&self, lanes: bool) -> Vec<f32> {
+        let graph = self.world.graph();
+        let mut heights = Vec::new();
+        for id in graph.live_segments() {
+            let road = graph.segment(id);
+            if lanes {
+                for edge in road.edges() {
+                    let lane = graph.edge(edge);
+                    heights.extend(
+                        lane.path
+                            .stretch(lane.lane_start(), lane.lane_end())
+                            .into_iter()
+                            .map(|p| graph.path_level(edge, p, false)),
+                    );
+                }
+            } else {
+                heights.extend(road.surface().params().iter().map(|&t| graph.height(id, t)));
+            }
+        }
+        heights
+    }
+
     pub fn road_ids(&self) -> Vec<u32> {
         self.world.graph().live_segments().map(|id| id.0).collect()
     }

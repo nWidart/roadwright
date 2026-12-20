@@ -483,6 +483,20 @@ impl World {
     /// Where the rest of a vehicle's route runs, as a line from its front
     /// bumper to where its trip ends. `None` if there is no such vehicle.
     pub fn route_ahead(&self, vehicle: Entity) -> Option<Vec<Vec2>> {
+        self.route_ahead_for(vehicle, |p, _, _| p)
+    }
+
+    pub fn route_levels(&self, vehicle: Entity) -> Option<Vec<f32>> {
+        self.route_ahead_for(vehicle, |p, id, turning| {
+            self.graph.path_level(id, p, turning)
+        })
+    }
+
+    fn route_ahead_for<T>(
+        &self,
+        vehicle: Entity,
+        point: impl Fn(Vec2, EdgeId, bool) -> T,
+    ) -> Option<Vec<T>> {
         let route = self.entities.get::<&Route>(vehicle).ok()?;
         let motion = self.entities.get::<&Motion>(vehicle).ok()?;
         let mut line = Vec::new();
@@ -495,15 +509,30 @@ impl World {
             };
             if route.leg + leg + 1 == route.edges.len() {
                 let stop = route.stop.unwrap_or(lane.lane_end());
-                line.extend(lane.path.stretch(from.min(stop), stop));
+                line.extend(
+                    lane.path
+                        .stretch(from.min(stop), stop)
+                        .into_iter()
+                        .map(|p| point(p, edge, false)),
+                );
                 break;
             }
             if from < lane.lane_end() {
-                line.extend(lane.path.stretch(from, lane.lane_end()));
+                line.extend(
+                    lane.path
+                        .stretch(from, lane.lane_end())
+                        .into_iter()
+                        .map(|p| point(p, edge, false)),
+                );
             }
             if let Some(turn) = turn {
                 let into_turn = (from - lane.lane_end()).clamp(0.0, turn.length);
-                line.extend(turn.path.stretch(into_turn, turn.length));
+                line.extend(
+                    turn.path
+                        .stretch(into_turn, turn.length)
+                        .into_iter()
+                        .map(|p| point(p, edge, true)),
+                );
             }
         }
         Some(line)

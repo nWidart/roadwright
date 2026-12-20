@@ -3,7 +3,13 @@ import SwiftUI
 struct TownSurface: UIViewRepresentable {
     @ObservedObject var session: Session
 
-    func makeUIView(context: Context) -> MapView { MapView(session) }
+    var connect: ((MapView) -> Void)?
+
+    func makeUIView(context: Context) -> MapView {
+        let map = MapView(session)
+        connect?(map)
+        return map
+    }
     func updateUIView(_ view: MapView, context: Context) {
         #if ZOOM_BENCHMARK
         ZoomBenchmark.frame.updates += 1
@@ -75,6 +81,12 @@ final class MapView: UIView {
         let tile = session.map?.snapshot.tiles ?? [0, 0, 0, 1040]
         return Camera(x: Double(tile[1]), y: Double(tile[2]),
                       zoom: max(0.03, min(bounds.width, bounds.height) / Double(tile[3])))
+    }
+
+    func keepCamera() {
+        guard session.camera == nil else { return }
+        session.camera = viewCamera
+        session.saveCamera()
     }
 
     init(_ session: Session) {

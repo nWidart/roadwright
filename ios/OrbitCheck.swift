@@ -35,6 +35,7 @@ func checkOrbit(_ game: Game) {
     }
 
     var frame = game.advance(steps: 0)
+    checkOrbitInspection(map, frame, game)
     frame.positions = [10, 20, 0, 0, 3]
     frame.motion = [0, 20, 0, 4, 0]
     frame.orbit = [0, 5, 0.125]

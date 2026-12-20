@@ -106,3 +106,67 @@ fn the_ring_stays_with_a_commuter_until_they_reach_work() {
     }
     panic!("commuter did not reach work");
 }
+
+#[test]
+fn orbit_picks_use_the_displayed_vehicle_even_after_another_step() {
+    let game = classic_town(Some("river".into())).unwrap();
+    let plan = game
+        .preview_street(130., 400., 370., 400., 4., StreetShape::Straight)
+        .unwrap();
+    assert!(game.build_street(plan.id));
+    assert!(game.advance(0).targets.is_empty());
+    game.enable_orbit();
+    let frame = game.advance(449);
+    assert_eq!(frame.targets.len() * 5, frame.positions.len());
+    let target = frame.targets[0];
+    let picked = game.inspect(InspectionRequest::Vehicle { target }).unwrap();
+    assert_eq!(picked.vehicle, Some(0));
+    assert_eq!(picked.route_levels.len() * 2, picked.route.len());
+    game.advance(1);
+    let next = game.inspect(InspectionRequest::Vehicle { target }).unwrap();
+    assert_eq!(next.note.lines().next(), picked.note.lines().next());
+    game.advance(3000);
+    assert!(
+        game.inspect(InspectionRequest::Vehicle { target })
+            .is_none()
+    );
+}
+
+#[test]
+fn orbit_inspection_and_lane_layers_keep_levels_at_crossings() {
+    use sim::{graph::Graph, town::Town, world::World};
+    let mut graph = Graph::new();
+    let a = graph.add_node(150., -150.);
+    let b = graph.add_node(150., 150.);
+    graph.add_road(a, b, 10.);
+    let c = graph.add_node_at_level(0., 0., 2);
+    let d = graph.add_node_at_level(300., 0., 2);
+    graph.add_road(c, d, 10.);
+    let e = graph.add_node_at_level(600., 0., 1);
+    graph.add_road(d, e, 10.);
+    let game = crate::restore(sim::save::save(&World::new(graph), &Town::new())).unwrap();
+    game.enable_orbit();
+    let before = game.save();
+    let ids = game.map().orbit.unwrap().road_ids;
+    let pick = |road| {
+        game.inspect(InspectionRequest::Road {
+            road,
+            x: 150.,
+            y: 0.,
+        })
+    };
+    for (road, level) in [(ids[0], 0.), (ids[1], 2.)] {
+        let detail = pick(road).unwrap();
+        assert_eq!(detail.road.unwrap().road, road);
+        assert_eq!(detail.route_levels, vec![level; detail.route.len() / 2]);
+    }
+    assert!(pick(u32::MAX).is_none());
+    let lanes = game.traffic_lanes();
+    assert_eq!(
+        lanes.heights.len() * 2 + lanes.levels.len(),
+        lanes.lines.len()
+    );
+    assert!(lanes.heights.contains(&2.) && lanes.heights.contains(&0.));
+    assert!(lanes.heights.windows(2).any(|p| p[0] > p[1] && p[1] >= 1.));
+    assert_eq!(before, game.save());
+}

@@ -292,6 +292,17 @@ impl Town {
         Some(self.whole_way_to_work(graph, &person)?.line(graph))
     }
 
+    /// One level per point of the usual route, including turns.
+    pub fn usual_levels(&self, graph: &Graph, person: Entity) -> Option<Vec<f32>> {
+        let person = self.entities.get::<&Person>(person).ok()?;
+        Some(
+            self.whole_way_to_work(graph, &person)?
+                .line_for(graph, false, |p, id, turning| {
+                    graph.path_level(id, p, turning)
+                }),
+        )
+    }
+
     /// The way someone usually takes to work, if its lanes are all still
     /// there and each still leads to the next. Just after an edit to a
     /// road of it they are not: the town hands the way on to the new

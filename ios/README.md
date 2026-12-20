@@ -64,7 +64,16 @@ slider to tilt while building.
 
 When heights are unlocked, choose **Ground**, **L1** or **L2** for the
 next point. Switch to **2D** at any time, even with a street pinned.
-Use 2D for inspection and map layers.
+
+Tap a roof, a road or a vehicle in **Play**. Turn the camera with the
+card open, switch views, then tap **Follow** on a trip. A deliberate pan,
+pinch or turn stops tracking and leaves the card open. Tap empty ground
+to close it. Envelopes and hearts open the same letters in either view.
+
+Try **Layers** with the card open. Choose a colour in the legend and tap
+**Find next** to visit matching roads, lanes, buildings or links. Check
+both **Estimated reach** and **Commuting now** under **Bus demand**.
+The camera keeps its heading and tilt as you move between matches.
 
 Try these edits with the camera turned.
 
