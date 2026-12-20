@@ -1,4 +1,4 @@
-// Take three towns across the three games and prove each arrives the same.
+// Take four towns across the three games and prove each arrives the same.
 // scripts/interop.sh runs it. See android/README.md, "Round trip between
 // the three games".
 //
@@ -16,7 +16,7 @@ import { readFile, townFile } from '../app/src/towns/file.ts';
 
 initSync({ module: readFileSync(new URL('../app/src/pkg/sim_wasm_bg.wasm', import.meta.url)) });
 
-export const towns = ['named', 'scenario', 'alderhaven'];
+export const towns = ['named', 'scenario', 'crossing', 'alderhaven'];
 const kmh = (speed) => speed / 3.6;
 
 function write(folder, town, sim, name, camera, map = 'hamlet') {
@@ -27,8 +27,9 @@ function write(folder, town, sim, name, camera, map = 'hamlet') {
   writeFileSync(join(folder, town + '.json'), file);
 }
 
-// River crossing with every kind of road, a roundabout, a bus line and
-// districts, under a name the phones must keep letter for letter.
+// River crossing with every kind of road, a roundabout, a diverging
+// diamond, a bus line and districts, under a name the phones must keep
+// letter for letter.
 function named() {
   const sim = Sim.scenario('river');
   sim.unlock_everything();
@@ -70,6 +71,20 @@ function named() {
   road([[0, 300], [0, 600]], 30);
   road([[-300, 415], [130, 415]], 30);
   assert(sim.roundabout_build(0, 415, 12, 0));
+  // A street that turns a quarter circle: the second click is not held
+  // straight.
+  sim.road_click(-300, 720, 8, true, true, kmh(30));
+  assert(sim.road_click(-200, 720, 8, true, true, kmh(30)));
+  assert(sim.road_click(-120, 800, 8, true, false, kmh(30)), sim.preview_note());
+  sim.road_stop();
+  assert(sim.road_line(sim.road_at(-143, 743, 6)).length > 20, 'The turn is not curved');
+  // A motorway that bridges the river, with a diverging diamond from the
+  // Layouts tool on it.
+  const bridges = sim.bridges().length;
+  road([[-400, 1300], [1100, 1300]], 120, [2, 0], { pair: true });
+  assert(sim.bridges().length > bridges, 'The motorway has no bridge');
+  const diverging = 4;
+  assert(sim.interchange_build(550, 1300, 12, diverging, 0), sim.preview_note());
   sim.set_free_build(false);
   const stops = new Float32Array([...sim.bus_stop(130, 330, 35), ...sim.bus_stop(0, 550, 35),
     ...sim.bus_stop(-200, 415, 35)]);
@@ -89,18 +104,46 @@ function named() {
   return [sim, 'Île-aux-Ponts', { x: 250, y: 612.5, zoom: 0.75 }];
 }
 
-// River crossing with its bridge, played until some of the six workers
-// have crossed: the goal is partway and the money has moved.
-function scenario() {
+// River crossing with its bridge.
+function bridged() {
   const sim = Sim.scenario('river');
   sim.road_click(130, 270, 12, true, true, kmh(30));
   assert(sim.road_click(370, 270, 12, true, true, kmh(30)));
   sim.road_stop();
+  return sim;
+}
+
+// River crossing played on to the second level. The reward is in the
+// town: money, a tile token and twelve buildings to place, three of them
+// placed. Its goal is not measured yet, so the phones show the tally as
+// Pending. The notice that a reward waits is never saved, so no file
+// can carry one: Rust's save leaves out the last level up.
+function scenario() {
+  const sim = bridged();
+  for (let i = 0; sim.city_level() === 1; i++) {
+    assert(i < 20000, 'River crossing never reached level 2');
+    sim.step();
+  }
+  const reward = Array.from(sim.take_level_up());
+  assert(reward[1] > 0 && reward[2] > 0 && reward[3] > 0, 'Level 2 gave no reward: ' + reward);
+  let placed = 0;
+  for (const y of [300, 340, 380, 420, 460, 500]) {
+    const model = Array.from(sim.deck_counts()).findIndex((count) => count > 0);
+    if (placed < 3 && sim.build_place(146, y, model)) placed++;
+  }
+  assert.equal(placed, 3);
+  return [sim, 'River crossing', { x: 250, y: 400, zoom: 1.05 }];
+}
+
+// River crossing on its first level, played until two of the six workers
+// have crossed: the tally is partway and shows on the phones as it is.
+function crossing() {
+  const sim = bridged();
   for (let i = 0; JSON.parse(sim.mission_card()).challenge.tally !== '2/6'; i++) {
     assert(i < 20000, 'Two workers never crossed');
     sim.step();
   }
-  return [sim, 'River crossing', { x: 250, y: 400, zoom: 1.05 }];
+  return [sim, 'Halfway across', null];
 }
 
 // Alderhaven, the benchmark town, with bus lines and timetables added
@@ -161,10 +204,11 @@ export function summary(text) {
     people: sim.glance()[0],
     roads: sim.road_levels().length,
     buildings: sim.buildings().length / 6,
+    tokens: sim.tile_info()[5],
     lines: JSON.parse(sim.bus_lines()).length,
     stops: JSON.parse(sim.bus_stops()).length,
     goal: sim.deck_enabled() ? {
-      completed: numbers[13], total: numbers[14],
+      unplaced: numbers[2], completed: numbers[13], total: numbers[14],
       tally: challenge ? (measured ? challenge.tally : 'Pending') : null,
     } : null,
   };
@@ -183,13 +227,16 @@ const [command, ...args] = process.argv.slice(2);
 if (command === 'towns') {
   const [folder] = args;
   mkdirSync(folder, { recursive: true });
-  for (const [town, make] of [['named', named], ['scenario', scenario], ['alderhaven', alderhaven]]) {
+  for (const [town, make] of [['named', named], ['scenario', scenario], ['crossing', crossing], ['alderhaven', alderhaven]]) {
     write(folder, town, ...make());
     const made = summary(readFileSync(join(folder, town + '.json'), 'utf8'));
     console.log(`${town}: ${made.name}, ${made.roads} roads, ${made.buildings} buildings, ${made.lines} lines, ` +
       `$${made.budget}, ${made.clock}, goal ${JSON.stringify(made.goal)}`);
   }
-  assert.notEqual(summary(readFileSync(join(folder, 'scenario.json'), 'utf8')).budget, Sim.scenario('river').budget());
+  const start = Sim.scenario('river').budget();
+  for (const town of ['scenario', 'crossing']) {
+    assert.notEqual(summary(readFileSync(join(folder, town + '.json'), 'utf8')).budget, start, town + ' money');
+  }
 } else if (command === 'check') {
   const [ticks, web, ...hops] = args;
   assert(hops.length > 0 && Number(ticks) > 0, 'Usage: check <ticks> <web folder> <hop folder>...');
@@ -218,7 +265,7 @@ if (command === 'towns') {
     }
     copy.free();
   }
-  console.log(`Web → ${hops.join(' → ')} → web: three towns arrive the same, ${ticks} ticks a hop.`);
+  console.log(`Web → ${hops.join(' → ')} → web: four towns arrive the same, ${ticks} ticks a hop.`);
 } else {
   throw new Error('Usage: interop.mjs towns <folder> | check <ticks> <web folder> <hop folder>...');
 }

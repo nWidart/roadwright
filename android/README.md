@@ -653,16 +653,24 @@ message and leaves the open town, Towns and the cloud as they were.
 ### Round trip between the three games
 
 `scripts/interop.sh` proves that a town file goes from any of the three
-games to any other and arrives the same. The web game makes three towns
+games to any other and arrives the same. The web game makes four towns
 with its own code and writes them as Export does:
 
 - **Île-aux-Ponts**, River crossing with a name in non-ASCII letters,
   a town and a district inside it, a street with a parallel street and
-  turn lanes, a one-way road on ramps up to the second level, a divided
-  expressway, an avenue with bus lanes, a roundabout, a bus line with a
-  timetable and a saved camera.
-- **River crossing** with its bridge, played until two of the six
-  workers have crossed, so the goal is partway and the money has moved.
+  turn lanes, a street that turns a quarter circle, a one-way road on
+  ramps up to the second level, a divided expressway, an avenue with bus
+  lanes, a motorway that bridges the river with a diverging diamond from
+  the Layouts tool, a roundabout, a bus line with a timetable and a
+  saved camera.
+- **River crossing** with its bridge, played on to the second level. Its
+  reward is in the town: money, a tile token and buildings to place, three
+  of them placed. Its goal is not measured yet, so the phones show the
+  tally as Pending. A reward that is still waiting to be shown cannot
+  travel: the save leaves out the last level up.
+- **Halfway across**, River crossing on its first level, played until
+  two of the six workers have crossed, so the tally is partway and the
+  money has moved. It has no saved camera.
 - **Alderhaven**, the benchmark town, with six bus lines and timetables.
 
 Then the towns go web → iOS → Android → web and web → Android → iOS →
@@ -682,7 +690,8 @@ own reader that:
   number of ticks, so Rust on the phone and WebAssembly play the same;
 - the summary the hop read on import matches what the web game reads
   from the same file: name, map title, level, money, clock, people,
-  roads, buildings, bus lines, stops, and the goal's count and tally.
+  roads, buildings, tile tokens, bus lines, stops, and the goal's
+  buildings left to place, count and tally.
 
 Run `scripts/android.sh` first, then `scripts/interop.sh`. It takes
 under a minute. On a Mac it runs every hop, and `scripts/check.sh` runs

@@ -59,10 +59,12 @@ class InteropCheck {
             put("people", status.people.toLong())
             put("roads", map.oneWay.size)
             put("buildings", map.buildings.size / 6)
+            put("tokens", map.tiles[5].toInt())
             put("lines", count(town.game.busLines()))
             put("stops", count(town.game.busStops()))
             put("goal", mission?.let {
                 buildJsonObject {
+                    put("unplaced", it.unplaced.toLong())
                     put("completed", it.completed.toLong())
                     put("total", it.total.toLong())
                     put("tally", it.challenge?.tally)

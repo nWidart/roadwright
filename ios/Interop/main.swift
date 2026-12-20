@@ -25,6 +25,7 @@ guard !towns.isEmpty else { fatalError("No towns in \(input.path)") }
 
 // The same fields as summary() in scripts/interop.mjs.
 struct Goal: Encodable {
+    let unplaced: UInt32
     let completed: UInt32
     let total: UInt32
     let tally: String?
@@ -39,6 +40,7 @@ struct Summary: Encodable {
     let people: UInt32
     let roads: Int
     let buildings: Int
+    let tokens: Int
     let lines: Int
     let stops: Int
     let goal: Goal?
@@ -58,9 +60,10 @@ struct Summary: Encodable {
         people = status.people
         roads = map.oneWay.count
         buildings = map.buildings.count / 6
+        tokens = Int(map.tiles[5])
         lines = try count(town.game.busLines())
         stops = try count(town.game.busStops())
-        goal = mission.map { Goal(completed: $0.completed, total: $0.total, tally: $0.challenge?.tally) }
+        goal = mission.map { Goal(unplaced: $0.unplaced, completed: $0.completed, total: $0.total, tally: $0.challenge?.tally) }
     }
 
     // Keep the nulls: the web summary has them too.
@@ -74,26 +77,28 @@ struct Summary: Encodable {
         try keys.encode(people, forKey: .people)
         try keys.encode(roads, forKey: .roads)
         try keys.encode(buildings, forKey: .buildings)
+        try keys.encode(tokens, forKey: .tokens)
         try keys.encode(lines, forKey: .lines)
         try keys.encode(stops, forKey: .stops)
         try keys.encode(goal, forKey: .goal)
     }
 
     enum CodingKeys: String, CodingKey {
-        case name, map, level, budget, clock, people, roads, buildings, lines, stops, goal
+        case name, map, level, budget, clock, people, roads, buildings, tokens, lines, stops, goal
     }
 }
 
 extension Goal {
     func encode(to encoder: Encoder) throws {
         var keys = encoder.container(keyedBy: CodingKeys.self)
+        try keys.encode(unplaced, forKey: .unplaced)
         try keys.encode(completed, forKey: .completed)
         try keys.encode(total, forKey: .total)
         try keys.encode(tally, forKey: .tally)
     }
 
     enum CodingKeys: String, CodingKey {
-        case completed, total, tally
+        case unplaced, completed, total, tally
     }
 }
 
