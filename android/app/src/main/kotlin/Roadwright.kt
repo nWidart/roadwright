@@ -149,7 +149,7 @@ fun PlayView(model: PlayModel) {
                 }
             }
         }
-        SheetHost(sheets)
+        CompositionLocalProvider(LocalLots provides model.lots) { SheetHost(sheets) }
     }
     session.error?.let { message -> Alert(message) { session.error = null } }
 }

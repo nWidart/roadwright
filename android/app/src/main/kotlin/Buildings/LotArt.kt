@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.util.LruCache
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.core.graphics.createBitmap
 import com.playroadwright.game.Lot
 import com.playroadwright.game.MapPaths
@@ -73,3 +74,10 @@ class LotArt(private val read: () -> String) {
         const val FULL = 12
     }
 }
+
+// Ask `roof` for this to get the full-size art at any zoom, for the few
+// buildings that a catalogue or a preview shows.
+const val FULL_ART = Float.MAX_VALUE
+
+// The building art, for the sheets.
+val LocalLots = staticCompositionLocalOf<LotArt> { error("PlayView provides the building art") }

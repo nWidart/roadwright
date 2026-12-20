@@ -36,12 +36,12 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
     }
     // The sheet over the map, kept through a turn of the phone.
     val sheets = Sheets { session.cue(Cue.TOOL) }
-    val partners = Partners()
     // The card of what the player tapped on the map, and the letters.
     val inspection = Inspection(session)
     // Town files sent to the app open one at a time.
     private val opening = Mutex()
     val lots = LotArt { app.assets.open("lots.json").use { it.readBytes().decodeToString() } }
+    val partners = Partners(lots)
     // Sound and touch for what the player does. See Feedback.
     val feedback = GameFeedback(PhoneSpeaker(app), PhoneDefaults(app))
 
