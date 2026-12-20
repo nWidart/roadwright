@@ -224,3 +224,38 @@ test.describe('Inspect a highway by touch', () => {
     await expect(page.locator('#undo')).toHaveAttribute('aria-disabled', 'true');
   });
 });
+
+test('connect both ramp directions to a raised street', { tag: ['@interchanges', '@ramp-deck'] }, async ({ page, game, map }) => {
+  await game.commandOnce('unlock');
+  await game.commandOnce('free on');
+  await map.focus(370, 390, -380);
+  await roadGroup(page, 'Two-way');
+  await page.keyboard.press('PageUp');
+  await map.click(420, 425, 'Shift');
+  await map.click(420, 540, 'Shift');
+  await page.keyboard.press('Escape');
+  await roadGroup(page, 'Highways');
+  await page.keyboard.press('PageDown');
+  await page.keyboard.press('Digit5');
+  await map.click(65, 390, 'Shift');
+  await map.click(675, 390, 'Shift');
+  const status = page.locator('#placement-status');
+  await map.focus(420, 435, -500);
+  for (const [mode, pin] of [['exit', 270], ['entrance', 570]]) {
+    await page.locator('#' + mode + '-ramp').click();
+    await map.click(pin, 404);
+    await expect(status).toContainText('Open end');
+    await game.shot(mode + '-open', 250);
+    await map.click(422, 475);
+    await expect(status).toContainText('Connected');
+    await expect(status).toContainText('Level 1');
+    await game.shot(mode + '-deck', 250);
+    await page.locator('#confirm-placement').click();
+    await expect(page.locator('#announce')).toContainText('built');
+    await page.keyboard.press('KeyV');
+    await map.move(415, 540);
+    await game.shot(mode + '-joined', 250);
+    await page.keyboard.press('Control+z');
+    await roadGroup(page, 'Highways');
+  }
+});

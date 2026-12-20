@@ -1,5 +1,7 @@
 //! Draw a road one click at a time and choose its shape and lanes.
 
+mod ramps;
+
 use super::preview::{mark, show, show_layout_with_lanes, show_start, slip_path};
 use super::{Shown, Sim};
 use glam::Vec2;
@@ -187,17 +189,25 @@ impl Sim {
                 self.show(show_start(graph, anchor, pointer, options, &guides))
             }
             Preview::Road(plan) => {
-                let shown = show(graph, &plan, self.road_lanes);
+                let mut shown = show(graph, &plan, self.road_lanes);
+                let slip = ramps::is_slip(options.lanes, speed_limit);
+                if slip && let Some(problem) = ramps::target_problem(graph, &plan, options) {
+                    shown.note = problem;
+                    shown.buildable = false;
+                }
                 self.show(shown);
-                if plan.problem.is_none() {
+                if self.shown.buildable {
                     let lanes = self.road_lanes;
                     self.show_room(|trial, shown| {
                         let (edit, built) = editor::build_with(trial, &plan, speed_limit, lanes);
+                        let roads = &edit.added_segments[built.pieces..];
+                        if slip {
+                            ramps::check_turns(trial, &plan, roads, options.flipped, shown);
+                        }
                         if lanes == Lanes::one_way(1)
                             && plan.levels == [0, 0]
                             && !plan.slips.is_empty()
                         {
-                            let roads = &edit.added_segments[built.pieces..];
                             shown.slip_path = slip_path(trial, &plan, roads);
                         }
                         edit
@@ -431,7 +441,9 @@ impl Sim {
         let (from, heading) = self.tool.active_start(graph, options)?;
         if self.road_lanes.backward == 0
             && let Preview::Road(plan) = self.tool.preview_at_speed(graph, pointer, options, speed)
-            && !plan.slips.is_empty()
+            && (!plan.slips.is_empty()
+                || (ramps::is_slip(options.lanes, speed)
+                    && ramps::target_problem(graph, &plan, options).is_some()))
         {
             return None;
         }

@@ -135,6 +135,13 @@ pub(super) fn slip_anchor(
             let (along, apart) = road.centre.nearest_within(point, reach + widest)?;
             let middle = road.centre.point_at(along);
             let kerb = kerb_toward(graph, segment, along, point).distance(middle);
+            // The median is never a slip kerb. A large touch radius must
+            // not pull a pin across a divided highway to the far stream.
+            if road.centre.direction_at(along).perp_dot(point - middle) < 0.0
+                && (Anchor::Road { segment, along }).on_divided_highway(graph)
+            {
+                return None;
+            }
             // In the outer lane or beyond it.
             let beside = apart >= kerb - LANE_WIDTH && apart - kerb <= reach;
             beside.then_some((segment, along, apart - kerb))

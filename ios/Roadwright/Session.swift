@@ -144,6 +144,17 @@ private actor Worker {
                                      shape: shape, options: options.settings)
     }
 
+    func previewRamp(_ site: RampSite, end: CGPoint, reach: Float, entering: Bool) -> (StreetPreview?, String?) {
+        guard let game = town?.game else { return (nil, nil) }
+        guard let level = game.rampTargetLevel(x: Float(end.x), y: Float(end.y), reach: reach) else {
+            game.cancelStreet()
+            return (nil, "Two levels here · Aim farther along the road")
+        }
+        let settings = RoadOptions(startLevel: site.level, level: level, flipped: entering)
+        let draft = preview(site.point, end, reach: reach, shape: .follow, options: settings)
+        return (draft, site.problem(at: end, entering: entering, draft: draft))
+    }
+
     func previewClipboard(_ target: ClipboardTarget) -> ClipboardPreview? {
         town?.game.previewClipboard(target: target)
     }
@@ -1469,10 +1480,8 @@ extension Session {
                 return
             }
             let end = picking ? site.suggestion(entering: entering) : stroke.point
-            let settings = RoadOptions(startLevel: site.level, flipped: entering)
-            let draft = await worker.preview(site.point, end, reach: stroke.reach, shape: .follow, options: settings)
+            let (draft, problem) = await worker.previewRamp(site, end: end, reach: stroke.reach, entering: entering)
             guard request == generation else { return }
-            let problem = site.problem(at: end, entering: entering, draft: draft)
             preview = draft
             ramp = RampTool(site: ended || !picking ? site : nil, problem: problem, canBuild: ended && problem == nil)
             if ended { cue(problem == nil ? .choose : .refused) }

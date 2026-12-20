@@ -228,6 +228,10 @@ impl Sim {
             self.shown.note = "Slip roads are still locked".into();
             return false;
         }
+        let Some(target) = self.ramp_target_level(u, v, reach) else {
+            self.shown.note = "Two levels here · Aim farther along the road".into();
+            return false;
+        };
         let speed = slip.speed as f32 / 3.6;
         let settings = (
             self.road_lanes,
@@ -246,7 +250,7 @@ impl Sim {
         self.set_road_flipped(entering);
         self.road_click(x, y, 0.5, true, false, speed);
         let from = self.road_level();
-        self.set_road_level(0);
+        self.set_road_level(target);
         self.road_preview(u, v, reach, true, false, speed);
         let along = direction.dot(delta) * if entering { -1. } else { 1. };
         let problem = if delta.length() < 30. {

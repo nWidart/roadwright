@@ -1,5 +1,5 @@
 import { element, find, setText } from '../dom';
-import { eachLine, polyline } from '../map/draw';
+import { eachLine, lengthOf, polyline, walk } from '../map/draw';
 import { drawArrows } from '../map/roads';
 import { lane_width } from '../pkg/sim_wasm.js';
 import { priced } from '../progress/pay';
@@ -134,23 +134,39 @@ export function setupHighways(context: ToolContext, drawing: Drawing, layouts: L
     const allowed = sim.preview_buildable();
     const color = allowed ? BUILDABLE : REFUSED;
     const lanes = sim.preview_slips();
-    eachLine(lanes, 3, (from, to) => {
-      const strip = lanes.subarray(from, to).map((n, i) => n + level * (i % 2 ? dy : dx));
+    const heights = sim.preview_heights();
+    eachLine(lanes, 3, (from, to, at) => {
+      const stripLevel = heights[lanes[at + 1] ? heights.length - 1 : 0] ?? level;
+      const strip = lanes.subarray(from, to).map((n, i) => n + stripLevel * (i % 2 ? dy : dx));
       drawing.drawGhost(strip, lane_width(), color);
     });
     drawing.drawMark(preview, pin[0] + level * dx, pin[1] + level * dy, 5, color, false);
-    const heights = sim.preview_heights();
     const line = sim.preview_line().map((n, i) => n + heights[i >> 1] * (i % 2 ? dy : dx));
     if (line.length >= 4) {
       drawing.drawGhost(line, lane_width(), color);
-      drawArrows(preview, [line.length / 2, ...line], INK, 1);
+      // At town scale the lane arrows shrink to a few pixels. Keep one
+      // chevron legible midway along the ramp, always in traffic order.
+      const pixel = 1 / map.scale.x;
+      if (pixel < 0.5) drawArrows(preview, [line.length / 2, ...line], INK, 1);
+      else if (lengthOf(line) > 20 * pixel) {
+        walk(line, lengthOf(line) / 2, Infinity, (x, y, dx, dy) => {
+          for (const [width, color] of [[5, INK], [2.5, 0xffffff]]) {
+            preview.moveTo(x - (3 * dx + 5 * dy) * pixel, y - (3 * dy - 5 * dx) * pixel);
+            preview.lineTo(x + 3 * dx * pixel, y + 3 * dy * pixel);
+            preview.lineTo(x - (3 * dx - 5 * dy) * pixel, y - (3 * dy + 5 * dx) * pixel);
+            preview.stroke({ color, width: width * pixel, join: 'round', cap: 'round' });
+          }
+        });
+      }
       const i = entering ? 0 : line.length - 2;
       drawing.drawMark(preview, line[i], line[i + 1], 5, color, true);
     }
     drawing.drawRoom();
     const connected = sim.preview_marks()[entering ? 2 : 5];
     const label = entering ? 'Acceleration lane' : 'Deceleration lane';
-    const parts = [label, connected ? 'Connected' : 'Open end · Pick a road to connect'];
+    const deck = heights[entering ? 0 : heights.length - 1];
+    const target = deck ? `Level ${deck}` : 'Ground';
+    const parts = [label, connected ? `Connected · ${target}` : 'Open end · Pick a road to connect'];
     const effects = sim.preview_note().split(' · ').filter(part => /noisy|moved back/.test(part));
     parts.push(...effects);
     if (!site) parts.unshift('Select this edge');

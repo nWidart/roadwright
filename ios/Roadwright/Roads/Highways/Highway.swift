@@ -82,7 +82,7 @@ extension Session {
                 ? "Build a level motorway or expressway first" : "Tap a highlighted highway edge · Arrows show traffic"
         }
         let lane = roadMode == .entrance ? "Acceleration lane" : "Deceleration lane"
-        let end = preview.snapped ? "Connected" : "Open end · Tap a road to connect"
+        let end = preview.snapped ? "Connected · \(RoadOptions.name(preview.toLevel))" : "Open end · Tap a road to connect"
         return "\(lane) · \(end) · $\(preview.cost)"
     }
 }
