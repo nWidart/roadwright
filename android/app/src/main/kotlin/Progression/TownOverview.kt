@@ -29,6 +29,7 @@ import com.playroadwright.game.landSummary
 import com.playroadwright.game.overviewBudget
 import com.playroadwright.game.payment
 import com.playroadwright.game.percent
+import com.playroadwright.game.reviewJunction
 import com.playroadwright.game.step
 import com.playroadwright.game.summary
 import com.playroadwright.game.trafficBlocked
@@ -84,6 +85,10 @@ private fun TownOverview(progress: Progress, sheets: Sheets, goalsOnly: Boolean 
         survey?.let { progress.guide(step, it) }
         sheets.close()
     }
+    // Centre the queue and open its junction.
+    val review: (QueueAdvice) -> Unit = { report ->
+        survey?.let { map -> scope.launch { if (progress.reviewJunction(report, map)) sheets.close() } }
+    }
     val current = town
     // The level alone, so the sheet does not redraw with every step.
     val level by remember(session) { derivedStateOf { session.status?.level ?: 1u } }
@@ -95,13 +100,13 @@ private fun TownOverview(progress: Progress, sheets: Sheets, goalsOnly: Boolean 
             Box(Modifier.fillMaxWidth().height(120.dp))
             return@ReportSheet
         }
-        if (trafficFirst) TrafficResults(current, queue, guide)
+        if (trafficFirst) TrafficResults(current, queue, guide, review)
         current.objective?.let { ObjectiveCard(it, guide) }
         if (!goalsOnly) {
             Summary(progress, current, sheets, reopen)
             Results(current.lastDay)
         }
-        if (!trafficFirst && (!goalsOnly || current.trafficBlocked)) TrafficResults(current, queue, guide)
+        if (!trafficFirst && (!goalsOnly || current.trafficBlocked)) TrafficResults(current, queue, guide, review)
         LandButton(progress, sheets, missions = current.mission != null, back = reopen)
         val mission = current.mission
         if (mission != null) {

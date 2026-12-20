@@ -39,7 +39,12 @@ import uniffi.roadwright_native.TownProgress
 // How long trips take, the worst queue and the worst junctions. Ported
 // from the iOS TrafficResults.
 @Composable
-internal fun TrafficResults(town: TownProgress, queue: QueueAdvice?, guide: (NextStep) -> Unit) {
+internal fun TrafficResults(
+    town: TownProgress,
+    queue: QueueAdvice?,
+    guide: (NextStep) -> Unit,
+    review: ((QueueAdvice) -> Unit)? = null,
+) {
     Column(Modifier.reportCard(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ReportHeader("Commutes and deliveries")
         val ratio = town.commute
@@ -62,13 +67,14 @@ internal fun TrafficResults(town: TownProgress, queue: QueueAdvice?, guide: (Nex
             Divider()
             BasicText(town.comparison, style = heading)
         }
-        // The junction panel and the flow layer that iOS offers here come
-        // with their own tracks.
+        // The flow layer that iOS offers here as Lane delay comes with the
+        // map layers.
         queue?.let {
             Divider()
             ReportHeader("Queue at ${it.clock}")
             BasicText(it.evidence, style = reportBody)
             BasicText(it.idea, style = reportBody)
+            review?.let { open -> ReportButton("Open junction") { open(it) } }
         }
         if (town.delays.isNotEmpty()) {
             Divider()
