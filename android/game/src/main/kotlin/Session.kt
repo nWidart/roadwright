@@ -24,8 +24,8 @@ sealed interface Source {
     data object Resume : Source
     data class Open(val id: UUID) : Source
     // A town file the player picked, or one from another device. Read it
-    // with readTownFile, which stops at TownStore.LIMIT: the size is only
-    // checked here once the bytes are in memory.
+    // with readTownFile, which stops at TownStore.IMPORT_LIMIT: the size
+    // is only checked here once the bytes are in memory.
     class Import(val data: ByteArray) : Source
     data object Example : Source
     data class New(val start: StartMap, val name: String) : Source
