@@ -23,7 +23,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -124,7 +123,7 @@ fun ToolLabel(title: String, glyph: Glyph, modifier: Modifier = Modifier, select
     ) {
         GlyphImage(glyph, Modifier.height(23.dp))
         BasicText(title, style = caption.copy(fontWeight = FontWeight.Bold), maxLines = 1,
-            autoSize = if (LocalDensity.current.fontScale > 1f) LARGE_LABEL_SIZE else LABEL_SIZE)
+            autoSize = if (fontAboveNormal()) LARGE_LABEL_SIZE else LABEL_SIZE)
     }
 }
 
