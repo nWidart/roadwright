@@ -226,7 +226,7 @@ private fun PlayScreen(model: PlayModel) {
 @Composable
 private fun wideBar(): Boolean {
     val width = barRoomWidth()
-    return LocalDensity.current.fontScale <= 1f && (width >= 600.dp || (windowHeight() < 480.dp && width >= 480.dp))
+    return !fontAboveNormal() && (width >= 600.dp || (windowHeight() < 480.dp && width >= 480.dp))
 }
 
 // The bar while the town plays, as on iOS: the tools of Tools.kt, then
@@ -238,9 +238,9 @@ private fun PlayBar(model: PlayModel, ready: Boolean, wide: Boolean) {
     val session = model.session
     val sheets = model.sheets
     val showTools = ready && !model.menu
-    @Composable
     // The tools share the row. On a narrow phone at a large font each
     // name shrinks to fit its share, so no tool hides past the edge.
+    @Composable
     fun Tools() = Row(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -254,10 +254,10 @@ private fun PlayBar(model: PlayModel, ready: Boolean, wide: Boolean) {
         }
     }
 
-    @Composable
     // Menu and Layers share what Undo, Redo and the clock leave, so on a
     // narrow phone at a large font their names shrink in place of Layers
     // running past the edge.
+    @Composable
     fun Controls(modifier: Modifier) = Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f, fill = false)) { MenuButton(model) }
         if (ready) {
