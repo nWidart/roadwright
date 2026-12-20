@@ -285,7 +285,8 @@ impl Town {
                 [from.to_array(), to.to_array()]
             })
             .collect();
-        json!({"region":region.report(),"areas":self.areas,"plots":plots,"commutes":commutes,"visits":visits})
+        let plan = region.plan();
+        json!({"plan":plan,"region":region.report(),"areas":self.areas,"plots":plots,"commutes":commutes,"visits":visits})
     }
 }
 

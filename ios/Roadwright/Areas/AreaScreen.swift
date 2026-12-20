@@ -155,6 +155,11 @@ private struct AreaEditor: View {
                 } else {
                     Text("Towns & districts")
                     Spacer()
+                    if planner.report.plan != nil {
+                        Button("Plan") { details = true }
+                            .frame(minWidth: 44, minHeight: 44)
+                            .accessibilityLabel("Plan a second town")
+                    }
                 }
             }
         }

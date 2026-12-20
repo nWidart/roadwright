@@ -435,3 +435,17 @@ test('expand from the reward, level goals and regional map', { tag: '@desktop' }
   await expect(page.locator('#tiles-badge')).toBeHidden();
   await expect(page.locator('.tile-unlock-pin:enabled')).toHaveCount(0);
 });
+
+test('plan a second town from a tile reward without spending it', { tag: '@desktop' }, async ({ page, game }) => {
+  await loadSave(page, game, 'branch');
+  await game.speed(8);
+  const reward = page.locator('#level-up-modal');
+  await expect(reward).toBeVisible();
+  await game.shot('plan-reward');
+  await reward.getByRole('button', { name: 'Plan a second town' }).click();
+  await expect(reward).toBeHidden();
+  const areas = page.locator('#areas');
+  await expect(areas.getByRole('heading', { name: 'Plan a second town' })).toBeVisible();
+  await expect(areas.getByRole('button', { name: 'Map tiles · 1 token' })).toBeVisible();
+  await game.shot('plan-open');
+});

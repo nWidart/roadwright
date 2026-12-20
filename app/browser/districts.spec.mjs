@@ -21,6 +21,7 @@ test(
       await page.mouse.up();
     };
     await expect(dialog).toContainText('Borders do not build homes or create jobs');
+    await expect(dialog).toContainText('Plan a second town');
     await game.shot('areas-empty');
     await press('New town');
     await expect(dialog.getByRole('button', { name: 'Save town' })).toBeDisabled();
@@ -32,6 +33,8 @@ test(
     await press('Undo stroke');
     await press('Save town');
     await expect(dialog).toContainText('Food market');
+    await expect(dialog).toContainText('Plan a second town');
+    await game.shot('second-town');
     await press('New town');
     await press('Small');
     await paint(345, 210, 345, 510);
@@ -41,6 +44,7 @@ test(
     await dialog.getByLabel('Name', { exact: true }).fill('Eastbank');
     await press('Save town');
     const region = dialog.getByRole('group', { name: 'Regional report' });
+    await expect(dialog).not.toContainText('Plan a second town');
     await expect(region).toContainText('Westfield');
     await expect(region).toContainText('Food market');
     await region.getByRole('button', { name: 'Show Westfield', exact: true }).click();

@@ -26,10 +26,14 @@ enum Reason {
     Vacancies,
     Workers,
     Industry,
+    Visits,
     Market,
 }
 
 pub(super) struct Region<'a> {
+    residents: u32,
+    jobs: u32,
+    vacancies: u32,
     towns: Vec<&'a Area>,
     rows: Vec<Settlement>,
     links: Vec<Vec<Link>>,
@@ -46,7 +50,14 @@ impl<'a> Region<'a> {
             })
             .collect();
         let links = vec![vec![Link::default(); towns.len()]; towns.len()];
-        Self { towns, rows, links }
+        Self {
+            residents: 0,
+            jobs: 0,
+            vacancies: 0,
+            towns,
+            rows,
+            links,
+        }
     }
 
     fn index(&self, pos: Vec2) -> Option<usize> {
@@ -54,6 +65,12 @@ impl<'a> Region<'a> {
     }
 
     pub fn plot(&mut self, b: &Building, open: bool, area: Option<&Area>) {
+        if b.kind == Kind::Residential {
+            self.residents += b.taken;
+        } else {
+            self.jobs += b.places;
+            self.vacancies += b.places.saturating_sub(b.taken);
+        }
         let Some(i) = self.index(b.pos) else { return };
         let row = &mut self.rows[i];
         if b.kind == Kind::Residential {
@@ -71,6 +88,30 @@ impl<'a> Region<'a> {
         }
     }
 
+    pub fn plan(&self) -> Option<String> {
+        if self.residents == 0 || self.jobs == 0 || self.towns.len() > 1 {
+            return None;
+        }
+        let start = match self.towns.first() {
+            Some(town) => format!("Use New town again outside {}.", town.name),
+            None => "Use New town to paint each settlement separately.".into(),
+        };
+        let idea = if self.vacancies > 0 {
+            format!(
+                "Vacant jobs across the map: {} of {}. Try building a village of homes near those workplaces.",
+                self.vacancies, self.jobs
+            )
+        } else {
+            format!(
+                "All {} jobs are filled. Give your {} residents a reason to visit a new village. Try a Food market with a staffed small shop and grain deliveries.",
+                self.jobs, self.residents
+            )
+        };
+        Some(format!(
+            "{idea} Link both centres with a two-way road. {start} After a game day, check “Across the border” for job assignments and shop arrivals."
+        ))
+    }
+
     pub fn journey(&mut self, from: Vec2, to: Vec2, work: Option<Kind>) {
         let (Some(i), Some(j)) = (self.index(from), self.index(to)) else {
             return;
@@ -84,8 +125,7 @@ impl<'a> Region<'a> {
         }
     }
 
-    // Prefer a live destination without recent visits, then the largest
-    // industrial commute, other shared jobs and finally unfilled posts.
+    // Prefer an unvisited market, then confirmed visits, assignments and vacancies.
     fn idea(&self, i: usize) -> Option<Value> {
         let (kind, count, j) = self
             .rows
@@ -96,6 +136,8 @@ impl<'a> Region<'a> {
                 let link = &self.links[i][j];
                 let (kind, count) = if row.open > 0 && link.visits == 0 {
                     (Reason::Market, row.open)
+                } else if link.visits > 0 {
+                    (Reason::Visits, link.visits)
                 } else if link.industry > 0 {
                     (Reason::Industry, link.industry)
                 } else if link.workers > 0 {
@@ -116,13 +158,20 @@ impl<'a> Region<'a> {
                 "{name} has an open market but no recorded shop visits from here in the last game day. Is there time for a round trip?"
             ),
             Reason::Industry => format!(
-                "Residents working in industry in {name}: {count}. Follow their route at shift change."
+                "Residents assigned to industry in {name}: {count}. Check for queues at shift change. Assignments don’t confirm trips."
             ),
             Reason::Workers => {
-                format!("Residents with jobs in {name}: {count}. Check their route at rush hour.")
+                format!(
+                    "Residents assigned jobs in {name}: {count}. Check both directions at rush hour. Assignments don’t confirm trips."
+                )
             }
+            Reason::Visits => format!(
+                "Shop arrivals in {name} from homes here in the last game day: {count}. Check the traffic overlay for delays along the way."
+            ),
             Reason::Vacancies => {
-                format!("Unfilled jobs in {name}: {count}. Could residents reach them from here?")
+                format!(
+                    "Unfilled jobs in {name}: {count}. Try linking homes here to those workplaces by road in both directions."
+                )
             }
         };
         Some(json!({"target":target.id,"kind":kind,"count":count,"text":text}))
