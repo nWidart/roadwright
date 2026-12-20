@@ -173,9 +173,7 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
         plus.lineTo(x + r / 2, y)
         plus.moveTo(x, y - r / 2)
         plus.lineTo(x, y + r / 2)
-        line.strokeCap = Paint.Cap.BUTT
         stroke(canvas, plus, YELLOW, 3 / zoom)
-        line.strokeCap = Paint.Cap.ROUND
     }
 
     // The street and the pin. The lens keeps away from them.
