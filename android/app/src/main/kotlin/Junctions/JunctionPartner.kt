@@ -35,7 +35,7 @@ class JunctionPartner(private val tool: JunctionTool) : ToolPartner {
         selected = tool.panel?.node ?: tool.hover
     }
 
-    override fun draw(canvas: Canvas, shapes: MapShapes, zoom: Float) {
+    override fun draw(canvas: Canvas, shapes: MapShapes, art: MapArtwork, zoom: Float) {
         if (!canvas.getClipBounds(clip)) return
         val reach = 18 / zoom
         for (point in shapes.paths.snapshot.junctions) {
