@@ -7,11 +7,13 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // Google sign-in and the backups of the towns on this device. Local edits
 // never wait for the network. Only one job at a time may rotate the
@@ -89,6 +91,17 @@ class CloudSaves(
 
     private suspend fun remember(new: Login) {
         currentCoroutineContext().ensureActive()
+        credentials.write(new)
+        login = new
+        user = new.user
+    }
+
+    // Supabase rotates the refresh token as it answers, so once asked the
+    // refresh runs to its end and keeps the new login, even when the app
+    // closes meanwhile. A sign-out meanwhile keeps none.
+    private suspend fun refresh(old: Login) = withContext(NonCancellable) {
+        val new = api.refresh(old)
+        if (login !== old) return@withContext
         credentials.write(new)
         login = new
         user = new.user
@@ -195,7 +208,8 @@ class CloudSaves(
         notice = null
         job = scope.launch {
             try {
-                if (login.expiresAt <= System.currentTimeMillis() / 1000.0 + 90) remember(api.refresh(login))
+                if (login.expiresAt <= System.currentTimeMillis() / 1000.0 + 90) refresh(login)
+                ensureActive()
                 val current = this@CloudSaves.login ?: return@launch
                 action(current)
             } catch (failure: Exception) {

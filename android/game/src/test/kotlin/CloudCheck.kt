@@ -357,6 +357,34 @@ class CloudCheck {
         assertEquals(restored.keys, session.slots.map { it.id }.toSet())
     }
 
+    // Supabase rotates the refresh token as it answers. A refresh that the
+    // app cancels after that answer, as when it closes, must still keep
+    // the new login, or the next launch signs the player out. A sign-out
+    // during the refresh keeps no login at all.
+    @Test
+    fun `a cancelled refresh keeps the rotated login`() = checking {
+        val store = TownStore(root)
+        for (signOut in listOf(false, true)) {
+            val server = CloudServer()
+            var token: Login? = null
+            val parent = Job()
+            val jobs = CoroutineScope(coroutineContext + parent)
+            lateinit var cloud: CloudSaves
+            val api = Supabase { request ->
+                val response = server.respond(request)
+                if (request.url.endsWith("grant_type=refresh_token")) {
+                    if (signOut) cloud.signOut() else jobs.cancel()
+                }
+                response
+            }
+            cloud = CloudSaves(api, LoginStore({ token }, { token = it }), jobs, "Android check")
+            val session = session(store, cloud)
+            cloud.signIn(session) { "example" }
+            while (parent.children.any()) parent.children.toList().joinAll()
+            if (signOut) assertNull(token) else assertEquals("rotated", token?.refreshToken)
+        }
+    }
+
     // A download that ends while the app is away opens the town paused,
     // as iOS does: coming back must not start the traffic.
     @Test
