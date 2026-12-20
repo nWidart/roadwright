@@ -3,14 +3,15 @@ package com.playroadwright.game
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.microseconds
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-// Ports ios/PlaybackSpeedCheck.swift. The clock stopping for a tool comes
-// with the first tool.
+// Ports ios/PlaybackSpeedCheck.swift. The menu, the buildings and the
+// district planner come later, so their cases wait for them.
 class PlaybackSpeedCheck {
     @Test
     fun checkPlaybackSpeeds() = checking {
@@ -95,11 +96,22 @@ class PlaybackSpeedCheck {
         session.play { deadline ->
             if (session.status?.tick != 102uL) {
                 assertEquals(103uL, session.status?.tick)
-                session.playing = false
+                assertTrue(session.playing)
+                session.street()
             }
             deadline
         }
-        assertTrue(!session.playing && session.trafficDeadline == null)
+        // A tool stops the clock and starts it again when it closes.
+        assertTrue(session.drawing && !session.playing && session.trafficDeadline == null)
+        session.stopDrawing()
+        assertTrue(session.playing && session.speed == Playback.Speed.FASTEST)
+        session.street()
+        session.playing = false // Leaving the app during an edit cancels the resume.
+        session.stopDrawing()
+        assertFalse(session.playing)
+        session.street()
+        session.stopDrawing()
+        assertFalse(session.playing)
 
         // Resume at the selected speed without counting the time away.
         session.playing = true
@@ -109,10 +121,12 @@ class PlaybackSpeedCheck {
                 deadline + 12_500.microseconds
             } else {
                 assertEquals(105uL, session.status?.tick)
-                session.playing = false
+                session.street()
                 deadline
             }
         }
+        session.play(Playback.Speed.FAST)
+        assertTrue(!session.playing && session.drawing)
         session.waitForInput()
         assertNull(session.error)
     }

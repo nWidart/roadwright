@@ -2,6 +2,7 @@ package com.playroadwright
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Rect
 import android.view.MotionEvent
 import android.view.WindowInsets
 import android.widget.FrameLayout
@@ -16,8 +17,10 @@ import com.playroadwright.game.IdleTap
 import com.playroadwright.game.MapPaths
 import com.playroadwright.game.Point
 import com.playroadwright.game.Session
+import com.playroadwright.game.Stroke
 import com.playroadwright.game.moved
 import com.playroadwright.game.viewing
+import com.playroadwright.game.world
 import kotlin.math.hypot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,20 +32,35 @@ import kotlinx.coroutines.withContext
 
 // The map under the Compose screen. `refresh` reads what the session
 // shows, so Compose runs it again whenever any of that changes.
+// `covered` says whether a point of the screen, in pixels, is under the
+// bars that float over the map.
 @Composable
-fun TownSurface(session: Session, lots: LotArt, modifier: Modifier = Modifier) {
-    AndroidView(factory = { MapView(it, session, lots) }, modifier = modifier, update = { it.refresh() })
+fun TownSurface(
+    session: Session,
+    partners: Partners,
+    lots: LotArt,
+    covered: (Float, Float) -> Boolean,
+    modifier: Modifier = Modifier,
+) {
+    AndroidView(factory = { MapView(it, session, partners, lots, covered) }, modifier = modifier, update = { it.refresh() })
 }
 
 // Holds the plain views that draw the map, stacked from the ground up, and
-// turns fingers into pans and pinches. The camera counts in points, as on
-// iOS: one point is one dp. Compose makes it in code, so it needs none of
-// the constructors that a layout file asks for.
+// turns fingers into strokes, pans and pinches, as iOS does. The camera
+// counts in points, as on iOS: one point is one dp. Compose makes it in
+// code, so it needs none of the constructors that a layout file asks for.
 @SuppressLint("ViewConstructor")
-class MapView(context: Context, private val session: Session, lots: LotArt) : FrameLayout(context) {
+class MapView(
+    context: Context,
+    private val session: Session,
+    partners: Partners,
+    lots: LotArt,
+    private val covered: (Float, Float) -> Boolean,
+) : FrameLayout(context) {
     private val density = resources.displayMetrics.density
     private val overview = OverviewView(context, lots)
     private val traffic = TrafficView(context) { session.trafficBlend() }
+    private val scene = SceneView(context, session, partners, lots)
     private var shapes: MapShapes? = null
     // The map whose shapes are being built, and the work that builds them.
     private var building: MapPaths? = null
@@ -52,28 +70,45 @@ class MapView(context: Context, private val session: Session, lots: LotArt) : Fr
     // Where each finger was at the last touch, in points, by pointer id.
     private val fingers = HashMap<Int, Point>()
     private var tap = IdleTap()
+    private var stroke: Stroke? = null
+    // Holding still for a moment aims the start, under the magnifier.
+    private var holdAt: Point? = null
+    private val hold = Runnable {
+        stroke = stroke?.placingPin()
+        scene.finger = holdAt
+    }
+    // Whether the edges are kept from the system back swipe.
+    private var guarding = false
 
     init {
         setBackgroundColor(MapArtwork.GRASS)
-        addView(overview, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        addView(traffic, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        // Traffic stands still under the tools while a tool is open.
+        for (layer in listOf(overview, traffic, scene)) {
+            addView(layer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        }
     }
 
     private val center: Point get() = Point(width / density / 2.0, height / density / 2.0)
 
-    // The map goes under the bars and the cutout. A new town is fitted
-    // into what they leave free.
-    private val viewCamera: Camera
+    // The screen without the bars and the cutout, in points.
+    private val safe: Bounds
         get() {
             val wide = width / density.toDouble()
             val high = height / density.toDouble()
             val bars = ViewCompat.getRootWindowInsets(this)
                 ?.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            val safe = if (bars == null) Bounds(0.0, 0.0, wide, high) else Bounds(
+                ?: return Bounds(0.0, 0.0, wide, high)
+            return Bounds(
                 bars.left / density.toDouble(), bars.top / density.toDouble(),
                 wide - bars.right / density, high - bars.bottom / density)
-            return Camera.viewing(session.camera, openingFrame, session.map?.snapshot?.tiles, wide, high, safe)
         }
+
+    // The map goes under the bars and the cutout. A new town is fitted
+    // into what they leave free.
+    private val viewCamera: Camera
+        get() = Camera.viewing(
+            session.camera, openingFrame, session.map?.snapshot?.tiles, width / density.toDouble(),
+            height / density.toDouble(), safe)
 
     // Show what the session holds now.
     fun refresh() {
@@ -89,6 +124,28 @@ class MapView(context: Context, private val session: Session, lots: LotArt) : Fr
         val status = session.status
         overview.update(shapes, camera)
         traffic.update(status, camera, session.playing && (status?.vehicles ?: 0u) > 0u)
+        scene.safeArea = safe
+        scene.update(shapes, camera, status)
+        guardEdges(session.drawing)
+    }
+
+    // A stroke that starts at the left or right edge would go back instead
+    // of drawing. Android keeps at most 200 dp of each edge for an app, so
+    // keep the middle of the map, where strokes start.
+    private fun guardEdges(drawing: Boolean) {
+        if (guarding == drawing) return
+        guarding = drawing
+        if (!drawing || width == 0) {
+            ViewCompat.setSystemGestureExclusionRects(this, emptyList())
+            return
+        }
+        val edges = ViewCompat.getRootWindowInsets(this)?.getInsets(WindowInsetsCompat.Type.systemGestures())
+        val left = maxOf(edges?.left ?: 0, 1)
+        val right = maxOf(edges?.right ?: 0, 1)
+        val half = (100 * density).toInt()
+        val middle = height / 2
+        ViewCompat.setSystemGestureExclusionRects(
+            this, listOf(Rect(0, middle - half, left, middle + half), Rect(width - right, middle - half, width, middle + half)))
     }
 
     // A big town has many paths to build. Build them off the main thread
@@ -123,6 +180,10 @@ class MapView(context: Context, private val session: Session, lots: LotArt) : Fr
     }
 
     override fun onDetachedFromWindow() {
+        // A turn of the phone in the middle of a stroke builds nothing and
+        // leaves no preview behind.
+        fingers.clear()
+        endStroke()
         scope?.cancel()
         scope = null
         work = null
@@ -132,11 +193,13 @@ class MapView(context: Context, private val session: Session, lots: LotArt) : Fr
 
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
+        guarding = false
         refresh()
     }
 
     override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
         // The bars are known by the next pass of the main thread.
+        guarding = false
         post { refresh() }
         return super.onApplyWindowInsets(insets)
     }
@@ -156,28 +219,62 @@ class MapView(context: Context, private val session: Session, lots: LotArt) : Fr
                 val index = event.actionIndex
                 val at = place(event, index)
                 fingers[event.getPointerId(index)] = at
-                // A finger that stays put may be a tap and must not nudge
-                // the map. A second finger makes it a pinch.
-                tap = if (fingers.size == 1 && !session.loading) IdleTap(at) else IdleTap()
+                began(at)
             }
-            MotionEvent.ACTION_MOVE -> move(event)
+            MotionEvent.ACTION_MOVE -> moved(event)
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
-                fingers.remove(event.getPointerId(event.actionIndex))
-                tap.cancel()
-                if (fingers.isEmpty()) session.saveCamera()
+                val index = event.actionIndex
+                fingers.remove(event.getPointerId(index))
+                ended(place(event, index), event.getX(index), event.getY(index))
             }
             MotionEvent.ACTION_CANCEL -> {
                 fingers.clear()
-                tap.cancel()
+                endStroke()
             }
         }
         return true
     }
 
-    // One finger pans. Two pan and zoom about the point between them.
-    private fun move(event: MotionEvent) {
-        if (session.loading) return
+    // Once a second finger lands, neither finger can lay road until both
+    // have lifted. This also covers a pinch with very little motion.
+    private fun began(at: Point) {
+        if (fingers.size == 1 && !session.drawing && !session.loading) {
+            // A finger that stays put may be a tap and must not nudge the map.
+            tap = IdleTap(at)
+            return
+        }
+        if (fingers.size != 1 || !session.drawing || session.loading) {
+            endStroke()
+            return
+        }
+        val camera = viewCamera
+        val input = Stroke(camera.world(at, center), camera.zoom)
+        stroke = input
+        session.touch(input, ended = false)
+        holdAt = at
+        postDelayed(hold, HOLD_MS)
+    }
+
+    private fun moved(event: MotionEvent) {
+        if (session.loading || fingers.isEmpty()) return
         val p = place(event, 0)
+        val input = stroke
+        if (input != null && session.drawing) {
+            fingers[event.getPointerId(0)] = p
+            val next = input.moved(viewCamera.world(p, center))
+            stroke = next
+            if (next.dragged) {
+                removeCallbacks(hold)
+                scene.finger = p
+            }
+            session.touch(next, ended = false)
+            return
+        }
+        // One finger draws while a tool is open. Two still move the map.
+        if (session.drawing && event.pointerCount < 2) {
+            fingers[event.getPointerId(0)] = p
+            return
+        }
         val previous = tap.origin ?: fingers[event.getPointerId(0)] ?: p
         if (tap.accepts(p)) return
         var before = previous
@@ -194,5 +291,49 @@ class MapView(context: Context, private val session: Session, lots: LotArt) : Fr
         session.camera = viewCamera.moved(before, after, scale, center)
         // Do not wait for Compose to pass the new camera back.
         refresh()
+    }
+
+    // `x` and `y` are where the finger left, in pixels.
+    private fun ended(at: Point, x: Float, y: Float) {
+        if (fingers.isEmpty() && tap.accepts(at)) {
+            tap.cancel()
+            // A tool that does not draw takes a tap on the map, as the iOS
+            // bus tool does. A tap over a bar is the bar's.
+            if (session.tool != null && !session.drawing && x >= 0 && y >= 0 && x < width && y < height &&
+                !covered(x, y)
+            ) {
+                val camera = viewCamera
+                session.tap(Stroke(camera.world(at, center), camera.zoom))
+            }
+            return
+        }
+        val input = stroke
+        if (input == null || !session.drawing) {
+            if (fingers.isEmpty()) session.saveCamera()
+            endStroke()
+            return
+        }
+        // Lifting off the map or over a bar cancels the stroke.
+        if (x < 0 || y < 0 || x >= width || y >= height || covered(x, y)) {
+            endStroke()
+            return
+        }
+        val last = input.moved(viewCamera.world(at, center))
+        endStroke(cancelled = false)
+        session.touch(last, ended = true)
+    }
+
+    private fun endStroke(cancelled: Boolean = true) {
+        tap.cancel()
+        removeCallbacks(hold)
+        holdAt = null
+        scene.finger = null
+        if (cancelled && stroke != null) session.cancelTouch()
+        stroke = null
+    }
+
+    private companion object {
+        // How long a finger holds still before it aims instead of drawing.
+        const val HOLD_MS = 185L
     }
 }

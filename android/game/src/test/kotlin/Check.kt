@@ -1,10 +1,12 @@
 package com.playroadwright.game
 
+import androidx.compose.runtime.snapshots.Snapshot
 import com.playroadwright.game.TownError.Reason
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
@@ -16,9 +18,11 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import uniffi.roadwright_native.StreetShape
 
-// Ports ios/Check.swift, without the cases that need a tool, the stroke or
-// the magnifier.
+// Ports ios/Check.swift: the town file, the stroke, the magnifier and the
+// street tool. The junction, building and other road cases come with
+// their tools.
 class Check {
     @Test
     fun main() = checking {
@@ -35,6 +39,56 @@ class Check {
         assertEquals(Point(130.0, 400.0), point)
         val zoomed = camera.zoomed(2.0, touch, middle)
         assertEquals(point, zoomed.world(touch, middle))
+        // The map extends under the camera cutout and the toolbar. The loupe must not.
+        val portrait = Bounds.of(0.0, 59.0, 430.0, 728.0)
+        val landscape = Bounds.of(59.0, 0.0, 814.0, 290.0)
+        val compact = Bounds.of(0.0, 0.0, 568.0, 206.0)
+        for (area in listOf(portrait, landscape, compact)) {
+            var x = area.minX - 60
+            while (x <= area.maxX + 60) {
+                var y = area.minY - 40
+                while (y <= area.maxY + 100) {
+                    val finger = Point(x, y)
+                    val lens = Magnifier(finger, area)
+                    assertTrue(lens.frame.width in 120.0..168.0 && lens.frame.width == lens.frame.height)
+                    assertTrue(area.inset(8.0, 8.0).contains(lens.frame))
+                    assertFalse(lens.frame.inset(-36.0, -36.0).contains(finger))
+                    y += 4
+                }
+                x += 4
+            }
+        }
+        // The lens should clear the road even when both ends are outside it.
+        val tip = Point(215.0, 430.0)
+        val large = Magnifier(tip, portrait)
+        assertTrue(large.frame.width == 168.0 && large.center.y < tip.y)
+        val vertical = listOf(Point(215.0, 80.0), tip)
+        val clear = Magnifier(tip, portrait, avoiding = listOf(vertical))
+        assertFalse(clear.frame.contains(large.center))
+        val nearTop = Point(215.0, 245.0)
+        val small = Magnifier(nearTop, portrait, previous = large.side)
+        assertTrue(small.center.y < nearTop.y && small.frame.width == 136.0)
+        val blocked = Magnifier(tip, portrait, avoiding = listOf(
+            listOf(Point(215.0, 80.0), Point(215.0, 770.0)),
+            listOf(Point(0.0, 430.0), Point(430.0, 430.0)),
+        ))
+        assertEquals(120.0, blocked.frame.width)
+        // A little thumb motion still counts as a tap. A bowed stroke
+        // from the pin works even when no street leads into it yet.
+        val origin = Point(0.0, 0.0)
+        for (zoom in listOf(0.5, 2.0)) {
+            var trace = Stroke(origin, zoom).moved(Point(4 / zoom, 1 / zoom))
+            assertEquals(StreetShape.Straight, trace.shape(origin))
+            trace = trace.moved(Point(50 / zoom, 20 / zoom)).moved(Point(100 / zoom, 0.0))
+            assertEquals(StreetShape.Bend((50 / zoom).toFloat(), (40 / zoom).toFloat()), trace.shape(origin))
+
+            // The stroke crosses halfway between samples. A point 50 pt
+            // from the pin can still be well short of that crossing.
+            val bow = Stroke(origin, zoom).moved(Point(30 / zoom, 40 / zoom)).moved(Point(70 / zoom, 60 / zoom))
+                .moved(Point(100 / zoom, 0.0))
+            assertEquals(StreetShape.Bend((50 / zoom).toFloat(), (100 / zoom).toFloat()), bow.shape(origin))
+            assertEquals(StreetShape.Follow, bow.shape(origin, holdRadius = true))
+        }
         assertTrue(town.game.buildBridge())
         store.save(town)
 
@@ -44,9 +98,34 @@ class Check {
         session.settle()
         assertEquals(3000, session.status?.budget)
         assertTrue(session.saved && !session.canUndo && session.map != null)
-        session.buildBridge()
+        session.street()
+        val left = Point(137.0, 400.0)
+        val right = Point(370.0, 400.0)
+        fun tap(p: Point) = session.touch(Stroke(p, 1.05), ended = true)
+        tap(Point(250.0, 400.0))
         session.settle()
-        assertTrue(session.status?.budget == 2760 && session.saved && session.canUndo)
+        assertTrue(session.start == null && session.status?.budget == 3000)
+        val bridgeSession = session(store("DragBridge"))
+        bridgeSession.load(Source.Import(river))
+        bridgeSession.settle()
+        bridgeSession.street()
+        val bridge = Stroke(left, 1.05).moved(right)
+        bridgeSession.touch(bridge, ended = false)
+        bridgeSession.settle()
+        assertTrue(bridgeSession.preview?.cost == 240 && bridgeSession.preview?.snapped == true)
+        bridgeSession.touch(bridge, ended = true)
+        bridgeSession.settle()
+        assertTrue(bridgeSession.start == right && bridgeSession.status?.budget == 2760)
+        bridgeSession.undo()
+        bridgeSession.clearStart()
+        bridgeSession.settle()
+        assertTrue(bridgeSession.start == null && !bridgeSession.canUndo)
+        // Release both taps before the first snap has come back from Rust.
+        tap(left)
+        tap(right)
+        session.settle()
+        assertTrue(session.status?.budget == 2760 && session.saved)
+        assertTrue(session.start == right && session.drawing && session.canUndo)
         session.export(session.slots[0].id)
         session.settle()
         val exported = Town.open(UUID.randomUUID(), session.document!!)
@@ -67,6 +146,72 @@ class Check {
         assertTrue(session.status?.budget == 2760 && session.canUndo && !session.canRedo)
         // Undo and redo each move the road revision on, so the bytes differ from a first build.
         assertEquals(2760, build.resume()!!.game.advance(0u).budget)
+
+        // The Swift check takes the bridge away again through its junction
+        // edits, outside the street tool. Undo stands in for them.
+        session.stopDrawing()
+        session.undo()
+        session.settle()
+        assertTrue(session.status?.budget == 3000 && !session.canUndo)
+        session.street()
+        tap(left)
+        tap(right)
+        session.settle()
+        tap(right)
+        session.settle()
+        assertTrue(session.start == null && session.drawing && session.canUndo)
+        // The Swift check opens the menu here. Android has none yet.
+        session.stopDrawing()
+        session.undo()
+        session.settle()
+        assertTrue(session.tool == null && session.status?.budget == 3000)
+        session.street()
+        tap(left)
+        session.settle()
+        assertEquals(point, session.start)
+        val bend = Stroke(Point(250.0, 325.0), 1.05).moved(right)
+        session.touch(bend, ended = false)
+        session.settle()
+        val curve = session.preview!!
+        assertTrue(curve.allowed && curve.cost > 240 && session.status?.budget == 3000)
+        session.cancelTouch()
+        session.settle()
+        assertTrue(session.preview == null && session.start == point && !session.canUndo)
+        // A burst of motion should only publish the latest preview. A
+        // release must still use the final touch, even before a redraw.
+        var updates = 0
+        val observation = Snapshot.registerGlobalWriteObserver { updates += 1 }
+        for (x in 200..300) session.touch(bend.moved(Point(x.toDouble(), 380.0)), ended = false)
+        session.settle()
+        observation.dispose()
+        assertTrue(updates <= 2 && session.preview?.line?.last() == 380f)
+        session.touch(Stroke(left, 1.0), ended = false)
+        session.touch(bend, ended = true)
+        session.settle()
+        assertTrue(session.preview == null && session.corner == null)
+        assertTrue(session.status?.budget == 3000 - curve.cost && session.start == right)
+        session.undo()
+        session.settle()
+        assertTrue(session.start == point && session.status?.budget == 3000 && session.drawing)
+        tap(Point(75.0, 305.0))
+        session.settle()
+        assertTrue(session.start == point && session.status?.budget == 3000 && !session.canUndo)
+        session.clearStart()
+        tap(Point(36.0, 100.0))
+        tap(Point(140.0, 100.0))
+        tap(Point(140.0, 200.0))
+        session.settle()
+        assertTrue(session.start == Point(130.0, 200.0) && session.canUndo)
+        session.undo()
+        session.settle()
+        assertTrue(session.start == Point(130.0, 100.0) && session.canUndo)
+        val follow = Stroke(session.start!!, 1.0).moved(Point(195.0, 160.0))
+        session.touch(follow, ended = false)
+        session.settle()
+        assertTrue(session.preview?.allowed == true && session.preview!!.line.size > 6)
+        session.stopDrawing()
+        session.settle()
+        assertTrue(!session.drawing && session.start == null && session.preview == null)
 
         val broken = Json.parseToJsonElement(river.decodeToString()).jsonObject
         fun file(town: Map<String, JsonElement>) = JsonObject(town).toString().encodeToByteArray()

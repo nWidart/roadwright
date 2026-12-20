@@ -15,6 +15,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import uniffi.roadwright_native.Game
 import uniffi.roadwright_native.Status
 
 // Where the next town comes from.
@@ -22,9 +23,9 @@ sealed interface Source {
     // The most recent town, or the starter town on a first launch.
     data object Resume : Source
     data class Open(val id: UUID) : Source
-    // A town file the player picked, or one from another device. Whoever
-    // reads it must stop at TownStore.LIMIT + 1 bytes: the size is only
-    // checked once the bytes are in memory.
+    // A town file the player picked, or one from another device. Read it
+    // with readTownFile, which stops at TownStore.IMPORT_LIMIT: the size
+    // is only checked here once the bytes are in memory.
     class Import(val data: ByteArray) : Source
     data object Example : Source
     data class New(val start: StartMap, val name: String) : Source
@@ -63,18 +64,57 @@ class Session(
     var trafficDeadline: Moment? = null
         private set
 
+    // Keep the player's choice while a tool needs a still map. Leaving
+    // the app or pausing during an edit cancels the automatic restart.
+    private var wantsPlay = false
     var playing: Boolean
         get() = running
         set(value) {
-            if (running == value) return
-            running = value
-            if (value) playback = Playback(speed = speed) else trafficDeadline = null
+            wantsPlay = value
+            updatePlayback()
         }
 
-    val canUndo: Boolean get() = status?.canUndo == true && !loading
-    val canRedo: Boolean get() = status?.canRedo == true && !loading
+    // What the session reports to sound and touch feedback. Nothing
+    // listens yet.
+    var cue: (Cue) -> Unit = {}
 
-    internal val worker = Worker(store, example)
+    private fun updatePlayback() {
+        val run = wantsPlay && tool?.stopsClock != true
+        if (running == run) return
+        running = run
+        if (run) playback = Playback(speed = speed) else trafficDeadline = null
+    }
+
+    // The open tool, or null while the town plays. Tools.kt in the app
+    // lists them.
+    private var openTool by mutableStateOf<Tool?>(null)
+    var tool: Tool?
+        get() = openTool
+        private set(value) {
+            openTool = value
+            updatePlayback()
+            if (drawing && !loading) cue(Cue.CHOOSE)
+        }
+
+    // A tool is open and one finger on the map draws with it.
+    val drawing: Boolean get() = tool?.draws == true
+
+    // The open tool changed `draws` or `stopsClock`.
+    fun toolChanged() = updatePlayback()
+
+    // One entry for each edit in Rust's Undo history, so Undo and Redo can
+    // hand a tool back what it noted about an edit, such as where a street
+    // began. Most edits note nothing. An edit Rust cannot undo, such as a
+    // bus stop, has no entry.
+    private class Edit(val kind: Class<out Tool>?, val note: Any?)
+    private val done = mutableListOf<Edit>()
+    private val undone = mutableListOf<Edit>()
+
+    // A busy tool holds Undo and Redo, so the buttons show them off.
+    val canUndo: Boolean get() = status?.canUndo == true && !loading && tool?.busy != true
+    val canRedo: Boolean get() = status?.canRedo == true && !loading && tool?.busy != true
+
+    private val worker = Worker(store, example)
     // One queued action. `done` ends when the action has run, or when the
     // session closed and it never will.
     private class Queued(val action: suspend () -> Unit) {
@@ -110,8 +150,14 @@ class Session(
         reader.invokeOnCompletion { queue.cancel() }
     }
 
+    // Also waits for what the queued actions queue in turn, such as the
+    // save after an edit.
     suspend fun waitForInput() {
-        last?.join()
+        while (true) {
+            val job = last ?: return
+            job.join()
+            if (last === job) return
+        }
     }
 
     // Run what is queued and save the town. Await this before cancelling the
@@ -136,6 +182,7 @@ class Session(
                 // A session that is closing has nobody left to tell.
                 currentCoroutineContext().ensureActive()
                 playing = false
+                cue(Cue.REFUSED)
                 error = failure.message ?: failure.toString()
             }
         }
@@ -152,12 +199,15 @@ class Session(
     fun load(source: Source) {
         if (loading) return
         loading = true
+        stopDrawing()
         playing = false
-        cancelTouch()
         enqueue {
             slots = worker.slots()
             if (map != null && !saved) persist()
             val (newMap, newStatus, view) = worker.load(source)
+            // Rust keeps no history across a load.
+            done.clear()
+            undone.clear()
             display(newMap, newStatus)
             camera = view
             cameraAtSave = view
@@ -228,8 +278,11 @@ class Session(
         enqueue { persist() }
     }
 
+    // The open tool keeps the town still.
+    private val stopped: Boolean get() = tool?.stopsClock == true
+
     fun play(next: Playback.Speed) {
-        if (loading || status == null) return
+        if (stopped || loading || status == null) return
         if (next != speed) {
             playback.changeSpeed(next)
             speed = next
@@ -242,7 +295,7 @@ class Session(
     // `playing` is true. A closed session drops every step, so stop then.
     suspend fun play(wait: Wait = { Playback.wait(it) }) {
         while (playing && reader.isActive && currentCoroutineContext().isActive) {
-            if (loading || status == null) return
+            if (stopped || loading || status == null) return
             val scheduled = playback.copy()
             val now = try {
                 wait(scheduled.deadline)
@@ -282,12 +335,103 @@ class Session(
 
     fun trafficBlend(at: Moment = Playback.now()): Float = Playback.blend(at, trafficDeadline, speed)
 
+    // Open a tool, closing the one that was open.
+    fun open(next: Tool) {
+        if (loading) return
+        if (tool != null) cancelTouch()
+        notice = null
+        tool = next
+    }
+
+    // Close the open tool. The clock goes on if it was going before.
+    fun stopDrawing() {
+        if (tool == null) return
+        cancelTouch()
+        tool = null
+    }
+
+    // System Back: the tool goes one step back, or closes. False when no
+    // tool is open, so Back is the app's.
+    fun back(): Boolean {
+        val open = tool ?: return false
+        if (!open.back()) stopDrawing()
+        return true
+    }
+
+    // A finger on the map while a tool is open. Count it, so the tool can
+    // drop what Rust answers too late.
+    fun touch(stroke: Stroke, ended: Boolean) {
+        val open = tool ?: return
+        if (loading) return
+        generation += 1
+        if (ended) gesture += 1
+        if (notice != null) notice = null
+        open.touch(stroke, ended)
+    }
+
+    // A tap on the map while the open tool does not draw, such as the iOS
+    // bus tool choosing a stop.
+    fun tap(stroke: Stroke) {
+        val open = tool ?: return
+        if (loading || open.draws) return
+        if (notice != null) notice = null
+        open.tap(stroke)
+    }
+
     // Drop the previews of a finger that has left the map.
     fun cancelTouch() {
         generation += 1
         gesture += 1
         notice = null
+        tool?.cancelTouch()
     }
+
+    // Ask the town something, such as where a street would go. Call it in
+    // the queue. Null when no town is open. It may change what Rust holds
+    // for a preview or a selection, as `selectRoad` and `cancelStreet` do,
+    // but never the town: change that with `commit` or `change`.
+    internal suspend fun <T> ask(question: (Game) -> T): T? = worker.ask(question)
+
+    // Change the town with an edit that Rust's Undo can take back, such as
+    // a street. Call it in the queue. `change` makes the edit and answers
+    // whether it took. The new town shows, and `note` comes back to the
+    // open tool on Undo or Redo. The town is saved after the action that
+    // called this, so the tool can move its pin first. When `change`
+    // answers false nothing changes, and the queue reports that the town
+    // changed.
+    internal suspend fun commit(note: Any? = null, change: (Game) -> Boolean) =
+        write(change, Edit(tool?.javaClass, note))
+
+    // Change the town with an edit that Rust's Undo cannot take back, such
+    // as a bus stop. It shows and is saved as with `commit`, and Undo and
+    // Redo go on as before it.
+    internal suspend fun change(change: (Game) -> Boolean) = write(change, null)
+
+    private suspend fun write(change: (Game) -> Boolean, edit: Edit?) {
+        val before = status
+        val (changed, frame) = worker.edit(change)
+        display(changed, frame)
+        saved = false
+        // Trust what Rust shows over what the tool said.
+        if (entered(before, frame) ?: (edit != null)) {
+            done += edit ?: Edit(null, null)
+            undone.clear()
+        }
+        enqueue { persist() }
+    }
+
+    // Whether an edit made an entry in Rust's Undo history, when the status
+    // can tell. A new entry turns Undo on and clears what Redo would bring
+    // back. When Undo was on and Redo off before, the status cannot tell.
+    private fun entered(before: Status?, after: Status): Boolean? = when {
+        before == null -> null
+        before.canRedo -> !after.canRedo
+        !before.canUndo -> after.canUndo
+        else -> null
+    }
+
+    // The notes of the edits Undo can take back, the latest last.
+    internal val notes: List<Any?> get() = done.map { it.note }
 
     fun undo() = replay(redo = false)
 
@@ -297,11 +441,20 @@ class Session(
         if (!(if (redo) canRedo else canUndo)) return
         playing = false
         cancelTouch()
+        val open = tool
         enqueue {
             val current = status ?: return@enqueue
             if (!(if (redo) current.canRedo else current.canUndo)) return@enqueue
             val (changed, frame) = worker.replay(redo)
             display(changed, frame)
+            cue(Cue.UNDO)
+            // An edit from before this session has no entry.
+            val (from, to) = if (redo) undone to done else done to undone
+            val edit = if (from.isEmpty()) null else from.removeAt(from.lastIndex).also { to += it }
+            // Only the kind of tool that made the edit gets its note. Any
+            // other hears that the town changed, as an iOS tool does.
+            val note = edit?.takeIf { it.kind == open?.javaClass }?.note
+            if (open != null && open === tool) open.replayed(redo, note)
             notice = null
             persist()
         }

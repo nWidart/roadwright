@@ -8,8 +8,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-// Ports ios/MapCheck.swift. The reach of an inspection tap comes with the
-// stroke.
+// Ports ios/MapCheck.swift.
 class MapCheck {
     @Test
     fun checkMap() = checking {
@@ -27,6 +26,9 @@ class MapCheck {
         val side = Bounds.of(450.0, 80.0, 350.0, 210.0)
         val moved = view.revealing(Point(40.0, 20.0), side, Point(400.0, 200.0))
         assertEquals(Camera(27.0, 20.0, 2.0), moved)
+        assertEquals(22f, Stroke(Point(0.0, 0.0), 1.0).inspectionReach)
+        assertEquals(36f, Stroke(Point(0.0, 0.0), 0.03).inspectionReach)
+        assertEquals(3f, Stroke(Point(0.0, 0.0), 8.0).inspectionReach)
         assertEquals(8.0, VehiclePose.body(0.5).width)
         assertEquals(5.0, VehiclePose.body(3.0).width)
         assertEquals(-2.5, VehiclePose.body(0.03).midX)

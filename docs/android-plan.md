@@ -105,9 +105,10 @@ does, so both phones feel the same.
 
 Android-only points to settle in the foundation:
 
-- **System Back is the tool's Back.** One `BackHandler` asks the active
-  tool first (drop the pin, clear the preview, leave the tool), then closes
-  a sheet, then leaves the app.
+- **System Back goes from the top down.** One `BackHandler` closes an
+  open sheet first, because it sits over everything. Then it is the
+  tool's Back (drop the pin, clear the preview, leave the tool). Then it
+  leaves the app.
 - **Edge gestures.** A stroke that starts at the left or right edge fights
   the system back swipe. Set gesture exclusion rects on the map while a
   tool is drawing.
