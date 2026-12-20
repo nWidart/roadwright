@@ -47,6 +47,12 @@ interface Tool {
     // town was opened. It runs in the queue, after the town changed.
     fun replayed(redo: Boolean, note: Any?) {}
 
+    // Undo or Redo was just queued while this tool was open. It runs on
+    // the main thread, so what the tool queues here runs straight after
+    // the town changes, before any other edit. A tool can turn `busy` on
+    // until then, as the iOS junction panel does.
+    fun replaying(redo: Boolean) {}
+
     // Whether one finger on the map draws with the tool. When false it
     // moves the map and taps, as the iOS bus tool does while no line is
     // being edited. Call `session.toolChanged()` when it changes.
