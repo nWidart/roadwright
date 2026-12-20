@@ -19,19 +19,14 @@ class BuildingTool(private val session: Session, mode: Mode) : Tool {
 
     var mode by mutableStateOf(mode)
         private set
-    // The catalogue of the town, for the hint and the name in the bar.
-    var choices by mutableStateOf(emptyList<BuildingChoice>())
-        private set
+    // The deck of the town, for the hint and the name in the bar.
+    private val choices: List<BuildingChoice> get() = session.deck.choices
     // The building that Move or Remove works on.
     var selection by mutableStateOf<BuildingTarget?>(null)
         private set
     // Where the building under the finger would go, and what it would get.
     var site by mutableStateOf<BuildingSite?>(null)
         private set
-
-    init {
-        refresh()
-    }
 
     // Switch to another building, or to Move or Remove. Drop the selection.
     fun choose(next: Mode) {
@@ -40,8 +35,6 @@ class BuildingTool(private val session: Session, mode: Mode) : Tool {
         mode = next
         session.cue(Cue.CHOOSE)
     }
-
-    private fun refresh() = session.enqueue { choices = session.catalogue() }
 
     override fun touch(stroke: Stroke, ended: Boolean) {
         // Clear the estimate with the finger, before the queued edit runs.
@@ -107,7 +100,6 @@ class BuildingTool(private val session: Session, mode: Mode) : Tool {
 
     private suspend fun finish(cue: Cue) {
         session.cue(cue)
-        choices = session.catalogue()
         selection = null
         session.notice = null
     }
@@ -135,10 +127,9 @@ class BuildingTool(private val session: Session, mode: Mode) : Tool {
         }
     }
 
-    // Undo and Redo may bring back or take away a building, and a card.
+    // Undo and Redo may bring back or take away the building picked.
     override fun replayed(redo: Boolean, note: Any?) {
         selection = null
-        refresh()
     }
 
     override val hint: Hint

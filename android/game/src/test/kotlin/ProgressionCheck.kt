@@ -78,7 +78,7 @@ class ProgressionCheck {
         val upgraded = progress.townProgress()!!
         assertTrue(upgraded.level == 2u && progress.reward == mission.next)
         assertTrue(progress.visibleReward == mission.next && progress.daily == null)
-        assertEquals(mission.next.buildings, progress.choices.mapNotNull { it.remaining }.sum())
+        assertEquals(mission.next.buildings, session.deck.choices.mapNotNull { it.remaining }.sum())
         assertEquals(mission.next.buildings, upgraded.mission?.unplaced)
         assertEquals(listOf("Country road", "Expressway"), upgraded.mission?.next?.unlocks)
         assertTrue(upgraded.mission?.flow == null && upgraded.mission?.challenge?.done == false)
@@ -173,16 +173,16 @@ class ProgressionCheck {
         inspection.dismiss()
 
         // The buildings left to place follow an edit, and Undo.
-        val left = progress.choices.sumOf { it.remaining?.toInt() ?: 0 }
-        val model = progress.choices.first { (it.remaining ?: 0u) > 0u }.model
+        val left = session.deck.choices.sumOf { it.remaining?.toInt() ?: 0 }
+        val model = session.deck.choices.first { (it.remaining ?: 0u) > 0u }.model
         val site = (300..700 step 20).flatMap { x -> listOf(460, 540, 600).map { x.toFloat() to it.toFloat() } }
             .first { (x, y) -> session.ask { it.buildingSite(x, y, model, null, false).allowed } == true }
         session.enqueue { session.commit { it.buildingSite(site.first, site.second, model, null, true).allowed } }
         session.waitForInput()
-        assertEquals(left - 1, progress.choices.sumOf { it.remaining?.toInt() ?: 0 })
+        assertEquals(left - 1, session.deck.choices.sumOf { it.remaining?.toInt() ?: 0 })
         session.undo()
         session.waitForInput()
-        assertEquals(left, progress.choices.sumOf { it.remaining?.toInt() ?: 0 })
+        assertEquals(left, session.deck.choices.sumOf { it.remaining?.toInt() ?: 0 })
         game.advance(3600u)
         val after = game.progression()
         assertTrue(after.mission?.challenge?.done == true && after.step(MissionGoal.Challenge) == null)
@@ -285,7 +285,7 @@ class ProgressionCheck {
         session.waitForInput()
         val cues = mutableListOf<Cue>()
         session.cue = { cues += it }
-        progress.catalogue = { error("Buildings unreadable") }
+        session.deck.read = { error("Buildings unreadable") }
         session.playing = true
         session.play { deadline ->
             if (session.status!!.tick > 6000u) session.playing = false

@@ -37,25 +37,51 @@ class BuildingToolCheck {
         session.buildings(BuildingTool.Mode.Remove)
         session.settle()
         val tool = session.tool as BuildingTool
-        assertEquals(0u, tool.choices[0].remaining)
+        assertEquals(0u, session.deck.choices[0].remaining)
         tap(at)
         session.settle()
         assertNotNull(tool.selection)
         tool.removeSelected()
         session.settle()
-        assertEquals(1u, tool.choices[0].remaining)
+        assertEquals(1u, session.deck.choices[0].remaining)
         session.undo()
         session.settle()
-        assertEquals(0u, tool.choices[0].remaining)
+        assertEquals(0u, session.deck.choices[0].remaining)
         session.redo()
         session.settle()
-        assertEquals(1u, tool.choices[0].remaining)
+        assertEquals(1u, session.deck.choices[0].remaining)
         session.buildings(BuildingTool.Mode.Place(0u))
         assertEquals("Small home ×1", tool.name)
         tap(at)
         session.settle()
         assertEquals("Small home ×0", tool.name)
         assertEquals("None left · Choose another building", tool.hint.text)
+    }
+
+    // The town keeps one deck, read on a load and after every edit, Undo
+    // and Redo, whichever tool made it. The building tool and the town's
+    // progress both read it.
+    @Test
+    fun `the town keeps one deck`() = checking {
+        val session = session(store("One deck"))
+        val progress = Progress(session, Inspection(session))
+        session.load(Source.Import(river))
+        session.settle()
+        assertEquals(0u, session.deck.choices[0].remaining)
+        assertTrue(progress.missions)
+        val home = session.map!!.lots.first { it.plot.model == 0u }.plot
+        session.buildings(BuildingTool.Mode.Remove)
+        session.touch(Stroke(Point(home.x.toDouble(), home.y.toDouble()), 1.0), ended = true)
+        session.settle()
+        (session.tool as BuildingTool).removeSelected()
+        session.stopDrawing()
+        session.settle()
+        assertEquals(1u, session.deck.choices[0].remaining)
+        session.undo()
+        session.settle()
+        assertEquals(0u, session.deck.choices[0].remaining)
+        session.buildings(BuildingTool.Mode.Place(0u))
+        assertEquals("Small home ×0", (session.tool as BuildingTool).name)
     }
 
     // The first Back drops the building picked to move. The second closes

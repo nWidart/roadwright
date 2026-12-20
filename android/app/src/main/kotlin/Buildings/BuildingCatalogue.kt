@@ -17,11 +17,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,12 +45,11 @@ import com.playroadwright.game.BuildingTool
 import com.playroadwright.game.BuildingTool.Mode
 import com.playroadwright.game.Session
 import com.playroadwright.game.available
-import com.playroadwright.game.buildingChoices
 import com.playroadwright.game.buildings
 import com.playroadwright.game.copyWithUnlimitedBuildings
 import com.playroadwright.game.shortName
 import com.playroadwright.game.summary
-import com.playroadwright.game.withBuildingChoices
+import com.playroadwright.game.whenDeckRead
 import uniffi.roadwright_native.BuildingChoice
 
 // The Buildings button of the play bar opens the building catalogue.
@@ -65,8 +61,8 @@ val buildings = ToolEntry(
 
 // The catalogue opens once the deck is read, so it opens at its full
 // size and does not grow under the finger.
-fun showBuildings(session: Session, sheets: Sheets) = session.withBuildingChoices { deck ->
-    sheets.show { BuildingCatalogue(session, deck, sheets::close) }
+fun showBuildings(session: Session, sheets: Sheets) = session.whenDeckRead {
+    sheets.show { BuildingCatalogue(session, sheets::close) }
 }
 
 private val tabs = listOf(
@@ -86,16 +82,12 @@ internal var catalogueTab by mutableIntStateOf(0)
 private val GREY = Paint().apply { colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.12f) }) }
 
 // Every building model in four tabs. In a deck, each card shows how many
-// are left, and one with none left cannot be picked. Ported from the iOS
-// BuildingCatalogue.
+// are left, and one with none left cannot be picked. It follows the deck
+// of the town as the town changes. Ported from the iOS BuildingCatalogue.
 @Composable
-fun BuildingCatalogue(session: Session, deck: List<BuildingChoice>, close: () -> Unit) {
+fun BuildingCatalogue(session: Session, close: () -> Unit) {
     val open = session.tool as? BuildingTool
-    var choices by remember { mutableStateOf(deck) }
-    // A new building, a new level or new people may change the deck. A
-    // new status comes with every step, so read only those two of it.
-    val town by remember(session) { derivedStateOf { session.status?.let { it.people to it.level } } }
-    LaunchedEffect(session.map, town) { choices = session.buildingChoices() }
+    val choices = session.deck.choices
     // Null when the town has no deck.
     val cards = if (choices.firstOrNull()?.remaining == null) null else choices.sumOf { (it.remaining ?: 0u).toInt() }
     val lots = LocalLots.current

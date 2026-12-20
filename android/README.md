@@ -544,10 +544,11 @@ to open the catalogue again.
 - **Undo** takes back the last building, as it does a street.
 
 For a developer: [BuildingTool](game/src/main/kotlin/Buildings/BuildingTool.kt)
-is the tool and [BuildingChoices](game/src/main/kotlin/Buildings/BuildingChoices.kt)
-reads the catalogue from Rust. The catalogue opens once the deck is read,
-and asks again whenever the map, the people or the level change, so it
-always shows the deck as it is. The
+is the tool. [BuildingChoices](game/src/main/kotlin/Buildings/BuildingChoices.kt)
+holds the deck, which the session keeps and reads from Rust where iOS
+does: on a load, after every edit, Undo and Redo, and when a step changes
+the people or the level. The tool, the catalogue and the town's progress
+all read this one deck, so it is always the deck as it is. The
 [partner](app/src/main/kotlin/Buildings/BuildingPartner.kt) draws with the
 building art that `Partners` holds, and the
 [catalogue](app/src/main/kotlin/Buildings/BuildingCatalogue.kt) with the
@@ -696,8 +697,7 @@ Left for other tracks, as the iOS rules have them:
 - The play menu opens the overview with `showOverview(progress, sheets)`,
   and the level button shows with the menu open but not in a sandbox.
 - The reward banner's Buildings button and the goal steps that place a
-  building wait for the building tool. Its deck should then replace
-  `Progress.choices`.
+  building wait for the building tool.
 - The commute banner also hides under a map layer. The Access and
   Logistics steps, Show congestion and the queue's Lane delay open map
   layers.

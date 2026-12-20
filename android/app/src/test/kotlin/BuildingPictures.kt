@@ -109,7 +109,7 @@ class BuildingPictures : Pictures() {
         click("Buildings")
         click(farm)
         val mode = tool.mode as Mode.Place
-        assertEquals(3u, tool.choices[mode.model.toInt()].kind)
+        assertEquals(3u, session.deck.choices[mode.model.toInt()].kind)
     }
 
     // A copy with unlimited buildings starts again on Homes.
@@ -127,7 +127,7 @@ class BuildingPictures : Pictures() {
     // summary on the card.
     @Test fun `a card tells TalkBack all its facts`() = app {
         unlimited()
-        val farm = tool.choices.first { it.kind == 3u }
+        val farm = session.deck.choices.first { it.kind == 3u }
         click("Small home")
         click("Production")
         click(card(farm.shortName))
@@ -153,7 +153,7 @@ class BuildingPictures : Pictures() {
 
     // What a card of the catalogue says to TalkBack. The card hides its
     // own words, so a test finds it by this.
-    private fun Picture.card(name: String) = tool.choices.first { it.shortName == name }.let { "$name, ${it.facts}" }
+    private fun Picture.card(name: String) = session.deck.choices.first { it.shortName == name }.let { "$name, ${it.facts}" }
 
     private fun Picture.unlimited() {
         session.copyWithUnlimitedBuildings()

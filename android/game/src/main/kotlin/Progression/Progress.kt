@@ -10,7 +10,6 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import uniffi.roadwright_native.BuildingChoice
 import uniffi.roadwright_native.CommuteSample
 import uniffi.roadwright_native.Game
 import uniffi.roadwright_native.InspectionRequest
@@ -54,35 +53,17 @@ class Progress(val session: Session, private val inspection: Inspection) : Sessi
     var daily by mutableStateOf<DailyNotice?>(null)
     var commutes by mutableStateOf<CommuteFeedback>(CommuteFeedback.Waiting)
 
-    // The buildings the town can place, and how many of each are left,
-    // read again where iOS reads them: on a load, after an edit, Undo or
-    // Redo, and when a step changes the people or the level. This is a
-    // copy of the building tool's deck. Merge the two when that tool lands.
-    internal var choices by mutableStateOf(emptyList<BuildingChoice>())
-        private set
-
     // A town with limited buildings has missions. One with unlimited
     // buildings has none.
-    val missions: Boolean get() = choices.firstOrNull()?.remaining != null
+    val missions: Boolean get() = session.deck.limited
 
     init {
         session.watch(this)
     }
 
-    // How the buildings are read. A check swaps it to make the read fail.
-    internal var catalogue: (Game) -> List<BuildingChoice> = { it.buildingCatalogue() }
-
     // What the steps under way bring, read in the queue before they show.
     // It shows with their status, as on iOS, where the play tick reads it.
-    private class Stepped(
-        val levelUp: Boolean,
-        val reward: LevelReward?,
-        // Whether the steps changed the people or the level, and the
-        // buildings read for them.
-        val newChoices: Boolean,
-        val daily: DailyNotice? = null,
-        val choices: List<BuildingChoice>? = null,
-    )
+    private class Stepped(val levelUp: Boolean, val reward: LevelReward?, val daily: DailyNotice? = null)
 
     private var stepped: Stepped? = null
 
@@ -94,13 +75,11 @@ class Progress(val session: Session, private val inspection: Inspection) : Sessi
         stepped = null
         val levelUp = to.level > from.level
         val next = if (levelUp) session.ask { it.takeReward() } else reward
-        val newChoices = from.people != to.people || levelUp
         // Rust hands a reward over once. Keep it even when a later read fails.
-        stepped = Stepped(levelUp, next, newChoices)
+        stepped = Stepped(levelUp, next)
         val midnight = to.midnight
         val daily = if (midnight != null && next == null) session.ask { DailyNotice(midnight, it.busFinances()) } else null
-        val choices = if (newChoices) session.ask(catalogue).orEmpty() else null
-        stepped = Stepped(levelUp, next, newChoices, daily, choices)
+        stepped = Stepped(levelUp, next, daily)
     }
 
     override fun shown(previous: Status?, status: Status) {
@@ -111,7 +90,6 @@ class Progress(val session: Session, private val inspection: Inspection) : Sessi
             reward = null
             daily = null
             commutes = CommuteFeedback.Waiting
-            later { choices = session.ask(catalogue).orEmpty() }
             return
         }
         if (step != null) {
@@ -120,18 +98,9 @@ class Progress(val session: Session, private val inspection: Inspection) : Sessi
                 session.cue(Cue.UNLOCK)
             }
             step.daily?.let { daily = it }
-            step.choices?.let { choices = it }
         }
-        // After an edit, Undo or Redo, or steps a watcher failed on, read the
-        // buildings again, as iOS does after each edit. Both reads share one
-        // turn of the queue.
-        val buildings = step == null || step.newChoices && step.choices == null
-        val sample = commutes.needsSample(previous.tick, status.tick)
-        if (buildings || sample) {
-            later {
-                if (buildings) choices = session.ask(catalogue).orEmpty()
-                if (sample) commutes = commutes.receive(session.ask { it.commuteSample() })
-            }
+        if (commutes.needsSample(previous.tick, status.tick)) {
+            later { commutes = commutes.receive(session.ask { it.commuteSample() }) }
         }
     }
 

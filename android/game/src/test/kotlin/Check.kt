@@ -219,8 +219,8 @@ class Check {
         // a later case in this check already has a value named original.
         val originalSlot = session.slots[0].id
         val originalRoads = session.map!!.snapshot.roads
-        // No tool is open, so this reads what the catalogue shows.
-        val deck = session.buildingChoices()
+        // No tool is open. The catalogue shows the town's deck.
+        val deck = session.deck.choices
         assertTrue(deck.all { it.remaining == 0u })
         assertTrue(deck.none { it.available })
         assertTrue(deck[0].shortName == "Small home" && deck[0].summary == "3 residents")
@@ -321,8 +321,8 @@ class Check {
         assertTrue(session.start == null && buildingCount() == count + 6)
         session.load(Source.Open(originalSlot))
         session.settle()
-        // The load closed the tool, so this reads what the catalogue shows.
-        assertTrue(session.buildingChoices().all { it.remaining == 0u })
+        // The load closed the tool. The deck is the original's again.
+        assertTrue(session.deck.choices.all { it.remaining == 0u })
         assertEquals(count, buildingCount())
 
         val broken = Json.parseToJsonElement(river.decodeToString()).jsonObject

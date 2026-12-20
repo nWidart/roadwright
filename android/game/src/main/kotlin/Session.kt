@@ -117,6 +117,10 @@ class Session(
         watchers += watcher
     }
 
+    // The building deck of the open town, which everyone reads. It watches
+    // first, so every other watcher sees the deck of the status shown.
+    val deck = BuildingDeck(this)
+
     private fun updatePlayback() {
         val run = wantsPlay && tool?.stopsClock != true
         if (running == run) return
