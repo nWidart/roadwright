@@ -307,9 +307,12 @@ fun HintLine(hint: Hint) {
 @Composable
 fun BarText(content: @Composable () -> Unit) {
     val density = LocalDensity.current
-    val capped = Density(density.density, minOf(density.fontScale, 1.35f))
+    val capped = Density(density.density, minOf(density.fontScale, BAR_FONT_SCALE))
     CompositionLocalProvider(LocalDensity provides capped, content = content)
 }
+
+// The largest font scale of the bars, the iOS xxxLarge.
+const val BAR_FONT_SCALE = 1.35f
 
 // A town is on its way in.
 @Composable

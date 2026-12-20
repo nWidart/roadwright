@@ -46,6 +46,16 @@ class BuildingPictures : Pictures() {
         click("Shops")
     }
 
+    // A narrow phone at the largest font: the tab names fit and the card
+    // names keep their words whole.
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-port-xhdpi", fontScale = 2f)
+    fun narrow() = picture("buildings-narrow") {
+        unlimited()
+        click("Small home")
+        click("Production")
+    }
+
     // A home beside the street, with the office whose air would reach it.
     @Test fun site() = picture("buildings-site") {
         unlimited()
