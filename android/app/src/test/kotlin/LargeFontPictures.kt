@@ -47,8 +47,11 @@ import uniffi.roadwright_native.InspectionRequest
 import uniffi.roadwright_native.StreetShape
 
 // Every sheet, panel, card and bar at the largest font Android offers,
-// 200%, on the default phone. Text must never be cut off or overlap, and
-// every control must stay in reach. Points on the map are in metres.
+// 200%, on the default phone, and some on a narrow phone at the largest
+// display size. Text must never be cut off or overlap, and every control
+// must stay in reach. The pictures show that; assertWhole and
+// assertOnScreen check it without eyes for the texts and controls most
+// likely to break. Points on the map are in metres.
 @Config(fontScale = 2f)
 class LargeFontPictures : Pictures() {
     @Before fun homes() {
@@ -503,7 +506,7 @@ class LargeFontPictures : Pictures() {
         settle()
         val road = inspection.inspector.detail!!.frame.road!!
         assertWhole(road.name)
-        assertWhole("${road.forward} forward · ${road.backward} reverse · ${road.speed} km/h")
+        assertWhole("${road.forward} forward · ${road.backward} reverse · ${road.speed}\u00A0km/h")
         for (action in listOf("Add lane", "Remove lane", "Upgrade", "Reshape", "Remove road")) assertWhole(action)
     }
 
@@ -599,24 +602,38 @@ class LargeFontPictures : Pictures() {
     private fun Picture.assertOnScreen(label: String) {
         val (view, node) = find(label)
         val bounds = node.boundsInRoot
-        assertTrue("\"$label\" is off screen", !bounds.isEmpty && bounds.bottom <= view.height && bounds.right <= view.width)
+        val inside = bounds.left >= 0f && bounds.top >= 0f && bounds.right <= view.width && bounds.bottom <= view.height
+        assertTrue("\"$label\" is off screen", !bounds.isEmpty && inside)
     }
 
-    // What shows `text` lays it all out: no line past its limit, none
-    // ending in dots, none cut at the bottom and no word split across two
-    // lines. Compose's own hasVisualOverflow also counts a short line in
-    // a wide box.
+    // What shows `text` lays it all out and shows it at a size one can
+    // read: no line past its limit, none ending in dots, none cut at the
+    // bottom, no part hidden by what holds it, no line broken but at a
+    // space or a hyphen, and no letter under 9 dp after shrinking.
+    // Compose's own hasVisualOverflow also counts a short line in a wide
+    // box. It does not see text that something else is drawn over.
     private fun Picture.assertWhole(text: String) {
+        val node = find(text).second
         val layouts = mutableListOf<TextLayoutResult>()
-        find(text).second.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+        node.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
         val layout = layouts.single()
         val cut = layout.multiParagraph.didExceedMaxLines || layout.didOverflowHeight ||
             (0 until layout.lineCount).any(layout::isLineEllipsized)
         assertFalse("\"$text\" is cut off", cut)
+        // The bounds are clipped by every parent; the size is not.
+        val shown = node.boundsInRoot
+        val hidden = shown.width < node.size.width - 1 || shown.height < node.size.height - 1
+        assertFalse("\"$text\" is partly hidden by what holds it", hidden)
         for (line in 0 until layout.lineCount - 1) {
-            val end = layout.getLineEnd(line)
-            val split = text[end - 1].isLetterOrDigit() && text[end].isLetterOrDigit()
-            assertFalse("\"$text\" splits a word across lines", split)
+            val last = text[layout.getLineEnd(line) - 1]
+            val atBreak = (last.isWhitespace() && last != '\u00A0') || last == '-'
+            assertTrue("\"$text\" breaks a line inside a word", atBreak)
+        }
+        val input = layout.layoutInput
+        val size = input.style.fontSize
+        if (size.isSp) {
+            val shownSize = size.value * input.density.fontScale
+            assertTrue("\"$text\" shrinks to $shownSize dp", shownSize >= 9f)
         }
     }
     private val Picture.bus: BusTool get() = session.tool as BusTool
