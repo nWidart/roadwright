@@ -65,10 +65,20 @@ class TownsPictures : Pictures() {
 
     @Test
     @Config(qualifiers = "+land")
+    fun townsLandscape() = picture("towns-landscape") {
+        click("Menu")
+        click("Saved games")
+    }
+
+    // A turned phone shows New game only once the library scrolls up.
+    @Test
+    @Config(qualifiers = "+land")
     fun newGameLandscape() = picture("new-game-landscape") {
         click("Menu")
         click("Saved games")
+        drag(450f, 360f, 450f, 60f)
         click("New game")
+        assertTrue(model.sheets.shown != null)
     }
 
     // A new game opens, and its name goes to the top of the library.
