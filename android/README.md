@@ -665,9 +665,10 @@ checks in the round trip.
 
 The level button sits left of the balance at the top of the map. Tap it
 for the goals of this level, the next reward and the level guide. The
-yellow action opens the suggested tool, shows a problem on the map or runs
-the clock. Steps that need a building, an inspector or a layer have no
-button yet. The button hides while a tool is open.
+yellow action opens the suggested tool, opens the card of a building or a
+commuter, shows a problem on the map or runs the clock. Steps that need a
+building or a map layer have no button yet. The button hides while a tool
+or a card is open.
 
 A banner above the tools shows, in this order, a level reward, the report
 at midnight and the comparison of commutes after a road edit. A banner
@@ -677,8 +678,8 @@ play.
 The town overview holds the town, its traffic results, free build and
 links to the accounts and the map tiles. The accounts show today, the
 recent days and the forecast. Map tiles shows the town's land. With a
-token, tap a + next to the town, then **Unlock**. The play menu will open
-the overview with `showOverview(progress, sheets)`.
+token, tap a + next to the town, then **Unlock**. From level 2, a town
+with people is told there is room for a second town.
 
 [Progress](game/src/main/kotlin/Progression/Progress.kt) follows the town
 through `Session.Watcher`. It reads the reward, the day report and the
@@ -688,3 +689,16 @@ screens live in [Progression](app/src/main/kotlin/Progression),
 [Accounts](app/src/main/kotlin/Accounts) and [Land](app/src/main/kotlin/Land).
 The checks are ports of the iOS ones: `ProgressionCheck`, `DailyCheck` and
 `AccountsCheck`.
+
+Left for other tracks, as the iOS rules have them:
+
+- The play menu opens the overview with `showOverview(progress, sheets)`,
+  and the level button shows with the menu open but not in a sandbox.
+- The reward banner's Buildings button and the goal steps that place a
+  building wait for the building tool. Its deck should then replace
+  `Progress.choices`.
+- The commute banner also hides under a map layer, an area plan or a
+  junction panel. The Access and Logistics steps and Show congestion open
+  map layers, and the overview's queue buttons open a junction.
+- The overview links to the letters, the statistics, the sandbox note and
+  Try all in a copy.
