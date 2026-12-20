@@ -137,9 +137,11 @@ fun ThanksCard(inspection: Inspection, heart: LetterThanks, modifier: Modifier) 
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         GlyphImage(Glyph.HEART, Modifier.padding(top = 2.dp), size = 18.dp, colour = heartRed)
-        // The words scroll when the bars leave the card too little room.
+        // The words scroll only when the bars leave the card too little
+        // room, so otherwise a drag on it behaves as before.
+        val scroll = rememberScrollState()
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 2.dp),
+            Modifier.weight(1f).verticalScroll(scroll, enabled = scroll.maxValue > 0).padding(top = 2.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             CardWords(heart.said, cardQuote)

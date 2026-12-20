@@ -95,13 +95,16 @@ private fun InspectionSheet(
     val density = LocalDensity.current.density.toDouble()
     val road = detail.frame.road
     val large = largeFont()
+    // The card scrolls only when the bars leave it too little room, so
+    // otherwise a drag on it behaves as before.
+    val scroll = rememberScrollState()
     Column(
         modifier.padding(horizontal = 8.dp).onGloballyPositioned { coordinates ->
             val box = coordinates.boundsInWindow()
             val sheet = Bounds(
                 box.left / density, box.top / density, box.right / density, box.bottom / density)
             if (inspection.inspector.sheet != sheet) inspection.inspector = inspection.inspector.copy(sheet = sheet)
-        }.card().verticalScroll(rememberScrollState()).padding(6.dp),
+        }.card().verticalScroll(scroll, enabled = scroll.maxValue > 0).padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
