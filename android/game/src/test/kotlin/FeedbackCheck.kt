@@ -1,0 +1,408 @@
+package com.playroadwright.game
+
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.abs
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import kotlinx.serialization.json.Json
+
+// Ported from ios/FeedbackCheck.swift. The phone's players are not on this
+// machine, so a speaker that only records what it is asked to play stands
+// in for them.
+class FeedbackCheck {
+    private val folder = File(System.getProperty("roadwright.assets"), SoundBank.FOLDER)
+    private val bank: SoundBank by lazy {
+        val file = folder.resolve("bank.json")
+        check(file.exists()) { "Run scripts/android.sh first. It bakes $file." }
+        SoundBank.read(file.readText())
+    }
+
+    @Test
+    fun `audio stays silent on emulators and under test`() {
+        assertFalse(GameAudio.allowsPlayback(emulator = true, test = false, environment = emptyMap()))
+        assertTrue(GameAudio.allowsPlayback(emulator = false, test = false, environment = emptyMap()))
+        assertTrue(GameAudio.allowsPlayback(emulator = true, test = false, environment = mapOf("ROADWRIGHT_AUDIO" to "1")))
+        assertFalse(GameAudio.allowsPlayback(emulator = false, test = false, environment = mapOf("ROADWRIGHT_AUDIO" to "0")))
+        assertFalse(GameAudio.allowsPlayback(emulator = false, test = true, environment = mapOf("ROADWRIGHT_AUDIO" to "1")))
+    }
+
+    // The effects are short recordings at 44.1 kHz in one channel, as iOS
+    // decodes them. The songs and the ambience play from their files.
+    @Test
+    fun `the bank holds every cue, six songs and the ambience`() {
+        for (cue in Cue.entries) {
+            val sound = assertNotNull(bank.effects[cue.sound], cue.sound)
+            for (layer in sound.all) {
+                assertTrue(layer.files.isNotEmpty())
+                for (name in layer.files) assertTrue(mp3IsMono44k(folder.resolve(SoundBank.sample(name))), name)
+            }
+        }
+        assertEquals(6, bank.songs.size)
+        // This machine cannot decode the songs. Check that each is a whole
+        // MPEG-4 file.
+        for (song in bank.songs) {
+            val bytes = folder.resolve(song).readBytes()
+            assertTrue(bytes.size > 10_000 && bytes.decodeToString(4, 8) == "ftyp", song)
+        }
+        for (name in SoundBank.ambience) {
+            val peak = wavePeak(folder.resolve(name))
+            assertTrue(peak > 0.0001 && peak < 1, name)
+        }
+    }
+
+    // A valid file alone does not prove that the cue asks for it. Check
+    // the recordings, gains, pitch and delays a road impact plays, and that
+    // a muted mixer plays nothing.
+    @Test
+    fun `a road impact asks for its layers and a muted mixer for nothing`() = runTest {
+        val speaker = FakeSpeaker(bank)
+        val feedback = GameFeedback(speaker, FakeDefaults())
+        feedback.load()
+        feedback.setActive(true)
+        feedback.play(Cue.ROAD_BUILT)
+        val built = speaker.played
+        assertEquals(3, built.size)
+        val (first, thump, gravel) = built.map { it.first }
+        assertTrue(first.sample in bank.effects["roadBuilt"]!!.files)
+        assertEquals("thump", thump.sample)
+        assertTrue(gravel.sample.startsWith("footstep_concrete_"))
+        assertEquals(listOf(0.45f, 0.42f, 0.24f), built.map { it.first.gain })
+        assertEquals(listOf(0.0, 0.0, 0.018), built.map { it.first.delay })
+        assertTrue(first.rate in 0.95f..1.05f && built.all { it.first.rate == first.rate })
+        assertTrue(built.all { abs(it.second - 0.8f * 0.7f) < 1e-6 })
+        assertEquals(listOf(Haptic.IMPACT), speaker.buzzes)
+
+        speaker.played.clear()
+        feedback.mix = feedback.mix.copy(effects = 0f)
+        feedback.play(Cue.PLACE)
+        assertTrue(speaker.played.isEmpty())
+        assertEquals(listOf(Haptic.IMPACT, Haptic.IMPACT), speaker.buzzes)
+    }
+
+    // A layer's own pitch goes on top of the small change all layers share,
+    // and a cue never plays the same first recording twice in a row.
+    @Test
+    fun `layers keep their pitch and a cue varies its recording`() {
+        val effects = Effects(bank, Random(7))
+        val place = effects.voices(Cue.PLACE)
+        assertEquals(listOf(0.52f, 0.36f, 0.13f), place.map { it.gain })
+        assertEquals(1.28f, place[1].rate / place[0].rate, 1e-5f)
+        assertEquals(0.025, place[2].delay)
+        var last = effects.voices(Cue.TOOL).single().sample
+        repeat(20) {
+            val next = effects.voices(Cue.TOOL).single().sample
+            assertTrue(next != last)
+            last = next
+        }
+    }
+
+    // As on a simulator: with the sounds never loaded, nothing plays, but
+    // touches still answer. A call stops both, silent mode only the sound.
+    @Test
+    fun `silence holds until the sounds load`() = runTest {
+        val speaker = FakeSpeaker(bank)
+        var now = 0.0
+        val feedback = GameFeedback(speaker, FakeDefaults(), uptime = { now })
+        feedback.setActive(true)
+        feedback.play(Cue.ROAD_BUILT)
+        assertTrue(speaker.played.isEmpty() && speaker.starts == 0)
+        assertEquals(listOf(Haptic.IMPACT), speaker.buzzes)
+
+        feedback.load()
+        assertEquals(1, speaker.starts)
+        feedback.interruption(interrupted = false, silent = true)
+        assertEquals(1, speaker.stops)
+        now += 1
+        feedback.play(Cue.ROAD_START)
+        assertTrue(speaker.played.isEmpty())
+        assertEquals(Haptic.LIGHT_IMPACT, speaker.buzzes.last())
+        feedback.interruption(interrupted = true, silent = false)
+        now += 1
+        feedback.play(Cue.REFUSED)
+        assertEquals(2, speaker.buzzes.size)
+        feedback.interruption(interrupted = false, silent = false)
+        assertEquals(2, speaker.starts)
+        now += 1
+        feedback.play(Cue.TICK)
+        assertEquals(1, speaker.played.size)
+        assertEquals(Haptic.SELECTION, speaker.buzzes.last())
+        feedback.mix = feedback.mix.copy(haptics = false)
+        now += 1
+        feedback.play(Cue.UNLOCK)
+        assertEquals(3, speaker.buzzes.size)
+        feedback.setActive(false)
+        assertEquals(2, speaker.stops)
+        now += 1
+        feedback.play(Cue.TICK)
+        assertEquals(2, speaker.played.size)
+    }
+
+    @Test
+    fun `the touch of each cue matches iOS`() {
+        val touches = Cue.entries.associateWith { it.haptic }
+        assertEquals(Haptic.SELECTION, touches[Cue.TICK])
+        assertEquals(Haptic.SELECTION, touches[Cue.SIGN])
+        assertEquals(Haptic.LIGHT_IMPACT, touches[Cue.ROAD_START])
+        assertEquals(Haptic.IMPACT, touches[Cue.DEMOLISH])
+        assertEquals(Haptic.WARNING, touches[Cue.REFUSED])
+        assertEquals(Haptic.SUCCESS, touches[Cue.UNLOCK])
+        assertEquals(listOf(Cue.TOOL, Cue.CLOSE, Cue.PAUSE, Cue.GROW), touches.filterValues { it == null }.keys.toList())
+    }
+
+    @Test
+    fun `sound settings preview and keep their iOS names`() {
+        var mix = SoundMix(muted = true)
+        assertTrue(mix.canPreview)
+        mix = mix.copy(haptics = false)
+        assertFalse(mix.canPreview)
+        mix = mix.copy(muted = false)
+        assertTrue(mix.canPreview)
+        mix = mix.copy(effects = 0f)
+        assertFalse(mix.canPreview)
+        mix = mix.copy(effects = 1f, master = 0f)
+        assertFalse(mix.canPreview)
+        mix = mix.copy(haptics = true)
+        assertTrue(mix.canPreview)
+        val stored = Json.encodeToString(mix)
+        assertEquals(mix, Json.decodeFromString<SoundMix>(stored))
+
+        // What the iOS game writes.
+        val ios = """{"muted":true,"master":0.5,"effects":0.25,"music":0,"environment":1,"frequency":"regular","haptics":false}"""
+        assertEquals(SoundMix(true, 0.5f, 0.25f, 0f, 1f, SoundMix.Frequency.REGULAR, false), Json.decodeFromString<SoundMix>(ios))
+
+        // The settings last across launches, and a damaged one starts over.
+        val defaults = FakeDefaults()
+        GameFeedback(FakeSpeaker(null), defaults).mix = mix
+        assertEquals(mix, GameFeedback(FakeSpeaker(null), defaults).mix)
+        defaults.values["gameFeedback"] = "{"
+        assertEquals(SoundMix(), GameFeedback(FakeSpeaker(null), defaults).mix)
+    }
+
+    @Test
+    fun `cues wait their gap`() {
+        val gate = CueGate()
+        assertTrue(gate.accept(Cue.TICK, 1.0))
+        assertFalse(gate.accept(Cue.TICK, 1.05))
+        assertTrue(gate.accept(Cue.ROAD_BUILT, 1.06))
+        assertTrue(gate.accept(Cue.TICK, 1.3))
+    }
+
+    @Test
+    fun `music plays each song once a round and rests half an hour`() {
+        val history = MusicHistory()
+        for (song in bank.songs) {
+            assertTrue(song in history.available(bank.songs, 100.0, occasional = true))
+            history.record(song, 100.0)
+        }
+        assertTrue(history.available(bank.songs, 500.0, occasional = true).isEmpty())
+        val next = history.available(bank.songs, 1901.0, occasional = true)
+        assertTrue(next.size == 4 && bank.songs.last() !in next)
+    }
+
+    @Test
+    fun `the session cues what the street tool did`() = checking {
+        val store = store("Cues")
+        store.add(river)
+        val session = session(store)
+        val heard = mutableListOf<Cue>()
+        session.cue = { heard += it }
+        session.load(Source.Resume)
+        session.settle()
+        assertTrue(heard.isEmpty())
+        session.street()
+        heard.clear()
+        val start = Stroke(Point(130.0, 400.0), 1.0)
+        session.touch(start, ended = true)
+        session.settle()
+        assertEquals(listOf(Cue.ROAD_START), heard)
+        var drag = start
+        for (x in listOf(323.0, 369.0, 370.0, 371.0)) {
+            drag = drag.moved(Point(x, 400.0))
+            session.touch(drag, ended = false)
+            session.settle()
+        }
+        assertEquals(listOf(Cue.ROAD_START, Cue.TICK), heard)
+        session.cancelTouch()
+        session.settle()
+        assertTrue(heard.last() == Cue.TICK && !session.canUndo)
+        session.touch(Stroke(Point(370.0, 400.0), 1.0), ended = true)
+        session.settle()
+        assertEquals(listOf(Cue.ROAD_START, Cue.TICK, Cue.ROAD_BUILT), heard)
+        session.undo()
+        session.settle()
+        assertEquals(Cue.UNDO, heard.last())
+        session.clearStart()
+        session.touch(Stroke(Point(250.0, 400.0), 1.0), ended = true)
+        session.settle()
+        assertEquals(Cue.REFUSED, heard.last())
+    }
+
+    // Not in the Swift check: the soundscape of the town. Music waits 30 to
+    // 75 seconds and rests between pieces. The river sounds near water,
+    // traffic only while the town plays, and a detail fits the hour.
+    @Test
+    fun `the soundscape follows the clock, the camera and the town`() = checking {
+        val store = store("Atmosphere")
+        store.add(river)
+        val session = session(store)
+        session.load(Source.Resume)
+        session.settle()
+        val speaker = FakeSpeaker(bank)
+        val defaults = FakeDefaults()
+        var now = 1_000_000.0
+        val atmosphere = Atmosphere(bank, speaker, defaults, clock = { now }, random = Random(3))
+        val mix = SoundMix(frequency = SoundMix.Frequency.REGULAR)
+        session.camera = Camera(250.0, 400.0, 1.2)
+        atmosphere.update(session, 400.0, 800.0, mix)
+        assertTrue(speaker.tracks.none { it.file in bank.songs })
+        val level = mix.volume * mix.environment
+        assertEquals(level * 0.8f, speaker.track("wind.wav").volume, 1e-6f)
+        assertEquals(level, speaker.track("river.wav").volume, 1e-6f)
+        assertEquals(0f, speaker.track("traffic.wav").volume)
+        assertTrue(speaker.tracks.all { it.looping })
+
+        // Far from the river, the river falls silent.
+        session.camera = Camera(30.0, 60.0, 1.2)
+        atmosphere.update(session, 400.0, 800.0, mix)
+        assertEquals(0f, speaker.track("river.wav").volume)
+
+        // The first song comes within 75 seconds, and is saved as played.
+        now += 76
+        atmosphere.update(session, 400.0, 800.0, mix)
+        val song = speaker.tracks.single { it.file in bank.songs }
+        assertTrue(song.playing && !song.looping)
+        assertEquals(mix.volume * mix.music, song.volume)
+        assertTrue(song.file in defaults.values["musicHistory"]!!)
+        // A detail plays only while the town plays.
+        assertTrue(speaker.tracks.none { it.file == "birds.wav" || it.file == "night.wav" })
+
+        // A song that ends leaves a rest of one to two and a half minutes.
+        song.playing = false
+        atmosphere.update(session, 400.0, 800.0, mix)
+        assertTrue(song.stopped)
+        now += 59
+        atmosphere.update(session, 400.0, 800.0, mix)
+        assertEquals(1, speaker.tracks.count { it.file in bank.songs })
+        now += 92
+        session.playing = true
+        atmosphere.update(session, 400.0, 800.0, mix)
+        session.playing = false
+        val songs = speaker.tracks.filter { it.file in bank.songs }
+        assertEquals(2, songs.size)
+        assertTrue(songs[1].file != song.file)
+        val hour = session.status!!.clock.takeLast(5).take(2).toInt()
+        val detail = if (hour < 6 || hour >= 19) "night.wav" else "birds.wav"
+        assertTrue(speaker.track(detail).playing)
+
+        // Pausing keeps the song to go on later and stops the rest.
+        atmosphere.pause()
+        assertFalse(songs[1].playing || speaker.track("wind.wav").playing || speaker.track(detail).playing)
+        atmosphere.update(session, 400.0, 800.0, mix)
+        assertTrue(songs[1].playing)
+        // Music turned off stops the song for good.
+        atmosphere.updateMix(mix.copy(frequency = SoundMix.Frequency.OFF))
+        assertTrue(songs[1].stopped)
+    }
+
+    @Test
+    fun `cue names match the bank`() {
+        assertEquals("roadStart", Cue.ROAD_START.sound)
+        assertEquals("tick", Cue.TICK.sound)
+    }
+
+    private class FakeDefaults : Defaults {
+        val values = mutableMapOf<String, String>()
+        override fun string(key: String) = values[key]
+        override fun set(key: String, value: String) {
+            values[key] = value
+        }
+    }
+
+    private class FakeTrack(val file: String, val looping: Boolean) : Track {
+        override var playing = false
+        override var volume = 1f
+        var stopped = false
+        override fun setVolume(level: Float, fade: Double) {
+            volume = level
+        }
+
+        override fun play(): Boolean {
+            playing = true
+            return true
+        }
+
+        override fun pause() {
+            playing = false
+        }
+
+        override fun stop() {
+            playing = false
+            stopped = true
+        }
+    }
+
+    private class FakeSpeaker(private val bank: SoundBank?) : Speaker {
+        val played = mutableListOf<Pair<Voice, Float>>()
+        val buzzes = mutableListOf<Haptic>()
+        val tracks = mutableListOf<FakeTrack>()
+        var starts = 0
+        var stops = 0
+
+        // The last player of this file.
+        fun track(file: String) = tracks.last { it.file == file }
+
+        override suspend fun load() = bank
+        override fun start(): Boolean {
+            starts += 1
+            return true
+        }
+
+        override fun stop() {
+            stops += 1
+        }
+
+        override fun play(voice: Voice, level: Float) {
+            played += voice to level
+        }
+
+        override fun track(file: String, looping: Boolean) = FakeTrack(file, looping).also { tracks += it }
+        override fun buzz(haptic: Haptic) {
+            buzzes += haptic
+        }
+
+        override fun close() {}
+    }
+
+    private fun runTest(body: suspend () -> Unit) = kotlinx.coroutines.runBlocking { body() }
+
+    // MPEG-1 layer III at 44.1 kHz in one channel, after any ID3 tag.
+    private fun mp3IsMono44k(file: File): Boolean {
+        val bytes = file.readBytes()
+        var at = 0
+        if (bytes.decodeToString(0, 3) == "ID3") {
+            at = 10 + (0 until 4).fold(0) { size, k -> (size shl 7) or (bytes[6 + k].toInt() and 0x7f) }
+        }
+        if (bytes.size < at + 4) return false
+        val header = (0 until 4).map { bytes[at + it].toInt() and 0xff }
+        val frame = header[0] == 0xff && header[1] and 0xfe == 0xfa
+        val rate44k = (header[2] shr 2) and 3 == 0
+        val mono = header[3] shr 6 == 3
+        return frame && rate44k && mono
+    }
+
+    // The loudest sample of a 16-bit wave file, from 0 to 1.
+    private fun wavePeak(file: File): Float {
+        val data = ByteBuffer.wrap(file.readBytes()).order(ByteOrder.LITTLE_ENDIAN)
+        check(data.getShort(20).toInt() == 1 && data.getShort(34).toInt() == 16) { "$file is not 16-bit PCM" }
+        var peak = 0
+        data.position(44)
+        while (data.remaining() >= 2) peak = maxOf(peak, abs(data.getShort().toInt()))
+        return peak / 32768f
+    }
+}

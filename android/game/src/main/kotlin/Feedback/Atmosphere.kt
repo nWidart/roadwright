@@ -1,0 +1,233 @@
+package com.playroadwright.game
+
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+import kotlin.random.Random
+
+// What the phone plays. The app plays effects with SoundPool, music and
+// ambience from files with MediaPlayer, and touches with the vibrator.
+// Use it from the main thread.
+interface Speaker {
+    // Read the bank and decode its effects. Null when the sounds cannot be
+    // read. Loading again gives the same bank.
+    suspend fun load(): SoundBank?
+
+    // Start sound. False when the phone refuses.
+    fun start(): Boolean
+
+    // Stop every effect that plays or waits to play.
+    fun stop()
+
+    // Play one recording of an effect at this level, 0 to 1, times its gain.
+    fun play(voice: Voice, level: Float)
+
+    // A file of the bank to play, once or over and over. Null when it cannot
+    // be opened.
+    fun track(file: String, looping: Boolean): Track?
+
+    fun buzz(haptic: Haptic)
+
+    // Free everything for good.
+    fun close()
+}
+
+// One song or ambience file.
+interface Track {
+    val playing: Boolean
+    val volume: Float
+
+    // Change the volume, over `fade` seconds.
+    fun setVolume(level: Float, fade: Double = 0.0)
+
+    // Start, or go on after a pause. False when it cannot.
+    fun play(): Boolean
+
+    fun pause()
+
+    // Stop for good and free the player.
+    fun stop()
+}
+
+// The camera and town change much faster than the soundscape. Sample them
+// twice a second and fade between levels, even at 8× playback. Times are
+// seconds since 1970.
+class Atmosphere(
+    private val bank: SoundBank,
+    private val speaker: Speaker,
+    private val defaults: Defaults,
+    private val clock: () -> Double = ::wallClock,
+    private val random: Random = Random.Default,
+) {
+    private var music: Track? = null
+    private var resumeTrack = false
+    private var detail: Track? = null
+    private val loops = mutableMapOf<String, Track>()
+    private val history = defaults.string(KEY)
+        ?.let { runCatching { feedbackJson.decodeFromString<MusicHistory>(it) }.getOrNull() } ?: MusicHistory()
+    private var nextMusic = clock() + random.nextDouble(30.0, 75.0)
+    private var nextDetail = clock() + random.nextDouble(8.0, 20.0)
+
+    fun pause() {
+        for (loop in loops.values) loop.pause()
+        detail?.stop()
+        detail = null
+        if (music?.playing == true) {
+            resumeTrack = true
+            music?.pause()
+        }
+    }
+
+    // Stop everything for good.
+    fun release() {
+        for (loop in loops.values) loop.stop()
+        loops.clear()
+        detail?.stop()
+        detail = null
+        music?.stop()
+        music = null
+    }
+
+    fun updateMix(mix: SoundMix, changeSong: Boolean = false) {
+        if (mix.frequency == SoundMix.Frequency.OFF || mix.music == 0f) {
+            resumeTrack = false
+            music?.stop()
+            music = null
+        } else if (changeSong) {
+            nextMusic = clock()
+        }
+        music?.setVolume(mix.volume * mix.music)
+        detail?.setVolume(mix.volume * mix.environment)
+        if (mix.environment == 0f) {
+            for (loop in loops.values) loop.pause()
+        }
+    }
+
+    private fun soundtrack(mix: SoundMix) {
+        if (mix.frequency == SoundMix.Frequency.OFF || mix.music <= 0) return
+        music?.let { track ->
+            if (track.playing) return
+            if (resumeTrack) {
+                resumeTrack = false
+                track.play()
+                return
+            }
+            track.stop()
+            music = null
+            nextMusic = clock() + mix.frequency.rest(random)
+        }
+        val now = clock()
+        if (now < nextMusic) return
+        val options = history.available(bank.songs, now, occasional = mix.frequency == SoundMix.Frequency.OCCASIONAL)
+        val song = options.randomOrNull(random) ?: return
+        val track = speaker.track(song, looping = false) ?: return
+        track.setVolume(mix.volume * mix.music)
+        if (!track.play()) {
+            track.stop()
+            return
+        }
+        music = track
+        history.record(song, now)
+        defaults.set(KEY, feedbackJson.encodeToString(history))
+    }
+
+    private fun loop(name: String, gain: Float) {
+        val sound = loops[name] ?: (speaker.track("$name.wav", looping = true) ?: return).also { loops[name] = it }
+        if (!sound.playing) {
+            sound.setVolume(0f)
+            sound.play()
+        }
+        if (sound.volume != gain) sound.setVolume(gain, fade = 0.45)
+    }
+
+    // `width` and `height` are the size of the screen in dp, which the
+    // camera counts as points.
+    fun update(session: Session, width: Double, height: Double, mix: SoundMix) {
+        val map = session.map ?: return
+        val status = session.status ?: return
+        soundtrack(mix)
+        val level = mix.volume * mix.environment
+        if (level <= 0) return
+        val tiles = map.snapshot.tiles
+        val camera = session.camera
+        val x = camera?.x ?: tiles[1].toDouble()
+        val y = camera?.y ?: tiles[2].toDouble()
+        val zoom = max(0.03, camera?.zoom ?: (min(width, height) / tiles[3]))
+        val view = Bounds.of(x - width / zoom / 2, y - height / zoom / 2, width / zoom, height / zoom)
+        val nearWater = map.terrain.any { it.nearWater(x, y) }
+        var moving = 0
+        if (session.playing) {
+            val positions = status.positions
+            val motion = status.motion
+            for (i in positions.indices step VehiclePose.STRIDE) {
+                val stands = positions[i] == motion[i] && positions[i + 1] == motion[i + 1]
+                if (!stands && view.contains(Point(positions[i].toDouble(), positions[i + 1].toDouble()))) moving += 1
+                if (moving == 16) break
+            }
+        }
+        loop("wind", level * 0.8f)
+        loop("river", if (nearWater) level * (if (zoom > 1) 1f else 0.65f) else 0f)
+        loop("traffic", level * sqrt(moving / (moving + 4f)))
+        if (clock() < nextDetail) return
+        nextDetail = clock() + random.nextDouble(40.0, 95.0)
+        if (!session.playing || zoom < 0.4) return
+        val hour = status.clock.takeLast(5).take(2).toIntOrNull() ?: 12
+        val file = when {
+            moving > 0 && zoom >= 1 -> "car.wav"
+            moving == 0 -> if (hour < 6 || hour >= 19) "night.wav" else "birds.wav"
+            else -> return
+        }
+        detail?.stop()
+        detail = speaker.track(file, looping = false)?.apply {
+            setVolume(level)
+            play()
+        }
+    }
+
+    private companion object {
+        const val KEY = "musicHistory"
+    }
+}
+
+// Water is near when the point is in a lake, or within 90 metres of the
+// edge of a lake or a river's bank.
+internal fun MapPaths.Terrain.nearWater(x: Double, y: Double): Boolean {
+    if (kind != 0 && kind != 2) return false
+    val reach = (width + 180) / 2.0
+    if (!bounds.inset(-reach, -reach).contains(Point(x, y))) return false
+    if (kind == 0 && encloses(line, x, y)) return true
+    return distance(line, x, y) <= reach
+}
+
+// Whether a closed shape holds the point, by the nonzero rule.
+private fun encloses(line: FloatArray, x: Double, y: Double): Boolean {
+    var winding = 0
+    val count = line.size / 2
+    for (k in 0 until count) {
+        val ax = line[2 * k].toDouble()
+        val ay = line[2 * k + 1].toDouble()
+        val bx = line[2 * ((k + 1) % count)].toDouble()
+        val by = line[2 * ((k + 1) % count) + 1].toDouble()
+        val side = (bx - ax) * (y - ay) - (x - ax) * (by - ay)
+        if (ay <= y && by > y && side > 0) winding += 1
+        if (ay > y && by <= y && side < 0) winding -= 1
+    }
+    return winding != 0
+}
+
+// How far the point is from an open line.
+private fun distance(line: FloatArray, x: Double, y: Double): Double {
+    if (line.size < 2) return Double.POSITIVE_INFINITY
+    var nearest = hypot(x - line[0], y - line[1])
+    for (k in 2 until line.size - 1 step 2) {
+        val ax = line[k - 2].toDouble()
+        val ay = line[k - 1].toDouble()
+        val dx = line[k] - ax
+        val dy = line[k + 1] - ay
+        val length = dx * dx + dy * dy
+        val t = if (length == 0.0) 0.0 else (((x - ax) * dx + (y - ay) * dy) / length).coerceIn(0.0, 1.0)
+        nearest = min(nearest, hypot(x - ax - t * dx, y - ay - t * dy))
+    }
+    return nearest
+}
