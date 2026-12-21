@@ -531,6 +531,10 @@ class Lights {
   private layout: LampLayout;
   /** Where marker posts may stand, before buildings take any. */
   private posts: Spot[];
+  /** The same, filed by where they stand. */
+  private near = new Grid<Spot>(GRID);
+  /** The posts that no drive takes. */
+  private shown = new Set<Spot>();
   markers: Spot[] = [];
   private laid = false;
 
@@ -538,6 +542,7 @@ class Lights {
     this.blockers = new LampBlockers(fixed);
     this.layout = new LampLayout(sidewalks, fixed.pavement);
     this.posts = markerSpots(strips, (x, y) => !dry(x, y) || this.blockers.blocked(x, y));
+    for (const post of this.posts) this.near.add(post, [post.x, post.y], 0);
   }
 
   get lamps() { return this.layout.placed.flat(); }
@@ -547,14 +552,32 @@ class Lights {
   update(buildings: Float32Array): Spot[] | null {
     const changed = this.blockers.setBuildings(buildings);
     const { blocked } = this.blockers;
-    const markers = this.posts.filter(({ x, y }) => !blocked(x, y));
-    const moved: Spot[] = [...this.markers.filter(spot => !markers.includes(spot)),
-      ...markers.filter(spot => !this.markers.includes(spot))];
-    this.markers = markers;
+    const moved: Spot[] = [];
+    const test = (post: Spot) => {
+      const stands = !blocked(post.x, post.y);
+      if (stands === this.shown.has(post)) return;
+      if (stands) this.shown.add(post);
+      else this.shown.delete(post);
+      moved.push(post);
+    };
+    // Only the posts where a drive came or went can change.
+    if (!this.laid) this.posts.forEach(test);
+    else for (const box of changed) eachIn(this.near, box, post => { if (inBox(post, box)) test(post); });
+    if (moved.length) this.markers = this.posts.filter(post => this.shown.has(post));
     moved.push(...this.layout.place(blocked, this.laid ? changed : null));
     if (this.laid) return moved;
     this.laid = true;
     return null;
+  }
+}
+
+const inBox = ({ x, y }: Spot, box: Box) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+
+/** Visits what `grid` files under the squares that a box covers. A thing
+ *  filed under several squares is visited once for each. */
+function eachIn<T>(grid: Grid<T>, box: Box, visit: (thing: T) => void) {
+  for (let x = Math.floor(box.left / GRID) * GRID; x < box.right + GRID; x += GRID) {
+    for (let y = Math.floor(box.top / GRID) * GRID; y < box.bottom + GRID; y += GRID) grid.at(x, y).forEach(visit);
   }
 }
 

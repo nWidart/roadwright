@@ -297,6 +297,25 @@ function freshCorners(sim) {
 /** A house north of a kerb at `x`, `y`, with its drive across the spot there. */
 const houseAt = (x, y) => [x, y + 6.5, -Math.PI / 2, 0, 10, 10];
 
+test('marker posts come and go with the drives across them, as a fresh layout has them', () => {
+  const { sim, state } = townSim();
+  // A country road with no sidewalks, between the streets.
+  state.strips = Float32Array.from([...state.strips, ...strip(90 / 3.6, 7, [0, 1000, 1000, 1000])]);
+  const roadside = new Roadside(sim, false);
+  roadside.refresh(close, 10, pavement);
+  const none = lampCorners(roadside.lamps);
+  // Posts stand 4.6 m out from the middle, at 25 m and then every 50 m.
+  for (const town of [[75], [75, 475], [475], [475, 925], []]) {
+    state.town = Float32Array.from(town.flatMap(x => houseAt(x, 1004.6)));
+    state.buildings++;
+    roadside.refresh(close, 10, pavement);
+    const corners = lampCorners(roadside.lamps);
+    assert.deepEqual(corners, freshCorners(sim));
+    assert.equal(corners.length < none.length, town.length > 0, 'a drive takes the place of a post');
+  }
+  assert.deepEqual(lampCorners(roadside.lamps), none);
+});
+
 test('a building that goes gives its place back to the lamp', () => {
   const { sim, state } = townSim();
   const roadside = new Roadside(sim, false);
