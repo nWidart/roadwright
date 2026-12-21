@@ -133,7 +133,7 @@
 
 /* Level-Up Unlock Modal Popup */
 #level-up-modal {
-  width: min(500px, calc(100vw - 32px));
+  width: min(536px, calc(100vw - 32px));
   padding: var(--space-5) var(--space-5) var(--space-1);
 }
 #level-up-modal .ui-actions {
@@ -156,6 +156,9 @@
   margin-bottom: 16px;
 }
 #level-up-modal .lu-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 6px 13px;
   border-radius: var(--radius-control);
   background: var(--success-paper);
@@ -170,10 +173,11 @@
 }
 #level-up-modal .lu-buildings {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 238px), 1fr));
   gap: var(--menu-gap);
 }
 #level-up-modal .lu-bcard {
+  justify-content: flex-start;
   display: flex;
   align-items: center;
   gap: 9px;

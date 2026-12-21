@@ -57,3 +57,20 @@ test('link a street to a roundabout and widen a short bend', { tag: '@short' }, 
   await move(bx + 30, by - 20);
   await shot('short-4-avenue-built');
 });
+
+test('place a roundabout across a straight street drawn in pieces', { tag: '@short' }, async ({ page, game, map }) => {
+  const { zoomTo, road } = await freeHamlet(page, game, map);
+  const { x, y } = map.TILE;
+  await zoomTo(x, y, 2);
+  await road([[x - 65, y], [x + 30, y]]);
+  await road([[x + 30, y], [x + 70, y]]);
+  await road([[x, y - 60], [x, y + 60]]);
+  await page.keyboard.press('KeyI');
+  await page.keyboard.press('Digit2');
+  await map.move(x, y);
+  await expect.poll(game.chips).toContain('Roundabout here');
+  await game.shot('joined-preview');
+  await map.click(x, y);
+  await page.keyboard.press('Escape');
+  await game.shot('joined-built');
+});

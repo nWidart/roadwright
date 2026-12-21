@@ -447,6 +447,32 @@ test('expand from the reward, level goals and regional map', { tag: '@desktop' }
   const reward = page.locator('#level-up-modal');
   await expect(reward).toBeVisible();
   await expect(page.locator('#day-card')).toBeHidden();
+  const centers = await reward.locator('.lu-pill').evaluateAll(pills => pills.map(pill => {
+    const range = document.createRange();
+    range.selectNodeContents(pill);
+    const rect = range.getBoundingClientRect();
+    return rect.top + rect.height / 2;
+  }));
+  expect(Math.abs(centers[0] - centers[1])).toBeLessThanOrEqual(1);
+  for (const selector of ['.lu-icon', 'strong']) {
+    const offsets = await reward.locator('.lu-bcard').evaluateAll((cards, selector) => {
+      return cards.map(card => card.querySelector(selector).getBoundingClientRect().left - card.getBoundingClientRect().left);
+    }, selector);
+    expect(new Set(offsets).size, selector + ' left inset').toBe(1);
+  }
+  const home = reward.locator('.lu-bcard strong').filter({ hasText: 'Medium residential' });
+  await expect(home).toBeVisible();
+  expect(await home.evaluate(el => {
+    // Check the wider level 3 count in this level 2 town.
+    const sample = el.cloneNode();
+    sample.textContent = 'Medium residential ×4';
+    el.after(sample);
+    const range = document.createRange();
+    range.selectNodeContents(sample);
+    const lines = range.getClientRects().length;
+    sample.remove();
+    return lines;
+  })).toBe(1);
   await game.shot('tile-reward');
   await reward.getByRole('button', { name: /Expand map/ }).click();
   await page.locator('#pause').click();
