@@ -32,7 +32,7 @@ export function setupCity(
   const tileLayer = new TileLayer(sim, find('#tile-pins'), (tx, ty) => {
     if (land) land.inspect([tx, ty]);
     else landChanged(sim.unlock_tile(tx, ty));
-  });
+  }, scene.grassReach);
   const land = sim.generated_play() ? setupLand(sim, tileLayer, centreOn, landChanged) : null;
 
   function landChanged(ok: boolean) {

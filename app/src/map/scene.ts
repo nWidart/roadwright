@@ -18,7 +18,7 @@ import { RoadPaint } from './road-paint';
 import { Roadside } from './roadside';
 import { paintArrows, raisedArrows, readSigns, type LaneSign } from './lanes';
 import { RingLayer } from './lost-time';
-import { meadow } from './grass';
+import { grassReach, meadow } from './grass';
 import { Trees, drawGround, drawTerrain } from './scenery';
 import { Clearing } from './clearing';
 import { Cover, Land } from './cover';
@@ -556,6 +556,8 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   }
 
   return {
+    /** Half the side of the grass under the map, m. */
+    grassReach: grassReach(!!relief),
     map, preview, environment, guides, planPaint, roadPlans, clearPreview, selection, roadTargets, demand, shelters, controlLayer, cars, parking, decks, ringLayers, bounds, plots, terrain,
     get strips() { return strips; },
     get raised() { return raised; },

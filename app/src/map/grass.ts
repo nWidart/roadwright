@@ -73,6 +73,13 @@ let texture: Texture | undefined;
 
 /** Half the side of the ground, m: beyond the outermost tiles of any map. */
 export const GRASS_REACH = 32768;
+/** Half the side of the grass that the canvas paints, m: enough for the
+ *  outermost tiles. */
+const CANVAS_REACH = 4096;
+
+/** Half the side of the grass, m, as the graphics card shades it or, without
+ *  `shaded`, as the canvas paints it. */
+export const grassReach = (shaded: boolean) => shaded ? GRASS_REACH : CANVAS_REACH;
 
 const vertex = `
   in vec2 aPosition;
@@ -121,8 +128,8 @@ const fragment = `
  *  marks, over the patches that the canvas draws itself. */
 export function meadow(shaded: boolean) {
   // Cover even the outermost tiles, including maps with no trees.
-  const grass = new TilingSprite({ texture: texture ??= meadowTexture(), width: 8192, height: 8192 });
-  grass.position.set(-4096);
+  const grass = new TilingSprite({ texture: texture ??= meadowTexture(), width: 2 * CANVAS_REACH, height: 2 * CANVAS_REACH });
+  grass.position.set(-CANVAS_REACH);
   grass.tileScale.set(1 / SCALE);
   if (!shaded) return grass;
   grass.width = grass.height = 2 * GRASS_REACH;
