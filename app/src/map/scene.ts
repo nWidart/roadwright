@@ -15,6 +15,7 @@ import { Decks, levelOf } from './decks';
 import { eachLine } from './draw';
 import { RoadTargets } from './road-targets';
 import { RoadPaint } from './road-paint';
+import { Roadside } from './roadside';
 import { paintArrows, raisedArrows, readSigns, type LaneSign } from './lanes';
 import { RingLayer } from './lost-time';
 import { meadow } from './grass';
@@ -51,6 +52,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
       deck: new Solids('deck'), asphalt: new Solids('asphalt'), posts: new Solids(),
       arrows: new Solids(), directions: new Solids(),
     } : null;
+  const roadside = relief ? new Roadside(sim, light) : null;
   const ground = new Graphics();
   const water = new Graphics();
   const mountains = new Graphics();
@@ -83,6 +85,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
     meadow(),
     water,
     mountains,
+    ...(roadside ? [roadside.ground] : []),
     bridgeLayer,
     driveLayer,
     distantKerbs,
@@ -95,6 +98,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
     directionLayer,
     trafficLayer,
     ...(relief ? [relief.streets] : []),
+    ...(roadside ? [roadside.rails] : []),
     cars.layer,
     buildingLayer,
     ...(relief ? [relief.town, relief.forest, relief.peaks] : []),
@@ -105,6 +109,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
     shelters.layer,
     ...(relief ? [relief.deck, relief.arrows, relief.directions] : []),
     ...(relief ? [relief.posts] : []),
+    ...(roadside ? [roadside.lamps] : []),
     controlLayer,
     demand.layer,
     selection,
@@ -320,6 +325,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
     }
     roadTargets.place(sim, map, view, lifted ? levelHeight : 0);
     drawBuildingsIfChanged();
+    roadside?.refresh(view, map.scale.x, pavement());
   }
 
   function drawBuildingsIfChanged() {
