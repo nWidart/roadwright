@@ -139,6 +139,7 @@ impl Town {
             person.set_out(started);
         }
         self.bus_returns.remove(&id);
+        person.held = None;
         person.place = Place::Walking { from, to, started };
         person.wake_at = started + ticks(time).max(1);
         self.agenda.push(Reverse((person.wake_at, id)));

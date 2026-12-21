@@ -22,6 +22,8 @@ test('a generated town explains funding and door arrivals after reload', async (
   await page.locator('#bus-panel').getByRole('button', { name: 'Performance' }).click();
   const dialog = page.getByRole('dialog', { name: 'Bus performance' });
   await expect(dialog).toContainText('Shift attendance');
+  await expect(dialog).toContainText('shopping boardings');
+  await expect(dialog).toContainText('Only commutes earn funding');
   await expect(dialog).toContainText('both walks, waits and transfers');
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 780 });

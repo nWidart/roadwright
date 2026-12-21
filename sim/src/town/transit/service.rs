@@ -18,6 +18,12 @@ struct Journey {
     gap: f32,
 }
 
+struct BusChoice {
+    journey: Journey,
+    drive: Option<f32>,
+    walk: Option<f32>,
+}
+
 impl Line {
     // Compare every service with the same frequent timetable. Half the
     // shortest scheduled gap per boarding, never a bonus for running less.
@@ -56,12 +62,25 @@ struct Service<'a> {
 }
 
 impl Service<'_> {
-    fn cost(&self, world: &World, start: usize, end: usize) -> Option<(f32, f32)> {
+    fn cost(
+        &self,
+        world: &World,
+        start: usize,
+        end: usize,
+        queue_at: Option<u64>,
+    ) -> Option<(f32, f32)> {
         let times = self
             .times
             .get_or_init(|| self.line.travel_times(world))
             .as_ref()?;
-        let gap = self.line.spacing(times, world.tick());
+        let tick = queue_at.unwrap_or(world.tick());
+        let gap = self.line.spacing(times, tick);
+        // A winding-down bus can drop off riders but cannot collect a new queue.
+        if queue_at.is_some()
+            && (self.line.scheduled(tick) == 0 || !self.line.serves_until(tick, 0, gap / 2.))
+        {
+            return None;
+        }
         let travel = if start < end {
             &times[start..end]
         } else {
@@ -85,10 +104,10 @@ impl Town {
             .filter(|l| !l.settings.paused && l.buses[0].ready != u64::MAX)
     }
 
-    fn journey(&self, world: &World, from: Vec2, to: Vec2) -> Option<Journey> {
+    fn journey(&self, world: &World, from: Vec2, to: Vec2, outing: Option<u64>) -> Option<Journey> {
         let services: Vec<_> = self
             .running_lines()
-            .filter(|l| l.scheduled(world.tick()) > 0)
+            .filter(|l| outing.is_some() || l.scheduled(world.tick()) > 0)
             .map(|line| Service {
                 line,
                 start: nearby(&line.stops, from),
@@ -100,11 +119,12 @@ impl Town {
         for first in &services {
             let Some(start) = first.start else { continue };
             let access = from.distance(first.line.stops[start]) / WALK_SPEED;
+            let queue_at = outing.map(|t| t + ticks(access));
             let mut offer = |end, extra, transfer| {
                 if start == end {
                     return;
                 }
-                let Some((cost, gap)) = first.cost(world, start, end) else {
+                let Some((cost, gap)) = first.cost(world, start, end, queue_at) else {
                     return;
                 };
                 let total: f32 = access + cost + extra;
@@ -136,7 +156,15 @@ impl Town {
                     if i == start || j == end {
                         continue;
                     }
-                    if let Some((ride, gap)) = last.cost(world, j, end) {
+                    let change_at = if let Some(tick) = queue_at {
+                        let Some((first_leg, _)) = first.cost(world, start, i, queue_at) else {
+                            continue;
+                        };
+                        Some(tick + ticks(first_leg + CHANGE_TIME))
+                    } else {
+                        None
+                    };
+                    if let Some((ride, gap)) = last.cost(world, j, end, change_at) {
                         offer(
                             i,
                             CHANGE_TIME + ride + walk,
@@ -203,6 +231,67 @@ impl Ride {
 }
 
 impl Town {
+    fn shopping_leg(&self, person: &Person, from: Entity, to: Entity) -> bool {
+        let shop = |id| {
+            person.work != Some(id)
+                && self
+                    .building(id)
+                    .is_some_and(|b| b.kind == Kind::Commercial)
+        };
+        ((from == person.home || Some(from) == person.work) && shop(to))
+            || (shop(from) && to == person.home)
+    }
+
+    // Use the same preference and timetable for an outing estimate and departure.
+    fn bus_choice(
+        &self,
+        world: &World,
+        person: &Person,
+        (from, to): (Entity, Entity),
+        outing: Option<u64>,
+        returning: bool,
+    ) -> Option<BusChoice> {
+        let (origin, dest) = self.building(from).zip(self.building(to))?;
+        let journey = self.journey(world, origin.pos, dest.pos, outing)?;
+        let tolerance = 1.05 + (person.name % 9) as f32 * 0.1;
+        let walk = self.walk_time(world.graph(), from, to);
+        if walk.is_some_and(|walk| journey.total > walk * tolerance) {
+            return None;
+        }
+        let Some(way) = logistics::fast_way(world, origin.door, dest.door) else {
+            // Access on foot can bridge a gap in the driving network.
+            return outing.map(|_| BusChoice {
+                journey,
+                drive: None,
+                walk,
+            });
+        };
+        let alone = way.free_drive_time(world.graph(), VehicleClass::Car);
+        let drive = way
+            .time(world.graph(), |edge| logistics::live_lane_cost(world, edge))
+            .max(alone);
+        if !returning && journey.total > drive * tolerance + 9. {
+            return None;
+        }
+        Some(BusChoice {
+            journey,
+            drive: Some(alone),
+            walk,
+        })
+    }
+
+    pub(in crate::town) fn shopping_time(
+        &self,
+        world: &World,
+        person: &Person,
+        from: Entity,
+        to: Entity,
+        depart: u64,
+    ) -> Option<f32> {
+        self.bus_choice(world, person, (from, to), Some(depart), false)
+            .map(|choice| choice.journey.total)
+    }
+
     pub(in crate::town) fn try_bus(
         &mut self,
         world: &World,
@@ -214,15 +303,31 @@ impl Town {
             return false;
         }
         let tick = world.tick();
-        let Some((origin, dest)) = self.building(from).zip(self.building(to)) else {
-            return false;
-        };
         let person = self.entities.get::<&Person>(id).unwrap();
         let returning = self.bus_returns.get(&id) == Some(&from);
-        if !person.commutes((from, to)) || (person.home != from && !returning) {
+        let shopping = !person.commutes((from, to));
+        if shopping {
+            if !self.generated_play() || !self.shopping_leg(&person, from, to) {
+                return false;
+            }
+        } else if person.home != from && !returning {
             return false;
         }
-        let Some(Journey {
+        let Some(BusChoice {
+            journey,
+            drive,
+            walk,
+        }) = self.bus_choice(
+            world,
+            &person,
+            (from, to),
+            shopping.then_some(tick),
+            returning && !shopping,
+        )
+        else {
+            return false;
+        };
+        let Journey {
             line,
             total,
             start,
@@ -230,26 +335,10 @@ impl Town {
             gap,
             access,
             transfer,
-        }) = self.journey(world, origin.pos, dest.pos)
-        else {
-            return false;
-        };
-        let Some(way) = logistics::fast_way(world, origin.door, dest.door) else {
-            return false;
-        };
-        let alone = way.free_drive_time(world.graph(), VehicleClass::Car);
-        let drive = way
-            .time(world.graph(), |edge| logistics::live_lane_cost(world, edge))
-            .max(alone);
-        // Some residents would rather ride than park, others prefer to drive.
-        let tolerance = 1.05 + (person.name % 9) as f32 * 0.1;
-        let walk = self.walk_time(world.graph(), from, to);
-        if walk.is_some_and(|walk| total > walk * tolerance)
-            || (!returning && total > drive * tolerance + 9.)
-        {
-            return false;
-        }
-        let reference = self.generated_play().then(|| {
+        } = journey;
+        let alone = drive.unwrap_or(total);
+        let reference = (self.generated_play() && !shopping).then(|| {
+            let dest = self.building(to).unwrap();
             let service = |id| self.lines.iter().find(|l| l.id == id).unwrap();
             let first = service(line);
             let mut reference = access
@@ -275,7 +364,9 @@ impl Town {
         });
         drop(person);
         let person = self.entities.query_one_mut::<&mut Person>(id).unwrap();
-        if person.work == Some(to) {
+        if shopping {
+            self.bus_returns.remove(&id);
+        } else if person.work == Some(to) {
             person.set_out(tick);
         }
         let ready = tick + ticks(access);
@@ -290,7 +381,8 @@ impl Town {
             started: tick,
             ready,
             leaving_stop: false,
-            drive_instead: DriveInstead(Some(walk.is_none())),
+            drive_instead: DriveInstead(Some(drive.is_some() && walk.is_none())),
+            shopping,
             alone,
             reference,
         });
@@ -415,7 +507,7 @@ impl Town {
                 if r.line != line.id || r.bus != Some(index) || r.end != at {
                     continue;
                 }
-                if !world.budget().is_free() {
+                if !r.shopping && !world.budget().is_free() {
                     let elapsed = world.tick().saturating_sub(r.started) as f32 * DT;
                     let grant = economy::grant(r.transfer, elapsed, r.alone);
                     funding += grant;
@@ -461,8 +553,15 @@ impl Town {
     ) {
         let tick = world.tick();
         let generated = self.generated_play();
+        let person = self.entities.get::<&Person>(id).unwrap();
+        let valid = if r.shopping {
+            generated && self.shopping_leg(&person, r.from, r.to)
+        } else {
+            person.commutes((r.from, r.to))
+        };
+        drop(person);
         let person = self.entities.query_one_mut::<&mut Person>(id).unwrap();
-        if !person.commutes((r.from, r.to)) {
+        if !valid {
             let home = person.home;
             self.arrive_at(world.graph(), id, home, tick);
             return;
@@ -474,7 +573,7 @@ impl Town {
                 line.missed += 1;
                 line.history.today(tick).timeout(&r);
             }
-            if generated {
+            if generated && !r.shopping {
                 self.bus_starts.insert(id, r.departure());
             }
             person.place = Place::At(r.from);
@@ -490,6 +589,10 @@ impl Town {
         let took = tick.saturating_sub(r.started) as f32 * DT;
         person.mind.took.insert((r.from, r.to), took);
         person.last = None;
+        if r.shopping {
+            self.finish_trip(world.graph(), id, (r.from, r.to), tick);
+            return;
+        }
         if !generated {
             person.commute = took / r.alone;
         }
@@ -521,11 +624,16 @@ impl Town {
 
     pub(super) fn interrupt(&mut self, world: &World, matches: impl Fn(&Ride) -> bool) {
         let generated = self.generated_play();
+        let mut cancelled = Vec::new();
         for (id, p) in self.entities.query::<(Entity, &mut Person)>().iter() {
             let Place::Bus(r) = p.place else {
                 continue;
             };
             if !matches(&r) {
+                continue;
+            }
+            if r.shopping && (!generated || !self.shopping_leg(p, r.from, r.to)) {
+                cancelled.push((id, p.home));
                 continue;
             }
             let at = if self.entities.contains(r.from) {
@@ -534,6 +642,7 @@ impl Town {
                 p.home
             };
             if generated
+                && !r.shopping
                 && at == r.from
                 && self.entities.contains(r.to)
                 && p.commutes((r.from, r.to))
@@ -549,6 +658,9 @@ impl Town {
             ));
             p.wake_at = world.tick() + 1;
             self.agenda.push(Reverse((p.wake_at, id)));
+        }
+        for (id, home) in cancelled {
+            self.arrive_at(world.graph(), id, home, world.tick());
         }
     }
 
@@ -577,6 +689,6 @@ impl Town {
 #[cfg(test)]
 impl Town {
     pub(in crate::town) fn trial_ride(&self, world: &World, from: Vec2, to: Vec2) -> Option<f32> {
-        self.journey(world, from, to).map(|ride| ride.total)
+        self.journey(world, from, to, None).map(|ride| ride.total)
     }
 }

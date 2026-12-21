@@ -99,6 +99,24 @@ saved!(Thinking {
     roads
 });
 saved!(commute::BusStart { from, to, started });
+impl Saved for areas::Visit {
+    fn write(&self, out: &mut Vec<u8>) {
+        self.tick.write(out);
+        self.home.write(out);
+        self.shop.write(out);
+        self.bus.write(out);
+    }
+
+    fn read(from: &mut Reader) -> Result<Self, LoadError> {
+        Ok(Self {
+            tick: Saved::read(from)?,
+            home: Saved::read(from)?,
+            shop: Saved::read(from)?,
+            bus: from.version >= crate::save::BUS_SHOPPING && bool::read(from)?,
+        })
+    }
+}
+
 impl Saved for Ride {
     fn write(&self, out: &mut Vec<u8>) {
         self.line.write(out);
@@ -114,6 +132,7 @@ impl Saved for Ride {
         self.transfer.write(out);
         self.drive_instead.write(out);
         self.reference.write(out);
+        self.shopping.write(out);
     }
     fn read(from: &mut Reader) -> Result<Self, LoadError> {
         let line = Saved::read(from)?;
@@ -150,6 +169,7 @@ impl Saved for Ride {
             transfer,
             drive_instead,
             reference,
+            shopping: from.version >= crate::save::BUS_SHOPPING && bool::read(from)?,
         })
     }
 }

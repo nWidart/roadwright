@@ -36,6 +36,7 @@ pub(super) struct Day {
     pressure: Vec<Pressure>,
     pub(super) money: Money,
     hourly: Hourly,
+    shopping: Shopping,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -96,6 +97,7 @@ impl History {
             && self.days.windows(2).all(|pair| pair[0].day < pair[1].day)
             && self.days.iter().all(|d| {
                 (day(self.since)..=day(tick)).contains(&d.day)
+                    && d.shopping.0 <= d.boarded
                     && d.pressure.len() <= stops
                     && d.pressure.iter().all(|p| p.stop < stops)
             })
@@ -110,7 +112,7 @@ impl History {
             let d = self.days.iter().find(|d| d.day == date).unwrap_or(&quiet);
             let partial = date == first && (first == 1 || self.since > step_at(first, 0.));
             json!({
-                "hourly": d.hourly.0,
+                "hourly": d.hourly.0, "shopping": d.shopping.0,
                 "day": date, "partial": partial, "from": partial.then(|| time(clock(self.since))),
                 "boarded": d.boarded, "completed": d.completed,
                 "avgWait": (d.boarded > 0).then(|| d.wait as f64 * DT as f64 / d.boarded as f64),
@@ -156,6 +158,7 @@ impl Day {
     pub(super) fn board(&mut self, ride: &Ride, tick: u64) {
         self.hourly.0[schedule::hour(tick)][0] += 1;
         self.boarded += 1;
+        self.shopping.0 += u32::from(ride.shopping);
         self.wait += tick - ride.ready;
         self.connections += u32::from(matches!(ride.transfer, Transfer::Onward));
     }
@@ -201,8 +204,25 @@ saved!(Day {
     left,
     pressure,
     money,
-    hourly
+    hourly,
+    shopping
 });
+
+#[derive(Clone, Debug, Default)]
+struct Shopping(u32);
+
+impl Saved for Shopping {
+    fn write(&self, out: &mut Vec<u8>) {
+        self.0.write(out);
+    }
+
+    fn read(from: &mut Reader) -> Result<Self, LoadError> {
+        if from.version < crate::save::BUS_SHOPPING {
+            return Ok(Self::default());
+        }
+        Ok(Self(Saved::read(from)?))
+    }
+}
 
 // Boardings, missed rides and highest load including those left behind.
 #[derive(Clone, Debug, Default)]

@@ -226,11 +226,15 @@ impl Town {
             homes.dedup_by_key(|row| row.1);
             for (_, home, id) in homes.into_iter().take(4) {
                 let p = self.entities.get::<&Person>(id).ok()?;
-                let travel = |from, to| self.outing_travel(world, &p, from, to);
-                let (Some(out), Some(back)) = (travel(home, site), travel(site, home)) else {
-                    continue;
+                let travel = if market.is_some() {
+                    self.outing_travel(world, &p, home, site, outing(b.model).2)
+                } else {
+                    // A shopping bus alone cannot give a worker a route to a job.
+                    self.walk_or_drive(world, &p, home, site)
+                        .zip(self.walk_or_drive(world, &p, site, home))
+                        .map(|(out, back)| out + back)
                 };
-                let trip = out + back;
+                let Some(trip) = travel else { continue };
                 let reason = if let Some(m) = market {
                     if trip + outing(b.model).2 > 12. * HOUR {
                         continue;

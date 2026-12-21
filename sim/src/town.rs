@@ -1149,7 +1149,7 @@ pub fn count(count: usize, thing: &str) -> String {
 
 pub struct Town {
     areas: Vec<areas::Area>,
-    visits: std::collections::VecDeque<(u64, Vec2, Vec2)>,
+    visits: std::collections::VecDeque<areas::Visit>,
     routing: memory::Routing,
     /// Buildings and people.
     entities: hecs::World,

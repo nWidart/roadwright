@@ -103,7 +103,7 @@ for (const strip of [find('#options'), find('#overlay-choices')]) {
 }
 
 const town = { sim, scene, view, catalogue };
-const reference = setupReference();
+const reference = setupReference(sim.generated_play());
 const status = setupStatus(sim, scene, view.centreOn, keepInstead, () => editor.inspection.notes.letGoOfThanks(), node => {
   editor.setTool('junction');
   find<HTMLInputElement>('input[name=junction][value="0"]').click();

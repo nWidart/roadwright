@@ -128,7 +128,13 @@ fn legacy_ride_and_thanks_keep_their_meaning_and_bad_tags_fail() {
     let mut bytes = vec![];
     ride.write(&mut bytes);
     let mut suffix = vec![];
+    let mut previous = Reader::current(&bytes[..bytes.len() - 1]);
+    previous.version = 28;
+    let loaded = Ride::read(&mut previous).unwrap();
+    assert!(!loaded.shopping);
+    assert_eq!(loaded.reference, ride.reference);
     ride.reference.write(&mut suffix);
+    ride.shopping.write(&mut suffix);
     let mut old = Reader::current(bytes.strip_suffix(suffix.as_slice()).unwrap());
     old.version = 26;
     let loaded = Ride::read(&mut old).unwrap();

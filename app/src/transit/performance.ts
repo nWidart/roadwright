@@ -24,6 +24,7 @@ interface ServiceDay {
   partialFinances: boolean;
   from: string | null;
   boarded: number;
+  shopping: number;
   completed: number;
   avgWait: number | null;
   cars: number | null;
@@ -157,7 +158,9 @@ export function busPerformance(sim: Sim, locate: (id: number, stop: Stop) => voi
               <span>Running costs <b>${dollars(selected.costs)}</b></span>
               <span>Operating result <b data-loss=${selected.fares + selected.funding < selected.costs}>${signed(selected.fares + selected.funding - selected.costs)}</b></span>
             </div><p>${selected.partialFinances ? 'Recorded since loading. ' : ''}Riders pay once. Each line earns funding at drop-off. Purchases are in Town accounts.</p>`}
-          ${sim.generated_play() ? html`<p>The $6 bonus depends on reaching the final stop within twice the empty-road drive plus 10 s.
+          ${sim.generated_play() ? html`<p>Day ${selected.day} · ${selected.boarded - selected.shopping} commute boardings ·
+            ${selected.shopping} shopping boardings, including returns and transfers. Only commutes earn funding.</p>
+            <p>The $6 bonus depends on reaching the final stop within twice the empty-road drive plus 10 s.
             Shift attendance depends on reaching work. Commute ratings include both walks, waits and transfers.
             Less frequent buses get no extra allowance.</p>` : null}
           ${charts(history, selected, choose)}

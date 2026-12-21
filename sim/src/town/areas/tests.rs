@@ -170,8 +170,8 @@ fn a_fast_link_makes_the_other_market_worth_the_trip_without_moving_jobs() {
                     assert!(
                         town.visits
                             .iter()
-                            .any(|(_, from, to)| *from == town.building(home).unwrap().pos
-                                && *to == town.building(away).unwrap().pos)
+                            .any(|v| v.home == town.building(home).unwrap().pos
+                                && v.shop == town.building(away).unwrap().pos)
                     );
                 }
                 if admitted && person.at_home() {

@@ -27,6 +27,7 @@ export interface Report {
   plots: Plot[];
   commutes: [Point, Point][];
   visits: [Point, Point][];
+  busVisits: [Point, Point][] | null;
 }
 
 // Keep the plan in metres. Only the overlay is transformed as the camera moves.

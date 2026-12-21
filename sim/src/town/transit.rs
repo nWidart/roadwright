@@ -70,6 +70,8 @@ pub struct Ride {
     pub(super) transfer: Transfer,
     pub(super) drive_instead: DriveInstead,
     pub(super) reference: Option<f32>,
+    // Keep the purpose even if the rider changes jobs during the trip.
+    pub(super) shopping: bool,
 }
 
 #[derive(Clone, Copy, Debug)]

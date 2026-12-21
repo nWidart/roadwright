@@ -262,7 +262,10 @@ impl Town {
             .entities
             .query::<(Entity, &Person)>()
             .iter()
-            .filter(|(_, person)| person.work.is_none())
+            // Hiring a shopper at their destination would turn a visit into a shift.
+            .filter(|(_, person)| {
+                person.work.is_none() && (!self.generated_play() || person.at_home())
+            })
             .map(|(id, _)| id)
             .collect();
         if !jobless.is_empty() {

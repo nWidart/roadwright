@@ -56,6 +56,7 @@ test(
     await region.getByRole('button', { name: /^Eastbank/ }).click();
     await press('Fit');
     await expect(dialog).toContainText('Arrivals count completed trips');
+    await expect(dialog).toContainText('Shop visits by bus');
     await dialog.locator('table').scrollIntoViewIfNeeded();
     await game.shot('region-links');
     await press('New district');

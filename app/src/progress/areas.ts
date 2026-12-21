@@ -48,6 +48,7 @@ function connections(report: Report, a: Area) {
   count(report.commutes, 0);
   if (report.arrivals) count(report.arrivals, 2);
   count(report.visits, report.arrivals ? 4 : 2);
+  const localVisits = (pairs: Report['visits']) => pairs.filter(([, shop]) => contains(a, shop)).length;
   return html`<h3>Across the border</h3>
     ${
       rows.size
@@ -81,6 +82,8 @@ function connections(report: Report, a: Area) {
           </table>`
         : html`<p>No cross-border jobs or shop visits yet.</p>`
     }
+    ${report.busVisits ? html`<p>Shop visits by bus · ${localVisits(report.busVisits)} of ${localVisits(report.visits)}
+      admissions here in the last 24 game hours, including local shoppers.</p>` : null}
     <p>
       ${report.arrivals
         ? 'Jobs show current assignments. Arrivals count completed trips from home to work in the last 24 game hours this session.'

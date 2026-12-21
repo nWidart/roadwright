@@ -44,6 +44,9 @@ impl Town {
             return; // They have made other plans since.
         }
         let (home, work, held) = (person.home, person.work, person.held);
+        // A withdrawn line leaves a held trip at the original door.
+        let can_walk =
+            held.is_none_or(|(to, _)| self.generated_play() && !person.commutes((here, to)));
         let tick = world.tick();
         let wants_out = self.mood_out(&person, world, person.fun_left(tick)) < WANTS_OUT;
         drop(person);
@@ -56,7 +59,13 @@ impl Town {
         let at_work = work == Some(here);
         let to = match (held, kind) {
             (Some((to, _)), _) => Some(to),
-            (None, _) if !wants_out && self.bus_returns.get(&id) == Some(&here) => Some(home),
+            (None, _)
+                if !self.generated_play()
+                    && !wants_out
+                    && self.bus_returns.get(&id) == Some(&here) =>
+            {
+                Some(home)
+            }
             (None, Kind::Residential) => {
                 work.or_else(|| self.outing_destination(world, id, here, wants_out))
             }
@@ -72,7 +81,7 @@ impl Town {
         };
         match to.filter(|&to| to != here && self.entities.contains(to)) {
             Some(to) if held.is_none() && self.try_bus(world, id, here, to) => (),
-            Some(to) if held.is_none() && self.try_walk(world, id, here, to) => (),
+            Some(to) if can_walk && self.try_walk(world, id, here, to) => (),
             Some(to) => self.set_off(world, id, here, to, plan),
             // Nowhere to go: stay in for today.
             None => self.arrive_at(world.graph(), id, here, tick),
@@ -97,12 +106,9 @@ impl Town {
             && self.mood_with(&person, world, fun) >= BORED
     }
 
-    /// Whether someone who leaves `here` now has the time to go out to
-    /// `out` before their next shift starts: to drive there, stay as long
-    /// as people there do at the least, drive home, and drive to work to
-    /// be in a little early. For the drives out and home they allow a
-    /// guess, so after a jam on the way they go straight home and keep
-    /// their hours, until the jam is gone or they have forgotten it.
+    /// Leave enough time for a visit, the trip home and the next shift.
+    /// When planning around a timetable, allow for the longest stay so
+    /// the last bus does not leave while the resident is still shopping.
     fn has_time_to_go_out(&self, world: &World, id: Entity, here: Entity, out: Entity) -> bool {
         let (graph, tick) = (world.graph(), world.tick());
         let person = self.entities.get::<&Person>(id).expect("person exists");
@@ -110,8 +116,15 @@ impl Town {
             return true;
         };
         let guess = |from, to| self.guess_with_room(graph, &person.mind, from, to, tick);
-        let (_, shortest, _) = outing(place.model);
-        let outing = guess(here, out) + shortest + guess(out, person.home);
+        let (_, shortest, longest) = outing(place.model);
+        let outing = if self.generated_play() && !self.lines.is_empty() {
+            let Some(travel) = self.outing_travel(world, &person, here, out, longest) else {
+                return false;
+            };
+            travel + longest
+        } else {
+            guess(here, out) + shortest + guess(out, person.home)
+        };
         let back_at_work = outing + self.allows(graph, &person, work, tick) + EARLY;
         back_at_work <= (person.shift - clock(tick)).rem_euclid(DAY)
     }
@@ -186,6 +199,7 @@ impl Town {
         plan: &mut Plan,
     ) {
         self.bus_returns.remove(&id);
+        let generated = self.generated_play();
         let (origin, destination) = self
             .building(from)
             .zip(self.building(to))
@@ -240,6 +254,12 @@ impl Town {
                     waited,
                 });
                 self.driving.insert(vehicle, id);
+            }
+            // An optional outing may lose its only route after departure.
+            // End it safely without granting a visit or a work arrival.
+            Err(Held::NoWay) if generated && !person.commutes((from, to)) => {
+                let home = person.home;
+                self.arrive_at(world.graph(), id, home, tick);
             }
             Err(held) => {
                 let wait = match held {
@@ -364,7 +384,14 @@ impl Town {
             }
         }
         self.record_work_arrival(id, trip, tick);
-        self.trip_ended(id, tick, true);
+        if !self.generated_play()
+            || self
+                .entities
+                .get::<&Person>(id)
+                .is_ok_and(|p| p.commutes(trip))
+        {
+            self.trip_ended(id, tick, true);
+        }
         // Mark both origin and destination as having completed a live trip.
         for bldg_id in [trip.0, trip.1] {
             if let Ok(bldg) = self.entities.query_one_mut::<&mut Building>(bldg_id) {
@@ -430,7 +457,8 @@ impl Town {
             {
                 self.replay.shoppers += 1;
             }
-            self.record_visit(home, building, tick);
+            let bus = matches!(self.entities.get::<&Person>(id).unwrap().place, Place::Bus(r) if r.shopping);
+            self.record_visit(home, building, tick, bus);
         }
         let fun = room.then(|| outing(model));
         // How late they are for the shift they came for, and at home, when
