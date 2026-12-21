@@ -37,16 +37,16 @@ function loss(cost: number) {
 }
 
 /** Even a building that isn't sensitive to pollution can be inside a circle. */
-export function outlook(site: Float32Array, estimateNoise = false): Chip[] {
+export function outlook(site: Float32Array, generated = false): Chip[] {
   const chips: Chip[] = [{ text: `Est. satisfaction ${Math.round(site[6] * 100)}%`, tone: 'score' }];
   let air = site[12] > 0, noise = site[13] > 0;
   for (let i = SOURCES; i < site.length; i += 4) {
     const d = Math.hypot(site[i] - site[0], site[i + 1] - site[1]);
     air ||= d < site[i + 2];
-    noise ||= d <= site[i + 3] && site[i + 3] > 0;
+    noise ||= generated ? d < site[i + 3] : d <= site[i + 3] && site[i + 3] > 0;
   }
   if (air) chips.push({ text: 'Air pollution' + loss(site[12]), tone: 'air' });
-  if (noise) chips.push({ text: (estimateNoise ? 'Est. noise' : 'Noise') + loss(site[13]), tone: 'noise' });
+  if (noise) chips.push({ text: (generated ? 'Est. noise' : 'Noise') + loss(site[13]), tone: 'noise' });
   NEEDS.forEach((name, i) => {
     if (site[7 + i] > 0) chips.push(name + loss(site[7 + i]));
   });

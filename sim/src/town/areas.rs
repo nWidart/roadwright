@@ -207,12 +207,16 @@ impl Town {
             }
         }
         candidates.sort_unstable_by_key(|&(d, shop, _)| (d, shop));
+        if candidates.is_empty() {
+            return None;
+        }
+        let has_room = self.shops_with_room();
         // Compare a small shortlist using the real road network in both directions.
         candidates
             .into_iter()
             .take(6)
             .filter_map(|(_, shop, model)| {
-                if self.visitors(shop) >= model.spec().shoppers {
+                if !has_room(shop, model) {
                     return None;
                 }
                 let stay = outing(model).2;
@@ -339,9 +343,10 @@ impl Town {
             let area = self.area_at(b.pos);
             let open = self.market_open(id, b, area.map_or(0, |a| a.market), tick);
             region.plot(b, open, area);
+            let pollution = self.pollution(id, b);
             plots.push(
                 json!({"pos":b.pos.to_array(),"kind":b.kind,"taken":b.taken,"places":b.places,
-                "noise":b.work_noise(),"air":b.air_pollution,
+                "noise":pollution.noise,"air":pollution.air,
                 "open":open}),
             );
         }

@@ -2,6 +2,7 @@ use super::*;
 
 mod buildings;
 mod commutes;
+mod environment;
 mod growth;
 mod happiness;
 mod job_trial;
@@ -10,6 +11,7 @@ mod outings;
 mod roads;
 mod routes;
 mod shifts;
+mod shop_service;
 
 use crate::curve::Bezier;
 use crate::graph::{Edit, Lanes, NodeId};

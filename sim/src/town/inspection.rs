@@ -60,14 +60,16 @@ impl Town {
 
     /// One line about a building. `None` if it is not one.
     pub fn describe_building(&self, world: &World, building: Entity) -> Option<String> {
+        let found = self.building(building)?;
         let Building {
             model,
             places,
             taken,
-            noisy_work,
-            air_pollution,
             ..
-        } = self.building(building)?;
+        } = found;
+        let pollution = self.pollution(building, &found);
+        let air_pollution = pollution.air;
+        let noisy_work = pollution.work;
         let spec = model.spec();
         let name = spec.name;
         Some(match spec.kind {
@@ -88,6 +90,14 @@ impl Town {
                 format!("{name}: {taken} of {places} residents.{around}")
             }
             Kind::Office => format!("{name}: {taken} of {places} workers."),
+            Kind::Commercial if self.generated_play() => {
+                let inside = self.inside_shop(building);
+                let free = inside.limit(model, true).saturating_sub(inside.customers);
+                format!(
+                    "{name}: {} of {taken} assigned workers on site · {} shoppers · {free} free.",
+                    inside.staff, inside.customers
+                )
+            }
             Kind::Commercial => {
                 let shoppers = self.visitors(building);
                 format!(

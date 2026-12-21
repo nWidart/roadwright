@@ -222,3 +222,40 @@ Over three days there were 186 admissions with service, four by bus,
 and 187 without. On-time shifts were 168 of 174 with service and 171
 without. No one was left behind in this run. Demand changed between
 branches, so this sample cannot isolate a cause for the difference.
+
+## Staffing and environmental fields
+
+Build the web bindings and run `node app/browser/landscape.mjs` for session
+and driving-worker checks. From the app directory, run
+`node browser/environment.mjs` for the live map, then repeat with
+`--synthetic` for controlled overlaps. The live check includes a reload
+of a developed town, an opening without an air source, a move, cancelling
+a preview, selecting a plot filter and returning to the field. The
+unfiltered map must keep buildings visible. A road estimate fills as
+vehicles pass after reload. Home histories persist through the reload.
+
+The following nine-day checks start from a generated town and use
+`layout.mjs` to build each new level at the start of the day. The control
+includes shopping by bus but no lines were built. The combined run adds
+production shifts, shop staffing and environmental fields.
+
+| Seed | Rules | First delivery (s) | First promotion (s) | Day 9 level | People | Completed deliveries | Admissions |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 2 | Control | 120.3 | 156.4 | 6 | 131 | 119 | 513 |
+| 2 | Combined | 283.8 | 156.4 | 7 | 165 | 92 | 544 |
+| 3733755443 | Control | 30.1 | 242.3 | 7 | 165 | 135 | 528 |
+| 3733755443 | Combined | 136.7 | 242.3 | 6 | 131 | 95 | 474 |
+
+Farm staff were first observed at 170 and 75 seconds respectively.
+Seed 2 received no delivery in the first 240 seconds. Both openings
+still reached Level 2 at the same time as their controls. Later growth
+diverged, so the raw totals cover different numbers of people and shops.
+
+The shop-only trial with a 60% minimum capacity gave 502 and 513 admissions.
+Keeping at least 70% gave 512 and 534 with the same daily levels as the
+original controls. Full staffing restores the catalogue limit. Workers
+waiting for their shift do not raise capacity. A shift ending never sends
+existing customers away. Repeating the three-day market comparison with
+all changes gave 174 admissions including three by bus, against 172 without
+service. On-time shifts were 167 of 174 with service and 172 without.
+No one was left behind in either of the two bus trials.

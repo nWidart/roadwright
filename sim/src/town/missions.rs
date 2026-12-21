@@ -16,6 +16,7 @@ use crate::progress;
 use crate::route::Access;
 use crate::world::{DT, World};
 
+use super::environment::Pollution;
 use super::logistics::{Order, delivery_fresh};
 use super::{Building, Influence, Person, Site, Town, hears, loudness};
 
@@ -164,6 +165,7 @@ impl Town {
 
     pub fn set_generated_play(&mut self, generated: bool) {
         self.generated_web = generated;
+        self.rebuild_fields();
     }
 
     /// How many buildings of `model` remain unplaced in the player's deck.
@@ -189,13 +191,14 @@ impl Town {
     /// Enables or disables the finite building deck.
     pub fn set_deck_enabled(&mut self, enabled: bool) {
         self.deck_enabled = enabled;
+        self.rebuild_fields();
     }
 
     /// Loads the starting Level 1 building deck and resets level progression.
     pub fn init_level_one_deck(&mut self) {
         self.level = 1;
         self.deck = [0; Model::ALL.len()];
-        self.deck_enabled = true;
+        self.set_deck_enabled(true);
         self.mission_hold = 0.0;
         let spec = progress::level_spec(1);
         for (model, count) in spec.buildings {
@@ -532,7 +535,7 @@ impl Town {
         moving: Option<Entity>,
         buildable: bool,
     ) -> (Vec<Need>, Vec<Influence>) {
-        let mut sources = self.influences(moving);
+        let mut sources = self.preview_sources(moving);
         // Keep the boundary visible just outside its reach, too.
         sources.retain(|source| {
             source.pos.distance(site.pos) <= source.air.1.max(source.noise.1) + 60.
@@ -553,7 +556,12 @@ impl Town {
         } else {
             self.new_building(site)
         };
-        b.set_pollution(&sources);
+        let pollution = if self.generated_play() {
+            Pollution::at(sources.iter().map(|s| (s, s.pos.distance(site.pos))))
+        } else {
+            b.set_pollution(&sources);
+            Pollution::legacy(&b)
+        };
         buildings.push((id, b));
         let survey = if moving.is_some() {
             let mut survey = self.survey(world, &buildings);
@@ -578,7 +586,7 @@ impl Town {
             None
         };
         let mut needs = Vec::new();
-        self.needs_at(&survey, world, id, &b, road, &mut needs);
+        self.needs_at(&survey, world, id, &b, (road, pollution), &mut needs);
         (needs, sources)
     }
 
@@ -715,7 +723,7 @@ impl Town {
         needs: &mut Vec<Need>,
     ) {
         let road = self.loudest_road(id, world);
-        self.needs_at(survey, world, id, b, road, needs);
+        self.needs_at(survey, world, id, b, (road, self.pollution(id, b)), needs);
     }
 
     /// Adds the needs of one building to `needs`, as `needs` gives them.
@@ -726,7 +734,7 @@ impl Town {
         world: &World,
         id: Entity,
         b: &Building,
-        loudest: Option<(SegmentId, f32)>,
+        (loudest, pollution): (Option<(SegmentId, f32)>, Pollution),
         needs: &mut Vec<Need>,
     ) {
         let tick = world.tick();
@@ -886,15 +894,20 @@ impl Town {
                     };
                     need(PenaltyKind::MapWideAccess, cost, Why::Reaches(share));
                 }
-                let air = b.air_pollution;
-                let cost = if air > 0.01 { air.min(0.45) } else { 0.0 };
-                need(PenaltyKind::AirPollution, cost, Why::Air);
                 let (road, road_noise) =
                     loudest.map_or((None, 0.0), |(road, noise)| (Some(road), noise));
-                let noise = road_noise + b.work_noise();
-                let cost = if noise > 0.02 { noise.min(0.35) } else { 0.0 };
-                let road = road.filter(|_| road_noise >= b.work_noise());
-                need(PenaltyKind::NoisePollution, cost, Why::Noise { road });
+                let (mut air, mut noise) = pollution.home_costs(road_noise);
+                if !self.generated_play() {
+                    if air <= 0.01 {
+                        air = 0.;
+                    }
+                    if noise <= 0.02 {
+                        noise = 0.;
+                    }
+                }
+                need(PenaltyKind::AirPollution, air, Why::Air);
+                let road = road.filter(|_| road_noise >= pollution.loudest);
+                need(PenaltyKind::NoisePollution, noise, Why::Noise { road });
             }
             Kind::Office => {
                 let (cost, why) = workers();
@@ -928,8 +941,8 @@ impl Town {
                 let (cost, why) = workers();
                 need(PenaltyKind::WorkerAccess, cost * 0.65, why);
                 if b.model == Model::Farm {
-                    let air = b.air_pollution;
-                    let cost = if air > 0.01 {
+                    let air = pollution.air;
+                    let cost = if self.generated_play() || air > 0.01 {
                         (air * 1.2).min(0.5)
                     } else {
                         0.0

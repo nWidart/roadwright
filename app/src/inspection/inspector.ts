@@ -33,7 +33,7 @@ export function setupInspector(
   const { map, selection } = scene;
   const { centreOn, toMap, showBlockedTrip, followPoint } = view;
   const { activeTool, look, closePanels, showPreview, report } = actions;
-  let moving: Pick<Report, 'id' | 'model'> | null = null;
+  let moving: Pick<Report, 'id' | 'model' | 'at'> | null = null;
   /** Whether the inspector is looking at someone or something. */
   let inspecting = false;
   const inspector = find('#inspector');
@@ -61,13 +61,14 @@ export function setupInspector(
   const inspectorBack = find<HTMLButtonElement>('#inspector-back');
   const buildingPanel = new BuildingPanel(find('#building-panel'), (model) => modelIconUrls[model], {
     generated: () => sim.generated_play(),
+    emissions: at => sim.generated_play() ? scene.environment.detail(at) : undefined,
     demand: ([x, y]) => scene.demand.at(x, y),
     goTo: (x, y) => centreOn(x, y),
     pick: pickPerson,
     demolish: actions.demolish,
-    move: ({ id, model }) => {
+    move: ({ id, model, at }) => {
       stopInspecting();
-      moving = { id, model };
+      moving = { id, model, at };
       showPreview();
       announce(`Choose a new spot beside a road. ${binding('stepBack')} cancels.`);
     },

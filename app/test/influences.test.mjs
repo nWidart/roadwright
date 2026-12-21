@@ -27,3 +27,10 @@ test('generated placement estimates noise before a home has recorded traffic', (
   assert.equal(outlook(site, true)[1].text, 'Est. noise −10');
   assert.equal(outlook(site)[1].text, 'Noise −10');
 });
+
+test('noise falls to zero exactly at the reach in generated towns', () => {
+  const site = new Float32Array(18);
+  site[14] = site[17] = 50;
+  assert.equal(outlook(site, true).length, 1);
+  assert.equal(outlook(site)[1].text, 'Noise');
+});

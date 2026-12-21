@@ -34,10 +34,11 @@ pub struct Report {
     /// Residents for a home, jobs for any other, and how many are taken.
     pub places: u32,
     pub taken: u32,
-    /// For a shop, how many shoppers it holds and how many people are in
-    /// it now, as the town counts them when it lets more in.
+    /// Current limit and occupancy. Generated shops count only customers.
     pub shoppers: u32,
     pub shopping: u32,
+    /// Workers on site when shop capacity depends on staffing.
+    pub shop_staff: Option<u32>,
     /// What it takes in and what it makes, by name.
     pub takes: Vec<&'static str>,
     pub makes: Option<&'static str>,
@@ -151,6 +152,8 @@ impl Town {
             Kind::Residential => self.residents(id),
             _ => self.workers(id),
         };
+        let shop = (building.kind == Kind::Commercial && self.generated_play())
+            .then(|| self.inside_shop(id));
         Some(Report {
             id: bits(id),
             model: building.model.index(),
@@ -159,8 +162,9 @@ impl Town {
             kind: building.kind,
             places: building.places,
             taken: building.taken,
-            shoppers: spec.shoppers,
-            shopping: self.visitors(id),
+            shoppers: shop.map_or(spec.shoppers, |s| s.limit(building.model, true)),
+            shopping: shop.map_or_else(|| self.visitors(id), |s| s.customers),
+            shop_staff: shop.map(|s| s.staff),
             takes: spec.inputs.iter().map(|resource| resource.name()).collect(),
             makes: spec.output.map(|resource| resource.name()),
             supplied,
@@ -278,6 +282,9 @@ impl Town {
         need: &Need,
         people: &[Entity],
     ) -> NeedLine {
+        if self.generated_play() && matches!(need.why, Why::Air | Why::Noise { .. }) {
+            return self.environment_line(world, id, need);
+        }
         let travel = |drives: Option<f32>, whose| {
             if self.generated_play() {
                 drives.map_or_else(
@@ -336,23 +343,6 @@ impl Town {
                 },
                 "Leave more space between this plot and the pollution source.",
             ),
-            Why::Noise { road } if self.generated_play() => {
-                let mut note = self.noise_note(id, world.tick());
-                if let Some(work) = building.noisy_work {
-                    note += &format!(
-                        " Nearby {} adds workplace noise.",
-                        work.spec().name.to_lowercase()
-                    );
-                }
-                (
-                    note,
-                    if road.is_some() {
-                        "Divert traffic away from homes."
-                    } else {
-                        "Leave a buffer around noisy workplaces."
-                    },
-                )
-            }
             Why::Noise { road } => match (need.cost >= MET, road, building.noisy_work) {
                 (false, ..) => ("Quiet.".into(), ""),
                 (true, Some(_), _) | (true, None, None) => (
@@ -407,6 +397,58 @@ impl Town {
                 .then(|| self.cause(world, building, need, people))
                 .flatten()
                 .map(|at| [at.x, at.y]),
+        }
+    }
+
+    /// Explain what reaches this particular plot. Two yards of the same
+    /// kind can have different shifts, distances and amounts of stock.
+    fn environment_line(&self, world: &World, id: Entity, need: &Need) -> NeedLine {
+        let noise = need.kind == PenaltyKind::NoisePollution;
+        let mut sources: Vec<_> = self
+            .neighbours(id)
+            .filter_map(|(source, distance)| {
+                let (air, sound) = source.at(distance);
+                let amount = if noise { sound } else { air };
+                (amount > 0.).then_some((amount, source, distance))
+            })
+            .collect();
+        sources.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut focus = sources.first().map(|(_, source, _)| source.pos);
+        let mut why = String::new();
+        let mut fix = "Leave more space between this plot and the pollution source.";
+        if noise {
+            why = self.noise_note(id, world.tick());
+            let road = self.road_noise(id, world);
+            if road > 0. {
+                why += &format!(" Road noise at home {:.1}%.", road * 100.);
+                why += " Street estimates can differ from this home's history.";
+            }
+            if let Why::Noise { road: Some(road) } = need.why {
+                focus = Some(world.graph().segment(road).centre.middle());
+                fix = "Divert traffic away from homes.";
+            } else {
+                fix = "Leave a buffer around noisy workplaces.";
+            }
+        } else if sources.is_empty() {
+            why = "The air is clean.".into();
+        }
+        for (amount, source, metres) in sources {
+            if !why.is_empty() {
+                why.push(' ');
+            }
+            why += &format!(
+                "{} · {metres:.0} m · {:.1}%.",
+                source.model.spec().name,
+                amount * 100.
+            );
+        }
+        NeedLine {
+            title: title(need.kind),
+            state: need.state(),
+            cost: need.cost,
+            why,
+            fix: (need.cost >= MET).then_some(fix),
+            focus: focus.filter(|_| need.cost >= MET).map(|pos| pos.to_array()),
         }
     }
 

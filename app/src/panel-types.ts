@@ -80,10 +80,13 @@ kind: Kind,
  */
 places: number, taken: number,
 /**
- * For a shop, how many shoppers it holds and how many people are in
- * it now, as the town counts them when it lets more in.
+ * Current limit and occupancy. Generated shops count only customers.
  */
 shoppers: number, shopping: number,
+/**
+ * Workers on site when shop capacity depends on staffing.
+ */
+shop_staff: number | null,
 /**
  * What it takes in and what it makes, by name.
  */

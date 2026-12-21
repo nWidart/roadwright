@@ -41,7 +41,11 @@ impl Sample {
     }
 
     fn penalty(self) -> f32 {
-        ((self.weight() - QUIET) * (2. * HEARD_ROAD) / (COMPLAINT - QUIET)).clamp(0., ROAD_NOISE)
+        Self::penalty_for(self.weight())
+    }
+
+    fn penalty_for(weight: f32) -> f32 {
+        ((weight - QUIET) * (2. * HEARD_ROAD) / (COMPLAINT - QUIET)).clamp(0., ROAD_NOISE)
     }
 }
 
@@ -87,6 +91,7 @@ impl Record {
 
 #[derive(Default, Debug)]
 pub(super) struct Exposure {
+    pub(super) fields: environment::Fields,
     homes: HashMap<Entity, Record>,
     // A load can reach its destination after an edit or a reload.
     waiting: HashMap<Entity, Vec<Entity>>,
@@ -95,7 +100,7 @@ pub(super) struct Exposure {
     roads: HashMap<SegmentId, VecDeque<Observed>>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 struct Observed {
     tick: u64,
     previous: Option<SegmentId>,
@@ -129,6 +134,54 @@ impl Exposure {
             }
             false
         });
+    }
+
+    /// Keep a split street audible in previews. Copy only the part of
+    /// each recent journey that actually ran along each new lane. The
+    /// original record stays with the old road for undo.
+    pub(super) fn hand_on_passes(&mut self, graph: &Graph, lanes: &BTreeMap<EdgeId, Vec<EdgeId>>) {
+        let mut pieces: HashMap<SegmentId, VecDeque<Observed>> = HashMap::new();
+        for (&old, replacements) in lanes {
+            let lane = graph.edge(old);
+            let Some(events) = self.roads.get(&lane.segment) else {
+                continue;
+            };
+            for event in events.iter().filter(|e| e.travel.edge == old) {
+                let mut previous = event.previous;
+                for &edge in replacements {
+                    let piece = graph.edge(edge);
+                    let project = |at| piece.path.nearest(lane.path.point_at(at)).0;
+                    let start = project(event.travel.start);
+                    let end = project(event.travel.end);
+                    if start >= end {
+                        continue;
+                    }
+                    // Do not copy the same observations again on redo.
+                    if !self.roads.contains_key(&piece.segment) {
+                        let travel = Traversal {
+                            edge,
+                            start,
+                            end,
+                            ..event.travel
+                        };
+                        pieces
+                            .entry(piece.segment)
+                            .or_default()
+                            .push_back(Observed {
+                                travel,
+                                previous,
+                                ..*event
+                            });
+                    }
+                    previous = Some(piece.segment);
+                }
+            }
+        }
+        for (id, mut events) in pieces {
+            events.make_contiguous().sort_by_key(|e| e.tick);
+            events.drain(..events.len().saturating_sub(LIMIT));
+            self.roads.insert(id, events);
+        }
     }
 
     pub(super) fn invalidate(&mut self) {
@@ -270,6 +323,64 @@ impl Town {
             .into_iter()
             .chain(last.map(|s| (s, sample.penalty())))
             .max_by(|a, b| a.1.total_cmp(&b.1))
+    }
+
+    /// Estimate noise on the stretches actually travelled in the last
+    /// minute. Homes keep their own measurements across edits and saves.
+    /// Draw neighbouring strips with max blending at their shared ends.
+    pub fn environment_roads(&self, world: &World) -> Vec<f32> {
+        let mut out = Vec::new();
+        if !self.generated_play() {
+            return out;
+        }
+        let graph = world.graph();
+        let mut changes = Vec::new();
+        for id in graph.live_segments() {
+            let road = graph.segment(id);
+            let path = &road.centre;
+            let base = ROAD_NOISE * EMPTY_FAST * loudness(road);
+            let radius = road.lanes().half_width() + ROAD_REACH;
+            let mut strip = |strength: f32, points: &[Vec2]| {
+                out.extend([strength, radius, points.len() as f32]);
+                out.extend(points.iter().flat_map(|p| p.to_array()));
+            };
+            if base > 0. {
+                strip(base, path.points());
+            }
+            let Some(events) = self.exposure.roads.get(&id) else {
+                continue;
+            };
+            changes.clear();
+            for event in events
+                .iter()
+                .rev()
+                .take_while(|e| world.tick() - e.tick < ticks(60.))
+            {
+                let travel = &event.travel;
+                let lane = graph.edge(travel.edge);
+                let centre_at = |at| {
+                    let t = lane.path.param_at(at);
+                    path.distance_at_param(if lane.from == road.from { t } else { 1. - t })
+                };
+                let (a, b) = (centre_at(travel.start), centre_at(travel.end));
+                let mut sample = Sample::default();
+                sample.add(event.class);
+                changes.extend([(a.min(b), sample.weight()), (a.max(b), -sample.weight())]);
+            }
+            // Sweep a bounded list of lane entries and exits. A driveway
+            // halfway along a street must not light up its quiet end.
+            changes.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+            let (mut from, mut weight) = (0., 0.);
+            for &(to, delta) in &changes {
+                let strength = Sample::penalty_for(weight);
+                if strength > base && to > from {
+                    strip(strength, &path.stretch(from, to));
+                }
+                weight += delta;
+                from = to;
+            }
+        }
+        out
     }
 
     pub(super) fn noise_note(&self, home: Entity, tick: u64) -> String {

@@ -48,6 +48,18 @@
   background: var(--paper-dim);
   overflow: hidden;
 }
+#overlay-key[data-field]:not([data-filtered]) #overlay-share span { display: none; }
+#overlay-key[data-field="air"]:not([data-filtered]) #overlay-share {
+  background: linear-gradient(to right, var(--paper), #ffd12b, #ff1628);
+}
+#overlay-key[data-field="noise"]:not([data-filtered]) #overlay-share {
+  background: linear-gradient(to right, var(--paper), #c385ff, #7216ff);
+}
+#overlay-key[data-field]:not([data-filtered]) #overlay-bands::before {
+  content: 'Filter plots by penalty';
+  grid-column: 1 / -1;
+  font-size: 12px;
+}
 #overlay-bands:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 #overlay-bands button {
   display: grid;

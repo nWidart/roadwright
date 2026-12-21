@@ -68,6 +68,7 @@ function driveClass(ratio: number | null): string {
 
 export interface PanelCallbacks {
   generated: () => boolean;
+  emissions: (at: Report['at']) => string | undefined;
   demand: (at: Report['at']) => Site | undefined;
   /** Moves the map to a point. */
   goTo: (x: number, y: number) => void;
@@ -133,13 +134,17 @@ export class BuildingPanel {
   private draw(report: Report) {
     const demand = this.callbacks.demand(report.at);
     const home = report.kind === 'home';
+    const emissions = !home && this.callbacks.emissions(report.at);
     const needs = this.tab === 'needs';
     const held = home ? 'living here' : 'workers';
     let summary = `${report.taken} of ${report.places} ${held}`;
-    // The shop limit counts everyone inside, including staff.
-    summary += report.shoppers > 0
-      ? ` · ${report.shopping} of ${report.shoppers} here now`
-      : ` · ${report.shopping} here now`;
+    if (report.shop_staff != null) {
+      summary = `${report.taken} of ${report.places} jobs filled · ${report.shop_staff} on site`;
+    } else {
+      summary += report.shoppers > 0
+        ? ` · ${report.shopping} of ${report.shoppers} here now`
+        : ` · ${report.shopping} here now`;
+    }
     const supplied = report.supplied;
     const takes = report.takes.length ? `Takes ${report.takes.join(' or ').toLowerCase()}` : '';
     const makes = report.makes ? `makes ${report.makes.toLowerCase()}` : '';
@@ -195,8 +200,13 @@ export class BuildingPanel {
               </span>`;
             })}</div>
           ` : flow ? capital(flow) + '.' : ''}
+          ${report.shop_staff != null ? html`<div class="bp-stock">
+            ${report.shopping} shopping · ${report.shopping >= report.shoppers ? 'Full' : `${report.shoppers - report.shopping} free`}
+            <div>Current capacity with ${report.shop_staff} on site is ${report.shoppers} shoppers.</div>
+          </div>` : nothing}
           ${report.stock ? html`<div class="bp-stock">${report.stock}</div>` : nothing}
         </div>
+        ${emissions ? html`<div class="bp-flow">Emissions now · ${emissions}</div>` : nothing}
         <ul class="bp-needs">${repeat(report.needs, need => need.title, need => this.need(need))}</ul>
       </div>
       <div class="bp-part" id="bp-people" role="tabpanel" ?hidden=${needs}>

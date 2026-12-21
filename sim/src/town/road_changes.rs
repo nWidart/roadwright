@@ -122,6 +122,9 @@ impl Town {
             person.mind.hand_on(&in_place);
         }
         self.through_hand_on(&in_place);
+        if self.generated_play() {
+            self.exposure.hand_on_passes(graph, &in_place);
+        }
     }
 
     /// For each home, how many times as long as alone the drives to work of

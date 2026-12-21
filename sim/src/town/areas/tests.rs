@@ -354,7 +354,8 @@ fn full_shop_rejects_an_arrival_even_if_it_had_room_at_departure() {
     town.move_in(world.graph(), home, 0);
     let id = town.residents(home)[0];
     assert_eq!(town.market_trip(&world, id, home, 1), Some(shop));
-    for _ in 0..Model::SmallCommercial.spec().shoppers {
+    // Assigned but absent staff leave four customer places between shifts.
+    for _ in 0..4 {
         let mut guest = (*town.entities.get::<&Person>(id).unwrap()).clone();
         guest.place = Place::At(shop);
         town.entities.spawn((guest,));

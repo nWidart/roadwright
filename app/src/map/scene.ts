@@ -21,6 +21,7 @@ import { meadow } from './grass';
 import { Trees, drawGround, drawTerrain } from './scenery';
 import { play } from '../sound';
 import { CanvasTrafficOverlay, TrafficOverlay } from './traffic';
+import { Environment } from './environment';
 import { OverlayKey } from './overlay-key';
 import { classify, layers, type Layer } from './overlay-bands';
 import { CLOSED, HEDGE, INK } from '../theme';
@@ -71,6 +72,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   logisticsLayer.visible = false;
   const treeLayer = new Graphics();
   const selection = new Graphics();
+  const environment = new Environment(sim);
   const preview = new Graphics();
   const ghost = relief ? new Ghost() : null;
   /** Traffic lights and signs. */
@@ -95,6 +97,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
     cars.layer,
     buildingLayer,
     ...(relief ? [relief.town, relief.forest, relief.peaks] : []),
+    environment.layer,
     moodLayer,
     logisticsLayer,
     treeLayer,
@@ -128,6 +131,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   for (const { marks } of decks.levels.slice(1)) roadPlans.push(marks.addChild(new Graphics()));
   function clearPreview() {
     preview.clear();
+    environment.proposal = undefined;
     for (const layer of roadPlans) layer.clear();
     if (ghost) ghost.visible = false;
   }
@@ -330,7 +334,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
     drawClosed(all, closed);
     trees.clearBuildings(all.map(({ plot }) => plot));
     trees.draw();
-    if (moodLayer.visible || demand.layer.visible) drawOverlay();
+    if (moodLayer.visible || overlay === 'air' || overlay === 'noise' || demand.layer.visible) drawOverlay();
     hearHomes();
   }
 
@@ -394,7 +398,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
     if (next !== overlay) {
       marked = -1;
       target.visible = false;
-      overlayKey.show(next);
+      overlayKey.show(next, false, sim.generated_play());
     }
     overlay = next;
     trafficLayer.visible = overlay === 'traffic' || overlay === 'usage';
@@ -441,7 +445,9 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
     } else if (logisticsLayer.visible) {
       logistics.draw(groups, bands, filter);
     } else {
-      drawPlots(groups, bands, filter);
+      // Show the field over the town. Solid plot colours are for isolated matches.
+      moodLayer.visible = filter >= 0 || !sim.generated_play() || (overlay !== 'air' && overlay !== 'noise');
+      if (moodLayer.visible) drawPlots(groups, bands, filter);
     }
   }
 
@@ -484,7 +490,11 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
     distantKerbs.alpha = roadTargets.highlightEdges ? 1 : outlineAlpha(map.scale.x);
     distantKerbs.visible = distantKerbs.alpha > 0;
 
+    environment.refresh(overlay, overlayKey.filter, bounds, frames);
     if (overlay === 'none') return;
+    if ((overlay === 'air' || overlay === 'noise') && environment.layer.visible && overlayKey.filter < 0) {
+      overlayKey.fieldHint(overlay, environment.hasSources(overlay));
+    }
     // Plot colours reuse the card's survey. Refresh the other overlays
     // between status updates.
     const due = moodLayer.visible ? frames % 60 === 0 : frames % 30 === 3;
@@ -503,7 +513,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   }
 
   return {
-    map, preview, roadPlans, clearPreview, selection, roadTargets, demand, shelters, controlLayer, cars, parking, decks, ringLayers, bounds, plots, terrain,
+    map, preview, environment, roadPlans, clearPreview, selection, roadTargets, demand, shelters, controlLayer, cars, parking, decks, ringLayers, bounds, plots, terrain,
     get elevation() { return lifted ? levelHeight : 0; },
     advanceWater: surface?.advance,
     drawRoads, drawTown, drawBuildingsIfChanged, ghost, pickRoad, pickPlot, lookAt, showOverlay, showDirections, refreshOverlays,

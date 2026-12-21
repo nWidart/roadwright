@@ -11,11 +11,13 @@ use glam::Vec2;
 use hecs::Entity;
 
 /// Air and noise from one building, each given as a strength and a reach in metres.
+#[derive(Clone, Copy, Debug)]
 pub struct Influence {
+    pub(super) id: Entity,
     pub pos: Vec2,
     pub air: (f32, f32),
     pub noise: (f32, f32),
-    model: Model,
+    pub(super) model: Model,
 }
 
 impl Building {
@@ -56,6 +58,7 @@ impl Town {
                 let air = active(spec.air_pollution);
                 let noise = active(spec.noise_pollution);
                 (Some(id) != except && (air.0 > 0. || noise.0 > 0.)).then_some(Influence {
+                    id,
                     pos: b.pos,
                     model: b.model,
                     air,
@@ -88,7 +91,14 @@ impl Town {
         let Some(home) = self.building(person.home) else {
             return fun;
         };
-        let noise = home.work_noise() + self.road_noise(person.home, world) + home.air_pollution;
+        let pollution = self.pollution(person.home, &home);
+        let road = self.road_noise(person.home, world);
+        let noise = if self.generated_play() {
+            let (air, noise) = pollution.home_costs(road);
+            air + noise
+        } else {
+            pollution.noise + road + pollution.air
+        };
         fun - noise - commute_cost(person.commute)
     }
 
@@ -150,6 +160,9 @@ impl Town {
                     .0
                     .extend(loud.iter().filter(|&&road| hears(graph, road, pos)));
             }
+        }
+        if self.generated_play() {
+            self.index_fields(sources);
         }
     }
 

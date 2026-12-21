@@ -18,11 +18,20 @@ impl Sim {
             return 0;
         }
         let centre = Vec2::new(x, y);
+        let fades = self.town.generated_play();
         self.town
             .entities()
             .query::<&Building>()
             .iter()
-            .filter(|b| b.kind == town::Kind::Residential && b.pos.distance(centre) <= reach)
+            .filter(|b| b.kind == town::Kind::Residential)
+            .filter(|b| {
+                let distance = b.pos.distance(centre);
+                if fades {
+                    distance < reach
+                } else {
+                    distance <= reach
+                }
+            })
             .count() as u32
     }
 

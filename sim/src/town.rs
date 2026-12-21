@@ -46,6 +46,7 @@ use crate::world::{Arrival, DT, World};
 mod areas;
 mod commute;
 mod economy;
+mod environment;
 mod exposure;
 mod feedback;
 pub use feedback::{Comparison, Passes, Peak};
@@ -64,6 +65,7 @@ mod report;
 mod road_changes;
 mod save;
 mod scenarios;
+mod shop_service;
 mod sites;
 mod through;
 mod transit;
@@ -1325,7 +1327,7 @@ impl Town {
     /// Unlocks all road tools and turns off the finite building deck.
     pub fn unlock_everything(&mut self) {
         self.level = self.level.max(progress::last_unlock_level());
-        self.deck_enabled = false;
+        self.set_deck_enabled(false);
     }
 
     /// Clears all live cars, vans and trucks from the roads and puts drivers
@@ -1416,16 +1418,22 @@ impl Town {
     pub(crate) fn step_with(&mut self, world: &mut World, plan: &mut crate::world::plan::Plan) {
         self.sync_roads(world);
         let tick = world.tick();
+        let mut woke = false;
         while let Some(&Reverse((at, person))) = self.agenda.peek()
             && at <= tick
         {
             self.agenda.pop();
+            woke = true;
             self.wake(world, person, at, plan);
         }
         self.send_through(world);
         self.run_fleet(world);
         self.dispatch_buses(world);
+        let loads_before = self.freight.active.len();
         self.step_freight(world);
+        if woke || loads_before != self.freight.active.len() {
+            self.refresh_activity();
+        }
         if tick.is_multiple_of(GROW_EVERY) {
             self.grow(world, None);
         }
@@ -1456,6 +1464,9 @@ impl Town {
             }
         }
         if self.generated_play() {
+            if !world.arrivals().is_empty() || self.exposure.fields.next_shift == tick {
+                self.refresh_activity();
+            }
             self.feedback.observe(world, &self.built, loads as u32);
         } else if loads > 0 {
             self.exposure.forget_vehicles(&self.freight);

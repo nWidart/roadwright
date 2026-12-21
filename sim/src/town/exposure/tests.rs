@@ -102,6 +102,12 @@ fn occupied_street_keeps_daytime_noise_through_reload() {
     assert_eq!(town.road_noise(home, &world), 0.);
     town.set_generated_play(true);
     assert!(town.road_noise(home, &world) >= 2. * HEARD_ROAD);
+    let note = town.report(&world, home).unwrap();
+    assert!(
+        note.needs
+            .iter()
+            .any(|line| line.why.contains("Street estimate"))
+    );
     while day(world.tick()) < 2 {
         town.step(&mut world);
     }
@@ -446,11 +452,22 @@ fn split_and_undo_preserve_measured_noise_while_paused() {
     town.set_generated_play(true);
     town.settle(&graph, 1);
     let mut world = World::new(graph);
-    let record = town.exposure.homes.entry(home).or_default();
-    record.road = Some(SegmentId(0));
+    let edge = world.graph().segment(SegmentId(0)).forward[0];
     for _ in 0..3 {
-        record.pass(0, Truck);
+        world.passes.push((
+            None,
+            SegmentId(0),
+            Truck,
+            Traversal {
+                vehicle: Entity::DANGLING,
+                edge,
+                start: 50.,
+                end: 240.,
+            },
+        ));
     }
+    town.observe_noise(&world);
+    let initial = town.environment_roads(&world);
     let before = town.road_noise(home, &world);
     assert!(before > 0.);
     world.edit(|graph| {
@@ -463,9 +480,28 @@ fn split_and_undo_preserve_measured_noise_while_paused() {
     town.sync_roads(&mut world);
     assert_eq!(world.graph().live_segments().count(), 3);
     assert_eq!(town.road_noise(home, &world), before);
+    // The branch carries no trucks. Both halves of the old road do.
+    let strips = town.environment_roads(&world);
+    let busy = strips
+        .as_chunks::<7>()
+        .0
+        .iter()
+        .filter(|strip| strip[0] == before)
+        .count();
+    assert_eq!(busy, 2, "{strips:?}");
+    for x in [70., 145., 165., 215.] {
+        assert_eq!(
+            town.predicted_road(&world, Vec2::new(x, -10.)).unwrap().1,
+            before
+        );
+    }
     assert!(world.undo());
     town.sync_roads(&mut world);
     assert_eq!(town.road_noise(home, &world), before);
+    assert_eq!(town.environment_roads(&world), initial);
+    assert!(world.redo());
+    town.sync_roads(&mut world);
+    assert_eq!(town.environment_roads(&world), strips);
     assert_eq!(world.tick(), 0);
 }
 
@@ -564,4 +600,52 @@ fn preexisting_noise_letter_waits_for_a_whole_day_of_evidence() {
     }
     assert!(!town.has_letter(writer));
     assert_eq!(town.thanks(world.tick()).len(), 1);
+}
+
+#[test]
+fn environment_roads_only_cover_busy_stretches_in_the_last_minute() {
+    let mut graph = Graph::new();
+    let [a, b] = [0., 300.].map(|x| graph.add_node(x, 0.));
+    let (forward, backward) = graph.add_road(a, b, 30. / 3.6);
+    let mut town = Town::new();
+    town.set_deck_enabled(true);
+    town.set_generated_play(true);
+    let mut world = World::new(graph);
+    for (edge, start, end) in [
+        (forward, 10., 180.),
+        (forward, 50., 230.),
+        (backward, 120., 190.),
+    ] {
+        world.passes.push((
+            None,
+            SegmentId(0),
+            Truck,
+            Traversal {
+                vehicle: Entity::DANGLING,
+                edge,
+                start,
+                end,
+            },
+        ));
+    }
+    town.observe_noise(&world);
+    let roads = town.environment_roads(&world);
+    assert_eq!(roads.len(), 7, "{roads:?}");
+    assert_eq!(
+        roads[0],
+        town.predicted_road(&world, Vec2::new(120., 10.)).unwrap().1
+    );
+    assert_eq!(
+        roads[1],
+        ROAD_REACH + world.graph().segment(SegmentId(0)).lanes().half_width()
+    );
+    assert_eq!(roads[2], 2.);
+    assert!(
+        (roads[3] - 110.).abs() < 0.01 && (roads[5] - 180.).abs() < 0.01,
+        "{roads:?}"
+    );
+    for _ in 0..ticks(60.) {
+        world.step();
+    }
+    assert!(town.environment_roads(&world).is_empty());
 }

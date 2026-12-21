@@ -14,7 +14,6 @@ use crate::world::{Arrival, DT, World};
 use glam::Vec2;
 use hecs::Entity;
 use std::cmp::Reverse;
-use std::collections::HashMap;
 
 impl Town {
     /// A person's time to decide has come.
@@ -142,21 +141,14 @@ impl Town {
             return None;
         }
         let home_pos = self.building(home)?.pos;
-        let mut inside: HashMap<Entity, u32> = HashMap::new();
-        for person in self.entities.query::<&Person>().iter() {
-            if let Place::At(at) = person.place {
-                *inside.entry(at).or_default() += 1;
-            }
-        }
+        let has_room = self.shops_with_room();
         let mut places: Vec<(Entity, Vec2)> = self
             .entities
             .query::<(Entity, &Building)>()
             .iter()
             .filter(|(id, building)| {
                 // Choosing their own shop would start another shift.
-                *id != here
-                    && building.kind == Kind::Commercial
-                    && inside.get(id).copied().unwrap_or(0) < building.model.spec().shoppers
+                *id != here && building.kind == Kind::Commercial && has_room(*id, building.model)
             })
             .map(|(id, building)| (id, building.pos))
             .collect();
@@ -431,14 +423,9 @@ impl Town {
             .get::<&Person>(id)
             .expect("person exists")
             .home;
-        let (building, kind, model, shoppers) = match self.building(building) {
-            Some(found) => (
-                building,
-                found.kind,
-                found.model,
-                found.model.spec().shoppers,
-            ),
-            None => (home, Kind::Residential, Model::SmallResidential, 0),
+        let (building, kind, model) = match self.building(building) {
+            Some(found) => (building, found.kind, found.model),
+            None => (home, Kind::Residential, Model::SmallResidential),
         };
         let is_work = self
             .entities
@@ -448,13 +435,14 @@ impl Town {
             == Some(building);
         // A cancelled drive may leave someone at work without completing
         // their commute. They cannot contribute to this shift.
-        let cancelled = !completed && is_work && self.generated_play();
+        let generated = self.generated_play();
+        let cancelled = !completed && is_work && generated;
         let is_shopping = kind == Kind::Commercial && !is_work;
         // Shoppers enjoy commercial visits while there is room.
         // Returning to the shop after an interrupted walk is not a second admission.
         let room = is_shopping
-            && (completed || !self.generated_play())
-            && self.visitors(building) < shoppers;
+            && (completed || !generated)
+            && self.inside_shop(building).has_room(model, generated);
         if room {
             #[cfg(feature = "replay")]
             {

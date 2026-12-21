@@ -41,13 +41,14 @@ export class OverlayKey {
 
   private select(index: number) {
     this.filter = index;
+    this.key.toggleAttribute('data-filtered', index >= 0);
     this.last = -1;
     this.items.forEach(({ control }, i) => control.ariaPressed = String(index === i));
     this.hint.hidden = index >= 0;
     this.next.hidden = this.all.hidden = index < 0;
   }
 
-  show(layer: Layer | 'none', live = false) {
+  show(layer: Layer | 'none', live = false, generated = false) {
     this.live = live;
     this.demand.hidden = find('#demand-detail').hidden = layer !== 'demand';
     this.demand.querySelectorAll('button').forEach((tab, i) => {
@@ -57,6 +58,8 @@ export class OverlayKey {
     find('#overlay-panel').hidden = this.key.hidden && find('#overlay-menu').hidden;
     if (layer === 'none') return;
     setText(this.hint, layer === 'demand' ? 'Pick a colour to trace one commute' : 'Pick a colour to isolate it');
+    if (generated && (layer === 'noise' || layer === 'air')) this.key.dataset.field = layer;
+    else delete this.key.dataset.field;
     this.items = (live ? liveModes : layers[layer].bands).map(({ color, label }, index) => {
       const control = button('', '', () => {
         this.select(index === this.filter ? -1 : index);
@@ -72,6 +75,13 @@ export class OverlayKey {
     find('#overlay-bands').replaceChildren(...this.items.map(item => item.control));
     find('#overlay-share').replaceChildren(...this.items.map(item => item.share));
     this.select(-1);
+  }
+
+  fieldHint(layer: 'air' | 'noise', active: boolean) {
+    const hint = layer === 'air'
+      ? (active ? 'Amber to red · air pollution up to 45%' : 'No air pollution sources in town yet.')
+      : (active ? 'Purple · estimated noise up to 35%' : 'No noisy buildings or traffic in town yet.');
+    setText(this.hint, hint);
   }
 
   update(layer: Layer, groups: Int8Array, counts: number[], districts = false) {
