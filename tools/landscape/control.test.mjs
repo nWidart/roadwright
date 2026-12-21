@@ -8,24 +8,24 @@ test("geometry only", () => {
   assert.equal(risky.length, 27);
 });
 
-test("unchanged five-way control", () => {
+test("five-way comparison with staffing and shopping", () => {
   const { start, runs, opening, roundabout } = control();
   assert.match(roundabout, /building is in the way/);
-  assert.equal(start.level, 8);
-  assert.equal(start.people, 244);
-  assert.equal(start.cash, 4643);
+  assert.equal(start.level, 7);
+  assert.equal(start.people, 209);
+  assert.equal(start.cash, 4415);
   assert.equal(opening[0].firstRoad, 0);
   assert.equal(opening[0].firstWork, 14.4);
   assert.equal(opening[0].journeys, 20);
   assert.equal(opening[0].shoppers, 6);
-  assert.equal(opening[0].deliveries, 5);
+  assert.equal(opening[0].deliveries, 3);
   assert.ok(opening.some((day) => day.recurring));
   assert.equal(opening[1].grants, 600);
-  assert.equal(opening[0].operating, 124);
+  assert.equal(opening[0].operating, 112);
   for (const run of Object.values(runs)) {
     assert.deepEqual(run.start, start);
     assert.equal(run.days.length, 3);
-    assert.equal(run.days[1].workers, 212);
+    assert.equal(run.days[1].workers, 183);
     assert.ok(
       run.days.every(
         (day) => day.journeys >= day.workArrivals && day.workArrivals > 0,
@@ -39,18 +39,18 @@ test("unchanged five-way control", () => {
       r.days[2].peak,
     ]),
     [
-      ["Day 13, 14:50", 181, 162.5],
-      ["Day 13, 14:50", 189, 101.7],
-      ["Day 13, 14:40", 181, 125],
-      ["Day 13, 15:00", 182, 124.7],
-      ["Day 15, 16:50", 174, 311.1],
+      ["Day 13, 09:10", 154, 79.6],
+      ["Day 13, 09:10", 154, 114.5],
+      ["Day 13, 09:10", 156, 119.5],
+      ["Day 13, 17:40", 146, 132.5],
+      ["Day 13, 09:10", 151, 217.6],
     ],
   );
   for (const run of Object.values(runs)) {
     for (const { roadReport } of run.days) {
       const { repair, original, peak } = roadReport;
       assert.deepEqual(original, runs.wait.days[0].roadReport.original);
-      assert.equal(repair.matched + repair.missing, 212);
+      assert.equal(repair.matched + repair.missing, 162);
       assert.ok(repair.used <= repair.matched);
       assert.ok(peak.samples >= 2 && peak.queue >= 2);
     }
@@ -58,9 +58,9 @@ test("unchanged five-way control", () => {
   assert.equal(runs.wait.days[1].roadReport.repair.used, 0);
   assert.ok(runs.lights.days[1].roadReport.repair.used > 0);
   assert.equal(runs.crossing.cost, 290);
-  assert.deepEqual(runs.wait.beforePromotion, { readings: 88, below: 85 });
-  assert.equal(runs.wait.days[2].onTime, 182);
-  assert.equal(runs.crossing.days[2].onTime, 181);
+  assert.deepEqual(runs.wait.beforePromotion, { readings: 31, below: 28 });
+  assert.equal(runs.wait.days[2].onTime, 153);
+  assert.equal(runs.crossing.days[2].onTime, 153);
 });
 
 test("a short deadline preserves the stalled town", () => {
@@ -79,9 +79,9 @@ test("seed 2 reconstruction keeps both five-day histories", () => {
   for (const run of Object.values(runs)) {
     assert.deepEqual(run.start, start);
     assert.equal(run.days.length, 5);
-    assert.equal(run.promotion.seconds, 25.7);
+    assert.equal(run.promotion.seconds, 0.1);
     assert.equal(run.days[2].workers, 473);
   }
-  assert.equal(runs.wait.days[2].onTime, 431);
-  assert.equal(runs.crossing.days[2].onTime, 439);
+  assert.equal(runs.wait.days[2].onTime, 436);
+  assert.equal(runs.crossing.days[2].onTime, 440);
 });

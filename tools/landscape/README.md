@@ -1,8 +1,10 @@
 # Generated town controls
 
+See the [final comparison and trial decisions](decisions.md) for the three builds.
+
 Run from the root with Node 22.12+ and the web build prerequisites. Build
 again after changing the simulation or tuning. Output is one JSON object per
-command. The tests pin the unchanged control. Run the commands separately
+command. The tests pin the integrated game. Run the commands separately
 on experimental branches and keep differences, including failed builds of a
 town, in the review.
 
@@ -57,7 +59,18 @@ to synchronous edit functions that throw on refusal. Wait is automatic.
 Use `observe(sim, queues, sample)` for one day without edits, passing the
 same Map between days. Its callback receives the last three arguments above.
 
-## Unchanged evidence
+## Integrated controls
+
+The staffed town on seed 3733755443 enters Day 13 at Level 7 with 209
+people and $4,415. Waiting and buying the crossing both promote at 09:10.
+Attendance is 154 then 153 of 183 in both branches. The last peak lane
+delay is 79.6 seconds without the crossing and 114.5 with it. Seed 2
+reaches the split on Day 28 with all 12 new buildings active. Both branches
+promote on the next step. The third payroll is 436 of 473 without the
+crossing and 440 with it. The stock and replay builds agreed on both
+starting states and all seven promotion times.
+
+## Historical control before staffing (8e28a61f)
 
 Seed 3733755443 reaches Day 13 at Level 8 with 244 people and $4,643.
 All 3,600 one-second readings of the original four fields matched the

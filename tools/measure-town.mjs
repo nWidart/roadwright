@@ -9,7 +9,14 @@ const levels = mode === 'traffic' ? [10, 25] : [5, 10, 18, 25, 100];
 for (const level of levels) {
   const town = JSON.parse(readFileSync('app/src/towns/playtests/level-' + level + '.json'));
   const file = dir + '/level-' + level;
-  const sim = Sim.load(mode === 'restore' ? readFileSync(file) : Buffer.from(town.game, 'base64'));
+  // Loading bytes alone does not restore the web session's map type.
+  // The same harness also measures older builds without this switch.
+  function load(bytes) {
+    const sim = Sim.load(bytes);
+    sim.set_generated_play?.(typeof town.map === 'number' && !town.sandbox);
+    return sim;
+  }
+  const sim = load(mode === 'restore' ? readFileSync(file) : Buffer.from(town.game, 'base64'));
   if (mode === 'traffic') {
     const days = [];
     const sample = queues();
@@ -49,7 +56,7 @@ for (const level of levels) {
       writeFileSync(file + '.json', JSON.stringify([...sim.glance().slice(0, 2)]));
     } else {
       assert.deepEqual([...sim.glance().slice(0, 2)], JSON.parse(readFileSync(file + '.json')));
-      const copy = Sim.load(sim.save());
+      const copy = load(sim.save());
       sim.step();
       copy.step();
       assert.deepEqual(copy.save(), sim.save());

@@ -3,9 +3,14 @@ import { builder } from './layout.mjs';
 
 export const seed = 3733755443;
 
+export const market = ([x, y]) => Math.floor(x / 25) === 3 && Math.floor(y / 25) === 0;
+export const incoming = pairs => pairs.filter(([from, to]) => !market(from) && market(to)).length;
+
 // The browser and the replay build the same two towns through ordinary edits.
 export function developNetwork(town, regional, advance) {
-  assert(town.generated_play() && town.deck_enabled() && !town.free_build());
+  // The archived v25 web build predates the session flag.
+  if (town.generated_play) assert(town.generated_play());
+  assert(town.deck_enabled() && !town.free_build());
   const log = { roads: 0, buildings: 0, tiles: 0, refusedSites: 0 };
   const layout = builder(town, seed, log);
   let built = 0;

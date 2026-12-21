@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { test, expect } from '@playwright/test';
 import { builder } from '../../tools/landscape/layout.mjs';
 import '../test/hamlet.mjs';
@@ -5,6 +6,11 @@ import { Sim } from '../src/pkg/sim_wasm.js';
 
 const seed = 3733755443;
 for (const [width, height, touch] of [[1440, 900, false], [1024, 700, false], [390, 780, true]]) {
+  async function shot(page, info, name) {
+    if (!process.env.ROADWRIGHT_SHOTS) return;
+    const dir = process.env.ROADWRIGHT_OUTPUT;
+    await page.screenshot({ path: dir ? join(dir, name + '-' + width + '.png') : info.outputPath(name + '.png') });
+  }
   test.describe(`First journey at ${width}px`, () => {
     test.use({ viewport: { width, height }, hasTouch: touch, isMobile: touch, reducedMotion: 'reduce' });
     test('street help is optional and the mission details stay available', async ({ page }, info) => {
@@ -21,7 +27,7 @@ for (const [width, height, touch] of [[1440, 900, false], [1024, 700, false], [3
       await expect(hide).toBeInViewport();
       if (touch) await expect(page.locator('#road-snap')).toHaveText('Start a road here');
       await expect(budget).toHaveText(cash);
-      if (process.env.ROADWRIGHT_SHOTS) await page.screenshot({ path: info.outputPath('street.png') });
+      await shot(page, info, 'street');
       await expect(page.locator('canvas[data-tool]')).toHaveAttribute('data-tool', 'road');
       if (width === 1440) {
         await page.mouse.click(660, 350);
@@ -50,7 +56,7 @@ for (const [width, height, touch] of [[1440, 900, false], [1024, 700, false], [3
       const card = page.locator('#mission-card');
       await expect(card).toContainText('Shift starts');
       await expect(card.getByText('Run fast')).toBeInViewport();
-      if (process.env.ROADWRIGHT_SHOTS) await page.screenshot({ path: info.outputPath('shift.png') });
+      await shot(page, info, 'shift');
       const follow = card.getByRole('button', { name: 'Follow worker' });
       if (touch) await follow.tap();
       else await follow.click();
@@ -61,7 +67,7 @@ for (const [width, height, touch] of [[1440, 900, false], [1024, 700, false], [3
         await expect(page.locator('#pause')).toHaveAttribute('aria-pressed', 'false');
         await expect(card).toContainText('Arrived at work across two blocks', { timeout: 15000 });
         await expect(card.getByRole('button', { name: /Other buildings/ })).toBeVisible();
-        if (process.env.ROADWRIGHT_SHOTS) await page.screenshot({ path: info.outputPath('arrival.png') });
+        await shot(page, info, 'arrival');
       }
     });
   });

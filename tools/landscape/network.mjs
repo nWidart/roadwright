@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
-import { developNetwork, seed } from './network-start.mjs';
+import { developNetwork, incoming, market, seed } from './network-start.mjs';
 import { builder } from './layout.mjs';
 import { observe } from './replay.mjs';
 
@@ -13,9 +13,6 @@ const edits = () => ({ roads: 0, buildings: 0, tiles: 0, refusedSites: 0 });
 const junction = sim => sim.junction_at(45, 0, 4);
 const signal = sim => JSON.parse(sim.light_plan(junction(sim)));
 const green = sim => signal(sim).phases[0].green;
-const market = ([x, y]) => Math.floor(x / 25) === 3 && Math.floor(y / 25) === 0;
-const incoming = pairs => pairs.filter(([from, to]) => !market(from) && market(to)).length;
-
 function letters(sim) {
   sim.letters();
   return sim.letter_notes().map((note, i) => {
