@@ -290,7 +290,7 @@ impl Town {
         // Only a drive that got there makes a shift on time: someone
         // whose car went with its road is put at work, but did not drive
         // there.
-        if person.work == Some(trip.1) {
+        if person.work == Some(trip.1) && (!generated || person.home != trip.0) {
             person.clock_in(tick);
         }
         // Only drives between home and work count: those are what people
@@ -298,26 +298,39 @@ impl Town {
         // The drive to work is the one that people write letters about.
         let to_work = person.work == Some(trip.1) && person.home == trip.0;
         let before = person.to_work;
-        if to_work {
-            person.to_work = Some(took / thinking.empty_roads);
-            self.commutes.insert((id, trip.1), took);
-            if generated {
+        let missed = generated && self.bus_starts.contains_key(&id);
+        if generated {
+            self.record_commute(
+                id,
+                trip,
+                tick,
+                super::commute::Mode::Drive,
+                took,
+                thinking.empty_roads,
+            );
+            if to_work {
+                let used = arrival
+                    .legs
+                    .iter()
+                    .any(|leg| self.feedback.includes(graph.edge(leg.edge).segment));
                 self.feedback.finish(
-                    (id, person.home, trip.1),
-                    took,
+                    (id, trip.0, trip.1),
+                    self.commutes[&(id, trip.1)],
                     tick,
-                    arrival
-                        .legs
-                        .iter()
-                        .any(|leg| self.feedback.includes(graph.edge(leg.edge).segment)),
+                    used,
                 );
             }
+        } else {
+            if to_work {
+                person.to_work = Some(took / thinking.empty_roads);
+                self.commutes.insert((id, trip.1), took);
+            }
+            if person.commutes(trip) {
+                person.commute = took / thinking.empty_roads;
+                self.count_drive(took, thinking.empty_roads);
+            }
         }
-        if person.commutes(trip) {
-            person.commute = took / thinking.empty_roads;
-            self.count_drive(took, thinking.empty_roads);
-        }
-        if to_work {
+        if to_work && !missed {
             let drove = ToWork {
                 took,
                 alone: thinking.empty_roads,
@@ -350,7 +363,7 @@ impl Town {
                 self.replay.first_work.get_or_insert(tick);
             }
         }
-        self.record_commute(id, trip, tick);
+        self.record_work_arrival(id, trip, tick);
         self.trip_ended(id, tick, true);
         // Mark both origin and destination as having completed a live trip.
         for bldg_id in [trip.0, trip.1] {
@@ -385,6 +398,7 @@ impl Town {
         tick: u64,
         completed: bool,
     ) {
+        self.bus_starts.remove(&id);
         let home = self
             .entities
             .get::<&Person>(id)

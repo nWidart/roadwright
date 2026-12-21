@@ -57,7 +57,9 @@ use crate::world::World;
 
 /// The version of the bytes that `save` writes. `load` reads it and every
 /// version back to `OLDEST`.
-pub const VERSION: u32 = 27;
+pub const VERSION: u32 = 28;
+/// Frozen bus comparisons, missed connections and commute thank-you modes.
+pub(crate) const BUS_COMMUTES: u32 = 28;
 /// The first version with rolling traffic exposure and service evidence.
 pub(crate) const EXPOSURE: u32 = 27;
 /// The first version with land advances and legacy mine permits.

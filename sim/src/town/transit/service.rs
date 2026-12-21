@@ -19,6 +19,22 @@ struct Journey {
 }
 
 impl Line {
+    // Compare every service with the same frequent timetable. Half the
+    // shortest scheduled gap per boarding, never a bonus for running less.
+    fn reference_leg(&self, graph: &Graph, start: usize, end: usize) -> Option<f32> {
+        let stops = &self.stops[start.min(end)..=start.max(end)];
+        let mut seconds = 2.5;
+        for pair in stops.windows(2) {
+            let [a, b] = if start < end {
+                [pair[0], pair[1]]
+            } else {
+                [pair[1], pair[0]]
+            };
+            seconds += leg_way(graph, a, b)?.free_drive_time(graph, VehicleClass::Bus) + DWELL;
+        }
+        Some(seconds - DWELL)
+    }
+
     pub(super) fn travel_times(&self, world: &World) -> Option<Vec<f32>> {
         Some(
             legs(world.graph(), &self.stops)
@@ -150,6 +166,14 @@ pub(super) fn nearby(stops: &[Vec2], point: Vec2) -> Option<usize> {
 }
 
 impl Ride {
+    fn departure(&self) -> commute::BusStart {
+        commute::BusStart {
+            from: self.from,
+            to: self.to,
+            started: self.started,
+        }
+    }
+
     pub(in crate::town) fn describe(&self, town: &Town, tick: u64, destination: &str) -> String {
         if self.leaving_stop {
             return format!("Walking from the bus to {destination}.");
@@ -225,6 +249,30 @@ impl Town {
         {
             return false;
         }
+        let reference = self.generated_play().then(|| {
+            let service = |id| self.lines.iter().find(|l| l.id == id).unwrap();
+            let first = service(line);
+            let mut reference = access
+                + first
+                    .reference_leg(world.graph(), start, end)
+                    .unwrap_or(alone);
+            let mut last = first.stops[end];
+            if let Transfer::Change {
+                line, start, end, ..
+            } = transfer
+            {
+                let next = service(line);
+                reference += CHANGE_TIME
+                    + next
+                        .reference_leg(world.graph(), start, end)
+                        .unwrap_or(alone);
+                last = next.stops[end];
+            }
+            reference += last.distance(dest.pos) / WALK_SPEED;
+            // Do not excuse a circuitous route or a long walk to a stop.
+            let cap = walk.unwrap_or(f32::INFINITY).min(alone * 1.5 + 5.);
+            reference.min(cap)
+        });
         drop(person);
         let person = self.entities.query_one_mut::<&mut Person>(id).unwrap();
         if person.work == Some(to) {
@@ -244,6 +292,7 @@ impl Town {
             leaving_stop: false,
             drive_instead: DriveInstead(Some(walk.is_none())),
             alone,
+            reference,
         });
         person.wake_at = ready + patience(gap);
         self.agenda.push(Reverse((person.wake_at, id)));
@@ -425,6 +474,9 @@ impl Town {
                 line.missed += 1;
                 line.history.today(tick).timeout(&r);
             }
+            if generated {
+                self.bus_starts.insert(id, r.departure());
+            }
             person.place = Place::At(r.from);
             if !self.try_walk(world, id, r.from, r.to) {
                 self.set_off(world, id, r.from, r.to, plan);
@@ -438,25 +490,37 @@ impl Town {
         let took = tick.saturating_sub(r.started) as f32 * DT;
         person.mind.took.insert((r.from, r.to), took);
         person.last = None;
-        person.commute = took / r.alone;
+        if !generated {
+            person.commute = took / r.alone;
+        }
         if person.work == Some(r.to) {
             self.bus_returns.insert(id, r.to);
-            person.clock_in(tick);
-            person.to_work = Some(person.commute);
-            self.commutes.insert((id, r.to), took);
-            if generated {
-                self.feedback
-                    .finish((id, person.home, r.to), took, tick, false);
+            if !generated {
+                person.clock_in(tick);
+                person.to_work = Some(person.commute);
+                self.commutes.insert((id, r.to), took);
             }
         }
         if person.home == r.to {
             self.bus_returns.remove(&id);
         }
-        self.count_drive(took, r.alone);
+        if generated {
+            self.record_commute(
+                id,
+                (r.from, r.to),
+                tick,
+                commute::Mode::Bus,
+                took,
+                r.reference.unwrap_or(r.alone),
+            );
+        } else {
+            self.count_drive(took, r.alone);
+        }
         self.finish_trip(world.graph(), id, (r.from, r.to), tick);
     }
 
     pub(super) fn interrupt(&mut self, world: &World, matches: impl Fn(&Ride) -> bool) {
+        let generated = self.generated_play();
         for (id, p) in self.entities.query::<(Entity, &mut Person)>().iter() {
             let Place::Bus(r) = p.place else {
                 continue;
@@ -469,11 +533,20 @@ impl Town {
             } else {
                 p.home
             };
+            if generated
+                && at == r.from
+                && self.entities.contains(r.to)
+                && p.commutes((r.from, r.to))
+            {
+                self.bus_starts.insert(id, r.departure());
+            }
             p.place = Place::At(at);
-            p.held = self
-                .entities
-                .contains(r.to)
-                .then_some((r.to, Held::NoGap { since: r.started }));
+            p.held = self.entities.contains(r.to).then_some((
+                r.to,
+                Held::NoGap {
+                    since: if generated { world.tick() } else { r.started },
+                },
+            ));
             p.wake_at = world.tick() + 1;
             self.agenda.push(Reverse((p.wake_at, id)));
         }

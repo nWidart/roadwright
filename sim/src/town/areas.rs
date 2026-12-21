@@ -231,7 +231,12 @@ impl Town {
         })
     }
 
-    pub(super) fn record_commute(&mut self, id: Entity, (from, to): (Entity, Entity), tick: u64) {
+    pub(super) fn record_work_arrival(
+        &mut self,
+        id: Entity,
+        (from, to): (Entity, Entity),
+        tick: u64,
+    ) {
         if !self.generated_play()
             || !self
                 .entities

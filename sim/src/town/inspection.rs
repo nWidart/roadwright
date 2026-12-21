@@ -221,7 +221,17 @@ impl Town {
             }
             .to_string(),
         );
-        if commute_cost(person.commute) > 0.0 {
+        if self.generated_play() {
+            if let Some(trip) = self.feedback.work.get(&id) {
+                lines.push(trip.describe());
+            }
+            if commute_cost(person.commute) > 0.0 {
+                lines.push(format!(
+                    "Unhappy about the last commute. It took {:.1}× the reference time.",
+                    person.commute
+                ));
+            }
+        } else if commute_cost(person.commute) > 0.0 {
             lines.push(format!(
                 "Unhappy about the drive to work: it took {:.1}× as long as on empty roads.",
                 person.commute

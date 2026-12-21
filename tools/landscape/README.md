@@ -151,3 +151,52 @@ a deliberately available job and two missed shifts on generated land.
 One worker moved to a shorter round trip and one stayed at the shop.
 The trial uses current service estimates and requires a fallback both ways.
 It does not predict service at the next shift. It never runs in normal play.
+
+## Freight past homes
+
+Run `cargo test -p sim --lib freight_alternatives -- --nocapture`.
+The fixture places buildings and workers directly on seed zero to isolate
+the roads. It bypasses deck and placement rules. Three midnight samples
+gave the following results. The last column values the roads in each layout.
+
+| Layout | Trucks past home | Ore delivered | Steel delivered | Late or missing orders out of 9 | Noise complaints | On-time shifts | Roads |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Original rules | 8 | 8 | 8 | 2 | 0 | 7/7 | $960 |
+| Shortcut | 8 | 8 | 8 | 2 | 1 | 7/7 | $960 |
+| One-way and slow detour | 0 | 6 | 6 | 3 | 0 | 5/7 | $1,440 |
+| Fast bypass | 0 | 8 | 8 | 3 | 0 | 7/7 | $1,440 |
+| Disconnected | 0 | 0 | 0 | 9 | 0 | 3/9 | $960 |
+
+The control counts completed freight trips along the street. The other
+rows measure passes at the home. Order freshness can lag behind deliveries.
+From the same saved complaint, the bypass delivered nine loads over two
+days and earned one unpaid thank-you. Disconnecting delivered none and
+left the complaint open. Both runs reloaded every half day.
+
+The shortcut peaked at 11 weighted passes in a minute. Counting trucks
+alone missed the mixed traffic. A car counts as one, a van as 1.5, a bus
+as two and a heavy truck as four. The opening farm peaked at eight, still
+quiet. An empty fast road keeps a smaller background noise cost.
+
+## Comparing commutes
+
+Run `cargo test -p sim --lib compare_service_on_the_same_street -- --nocapture`.
+One worker reached work in every case. The bus replaced one estimated car
+trip on each of the three services used. The last column times a separate
+car on the street. Funding covers the observed trip, while operating cost
+covers the whole day.
+
+| Service | Riders | Door to door (s) | Ratio to empty car | Ratio under new rules | Daily cost | Funding | Other car (s) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None | 0 | 29.0 | 1.075 | 1.075 | $0 | $0 | 28.2 |
+| Direct | 1 | 55.2 | 2.047 | 1.219 | $240 | $9 | 28.2 |
+| Transfer | 1 | 53.1 | 1.969 | 1.168 | $600 | $9 | 33.6 |
+| Infrequent | 0 | 29.0 | 1.075 | 1.075 | $240 | $0 | 31.3 |
+| Bus lane | 1 | 57.2 | 2.121 | 1.259 | $240 | $9 | 28.3 |
+
+The reference changes the score. Travel times stayed the same in both runs.
+The worker skipped the infrequent service. The lane was slightly slower
+than the direct service in this example. One worker cannot establish a
+townwide effect. A grant alone cannot answer a letter. The worker must
+reach work on time twice in a row within twice the reference time, without
+a late start or missed service.

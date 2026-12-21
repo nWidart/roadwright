@@ -174,15 +174,13 @@ impl Town {
         let took = elapsed as f32 * DT;
         person.mind.took.insert((from, to), took);
         person.last = None;
-        if person.work == Some(to) {
+        if generated {
+            self.record_commute(id, (from, to), tick, commute::Mode::Walk, took, took);
+        } else if person.work == Some(to) {
             person.clock_in(tick);
             person.commute = 1.;
             person.to_work = Some(1.);
             self.commutes.insert((id, to), took);
-            if generated && from == person.home {
-                self.feedback
-                    .finish((id, person.home, to), took, tick, false);
-            }
             // A driving complaint no longer applies. This walk cannot
             // earn the reward for two quick drives.
             self.letters.retain(|letter| {

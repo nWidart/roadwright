@@ -67,6 +67,7 @@ function driveClass(ratio: number | null): string {
 }
 
 export interface PanelCallbacks {
+  generated: () => boolean;
   demand: (at: Report['at']) => Site | undefined;
   /** Moves the map to a point. */
   goTo: (x: number, y: number) => void;
@@ -216,7 +217,8 @@ export class BuildingPanel {
     const provisional = pending || !report.has_trip;
     const verdict = !worst && provisional ? 'Waiting for trips'
       : { good: 'Satisfied', fair: 'Fairly satisfied', bad: 'Unhappy' }[mood];
-    const waiting = pending ? 'No measured drive to work yet.' : !report.has_trip ? 'No completed trip yet.' : '';
+    const unmeasured = this.callbacks.generated() ? 'No measured commute yet.' : 'No measured drive to work yet.';
+    const waiting = pending ? unmeasured : !report.has_trip ? 'No completed trip yet.' : '';
     const reason = worst ? `Largest deduction · ${worst.title.toLowerCase()} (−${points(worst.cost)} points). ${waiting}`
       : waiting || 'It has all it needs.';
     return html`<div class="bp-score" data-mood=${provisional ? 'pending' : mood}>
@@ -250,7 +252,7 @@ export class BuildingPanel {
       home
         ? [`${people.filter((p) => p.works).length} / ${people.length}`, 'have a job']
         : [`${report.taken} / ${report.places}`, 'jobs filled'],
-      [mean === null ? '—' : times(mean), 'drive to work'],
+      [mean === null ? '—' : times(mean), this.callbacks.generated() ? 'commute' : 'drive to work'],
       home
         ? [String(people.filter((p) => p.driving).length), 'on the road']
         : [String(people.filter((p) => p.here).length), 'at work now'],
@@ -272,7 +274,12 @@ export class BuildingPanel {
 
   private person(person: PersonLine) {
     const { id, name, feeling, drive } = person;
-    const drives = drive === null ? '' : ` Drive to work: ${times(drive)} as long as on empty roads.`;
+    const generated = this.callbacks.generated();
+    const drives = drive === null ? '' : generated
+      ? ` Commute: ${times(drive)} the reference time.`
+      : ` Drive to work: ${times(drive)} as long as on empty roads.`;
+    const title = generated ? (drives.trim() || 'No measured commute yet')
+      : drive === null ? 'Has not driven to work yet' : 'Drive to work, as times as long as on empty roads';
     const label = `${name}. ${FEELING_NAMES[feeling]}. ${person.doing}${drives}`;
     const light = (event: Event) => this.hover(id, (event.currentTarget as HTMLElement).closest('li'));
     return html`<li class="bp-person" @pointerenter=${light}>
@@ -284,7 +291,7 @@ export class BuildingPanel {
           <span class="bp-doing${person.stuck ? ' stuck' : ''}">${person.doing}</span>
         </span>
         <span class="bp-drive ${driveClass(drive)}"
-          title=${drive === null ? 'Has not driven to work yet' : 'Drive to work, as times as long as on empty roads'}>
+          title=${title}>
           ${drive === null ? '—' : times(drive)}
         </span>
         ${guard([feeling], () => face(feeling))}

@@ -228,6 +228,16 @@ impl Town {
         need: &Need,
         people: &[Entity],
     ) -> NeedLine {
+        let travel = |drives: Option<f32>, whose| {
+            if self.generated_play() {
+                drives.map_or_else(
+                    || "No measured commute yet.".into(),
+                    |times| format!("Commutes take {times:.1}× the reference time for each mode."),
+                )
+            } else {
+                drives_words(drives, whose)
+            }
+        };
         let (why, fix) = match need.why {
             Why::NoRoad => ("It stands on no road.".into(), "Join it to a road."),
             Why::Blocked(from, to) => {
@@ -243,7 +253,7 @@ impl Town {
             Why::Near => ("A shop is near.".into(), ""),
             Why::TooFar => ("No shop is near enough.".into(), "Place a shop near it."),
             Why::Drives(drives) => (
-                drives_words(drives, "Drives to work"),
+                travel(drives, "Drives to work"),
                 "Ease the worst hold-up on their way, or give them another way.",
             ),
             Why::Staff { filled, drives } => (
@@ -251,7 +261,7 @@ impl Town {
                     "{} of {} jobs filled. {}",
                     building.taken,
                     building.places,
-                    drives_words(drives, "Their drives")
+                    travel(drives, "Their drives")
                 ),
                 match filled < 1.0 {
                     true => "Place homes that can reach it.",
@@ -333,6 +343,7 @@ impl Town {
                 .product
                 .map(Resource::name)
                 .unwrap_or_else(|| match need.why {
+                    Why::Drives(_) if self.generated_play() => "Quick commute",
                     Why::Drives(_) => "Quick drive to work",
                     Why::Freight { out: true, .. } => "Goods going out",
                     Why::Freight { out: false, .. } => "Goods coming in",

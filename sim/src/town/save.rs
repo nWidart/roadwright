@@ -98,20 +98,61 @@ saved!(Thinking {
     known,
     roads
 });
-saved!(Ride {
-    line,
-    bus,
-    from,
-    to,
-    start,
-    end,
-    started,
-    ready,
-    leaving_stop,
-    alone,
-    transfer,
-    drive_instead
-});
+saved!(commute::BusStart { from, to, started });
+impl Saved for Ride {
+    fn write(&self, out: &mut Vec<u8>) {
+        self.line.write(out);
+        self.bus.write(out);
+        self.from.write(out);
+        self.to.write(out);
+        self.start.write(out);
+        self.end.write(out);
+        self.started.write(out);
+        self.ready.write(out);
+        self.leaving_stop.write(out);
+        self.alone.write(out);
+        self.transfer.write(out);
+        self.drive_instead.write(out);
+        self.reference.write(out);
+    }
+    fn read(from: &mut Reader) -> Result<Self, LoadError> {
+        let line = Saved::read(from)?;
+        let bus = Saved::read(from)?;
+        let origin = Saved::read(from)?;
+        let to = Saved::read(from)?;
+        let start = Saved::read(from)?;
+        let end = Saved::read(from)?;
+        let started = Saved::read(from)?;
+        let ready = Saved::read(from)?;
+        let leaving_stop = Saved::read(from)?;
+        let alone = Saved::read(from)?;
+        let transfer = Saved::read(from)?;
+        let drive_instead = Saved::read(from)?;
+        let reference = if from.version >= crate::save::BUS_COMMUTES {
+            Option::<f32>::read(from)?
+        } else {
+            None
+        };
+        if reference.is_some_and(|r| !r.is_finite() || r <= 0. || r > alone * 1.5 + 5.) {
+            return Err(LoadError::Damaged);
+        }
+        Ok(Self {
+            line,
+            bus,
+            from: origin,
+            to,
+            start,
+            end,
+            started,
+            ready,
+            leaving_stop,
+            alone,
+            transfer,
+            drive_instead,
+            reference,
+        })
+    }
+}
 
 impl Saved for Transfer {
     fn write(&self, out: &mut Vec<u8>) {
@@ -283,16 +324,55 @@ saved!(Letter {
     quick,
     latest
 });
-saved!(Thanks {
-    subject,
-    name,
-    work,
-    before,
-    seconds,
-    paid,
-    at,
-    home
-});
+impl Saved for Thanks {
+    fn write(&self, out: &mut Vec<u8>) {
+        self.subject.write(out);
+        self.name.write(out);
+        self.work.write(out);
+        self.before.write(out);
+        self.seconds.write(out);
+        self.paid.write(out);
+        self.at.write(out);
+        self.home.write(out);
+        match self.mode {
+            commute::Mode::Drive => 0u8,
+            commute::Mode::Walk => 1,
+            commute::Mode::Bus => 2,
+        }
+        .write(out);
+    }
+    fn read(from: &mut Reader) -> Result<Self, LoadError> {
+        let subject = Saved::read(from)?;
+        let name = Saved::read(from)?;
+        let work = Saved::read(from)?;
+        let before = Saved::read(from)?;
+        let seconds = Saved::read(from)?;
+        let paid = Saved::read(from)?;
+        let at = Saved::read(from)?;
+        let home = Saved::read(from)?;
+        let mode = if from.version >= crate::save::BUS_COMMUTES {
+            match u8::read(from)? {
+                0 => commute::Mode::Drive,
+                1 => commute::Mode::Walk,
+                2 => commute::Mode::Bus,
+                _ => return Err(LoadError::Damaged),
+            }
+        } else {
+            commute::Mode::Drive
+        };
+        Ok(Self {
+            subject,
+            name,
+            work,
+            before,
+            seconds,
+            paid,
+            at,
+            home,
+            mode,
+        })
+    }
+}
 saved!(Gate {
     pos,
     heading,
@@ -486,11 +566,13 @@ impl Saved for Town {
             lines,
             fleet,
             stations,
+            bus_starts,
             bus_returns,
         } = self;
         scenario.write(out);
         land.write(out);
         exposure.write(out);
+        bus_starts.write(out);
         areas.write(out);
         visits.write(out);
         fleet.write(out);
@@ -560,6 +642,11 @@ impl Saved for Town {
         };
         let exposure = if from.version >= crate::save::EXPOSURE {
             exposure::Exposure::read(from)?
+        } else {
+            Default::default()
+        };
+        let bus_starts = if from.version >= crate::save::BUS_COMMUTES {
+            Saved::read(from)?
         } else {
             Default::default()
         };
@@ -650,6 +737,7 @@ impl Saved for Town {
             exposure,
             feedback: Default::default(),
             before_edit: Default::default(),
+            bus_starts,
             bus_returns,
             freight: Saved::read(from)?,
             through: Saved::read(from)?,
@@ -674,6 +762,7 @@ impl Town {
         self.land.write(&mut prefix);
         let mut exposure = Vec::new();
         self.exposure.write(&mut exposure);
+        self.bus_starts.write(&mut exposure);
         let start = bytes.len() - town.len() + prefix.len();
         assert_eq!(
             bytes
@@ -691,6 +780,7 @@ impl Town {
         let mut land = Vec::new();
         self.land.write(&mut land);
         self.exposure.write(&mut land);
+        self.bus_starts.write(&mut land);
         let start = bytes.len() - town.len() + prefix.len();
         assert_eq!(
             bytes.drain(start..start + land.len()).collect::<Vec<_>>(),
@@ -718,6 +808,7 @@ impl Town {
         let mut stations = Vec::new();
         self.land.write(&mut stations);
         self.exposure.write(&mut stations);
+        self.bus_starts.write(&mut stations);
         self.areas.write(&mut stations);
         self.visits.write(&mut stations);
         self.fleet.write(&mut stations);

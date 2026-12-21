@@ -8,8 +8,9 @@
 //! open, one from each writer and no two about the same jam, and a new one
 //! waits a while after the last. Nobody writes on the first day of a town.
 //!
-//! A letter is answered by its writer's own drives to work: `QUICK_DRIVES`
-//! running that take no more than `ANSWERED_AT` times as long as alone. It
+//! The writer needs `QUICK_DRIVES` quick trips to work in a row. Generated
+//! web towns also count walks and bus rides, and check shift attendance.
+//! Other towns count drives against the empty-road time. The answer
 //! pays metres of road at once (see `budget::FOR_A_LETTER`) and leaves a
 //! thank-you. A letter never runs out. It goes away, with no pay and no
 //! thank-you, when its writer leaves town or leaves the job it is about.
@@ -191,6 +192,7 @@ impl OpenLetter {
 /// The thanks for a letter that was answered.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Thanks {
+    pub(super) mode: commute::Mode,
     pub(super) subject: Subject,
     /// Index into the list of names.
     pub(super) name: u32,
@@ -224,6 +226,19 @@ impl Thanks {
         let work = self.subject.workplace(self.work);
         if let Some(words) = self.subject.answer(&work) {
             return format!("{}: thank you. {words}", self.name());
+        }
+        let trip = match self.mode {
+            commute::Mode::Drive => "drive",
+            commute::Mode::Bus => "bus trip",
+            commute::Mode::Walk => "walk",
+        };
+        if self.mode != commute::Mode::Drive {
+            return format!(
+                "{}: thank you. My drive to the {work} took {} s. My {trip} takes {} s now.",
+                self.name(),
+                whole(self.before),
+                whole(self.seconds)
+            );
         }
         format!(
             "{}: thank you. My drive to the {work} took {} s, and takes {} s now.",
@@ -404,6 +419,25 @@ impl Town {
             && self.no_letter_before <= tick.saturating_add(ticks(PAUSE))
     }
 
+    pub(super) fn check_answer(&mut self, id: Entity, tick: u64, took: f32, quick: bool) {
+        let Some(letter) = self
+            .letters
+            .iter_mut()
+            .find(|l| l.writer == id && l.subject == Subject::Commute)
+        else {
+            return;
+        };
+        letter.quick = if quick {
+            letter.quick.saturating_add(1)
+        } else {
+            0
+        };
+        letter.latest = took;
+        if letter.quick >= QUICK_DRIVES {
+            self.no_letter_before = tick + ticks(PAUSE);
+        }
+    }
+
     /// Someone got to work at step `tick` from the drive `drove`. It counts
     /// towards the answer to their letter if they have one open, unless
     /// it was quick only because they set off late. If they have none,
@@ -422,24 +456,9 @@ impl Town {
             late,
         } = drove;
         let times = took / alone;
-        if let Some(letter) = self.letters.iter_mut().find(|letter| letter.writer == id) {
-            if letter.subject != Subject::Commute {
-                return;
-            }
-            let quick = times <= ANSWERED_AT;
-            // A letter is about the roads at the hour of the shift. A
-            // quick drive that set off after it says nothing of those.
-            if quick && late {
-                return;
-            }
-            letter.quick = if quick {
-                letter.quick.saturating_add(1)
-            } else {
-                0
-            };
-            letter.latest = took;
-            if letter.quick >= QUICK_DRIVES {
-                self.no_letter_before = tick + ticks(PAUSE);
+        if self.has_letter(id) {
+            if !self.generated_play() && !(times <= ANSWERED_AT && late) {
+                self.check_answer(id, tick, took, times <= ANSWERED_AT);
             }
             return;
         }
@@ -500,6 +519,11 @@ impl Town {
         };
         self.thanks.retain(|thanks| thanks.left(tick) > 0.0);
         self.thanks.push(Thanks {
+            mode: self
+                .feedback
+                .work
+                .get(&letter.writer)
+                .map_or(commute::Mode::Drive, |j| j.mode),
             subject: letter.subject,
             name: person.name,
             work: work.model,

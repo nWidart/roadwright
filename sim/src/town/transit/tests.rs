@@ -316,6 +316,7 @@ fn earlier_save(world: &World, town: &Town, version: u32) -> Vec<u8> {
                 r.drive_instead.write(&mut suffix);
             }
             let mut data = vec![];
+            r.reference.write(&mut suffix);
             p.place.write(&mut data);
             strip(data, suffix);
         }
@@ -580,3 +581,5 @@ fn orbit_bus_path_keeps_the_level_of_each_lane_and_turn() {
     assert_eq!(orbit[0][2], 0.);
     assert_eq!(orbit.last().unwrap()[2], 1.);
 }
+
+mod commutes;

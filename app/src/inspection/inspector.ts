@@ -60,6 +60,7 @@ export function setupInspector(
   const inspectorClose = find<HTMLButtonElement>('#inspector-close');
   const inspectorBack = find<HTMLButtonElement>('#inspector-back');
   const buildingPanel = new BuildingPanel(find('#building-panel'), (model) => modelIconUrls[model], {
+    generated: () => sim.generated_play(),
     demand: ([x, y]) => scene.demand.at(x, y),
     goTo: (x, y) => centreOn(x, y),
     pick: pickPerson,

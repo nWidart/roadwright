@@ -44,6 +44,7 @@ use crate::vehicle::Leg;
 use crate::world::{Arrival, DT, World};
 
 mod areas;
+mod commute;
 mod economy;
 mod exposure;
 mod feedback;
@@ -921,16 +922,18 @@ impl Person {
     /// Their drive to work has ended at step `tick`. By the start of the
     /// shift they set off for, or a little after, they are on time for
     /// it. Nothing else makes a shift on time.
-    fn clock_in(&mut self, tick: u64) {
+    fn clock_in(&mut self, tick: u64) -> bool {
         if self.late_by(tick) > GRACE {
-            return;
+            return false;
         }
         let starts = self.bound_for.unwrap_or_else(|| self.shift_near(tick));
         self.owe(starts);
         let theirs = |mark: &&mut Mark| mark.starts == starts && self.hired_at < starts;
         if let Some(mark) = self.marks.iter_mut().flatten().find(theirs) {
             mark.on_time = true;
+            return true;
         }
+        false
     }
 
     /// Their job ends at step `tick`. A shift that has not started is no
@@ -1225,12 +1228,14 @@ pub struct Town {
     before_edit: HashMap<(Entity, Entity), f32>,
     /// Latest level-up reward, waiting to be read by the UI.
     last_level_up: Option<LevelUp>,
-    /// Continuous unlimited freight dispatch and delivery health.
+    /// Original departure while a missed or interrupted rider walks or drives.
+    bus_starts: HashMap<Entity, commute::BusStart>,
     /// Workers who left their car at home for this shift.
     bus_returns: HashMap<Entity, Entity>,
     fleet: transit::Fleet,
     lines: Vec<transit::Line>,
     stations: Vec<transit::Station>,
+    /// Continuous unlimited freight dispatch and delivery health.
     freight: Freight,
 }
 
@@ -1288,6 +1293,7 @@ impl Town {
             exposure: Default::default(),
             feedback: Default::default(),
             before_edit: HashMap::new(),
+            bus_starts: HashMap::new(),
             bus_returns: HashMap::new(),
             fleet: Default::default(),
             lines: Vec::new(),
