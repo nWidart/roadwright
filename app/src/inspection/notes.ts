@@ -1,3 +1,4 @@
+import type { roadClearance } from './road-clearance';
 import { find } from '../dom';
 import { BOTTOM_ROOM } from '../map/camera';
 import type { PointerInput } from '../input/pointer';
@@ -8,6 +9,7 @@ export type Chip = string | { text: string; tone: 'score' | 'air' | 'noise' };
 
 export function setupNotes(
   letters: Letters, input: PointerInput, activeTool: () => Tool, showPreview: () => void,
+  roadObstacles: ReturnType<typeof roadClearance>,
 ) {
   const dock = find('#dock');
   const note = find('#note');
@@ -68,12 +70,22 @@ export function setupNotes(
     const fitsBelow = y + 22 + height < bottom;
     let top = fitsBelow ? y + 22 : y - 22 - height;
     // Never off the window: on a phone the chips can be nearly as wide as it.
-    const left = Math.max(4, Math.min(fitsRight ? x + gap : x - gap - width, window.innerWidth - width - 4));
+    let left = Math.max(4, Math.min(fitsRight ? x + gap : x - gap - width, window.innerWidth - width - 4));
     // When neither side fits, leave room for the whole plot and the finger.
     if (plot && left < plot.right + 4 && left + width > plot.left - 4) {
       const above = Math.min(y - 36, plot.top - 8) - height;
       const below = Math.max(y + 36, plot.bottom + 8);
       top = above >= 70 || below + height > bottom ? above : below;
+    }
+    const blocked = !plot && activeTool() === 'road' && at === input.point && roadObstacles();
+    if (blocked && blocked(left, top, width, height)) {
+      const opposite = fitsRight ? x - gap - width : x + gap;
+      const otherTop = fitsBelow ? y - 22 - height : y + 22;
+      const clear = [[left, otherTop], [opposite, top], [opposite, otherTop],
+        [left, y - 60 - height], [left, y + 60]].find(([l, t]) =>
+        l >= 4 && l + width <= window.innerWidth - 4 && t >= 70 && t + height <= bottom &&
+        !blocked(l, t, width, height));
+      if (clear) [left, top] = clear;
     }
     note.style.translate = `${left}px ${Math.max(4, top)}px`;
   }
