@@ -54,7 +54,7 @@ impl Stock {
 pub(super) struct Order(pub Entity, pub Option<Resource>);
 
 impl Order {
-    fn for_load(id: Entity, model: Model, resource: Resource) -> Self {
+    pub(super) fn for_load(id: Entity, model: Model, resource: Resource) -> Self {
         Self(id, model.separate_orders().then_some(resource))
     }
 

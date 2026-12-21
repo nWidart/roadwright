@@ -92,18 +92,19 @@ impl Town {
         fun - noise - commute_cost(person.commute)
     }
 
-    /// How much less happy the loudest fast road that a home hears makes
-    /// those who live there now: more the faster and wider it is, and more
-    /// the more cars use it. Worked out from the traffic of the moment, as
-    /// the world counts it.
+    /// Generated towns hear the last minute of traffic at the home.
+    /// Other towns use current lane flow on fast roads.
     pub fn road_noise(&self, home: Entity, world: &World) -> f32 {
         self.loudest_road(home, world)
             .map_or(0.0, |(_, noise)| noise)
     }
 
-    /// The loudest fast road that a home hears now, and how much less happy
+    /// The road to point to at this home, and how much less happy
     /// it makes those who live there: see `road_noise`.
     pub(super) fn loudest_road(&self, home: Entity, world: &World) -> Option<(SegmentId, f32)> {
+        if self.generated_play() {
+            return self.measured_road(home, world);
+        }
         let heard = self.entities.get::<&Heard>(home).ok()?;
         Self::loudest_of(
             world,
@@ -134,6 +135,7 @@ impl Town {
     /// Works out again what each building has near it: air pollution, noisy
     /// industry and fast roads heard by residential blocks.
     pub(crate) fn look_round(&mut self, graph: &Graph) {
+        self.exposure.invalidate();
         let sources = self.influences(None);
         let loud: Vec<SegmentId> = (graph.live_segments())
             .filter(|&road| loudness(graph.segment(road)) > 0.0)

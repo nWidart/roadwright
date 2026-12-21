@@ -558,7 +558,9 @@ impl Town {
                 self.quit_job(person_id, tick);
             }
         }
+        self.forget_noise(id);
         self.freight.remove_building(id);
+        self.exposure.forget_vehicles(&self.freight);
         self.entities.despawn(id).expect("building stands");
         if self.deck_enabled
             && let Some(model) = model

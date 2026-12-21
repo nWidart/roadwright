@@ -172,6 +172,7 @@ impl Town {
         self.buses_gone(world);
         self.through_cars_gone(world);
         self.freight_cars_gone(world);
+        self.exposure.forget_vehicles(&self.freight);
     }
 
     /// Fits the town to roads that have just changed.

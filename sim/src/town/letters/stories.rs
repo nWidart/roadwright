@@ -164,7 +164,14 @@ impl Town {
                 .get::<&Person>(self.letters[place].writer)
                 .unwrap()
                 .home;
-            if self.road_noise(home, world) < HEARD_ROAD {
+            let writer = self.letters[place].writer;
+            if self.generated_play() && self.start_noise_day(home) {
+                return;
+            }
+            if self.daily_noise(home, world) < HEARD_ROAD
+                && (!self.generated_play() || self.quiet_service(world, writer))
+            {
+                self.close_noise(writer);
                 self.finish_story(place, tick);
             }
             return;
@@ -194,7 +201,7 @@ impl Town {
                 }
                 // Start well above the quiet threshold so a small change in
                 // passing traffic cannot keep opening and closing a letter.
-                (self.road_noise(person.home, world) >= 2.0 * HEARD_ROAD)
+                (self.daily_noise(person.home, world) >= 2.0 * HEARD_ROAD)
                     .then_some((id, Subject::Noise))
             };
         let next = self
@@ -204,6 +211,10 @@ impl Town {
             .filter_map(wanted)
             .min_by_key(|(id, _)| *id);
         if let Some((writer, subject)) = next {
+            if self.generated_play() && subject == Subject::Noise {
+                let home = self.entities.get::<&Person>(writer).unwrap().home;
+                self.start_noise_day(home);
+            }
             self.write_story(writer, subject, tick);
         }
     }
@@ -218,6 +229,7 @@ impl Town {
         };
         match letter.subject {
             Subject::Commute => String::new(),
+            Subject::Noise if self.generated_play() => self.noise_help(person.home, world.tick()),
             Subject::Noise => {
                 let road = self
                     .loudest_road(person.home, world)

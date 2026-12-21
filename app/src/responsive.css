@@ -167,7 +167,7 @@ body[data-paused] #time .choice:has(:checked) {
     grid-template-columns: minmax(0, 1fr);
     width: 100%;
   }
-  #stats-button { max-width: calc(100% - 148px); }
+  #stats-button { max-width: calc(100% - 156px); }
 
   #overlays {
     position: relative;

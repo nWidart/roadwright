@@ -80,7 +80,9 @@ impl Town {
                     let work = work.spec().name.to_lowercase();
                     around += &format!(" A {work} is near: noisy.");
                 }
-                if self.road_noise(building, world) >= HEARD_ROAD {
+                if self.generated_play() {
+                    around += &format!(" {}", self.noise_note(building, world.tick()));
+                } else if self.road_noise(building, world) >= HEARD_ROAD {
                     around += " A busy road is near: noisy.";
                 }
                 format!("{name}: {taken} of {places} residents.{around}")

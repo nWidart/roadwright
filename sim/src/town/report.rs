@@ -168,7 +168,7 @@ impl Town {
             satisfaction,
             has_trip: building.has_trip,
             needs: (needs.iter())
-                .map(|need| self.need_line(world, &building, need, &people))
+                .map(|need| self.need_line(world, id, &building, need, &people))
                 .collect(),
             people: (people.iter())
                 .filter_map(|&person| self.person_line(world, person, &building, id, &survey))
@@ -223,6 +223,7 @@ impl Town {
     fn need_line(
         &self,
         world: &World,
+        id: Entity,
         building: &Building,
         need: &Need,
         people: &[Entity],
@@ -275,6 +276,23 @@ impl Town {
                 },
                 "Leave more space between this plot and the pollution source.",
             ),
+            Why::Noise { road } if self.generated_play() => {
+                let mut note = self.noise_note(id, world.tick());
+                if let Some(work) = building.noisy_work {
+                    note += &format!(
+                        " Nearby {} adds workplace noise.",
+                        work.spec().name.to_lowercase()
+                    );
+                }
+                (
+                    note,
+                    if road.is_some() {
+                        "Divert traffic away from homes."
+                    } else {
+                        "Leave a buffer around noisy workplaces."
+                    },
+                )
+            }
             Why::Noise { road } => match (need.cost >= MET, road, building.noisy_work) {
                 (false, ..) => ("Quiet.".into(), ""),
                 (true, Some(_), _) | (true, None, None) => (

@@ -274,7 +274,7 @@ impl Feedback {
         let tick = world.tick();
         self.loads += loads;
         if built.last().is_some_and(|&(_, at)| is_new(at, tick)) {
-            for &(from, to, class) in &world.passes {
+            for &(from, to, class, _) in &world.passes {
                 self.pass(built, from, to, class, tick);
             }
         }

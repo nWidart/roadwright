@@ -119,6 +119,7 @@ pub(super) struct ToWork {
 /// An open letter, with what there is to show and tell of it now.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OpenLetter {
+    measured_noise: bool,
     subject: Subject,
     pub writer: Entity,
     pub name: &'static str,
@@ -166,6 +167,12 @@ impl OpenLetter {
     /// The letter in the writer's words.
     pub fn said(&self) -> String {
         let work = self.subject.workplace(self.work);
+        if self.measured_noise {
+            return format!(
+                "{}: the road noise by my home gets loud during the day. Could traffic go another way?",
+                self.name
+            );
+        }
         if let Some(words) = self.subject.problem(&work) {
             return format!("{}: {words}", self.name);
         }
@@ -255,6 +262,7 @@ impl Town {
             let stretch = stretches[place];
             let middle = |lane| graph.lane_point(lane, graph.edge(lane).length / 2.0);
             Some(OpenLetter {
+                measured_noise: self.generated_play() && letter.subject == Subject::Noise,
                 subject: letter.subject,
                 writer: letter.writer,
                 name: person.name(),
@@ -506,6 +514,13 @@ impl Town {
     /// Takes away the letter that someone wrote, if they have one open:
     /// they are leaving town or their job.
     pub(super) fn drop_letter(&mut self, writer: Entity) {
+        if self
+            .letters
+            .iter()
+            .any(|l| l.writer == writer && l.subject == Subject::Noise)
+        {
+            self.close_noise(writer);
+        }
         self.letters.retain(|letter| letter.writer != writer);
     }
 }

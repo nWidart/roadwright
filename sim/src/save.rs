@@ -57,7 +57,9 @@ use crate::world::World;
 
 /// The version of the bytes that `save` writes. `load` reads it and every
 /// version back to `OLDEST`.
-pub const VERSION: u32 = 26;
+pub const VERSION: u32 = 27;
+/// The first version with rolling traffic exposure and service evidence.
+pub(crate) const EXPOSURE: u32 = 27;
 /// The first version with land advances and legacy mine permits.
 pub(crate) const LAND: u32 = 26;
 /// The first version that remembers where the player took lights down.
@@ -145,6 +147,7 @@ pub fn load(bytes: &[u8]) -> Result<(World, Town), LoadError> {
         town.legacy_land(world.graph());
     }
     check(town.letters_make_sense(world.tick()))?;
+    check(town.exposure_makes_sense(&world))?;
     check(town.shifts_make_sense())?;
     if version < 19 {
         town.start_bus_history(world.tick());

@@ -91,8 +91,8 @@ export function setupInspector(
   const notes = setupNotes(letters, input, activeTool, showPreview);
   inspectorClose.addEventListener('click', stopInspecting);
 
-  /** The usual way to work of the writer of the letter picked, as it was when the inspector was last shown: when it was picked, when the
-   *  roads last changed, and a few times a second. */
+  /** Refresh the selected route with the inspector and after road edits. */
+  let freightWay = false;
   let usualWay: Float32Array | null = null;
 
   /** Shows what the inspector is looking at, or puts it away. */
@@ -115,7 +115,11 @@ export function setupInspector(
     follow.hidden = !inspecting || !sim.inspect_marks().length;
     if (follow.hidden) setFollowing(false);
     const advice = letter ? sim.letter_help() : '';
-    usualWay = inspecting && !advice ? sim.inspect_usual_way() : null;
+    const freight = advice && sim.generated_play() ? sim.inspect_noise_route() : null;
+    freightWay = !!freight?.length;
+    usualWay = freightWay ? freight : inspecting && !advice ? sim.inspect_usual_way() : null;
+    const label = freightWay ? 'observed freight route' : 'usual way to work';
+    if (inspectorWay.lastChild && inspectorWay.lastChild.textContent !== label) inspectorWay.lastChild.textContent = label;
     const unnamed = !usualWay || usualWay.length < 4;
     if (inspectorWay.hidden !== unnamed) inspectorWay.hidden = unnamed;
     if (!inspecting) {
@@ -257,7 +261,13 @@ export function setupInspector(
     if (buildingPanel.report) return drawPeopleOf(buildingPanel.report, pixel);
     const [dx, dy] = view.projection.ground(0, -scene.elevation * view.projection.rise);
     const route = sim.route_at(dx, dy);
-    if (usualWay && usualWay.length >= 4) drawWay(usualWay, pixel);
+    if (usualWay && usualWay.length >= 4) {
+      drawWay(usualWay, pixel);
+      if (freightWay) {
+        drawPlace(usualWay[0], usualWay[1], 2, pixel);
+        drawPlace(usualWay.at(-2)!, usualWay.at(-1)!, 3, pixel);
+      }
+    }
     if (route.length >= 4) {
       for (const [width, color] of [
         [Math.max(2.2, 7 * pixel), INK],

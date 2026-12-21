@@ -479,6 +479,7 @@ impl Saved for Town {
             mission_hold,
             last_level_up: _,
             commutes: _,
+            exposure,
             feedback: _,
             before_edit: _,
             freight,
@@ -489,6 +490,7 @@ impl Saved for Town {
         } = self;
         scenario.write(out);
         land.write(out);
+        exposure.write(out);
         areas.write(out);
         visits.write(out);
         fleet.write(out);
@@ -553,6 +555,11 @@ impl Saved for Town {
         };
         let land = if from.version >= crate::save::LAND {
             land::Land::read(from)?
+        } else {
+            Default::default()
+        };
+        let exposure = if from.version >= crate::save::EXPOSURE {
+            exposure::Exposure::read(from)?
         } else {
             Default::default()
         };
@@ -640,6 +647,7 @@ impl Saved for Town {
             mission_hold: Saved::read(from)?,
             last_level_up: None,
             commutes: Default::default(),
+            exposure,
             feedback: Default::default(),
             before_edit: Default::default(),
             bus_returns,
@@ -658,6 +666,23 @@ impl Saved for Town {
 
 #[cfg(test)]
 impl Town {
+    pub(crate) fn strip_exposure(&self, bytes: &mut Vec<u8>) {
+        let mut town = Vec::new();
+        self.write(&mut town);
+        let mut prefix = Vec::new();
+        self.scenario.write(&mut prefix);
+        self.land.write(&mut prefix);
+        let mut exposure = Vec::new();
+        self.exposure.write(&mut exposure);
+        let start = bytes.len() - town.len() + prefix.len();
+        assert_eq!(
+            bytes
+                .drain(start..start + exposure.len())
+                .collect::<Vec<_>>(),
+            exposure
+        );
+    }
+
     pub(crate) fn strip_land(&self, bytes: &mut Vec<u8>) {
         let mut town = Vec::new();
         self.write(&mut town);
@@ -665,6 +690,7 @@ impl Town {
         self.scenario.write(&mut prefix);
         let mut land = Vec::new();
         self.land.write(&mut land);
+        self.exposure.write(&mut land);
         let start = bytes.len() - town.len() + prefix.len();
         assert_eq!(
             bytes.drain(start..start + land.len()).collect::<Vec<_>>(),
@@ -691,6 +717,7 @@ impl Town {
         let start = bytes.len() - town.len() + prefix.len();
         let mut stations = Vec::new();
         self.land.write(&mut stations);
+        self.exposure.write(&mut stations);
         self.areas.write(&mut stations);
         self.visits.write(&mut stations);
         self.fleet.write(&mut stations);

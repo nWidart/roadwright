@@ -45,6 +45,7 @@ use crate::world::{Arrival, DT, World};
 
 mod areas;
 mod economy;
+mod exposure;
 mod feedback;
 pub use feedback::{Comparison, Passes, Peak};
 mod frontage;
@@ -1219,6 +1220,7 @@ pub struct Town {
     mission_hold: f32,
     /// Measured commutes this session, by resident and workplace.
     commutes: HashMap<(Entity, Entity), f32>,
+    exposure: exposure::Exposure,
     feedback: feedback::Feedback,
     before_edit: HashMap<(Entity, Entity), f32>,
     /// Latest level-up reward, waiting to be read by the UI.
@@ -1283,6 +1285,7 @@ impl Town {
             mission_hold: 0.0,
             last_level_up: None,
             commutes: HashMap::new(),
+            exposure: Default::default(),
             feedback: Default::default(),
             before_edit: HashMap::new(),
             bus_returns: HashMap::new(),
@@ -1421,6 +1424,9 @@ impl Town {
         let tick = world.tick();
         let mut loads = 0;
         let mut funding = 0;
+        if self.generated_play() {
+            self.observe_noise(world);
+        }
         for arrival in world.arrivals() {
             if let Some(collected) = self.bus_arrived(world, arrival.vehicle) {
                 funding += collected;
@@ -1435,6 +1441,8 @@ impl Town {
         }
         if self.generated_play() {
             self.feedback.observe(world, &self.built, loads as u32);
+        } else if loads > 0 {
+            self.exposure.forget_vehicles(&self.freight);
         }
         world.budget_mut().fund_service(funding);
         world.budget_mut().pay_deliveries(loads);
@@ -1442,6 +1450,9 @@ impl Town {
         self.check_level_up(world);
         if day(tick) != day(tick - 1) {
             self.midnight_letters(world);
+            if self.generated_play() {
+                self.exposure.midnight(tick);
+            }
             self.pay_for_the_day(world);
         }
     }

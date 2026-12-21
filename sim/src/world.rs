@@ -246,6 +246,15 @@ pub enum SpawnError {
     Blocked,
 }
 
+/// The part of a lane actually driven, including partial driveway trips.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Traversal {
+    pub vehicle: Entity,
+    pub edge: EdgeId,
+    pub start: f32,
+    pub end: f32,
+}
+
 /// A figure kept for one lane that halves every so often while nothing
 /// changes it.
 #[derive(Clone, Copy, Debug, Default)]
@@ -296,7 +305,7 @@ pub struct World {
     // Generated towns only. Each lane exit records the previous road,
     // the road just driven and the actual vehicle class for this step.
     pub(crate) record_passes: bool,
-    pub(crate) passes: Vec<(Option<SegmentId>, SegmentId, VehicleClass)>,
+    pub(crate) passes: Vec<(Option<SegmentId>, SegmentId, VehicleClass, Traversal)>,
     hardest_braking: f32,
     /// How many times a driver went into a junction with no room on the
     /// lane they leave it by.
@@ -827,6 +836,12 @@ impl World {
                     .map(|leg| self.graph.edge(leg.edge).segment),
                 self.graph.edge(edge).segment,
                 motion.class,
+                Traversal {
+                    vehicle: id,
+                    edge,
+                    start: (1. - trip.share) * self.graph.edge(edge).length,
+                    end: motion.pos,
+                },
             ));
         }
         // The last edge counts as far as the vehicle drove along it.
@@ -896,6 +911,12 @@ impl World {
                         .map(|leg| self.graph.edge(leg.edge).segment),
                     self.graph.edge(edge).segment,
                     motion.class,
+                    Traversal {
+                        vehicle: id,
+                        edge,
+                        start: (1. - trip.share) * self.graph.edge(edge).length,
+                        end: self.graph.edge(edge).length,
+                    },
                 ));
             }
             let driven = trip.share;

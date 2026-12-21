@@ -565,7 +565,9 @@ impl Town {
             Self::survey_sites(world, &buildings)
         };
         let graph = world.graph();
-        let road = if b.kind == Kind::Residential {
+        let road = if b.kind == Kind::Residential && self.generated_play() {
+            self.predicted_road(world, site.pos)
+        } else if b.kind == Kind::Residential {
             Self::loudest_of(
                 world,
                 graph.live_segments().filter(|&road| {

@@ -77,7 +77,7 @@ export function setupConstruction(
     // In free build the toolbar already lists the facts about this model.
     const details = moving ? ['Free'] : sim.deck_enabled() ? facts : [];
     const chips = buildable
-      ? [moving ? `Move ${name}` : name, ...outlook(site), ...details]
+      ? [moving ? `Move ${name}` : name, ...outlook(site, sim.generated_play()), ...details]
       : [sim.build_note()];
     if (buildable && reaches > 0) {
       const homes = sim.homes_in_reach(siteX, siteY, model);
