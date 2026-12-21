@@ -216,7 +216,40 @@ impl Sim {
             })
     }
 
+    /// Copy only observations from the synthetic town that supplied this save.
+    #[cfg(feature = "replay")]
+    pub fn replay_baseline(&mut self, source: &Sim) {
+        self.town.replay_baseline(&source.town, self.world.tick());
+    }
+
+    pub fn road_report(&self) -> String {
+        if !self.generated_play() {
+            return String::new();
+        }
+        let graph = self.world.graph();
+        serde_json::json!({
+            "repair":self.town.repair(),
+            "recent":self.town.recent_repair(self.world.tick()),
+            "peak":self.town.rush(graph),
+            "original":self.town.original_rush(graph),
+            "loads":self.town.last_loads(),
+        })
+        .to_string()
+    }
+
     pub fn commute_change(&self) -> String {
+        if self.generated_play() {
+            let Some(r) = self.town.repair() else {
+                return String::new();
+            };
+            if r.matched == 0 {
+                return "Waiting for the same people to make the same commute again.".into();
+            }
+            return format!(
+                "{} repeat commutes · {} faster · average {:.1} s → {:.1} s",
+                r.matched, r.faster, r.before, r.after
+            );
+        }
         self.commute_comparison().map_or_else(String::new, |(n, old, new, faster)| {
             format!("Since the road edit · {n} repeat commuters · {old:.1} s → {new:.1} s · {faster} faster")
         })

@@ -480,6 +480,8 @@ impl Sim {
         let after = self.world.junction_setup(node);
         if after != before {
             self.town.start_comparison();
+            self.town
+                .compare_roads(self.world.tick(), &self.world.graph().segments_at(node));
             self.record(Change::Junction {
                 node,
                 before: Box::new(before),
@@ -515,6 +517,7 @@ impl Sim {
                     self.build_note = "A building is in the way of these roads.".into();
                     return false;
                 }
+                let restored = self.world.restored_roads(forward).to_vec();
                 let changed = if forward {
                     self.world.redo()
                 } else {
@@ -534,6 +537,7 @@ impl Sim {
                     self.make(&mut Change::Buildings, forward);
                 }
                 self.town.start_comparison();
+                self.town.compare_roads(self.world.tick(), &restored);
                 self.town.sync_roads(&mut self.world);
                 self.write_frame();
             }
@@ -555,9 +559,15 @@ impl Sim {
             } => {
                 let setup = if forward { after } else { before };
                 self.world.set_junction_setup(*node, setup);
+                self.town
+                    .compare_roads(self.world.tick(), &self.world.graph().segments_at(*node));
                 self.write_frame();
             }
             Change::Priority { on, marks } => {
+                self.town.compare_roads(
+                    self.world.tick(),
+                    &marks.iter().map(|m| m.0).collect::<Vec<_>>(),
+                );
                 for &(road, before) in marks.iter() {
                     let mark = if forward { Some(*on) } else { before };
                     self.world.controls_mut().set_priority(road, mark);

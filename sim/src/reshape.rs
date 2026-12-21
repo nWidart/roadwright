@@ -87,6 +87,10 @@ impl Shape {
         world.reshape(&self.roads, self.junction, traffic);
         town.set_frontages(doors);
         town.start_comparison();
+        town.compare_roads(
+            world.tick(),
+            &self.roads.iter().map(|r| r.0).collect::<Vec<_>>(),
+        );
         town.sync_roads(world);
     }
 

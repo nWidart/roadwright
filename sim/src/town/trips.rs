@@ -262,6 +262,7 @@ impl Town {
 
     /// A vehicle has reached the end of its trip.
     pub(super) fn arrived(&mut self, graph: &Graph, tick: u64, arrival: &Arrival) {
+        let generated = self.generated_play();
         let Some(id) = self.driving.remove(&arrival.vehicle) else {
             return;
         };
@@ -300,6 +301,17 @@ impl Town {
         if to_work {
             person.to_work = Some(took / thinking.empty_roads);
             self.commutes.insert((id, trip.1), took);
+            if generated {
+                self.feedback.finish(
+                    (id, person.home, trip.1),
+                    took,
+                    tick,
+                    arrival
+                        .legs
+                        .iter()
+                        .any(|leg| self.feedback.includes(graph.edge(leg.edge).segment)),
+                );
+            }
         }
         if person.commutes(trip) {
             person.commute = took / thinking.empty_roads;

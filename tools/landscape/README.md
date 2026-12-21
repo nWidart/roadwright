@@ -96,3 +96,25 @@ road and mine placement. They do not measure how often players get stuck.
 A survey samples existing streets and possible new street sites. It checks
 the actual footprint and street rules. A verified site may still need a
 road back to town. An empty survey can miss a tight site.
+
+## Road report
+
+In the replay build, the five branches also receive the same last completed
+commutes and previous day's queue from the source town. Waiting starts an
+observation without an edit. A normal save or reload carries no report.
+The report compares the last trip to work for each resident, home and job
+against that same combination after the edit. Both averages use only these
+pairs. Missing counts baseline trips without a repeat, including people who
+changed jobs. New counts arrivals without a baseline resident. Unmatched
+counts returning residents whose home or job changed. Used counts repeat
+drivers whose completed trip included the edited road or junction approach.
+
+RoadNotes captures the labels one second before the end of the window.
+A freight or bus pass counts once on leaving the first piece of a continuous
+traversal. A trip that exits and re-enters can count again.
+
+Queues are sampled once a simulation second. The report keeps the largest
+queue of at least two slow vehicles on a turn seen in two or more samples
+of the calendar day. A continuous queue qualifies. A turn that has gone
+keeps its former location. Each row at 06:00 includes the previous calendar
+day's peak and loads, while repeat trips can include arrivals since midnight.

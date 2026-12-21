@@ -32,6 +32,15 @@ impl Town {
         let new: Vec<SegmentId> = (edit.added_segments.iter().copied())
             .filter(|road| !in_place.contains(road))
             .collect();
+        if self.generated_play() {
+            // Exclude the unchanged stretches either side of a new crossing.
+            let changed = if new.is_empty() {
+                &edit.added_segments
+            } else {
+                &new
+            };
+            self.feedback.edit(tick, changed, carries_on);
+        }
         if new.is_empty() {
             return;
         }
@@ -63,6 +72,10 @@ impl Town {
         (self.built.iter())
             .filter(|&&(_, at)| is_new(at, tick))
             .filter_map(|(roads, at)| {
+                let passes = roads
+                    .first()
+                    .filter(|_| self.generated_play())
+                    .map_or(Default::default(), |road| self.feedback.passes(*road));
                 let roads: Vec<SegmentId> = (roads.iter().copied())
                     .filter(|&road| graph.segment_is_live(road))
                     .collect();
@@ -78,6 +91,7 @@ impl Town {
                 let joined = reaches_a_door(graph, &roads, &doors);
                 (!roads.is_empty()).then(|| NewRoad {
                     joined,
+                    passes,
                     tried: (tried.count() + through_tried.count()) as u32,
                     uses: (uses.count() + through_uses.count()) as u32,
                     left: 1.0 - age / NEW_FOR,

@@ -411,6 +411,7 @@ impl Town {
         plan: &mut Plan,
     ) {
         let tick = world.tick();
+        let generated = self.generated_play();
         let person = self.entities.query_one_mut::<&mut Person>(id).unwrap();
         if !person.commutes((r.from, r.to)) {
             let home = person.home;
@@ -443,6 +444,10 @@ impl Town {
             person.clock_in(tick);
             person.to_work = Some(person.commute);
             self.commutes.insert((id, r.to), took);
+            if generated {
+                self.feedback
+                    .finish((id, person.home, r.to), took, tick, false);
+            }
         }
         if person.home == r.to {
             self.bus_returns.remove(&id);

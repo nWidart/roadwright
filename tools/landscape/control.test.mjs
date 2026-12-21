@@ -46,6 +46,17 @@ test("unchanged five-way control", () => {
       ["Day 15, 16:50", 174, 311.1],
     ],
   );
+  for (const run of Object.values(runs)) {
+    for (const { roadReport } of run.days) {
+      const { repair, original, peak } = roadReport;
+      assert.deepEqual(original, runs.wait.days[0].roadReport.original);
+      assert.equal(repair.matched + repair.missing, 212);
+      assert.ok(repair.used <= repair.matched);
+      assert.ok(peak.samples >= 2 && peak.queue >= 2);
+    }
+  }
+  assert.equal(runs.wait.days[1].roadReport.repair.used, 0);
+  assert.ok(runs.lights.days[1].roadReport.repair.used > 0);
   assert.equal(runs.crossing.cost, 290);
   assert.deepEqual(runs.wait.beforePromotion, { readings: 88, below: 85 });
   assert.equal(runs.wait.days[2].onTime, 182);

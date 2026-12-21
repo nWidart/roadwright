@@ -45,6 +45,8 @@ use crate::world::{Arrival, DT, World};
 
 mod areas;
 mod economy;
+mod feedback;
+pub use feedback::{Comparison, Passes, Peak};
 mod frontage;
 mod gate;
 mod growth;
@@ -673,6 +675,7 @@ pub struct NewRoad {
     pub roads: Vec<SegmentId>,
     /// How many people have driven it.
     pub tried: u32,
+    pub passes: Passes,
     /// How many of them have it on a way they usually take.
     pub uses: u32,
     /// How much of the time it is new for is still to come, from 1 just
@@ -686,6 +689,35 @@ pub struct NewRoad {
 impl NewRoad {
     /// What the drivers made of it, in a few words.
     pub fn said(&self) -> String {
+        if self.passes != Passes::default() {
+            let mut notes = Vec::new();
+            if self.tried > 0 {
+                notes.push(format!("{} tried · {} regular", self.tried, self.uses));
+            }
+            if self.passes.freight > 0 {
+                notes.push(format!(
+                    "{} freight {}",
+                    self.passes.freight,
+                    if self.passes.freight == 1 {
+                        "pass"
+                    } else {
+                        "passes"
+                    }
+                ));
+            }
+            if self.passes.buses > 0 {
+                notes.push(format!(
+                    "{} bus {}",
+                    self.passes.buses,
+                    if self.passes.buses == 1 {
+                        "pass"
+                    } else {
+                        "passes"
+                    }
+                ));
+            }
+            return notes.join(" · ");
+        }
         if !self.joined {
             return "Not joined to the town yet".to_string();
         }
@@ -1187,6 +1219,7 @@ pub struct Town {
     mission_hold: f32,
     /// Measured commutes this session, by resident and workplace.
     commutes: HashMap<(Entity, Entity), f32>,
+    feedback: feedback::Feedback,
     before_edit: HashMap<(Entity, Entity), f32>,
     /// Latest level-up reward, waiting to be read by the UI.
     last_level_up: Option<LevelUp>,
@@ -1250,6 +1283,7 @@ impl Town {
             mission_hold: 0.0,
             last_level_up: None,
             commutes: HashMap::new(),
+            feedback: Default::default(),
             before_edit: HashMap::new(),
             bus_returns: HashMap::new(),
             fleet: Default::default(),
@@ -1377,6 +1411,7 @@ impl Town {
         if tick.is_multiple_of(GROW_EVERY) {
             self.grow(world, None);
         }
+        world.record_passes = self.generated_play();
         world.step_with(plan);
         // Drives that finished earlier count for a little less.
         let kept = 1.0 - DT / COMMUTE_MEMORY;
@@ -1397,6 +1432,9 @@ impl Town {
                 self.arrived(world.graph(), tick, arrival);
                 self.crossed(world.graph(), tick, arrival);
             }
+        }
+        if self.generated_play() {
+            self.feedback.observe(world, &self.built, loads as u32);
         }
         world.budget_mut().fund_service(funding);
         world.budget_mut().pay_deliveries(loads);

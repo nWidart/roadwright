@@ -66,6 +66,11 @@ export function observe(s, previousQueues = new Map(), sample = () => {}) {
     if (!result.promotion && s.city_level() > level)
       result.promotion = { clock: s.clock(), seconds };
     if (tick % second) continue;
+    // The label expires at the one-day boundary.
+    if (tick === day - second && s.road_report) {
+      s.new_roads();
+      result.roadNotes = s.new_road_notes();
+    }
     const n = s.mission_numbers(),
       delays = s.lane_delays(),
       waiting = s.queued_vehicles();
@@ -132,10 +137,11 @@ export function observe(s, previousQueues = new Map(), sample = () => {}) {
     boardings,
     ...counts,
     comparison: s.commute_change(),
+    ...(s.road_report ? { roadReport: JSON.parse(s.road_report()) } : {}),
   };
 }
 
-export function compare(save, plans, windows, sample) {
+export function compare(save, plans, windows, sample, source) {
   const runs = {};
   if (Object.hasOwn(plans, "wait"))
     throw Error("The control must remain untouched");
@@ -143,6 +149,7 @@ export function compare(save, plans, windows, sample) {
     const s = Sim.load(save);
     s.set_generated_play(true);
     try {
+      if (source) s.replay_baseline?.(source);
       const start = state(s),
         days = [],
         queues = new Map();
@@ -225,7 +232,7 @@ function play(seed, limit, plans, windows, sample) {
       opening,
       start,
       roundabout,
-      runs: compare(save, plans, windows, sample),
+      runs: compare(save, plans, windows, sample, s),
     };
   } finally {
     s.free();

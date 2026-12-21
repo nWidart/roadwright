@@ -131,7 +131,10 @@ export function setupEditor(
   const { letters, notes, showInspector, stopInspecting } = inspection;
   const { showChips, showLetterNote, letGoOfThanks } = notes;
   let buildingPlot: DOMRect | null = null;
-  const { showRoadNotes, placeRoadNotes } = setupRoadNotes(town, find('#note'), () => buildingPlot ?? mapTip.bounds);
+  const { showRoadNotes, placeRoadNotes } = setupRoadNotes(
+    town, find('#note'), () => buildingPlot ?? mapTip.bounds,
+    () => tool !== 'look' || !!inspection.moving || edits.open,
+  );
   const context = { ...town, input, reach, report, showChips, showPreview };
   const drawing = roadPreview(town, showChips, (free) =>
     canvas.classList.toggle('road-start', free && input.mouse),

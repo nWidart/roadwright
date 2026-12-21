@@ -283,3 +283,93 @@ fn a_road_is_joined_to_the_town_through_any_building_not_only_homes() {
         .collect();
     assert_eq!(joined, [true, false, false]);
 }
+
+#[test]
+fn freight_and_bus_passes_count_a_continuous_crossing_once() {
+    use crate::vehicle::VehicleClass::*;
+    let (world, mut town) = street_town();
+    town.set_deck_enabled(true);
+    town.set_generated_play(true);
+    let first = SegmentId(0);
+    let second = SegmentId(1);
+    town.built.push((vec![first, second], 0));
+    for class in [Van, Truck, Bus, Car] {
+        town.feedback.pass(&town.built, None, first, class, 1);
+        town.feedback
+            .pass(&town.built, Some(first), second, class, 2);
+    }
+    town.built[0].0.pop();
+    let note = town.new_roads(world.graph(), 2).remove(0).said();
+    assert!(
+        note.contains("2 freight") && note.contains("1 bus"),
+        "{note}"
+    );
+    assert!(!note.contains("No recorded"));
+}
+
+#[test]
+fn recurring_queue_survives_midnight_and_loses_focus_after_demolition() {
+    let mut graph = street();
+    let east = graph.segment(SegmentId(0)).to;
+    let north = graph.add_node(300., -200.);
+    let (exit, _) = graph.add_road(east, north, 10.);
+    let south = graph.add_node(300., 200.);
+    graph.add_road(east, south, 10.);
+    let entry = graph.in_edges(east)[0];
+    let mut evidence = super::super::feedback::Feedback::default();
+    evidence.queue(&graph, entry, exit, 8, 10);
+    evidence.queue(&graph, entry, exit, 3, 20);
+    evidence.midnight();
+    let peak = evidence.peak(&graph).unwrap();
+    assert_eq!((peak.queue, peak.node), (8, Some(east.0)));
+    graph.remove_segment(SegmentId(0));
+    assert_eq!(evidence.peak(&graph).unwrap().node, None);
+}
+
+#[test]
+fn actual_vehicle_classes_reach_the_road_note() {
+    use crate::vehicle::VehicleClass::*;
+    let mut graph = Graph::new();
+    let a = graph.add_node(0., 0.);
+    let b = graph.add_node(100., 0.);
+    let c = graph.add_node(200., 0.);
+    let (one, _) = graph.add_road(a, b, 10.);
+    let (two, _) = graph.add_road(b, c, 10.);
+    let mut town = Town::new();
+    town.set_deck_enabled(true);
+    town.set_generated_play(true);
+    town.built
+        .push((vec![graph.edge(one).segment, graph.edge(two).segment], 0));
+    let mut world = World::new(graph);
+    for class in [Van, Truck, Bus, Car] {
+        world
+            .spawn_way_with(
+                Way {
+                    edges: vec![one, two],
+                    start: 20.,
+                    stop: 80.,
+                },
+                0.,
+                class,
+            )
+            .unwrap();
+        let mut seen = Vec::new();
+        for _ in 0..ticks(50.) {
+            town.step(&mut world);
+            seen.extend(world.passes.iter().map(|p| p.2));
+            if world.vehicle_count() == 0 {
+                break;
+            }
+        }
+        assert_eq!(seen, vec![class, class]);
+    }
+    let note = town.new_roads(world.graph(), world.tick()).remove(0);
+    assert_eq!(
+        note.passes,
+        Passes {
+            freight: 2,
+            buses: 1
+        }
+    );
+    assert_eq!(note.said(), "2 freight passes · 1 bus pass");
+}

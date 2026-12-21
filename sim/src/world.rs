@@ -293,6 +293,10 @@ pub struct World {
     /// Scratch space for one step.
     decisions: Vec<(Entity, Decision)>,
     arrivals: Vec<Arrival>,
+    // Generated towns only. Each lane exit records the previous road,
+    // the road just driven and the actual vehicle class for this step.
+    pub(crate) record_passes: bool,
+    pub(crate) passes: Vec<(Option<SegmentId>, SegmentId, VehicleClass)>,
     hardest_braking: f32,
     /// How many times a driver went into a junction with no room on the
     /// lane they leave it by.
@@ -362,6 +366,8 @@ impl World {
             vehicle_count: 0,
             queues,
             decisions: Vec::new(),
+            passes: Vec::new(),
+            record_passes: false,
             arrivals: Vec::new(),
             hardest_braking: 0.0,
             entries_without_room: 0,
@@ -544,6 +550,7 @@ impl World {
     }
 
     pub(crate) fn step_with(&mut self, plan: &mut plan::Plan) {
+        self.passes.clear();
         self.arrivals.clear();
         self.hardest_braking = 0.0;
 
@@ -813,6 +820,15 @@ impl World {
             .expect("vehicle has a trip");
         self.entities.despawn(id).expect("queued vehicle exists");
         self.vehicle_count -= 1;
+        if self.record_passes {
+            self.passes.push((
+                trip.legs
+                    .last()
+                    .map(|leg| self.graph.edge(leg.edge).segment),
+                self.graph.edge(edge).segment,
+                motion.class,
+            ));
+        }
         // The last edge counts as far as the vehicle drove along it.
         let length = self.graph.edge(edge).length;
         trip.legs.push(Leg {
@@ -873,6 +889,15 @@ impl World {
                 break;
             }
             let seconds = (self.tick - trip.entered_tick) as f32 * DT;
+            if self.record_passes {
+                self.passes.push((
+                    trip.legs
+                        .last()
+                        .map(|leg| self.graph.edge(leg.edge).segment),
+                    self.graph.edge(edge).segment,
+                    motion.class,
+                ));
+            }
             let driven = trip.share;
             trip.legs.push(Leg {
                 edge: self

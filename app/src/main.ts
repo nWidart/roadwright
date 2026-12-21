@@ -138,7 +138,7 @@ const { letters, showInspector, drawSelection } = inspection;
 const { levelUpModal } = editor.deck;
 const playback = setupPlayback();
 const hearTown = setupAtmosphere(town, floats, stepSeconds * steps_per_day());
-const pay = new Pay(sim, view.centreOn, announce, showPreview, sandbox);
+const pay = new Pay(sim, view.centreOn, announce, showPreview, sandbox, status.roads);
 const devConsole = setupCommands(sim, pay, mapLink, newMapLink, library.playtest);
 const keyboard = setupKeyboard(editor, view, status.closePopup, playback, devConsole);
 const settings = setupSettings(() => {

@@ -12,6 +12,7 @@ const ROAD_NOTE_TAIL = 9;
 
 export function setupRoadNotes(
   { sim, scene, view }: TownMap, note: HTMLElement, reservedArea: () => DOMRect | null,
+  constructing: () => boolean,
 ) {
   const { map } = scene;
   const roadNotes = find('#road-notes');
@@ -43,7 +44,10 @@ export function setupRoadNotes(
    *  overlap, the newer road keeps its label, and the note by the pointer
    *  wins over both. */
   function placeRoadNotes() {
-    roadNotes.hidden = map.scale.x < ROAD_NOTE_ZOOM || !scene.plotBounds.length;
+    const regional = map.scale.x < ROAD_NOTE_ZOOM;
+    const generated = sim.generated_play();
+    roadNotes.hidden = !scene.plotBounds.length || (generated && constructing()) ||
+      (regional && (!generated || map.scale.x < 0.25));
     if (roadNotes.hidden) return;
     const labels = [...roadNotes.children] as HTMLElement[];
     if (labels.length === 0) return;
@@ -51,6 +55,12 @@ export function setupRoadNotes(
     // laid out once.
     const sizes = labels.map((label) => [label.offsetWidth, label.offsetHeight]);
     const shown: DOMRect[] = note.hidden ? [] : [note.getBoundingClientRect()];
+    if (generated) {
+      for (const control of document.querySelectorAll('#left > :not([hidden]), #time, #right > :not([hidden]), #dock')) {
+        shown.push(control.getBoundingClientRect());
+      }
+    }
+    let remaining = regional ? 2 : Infinity;
     const reserved = reservedArea();
     if (reserved) shown.push(reserved);
     for (let index = labels.length - 1; index >= 0; index--) {
@@ -62,14 +72,19 @@ export function setupRoadNotes(
       const [width, height] = sizes[index];
       const box = new DOMRect(x - width / 2, y - height - ROAD_NOTE_TAIL, width, height);
       const { left, top, right, bottom } = view.groundBounds(box);
-      const overlaps = scene.plotBounds.some(plot =>
+      const offScreen = regional && (box.left < 0 || box.top < 0 ||
+        box.right > window.innerWidth || box.bottom > window.innerHeight);
+      const overlaps = offScreen || !remaining || scene.plotBounds.some(plot =>
         left < plot.right && plot.left < right && top < plot.bottom && plot.top < bottom,
       ) || shown.some(
         (other) =>
           box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom,
       );
       label.style.visibility = overlaps ? 'hidden' : '';
-      if (!overlaps) shown.push(box);
+      if (!overlaps) {
+        shown.push(box);
+        remaining--;
+      }
     }
   }
 

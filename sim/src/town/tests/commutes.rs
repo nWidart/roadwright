@@ -217,3 +217,53 @@ fn a_driver_who_waits_for_a_gap_counts_as_slow() {
         town.commute(world.tick())
     );
 }
+
+#[test]
+fn repair_matches_home_and_job_and_keeps_missing_out_of_both_means() {
+    let (_, mut town) = street_town();
+    town.set_deck_enabled(true);
+    town.set_generated_play(true);
+    let (a, b) = {
+        let mut people = town.entities.query::<(Entity, &Person)>();
+        let mut workers = people
+            .iter()
+            .filter_map(|(id, p)| Some((id, p.home, p.work?)));
+        let a = workers.next().unwrap();
+        let b = workers.next().unwrap();
+        (a, b)
+    };
+    town.feedback.finish(a, 50., 0, false);
+    town.feedback.finish(a, 40., 1, false);
+    town.feedback.finish(b, 100., 1, false);
+    town.feedback.edit(2, &[SegmentId(0)], false);
+    town.feedback.edit(2, &[SegmentId(0), SegmentId(1)], false);
+    town.feedback
+        .edit(2 + ticks(19.), &[SegmentId(1), SegmentId(2)], false);
+    assert!(town.feedback.includes(SegmentId(0)));
+    town.feedback.finish(a, 30., ticks(20.), true);
+    town.feedback
+        .finish((b.0, Entity::DANGLING, b.2), 5., ticks(20.), false);
+    let result = town.feedback.result().unwrap();
+    assert_eq!((result.matched, result.faster, result.used), (1, 1, 1));
+    assert_eq!((result.before, result.after), (40., 30.));
+    assert_eq!((result.missing, result.unmatched), (1, 1));
+    town.feedback.edit(ticks(21.), &[SegmentId(2)], false);
+    assert!(!town.feedback.includes(SegmentId(0)));
+    town.feedback.finish(a, 35., ticks(22.), false);
+    assert_eq!(town.feedback.result().unwrap().slower, 1);
+}
+
+#[test]
+fn repair_groups_only_related_work_within_twenty_seconds() {
+    let mut town = Town::new();
+    let feedback = &mut town.feedback;
+    feedback.edit(0, &[SegmentId(0)], false);
+    feedback.edit(0, &[SegmentId(1)], true);
+    assert!(feedback.includes(SegmentId(0)));
+    feedback.edit(ticks(20.), &[SegmentId(2)], true);
+    assert!(feedback.includes(SegmentId(0)));
+    feedback.edit(ticks(41.), &[SegmentId(3)], true);
+    assert!(!feedback.includes(SegmentId(0)));
+    feedback.edit(ticks(42.), &[SegmentId(4)], false);
+    assert!(!feedback.includes(SegmentId(3)));
+}

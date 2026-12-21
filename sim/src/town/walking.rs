@@ -154,6 +154,7 @@ impl Town {
         started: u64,
     ) {
         let tick = world.tick();
+        let generated = self.generated_play();
         let elapsed = tick.saturating_sub(started);
         // A road edit can interrupt a walk or make the trip longer.
         if self
@@ -178,6 +179,10 @@ impl Town {
             person.commute = 1.;
             person.to_work = Some(1.);
             self.commutes.insert((id, to), took);
+            if generated && from == person.home {
+                self.feedback
+                    .finish((id, person.home, to), took, tick, false);
+            }
             // A driving complaint no longer applies. This walk cannot
             // earn the reward for two quick drives.
             self.letters.retain(|letter| {

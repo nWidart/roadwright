@@ -500,6 +500,7 @@ impl Town {
         };
         self.commutes.remove(&(id, work));
         self.before_edit.remove(&(id, work));
+        self.feedback.forget(id, false);
         person.mind.forget_trips(person.home, work);
         // The next drive to work is yet to be measured.
         person.commute = 1.0;
@@ -524,6 +525,7 @@ impl Town {
         if let Some(work) = person.work {
             self.commutes.remove(&(id, work));
             self.before_edit.remove(&(id, work));
+            self.feedback.forget(id, false);
         }
         if let Some(mark) = person.mark_on(day(tick)) {
             self.left.0 += 1;

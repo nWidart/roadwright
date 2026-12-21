@@ -270,6 +270,7 @@ impl Town {
                 person.to_work = None;
                 self.commutes.remove(&(person_id, work));
                 self.before_edit.remove(&(person_id, work));
+                self.feedback.forget(person_id, true);
             }
         }
     }
