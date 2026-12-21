@@ -53,9 +53,9 @@ mod upgrades;
 pub use catalogue::{
     floats_per_vehicle, freight_load_time, growth_slows_at, growth_stops_at, lane_width,
     model_count, model_facts, model_key, model_kind, model_name, model_placement, model_reach,
-    model_size, park_reach, pavement, penalty_label, road_group_count, road_group_name,
-    road_type_count, road_type_group, road_type_lanes, road_type_name, road_type_speed, set_tuning,
-    step_seconds, steps_per_day, vehicle_length,
+    model_size, park_reach, pavement, penalty_label, resource_name, road_group_count,
+    road_group_name, road_type_count, road_type_group, road_type_lanes, road_type_name,
+    road_type_speed, set_tuning, step_seconds, steps_per_day, vehicle_length,
 };
 use surfaces::{junction_patches, road_markings};
 

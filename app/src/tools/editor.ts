@@ -176,8 +176,6 @@ export function setupEditor(
     roads.reset();
     highways.begin(entering, road, x === undefined || y === undefined ? undefined : [x, y]);
   }
-  find('#exit-ramp').onclick = () => beginRamp(false);
-  find('#entrance-ramp').onclick = () => beginRamp(true);
 
   const firstInterchange = LAYOUT_ITEMS.findIndex((_, i) => isInterchange(i));
   const slip = toolbar.slip;
@@ -292,7 +290,6 @@ export function setupEditor(
     if (!clickByClick() || highways.ramp || !input.point || input.press?.pans) canvas.classList.remove('road-start');
     buildingPlot = null;
     brushes.reset();
-    highways.refresh();
     showContinuation();
     const { flipped, extra } = controls.refresh();
     const { moving } = inspection;
@@ -319,7 +316,7 @@ export function setupEditor(
       return clipboard.draw();
     }
     if (pointer === null || (tool === 'look' && !moving) || press?.pans) return showLetterNote();
-    // A tool that builds takes no notice of a pin.
+    if (tool === 'bulldoze' && !press && letters.at(pointer.x, pointer.y)) return showLetterNote();
     letters.hover(null);
     const [x, y] = toMap(pointer);
     const pixel = 1 / map.scale.x;
@@ -347,6 +344,8 @@ export function setupEditor(
     // Any button but the main one moves the map, as does the main one with
     // no tool in hand.
     press.pans = button !== 0 || tool === 'look' || tool === 'bus';
+    // Protect the pin before even the Clear brush can start a stroke.
+    if (tool === 'bulldoze' && letters.at(press.x, press.y)) press.pans = true;
     if (press.pans) return;
     if (highways.ramp) return showPreview();
     const brushing = tool === 'bulldoze' && bulldozeMode().radius > 0;
@@ -358,7 +357,7 @@ export function setupEditor(
     if (tool === 'build') {
       // Nothing goes up until the pointer lifts or drags: a second finger
       // may yet make this a pinch.
-      press.placing = true;
+      press.placing = construction.canPlaceBuilding();
       showPreview();
     } else if (clickByClick()) {
       // Like a layout, the whole set is built on release, never on a pinch.
@@ -409,6 +408,7 @@ export function setupEditor(
       if (!dragged && button === 2) stepBack();
       else if (!dragged && pointer && tool === 'bus') buses.click(toMap(pointer));
       else if (!dragged && pointer) {
+        if (tool === 'bulldoze' && button === 0) setTool('look');
         // A wider inspection tap must never change where construction snaps.
         inspection.click(pointer, button, press.touch ? Math.min(36, Math.max(3, 22 / map.scale.x)) : reach());
       }
@@ -420,6 +420,7 @@ export function setupEditor(
       construction.endBuildStroke(press.placed);
       if (press.placed) input.clearPoint();
     } else if (tool === 'bulldoze') {
+      if (!dragged && pointer && letters.at(pointer.x, pointer.y)) return;
       brushes.demolish(press);
     } else if (tool === 'junction') {
       if (pointer && (!dragged || press.touch)) junctions.click(checked('junction').value, ...toMap(pointer), reach());
@@ -474,6 +475,7 @@ export function setupEditor(
     showInspector();
     showRoadNotes();
     drawRoads();
+    showRoadEdits();
     showHistory();
     showPreview();
   }
@@ -513,7 +515,6 @@ export function setupEditor(
     for (const [their, picker] of Object.entries(pickers)) {
       for (const part of picker.parts) part.hidden = their !== tool;
     }
-    showRoadModes();
     if (tool === 'build' && sim.deck_enabled()) {
       const counts = sim.deck_counts();
       if ((counts[chosen('model')] ?? 0) === 0) {
@@ -521,6 +522,7 @@ export function setupEditor(
         if (first >= 0) chooseModel(first);
       }
     }
+    showRoadModes();
     options.hidden = !pickers[tool] || (tool === 'build' && sim.deck_enabled());
     touch.select(tool, cue === 'shortcut');
     showCaption();
@@ -593,8 +595,16 @@ export function setupEditor(
     choose('road-mode', { index: choices('road-mode').findIndex((choice) => choice.value === value) });
   }
 
+  // Keep the first street simple. Shortcuts can still reveal a selected mode.
+  function showRoadEdits() {
+    if (tool === 'road') {
+      find('#road-modes').toggleAttribute('data-empty', sim.generated_play() && scene.bounds().left === Infinity);
+    }
+  }
+
   /** The spacing matters only to a parallel road (grid has its own Density bar). */
   function showRoadModes() {
+    showRoadEdits();
     spacings.hidden = roadMode() !== 'parallel';
     roadCurveBar.hidden = !clickByClick();
     gridBar.hidden = !(tool === 'road' && roadMode() === 'grid');
@@ -677,6 +687,8 @@ export function setupEditor(
   }
 
   function selectDeckBuilding(modelIdx: number) {
+    if (sim.deck_enabled() && !sim.deck_counts()[modelIdx]) return;
+    if (input.press?.placing) input.callOffPress();
     setTool('build');
     chooseModel(modelIdx)?.dispatchEvent(new Event('change', { bubbles: true }));
     showDeck();

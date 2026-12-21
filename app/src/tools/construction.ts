@@ -2,6 +2,7 @@ import { lane_width, model_reach, pavement } from '../pkg/sim_wasm.js';
 import { drawBuildingGhost, footprint } from '../map/buildings';
 import { potential } from '../map/environment';
 import { announce } from '../dom';
+import { desktop } from '../desktop';
 import { play } from '../sound';
 import { BUILDABLE, INK, NOISY, POLLUTED, REFUSED, mix } from '../theme';
 import type { Point, Press } from '../input/pointer';
@@ -17,7 +18,15 @@ export function setupConstruction(
   const { sim, scene: { preview, map }, view: { toMap }, catalogue, input, showChips } = context;
   const roadWidth = 2 * lane_width();
 
+  function canPlaceBuilding() {
+    return !sim.deck_enabled() || sim.deck_counts()[chosen('model')] > 0;
+  }
+
   function showBuilding(x: number, y: number, moving: Pick<Report, 'id' | 'model' | 'at'> | null) {
+    if (!moving && desktop.matches && !canPlaceBuilding()) {
+      showChips(['Choose another building from the deck']);
+      return null;
+    }
     const { press } = input;
     const pixel = 1 / map.scale.x;
     const model = moving?.model ?? chosen('model');
@@ -110,6 +119,7 @@ export function setupConstruction(
   /** Puts up the model chosen beside the road nearest a place in the window,
    *  if it can stand there. */
   function placeBuilding(press: Press, place: Point) {
+    if (!canPlaceBuilding()) return;
     const [x, y] = toMap(place);
     const model = chosen('model');
     if (sim.build_place(x, y, model)) {
@@ -131,10 +141,8 @@ export function setupConstruction(
       announce(placed === 1 ? `${name} built` : `${placed} buildings built`);
     }
     showHistory();
-    // With the model's stack used up, the tool is put down: the player picks
-    // the next building from the deck.
-    if (sim.deck_enabled() && (sim.deck_counts()[chosen('model')] ?? 0) === 0) putDown();
+    if (!canPlaceBuilding() && (!desktop.matches || !sim.deck_counts().some(count => count > 0))) putDown();
   }
 
-  return { showBuilding, placeBuilding, endBuildStroke };
+  return { canPlaceBuilding, showBuilding, placeBuilding, endBuildStroke };
 }

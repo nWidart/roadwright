@@ -171,11 +171,14 @@ impl World {
                 .collect()
         };
         let (dead, born_edges) = (edges_of(dead), edges_of(born));
-        // A lane that goes takes what its traffic lost with it, so that it
-        // has none if an undo brings it back.
-        for &edge in &dead {
-            self.delays[edge.0 as usize] = Fading::default();
-            self.flows[edge.0 as usize] = Fading::default();
+        // Demolition discards the road's readings. When roads are replaced,
+        // keep the dated readings on the old lanes so Undo can recover them.
+        // Live traffic scores skip removed lanes, and the readings still fade.
+        if born_edges.is_empty() {
+            for &edge in &dead {
+                self.delays[edge.0 as usize] = Fading::default();
+                self.flows[edge.0 as usize] = Fading::default();
+            }
         }
         let (moved, mut gone) = self.move_over(&dead, born, &born_edges);
 
@@ -347,5 +350,40 @@ impl World {
             moved.insert(id, (spot.lane, at));
         }
         (moved, gone)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paused_undo_restores_the_original_lanes_flow_reading() {
+        let mut graph = Graph::new();
+        let start = graph.add_node(0.0, 0.0);
+        let end = graph.add_node(100.0, 0.0);
+        let (edge, _) = graph.add_road(start, end, 10.0);
+        let mut world = World::new(graph);
+        world.flows[edge.0 as usize].value = 1.0;
+        world.delays[edge.0 as usize].value = 2.0;
+        let before = world.live_flow();
+        assert!(before.is_some());
+
+        let town = crate::town::Town::new();
+        let picks = crate::upgrade::picks(world.graph(), &[glam::Vec2::new(50.0, 0.0)], 6.0);
+        let plan = crate::upgrade::plan(
+            world.graph(),
+            &town,
+            1000,
+            &picks,
+            crate::graph::Lanes::two_way(2),
+            14.0,
+        );
+        assert!(crate::upgrade::build(&mut world, &plan));
+        assert_eq!(world.live_flow(), None);
+        assert!(world.undo());
+        assert_eq!(world.live_flow(), before);
+        assert!(world.redo());
+        assert_eq!(world.live_flow(), None);
     }
 }

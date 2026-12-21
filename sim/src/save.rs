@@ -57,7 +57,9 @@ use crate::world::World;
 
 /// The version of the bytes that `save` writes. `load` reads it and every
 /// version back to `OLDEST`.
-pub const VERSION: u32 = 30;
+pub const VERSION: u32 = 31;
+/// Completed two-block commutes for the opening mission.
+const TWO_BLOCK_COMMUTES: u32 = 31;
 /// Work already done on the next freight load.
 pub(crate) const PRODUCTION: u32 = 30;
 /// Trip purpose, shopping boardings and visits by bus.
@@ -118,6 +120,20 @@ pub fn save(world: &World, town: &Town) -> Vec<u8> {
     let mut bytes = vec![0; HEADER];
     world.write(&mut bytes);
     town.write(&mut bytes);
+    // Only the opening mission uses this evidence. Keep the optional list
+    // separate so later levels need no extra scan or bytes per resident.
+    if town.level() == 1 {
+        let mut crossed: Vec<_> = town
+            .entities()
+            .query::<(Entity, &crate::town::Person)>()
+            .iter()
+            .filter_map(|(id, person)| person.drove_across_blocks.then_some(id))
+            .collect();
+        if !crossed.is_empty() {
+            crossed.sort_unstable();
+            crossed.write(&mut bytes);
+        }
+    }
     let sum = checksum(&bytes[HEADER..]);
     bytes[..4].copy_from_slice(&VERSION.to_le_bytes());
     bytes[4..HEADER].copy_from_slice(&sum.to_le_bytes());
@@ -148,6 +164,15 @@ pub fn load(bytes: &[u8]) -> Result<(World, Town), LoadError> {
         return Err(LoadError::Damaged);
     }
     let (mut world, mut town) = (World::read(&mut from)?, Town::read(&mut from)?);
+    if version >= TWO_BLOCK_COMMUTES && !from.bytes.is_empty() {
+        for id in Vec::<Entity>::read(&mut from)? {
+            let mut person = town
+                .entities()
+                .get::<&mut crate::town::Person>(id)
+                .map_err(|_| LoadError::Damaged)?;
+            person.drove_across_blocks = true;
+        }
+    }
     check(from.bytes.is_empty())?;
     if version < LAND {
         town.legacy_land(world.graph());
@@ -216,7 +241,7 @@ impl<'a> Reader<'a> {
 /// Saves a struct as its fields, in the order given. Every field has to be
 /// named.
 macro_rules! saved {
-    ($type:ty { $($field:ident),+ $(,)? }) => {
+    ($type:ty { $($field:ident),+ $(,)? } $(default { $($default:ident),+ })?) => {
         impl $crate::save::Saved for $type {
             fn write(&self, out: &mut Vec<u8>) {
                 $($crate::save::Saved::write(&self.$field, out);)+
@@ -224,7 +249,8 @@ macro_rules! saved {
 
             fn read(from: &mut $crate::save::Reader) -> Result<Self, $crate::save::LoadError> {
                 Ok(Self {
-                    $($field: $crate::save::Saved::read(from)?),+
+                    $($field: $crate::save::Saved::read(from)?,)+
+                    $($($default: Default::default(),)+)?
                 })
             }
         }

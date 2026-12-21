@@ -39,7 +39,9 @@ test('draw a bend and recover a refused exit before confirming', { tag: ['@inter
   await shot('through');
   await page.locator('#cancel-placement').click();
   await page.keyboard.press('KeyR');
-  await page.locator('#exit-ramp').click();
+  await page.locator('input[name="road-group"][value="2"]').locator('..').click();
+  await expect(page.getByRole('button', { name: 'Exit', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add exit' }).click();
   await click(300, 404);
   await expect(status).toContainText('Deceleration');
   await shot('exit');

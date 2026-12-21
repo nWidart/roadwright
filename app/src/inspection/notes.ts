@@ -111,7 +111,7 @@ export function setupNotes(
    *  nothing more. The letter picked says its line in the inspector already. */
   function showLetterNote() {
     const pointer = input.point;
-    const at = activeTool() === 'look' && !input.press ? pointer : null;
+    const at = (activeTool() === 'look' || activeTool() === 'bulldoze') && !input.press ? pointer : null;
     const under = at ? letters.at(at.x, at.y) : null;
     letters.hover(under);
     const found = under ?? letters.focused() ?? letters.byKey(heldThanks);

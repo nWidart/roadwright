@@ -57,6 +57,7 @@ mod inspection;
 mod land;
 mod letters;
 mod logistics;
+pub use logistics::Supply;
 mod memory;
 mod missions;
 mod neighbourhood;
@@ -762,6 +763,8 @@ pub struct Person {
     /// The same for their last drive to work alone, which letters go by:
     /// see `letters`. `None` until they have driven to the job they have.
     to_work: Option<f32>,
+    /// A completed drive to this job that crossed between two road sections.
+    pub(crate) drove_across_blocks: bool,
     /// The step since which they have been bored, if they are. Someone
     /// bored for `MOVES_OUT_AFTER` moves out.
     bored_since: Option<u64>,

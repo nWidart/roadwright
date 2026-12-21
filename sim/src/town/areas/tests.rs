@@ -364,3 +364,23 @@ fn full_shop_rejects_an_arrival_even_if_it_had_room_at_departure() {
     town.finish_trip(world.graph(), id, (home, shop), 0);
     assert_eq!(town.area_report(0)["visits"], json!([]));
 }
+
+#[test]
+fn shop_inspector_distinguishes_local_visits_from_market_service() {
+    let world = World::new(street());
+    let mut town = Town::new();
+
+    town.set_areas(&two()).unwrap();
+    let shop = put(&mut town, world.graph(), 250., -12., Model::SmallCommercial);
+    town.set_deck_enabled(true);
+    town.set_generated_play(true);
+    let status = |town: &Town| town.report(&world, shop).unwrap().stock.unwrap();
+    assert!(status(&town).contains("assigned worker"));
+    town.entities.get::<&mut Building>(shop).unwrap().taken = 1;
+    assert!(status(&town).contains("needs a fresh delivery"));
+    town.freight
+        .inbound
+        .insert(Order(shop, None), DeliveryHealth::default());
+    assert!(status(&town).contains("Food market open"));
+    assert_eq!(town.report(&world, shop).unwrap().shop_staff, Some(0));
+}

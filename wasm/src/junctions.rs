@@ -393,6 +393,22 @@ impl Sim {
             .collect()
     }
 
+    /// The turns at a junction that the rule leaves out, though drivers
+    /// could expect them, as the lane in, the lane out and the angle
+    /// between the two roads in degrees, for each. Join the two lanes with
+    /// `junction_connect` to allow the turn. Nothing where the player chose
+    /// the connections: those stand.
+    pub fn junction_cut_off(&self, node: u32) -> Vec<f32> {
+        let graph = self.world.graph();
+        let node = NodeId(node);
+        if !graph.node_is_live(node) {
+            return Vec::new();
+        }
+        (lanes::cut_off(graph, node).into_iter())
+            .flat_map(|cut| [cut.entry.0 as f32, cut.exit.0 as f32, cut.degrees])
+            .collect()
+    }
+
     /// Which way the turn from lane `entry` into lane `exit` goes: 0 back
     /// along the road it came by, 1 left, 2 ahead, 3 right. 0 too if a
     /// lane is gone.

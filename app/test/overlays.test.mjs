@@ -14,10 +14,13 @@ function drawTraffic(traffic, delays, zoom, filter = -1) {
   traffic.draw(groups, zoom, layers.traffic.bands, filter);
 }
 
-function drawSupply(supply, data, buildings, zoom, filter = -1) {
-  const { groups } = classify('logistics', supply.update(data, buildings, zoom));
+function drawSupply(supply, sites, buildings, zoom, filter = -1, pairs = [], focus = []) {
+  const { groups } = classify('logistics', supply.update(sites, Float32Array.from(pairs), buildings, zoom, Float32Array.from(focus)));
   supply.draw(groups, layers.logistics.bands, filter);
+  return groups;
 }
+
+const band = label => layers.logistics.bands.findIndex(b => b.label === label);
 
 test('traffic recolours retained lanes, putting the slow one on top, and drops removed roads', () => {
   const layer = new Container();
@@ -75,8 +78,7 @@ test('supply stays exact for small networks, culls distant lines and tints witho
   const colour = line.tint;
   drawSupply(supply, sites, 1, 1, 0);
   assert(!line.renderable);
-  sites[4] = 0;
-  drawSupply(supply, sites, 1, 1);
+  drawSupply(supply, sites, 1, 1, -1, [0, 1, 0.9, 20]);
   assert.equal(line, supply.layer.children[0]);
   assert(line.renderable);
   assert.notEqual(line.tint, colour);
@@ -88,6 +90,16 @@ test('supply stays exact for small networks, culls distant lines and tints witho
   assert.equal(supply.layer.children.length, 0);
 });
 
+test('each buyer shows its own evidence, so a cut-off one never borrows the supplier health', () => {
+  const supply = new Logistics();
+  // A farm, a shop it delivered to, a cut-off shop, a full mill and a shop it could serve.
+  const sites = Float32Array.of(0,0,1,0,1, 100,0,0,1,0, 0,100,0,1,0, -100,0,0,1,0, 0,-100,0,1,0);
+  const pairs = [0,1,0.9,30, 0,2,-3,-1, 0,3,-2,-1];
+  const groups = drawSupply(supply, sites, 1, 1, -1, pairs);
+  assert.deepEqual([...groups], ['Flowing', 'No route', 'Buyer full', 'Could supply'].map(band));
+  assert.equal(drawSupply(supply, sites, 1, 1, -1, [0,1,0,-1])[0], band('On the way'));
+});
+
 test('find follows each freight link even when two start at the same supplier', () => {
   const supply = new Logistics();
   drawSupply(supply, Float32Array.of(0,0,1,0,1, 100,0,0,1,0, 0,100,0,1,0), 1, 1);
@@ -96,15 +108,43 @@ test('find follows each freight link even when two start at the same supplier', 
   assert.equal(supply.position(1).y, 50);
 });
 
-test('districts limit dense supply graphs and keep the worst health per resource', () => {
+test('districts limit dense supply graphs and show the best evidence between two areas', () => {
   const data = [];
   for (let i=0; i<200; i++) data.push(i,0,1,0,1, 1000+i,0,0,1,0);
-  data[4] = 0;
+  const sites = new Float32Array(data);
   const supply = new Logistics();
-  drawSupply(supply, new Float32Array(data), 0, 0.2);
+  let groups = drawSupply(supply, sites, 0, 0.2);
   assert(supply.grouped);
   assert(supply.layer.children.length < 500);
-  assert(supply.layer.children.some(line => line.tint === 0xee4a3c));
+  assert(groups.every(group => group === band('Could supply')));
+  const cut = [];
+  for (let i=0; i<200; i++) for (let j=0; j<200; j++) cut.push(2*i, 2*j+1, -3, -1);
+  groups = drawSupply(supply, sites, 0, 0.2, -1, cut);
+  assert(groups.every(group => group === band('No route')));
+  cut.push(0, 1, 0.2, 10);
+  groups = drawSupply(supply, sites, 0, 0.2, -1, cut);
+  assert.equal(groups.filter(group => group === band('Poor')).length, 1);
+});
+
+test('a picked building shows only its own freight, each line named with its goods, way and age', () => {
+  const names = ['Grain', 'Fish', 'Iron ore', 'Steel', 'Food'];
+  const supply = new Logistics(resource => names[resource]);
+  // A farm, a fishing harbour, a food factory that takes both and a shop, a mine and a mill.
+  const sites = Float32Array.of(0,0,1,0,1, 0,100,2,0,1, 100,0,16,3,1, 200,0,0,24,0, 300,0,4,0,1, 400,0,8,4,1);
+  const pairs = [0,2,1,45, 1,2,-3,-1, 2,3,0,-1];
+  let groups = drawSupply(supply, sites, 1, 1, -1, pairs);
+  const all = supply.layer.children.length;
+  groups = drawSupply(supply, sites, 1, 1, -1, pairs, [100, 0]);
+  assert.equal(supply.focused, true);
+  assert.equal(groups.length, 3);
+  assert(all > 3);
+  const labels = supply.captions.children.map(label => label.text);
+  assert.deepEqual(labels.sort(), [
+    'Fish in · no route', 'Food out · on the way', 'Grain in · 4 h 30 min ago',
+  ]);
+  drawSupply(supply, sites, 1, 1, -1, pairs, []);
+  assert.equal(supply.focused, false);
+  assert.equal(supply.captions.children.length, 0);
 });
 
 test('colour boundaries match the key and an empty building is not an unhappy home', () => {
@@ -113,7 +153,7 @@ test('colour boundaries match the key and an empty building is not an unhappy ho
     ['congestion', [1, 1.25, 1.6, 2.2, 3, 5], [0, 1, 2, 3, 4, 5]],
     ['usage', [0, 1, 2, 3, 5, 6], [0, 1, 1, 2, 2, 3]],
     ['mood', [-1, 0, 0.4, 0.7, 1], [-1, 0, 1, 2, 2]],
-    ['logistics', [-1, 0, 0.29, 0.3, 0.7], [0, 1, 1, 2, 3]],
+    ['logistics', [-3, -2, -1, 0, 0.29, 0.3, 0.7], [0, 1, 2, 3, 4, 5, 6]],
   ];
   for (const [layer, values, expected] of cases) {
     const { groups, counts } = classify(layer, Float32Array.from(values));

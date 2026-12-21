@@ -1,7 +1,8 @@
 //! Live delays, queues, deliveries and the traffic brush.
 
-use super::{Sim, points};
+use super::{Selected, Sim, points};
 use sim::graph::Segment;
+use sim::town::{Building, Supply};
 use sim::world::DT;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -103,6 +104,44 @@ impl Sim {
                 [pos.x, pos.y, output as f32, inputs as f32, health]
             })
             .collect()
+    }
+
+    /// What is known about loads from one freight site to another, as
+    /// rows of from, to, reading and age. The rows index `supply_sites`.
+    /// The reading is -3 with no route, -2 when the buyer is full, 0 while
+    /// a load is on the way, and the health of a recent delivery above 0.
+    /// The age is how many seconds ago that delivery arrived, else -1. A
+    /// pair left out has a route but no load lately.
+    pub fn supply_pairs(&self) -> Vec<f32> {
+        self.town
+            .supply_pairs(&self.world)
+            .into_iter()
+            .flat_map(|(from, to, supply)| {
+                let (reading, age) = match supply {
+                    Supply::NoRoute => (-3., -1.),
+                    Supply::Full => (-2., -1.),
+                    Supply::OnTheWay => (0., -1.),
+                    Supply::Delivered { health, age } => (health, age),
+                };
+                [from as f32, to as f32, reading, age]
+            })
+            .collect()
+    }
+
+    /// Where the picked building stands, x and y, when it makes or takes
+    /// freight; else nothing. The freight map shows only its links.
+    pub fn supply_focus(&self) -> Vec<f32> {
+        let Some(Selected::Building(id)) = self.selected else {
+            return Vec::new();
+        };
+        let Ok(building) = self.town.entities().get::<&Building>(id) else {
+            return Vec::new();
+        };
+        let spec = building.model.spec();
+        if spec.output.is_none() && spec.inputs.is_empty() {
+            return Vec::new();
+        }
+        vec![building.pos.x, building.pos.y]
     }
 
     /// Live supply-chain connections `[from_x, from_y, to_x, to_y, health, ...]`.

@@ -196,6 +196,7 @@ impl Town {
             fun_at: tick,
             commute: 1.0,
             to_work: None,
+            drove_across_blocks: false,
             bored_since: None,
             hired_at: tick,
             bound_for: None,
@@ -509,6 +510,7 @@ impl Town {
         // The next drive to work is yet to be measured.
         person.commute = 1.0;
         person.to_work = None;
+        person.drove_across_blocks = false;
         if let Ok(work) = self.entities.query_one_mut::<&mut Building>(work) {
             work.taken -= 1;
         }

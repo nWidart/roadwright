@@ -454,7 +454,6 @@ body:has(#tip:popover-open):has(#dock :is(:hover, :focus-visible)) #help {
 }
 
 /* A guided ramp always uses the same lane and curve. */
-#road-curve-bar:has(:is(#exit-ramp, #entrance-ramp)[aria-pressed=true]) > :not(#exit-ramp, #entrance-ramp),
 #road-curve-bar:has(#highway-direction:not([hidden])) #smooth-taps { display: none; }
 @media (any-pointer: coarse) {
   #dock:has(#placement:not([hidden])) #touch-edit { display: none; }
@@ -463,7 +462,7 @@ body:has(#tip:popover-open):has(#dock :is(:hover, :focus-visible)) #help {
   #smooth-taps { display: none; }
 }
 
-#dock:has(:is(#exit-ramp, #entrance-ramp)[aria-pressed=true]) #options { display: none; }
+#dock[data-guided-ramp] :is(#options, #road-curve-bar) { display: none; }
 
 #continuation {
   position: fixed;

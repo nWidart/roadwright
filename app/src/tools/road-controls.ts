@@ -1,3 +1,4 @@
+import { desktop } from '../desktop';
 import { announce, find } from '../dom';
 import { binding } from '../settings';
 import type { Action } from '../keys';
@@ -17,6 +18,7 @@ export function setupRoadControls(
       : 'Off: a slip road leaves straight from the kerb lane, or joins straight into it';
   slipLaneButton.dataset.stat = slipLaneStat(true);
   const curveChoices = find('#road-curves').querySelectorAll('input');
+  const holdTools = find('#hold-tools');
   const holdButton = find<HTMLButtonElement>('#hold');
   const holdRadius = find('#hold-radius');
   const holdLess = find<HTMLButtonElement>('#hold-less');
@@ -164,7 +166,9 @@ export function setupRoadControls(
     const extra = [];
     if (flip.free) extra.push(`${binding('flip')}: flip the way its traffic runs.`);
     if (flips()) extra.push(`${binding('slip')}: slip road with a lane beside it, or with none.`);
-    if (clickByClick()) {
+    const offerHold = clickByClick() && (!desktop.matches || holding || sim.road_drawing());
+    holdTools.hidden = !offerHold;
+    if (offerHold) {
       extra.push(holding
         ? `${binding('hold')}: let go of the radius. ${binding('smaller')} ${binding('larger')}: smaller, larger.`
         : `${binding('hold')}: hold the radius of a curve.`);

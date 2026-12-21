@@ -6,7 +6,7 @@
 // free build off.
 
 import type { roadReport } from './road-report';
-import { dollars, finances, result, signed, type Ledger } from '../transit/finance';
+import { dailyResult, dollars, finances, result, signed, type Ledger } from '../transit/finance';
 import { cityFinances } from './finances';
 import { accounts } from './accounts';
 import { element, find, lessMotion } from '../dom';
@@ -52,14 +52,6 @@ function readDay(values: Uint32Array): Day | null {
 function share({ workers, onTime }: Day, ending: string): string {
   if (workers === 0) return 'Nobody had a shift.';
   return `${onTime} of ${workers} ${workers === 1 ? 'worker' : 'workers'} ${ending}.`;
-}
-
-function pay(day: Day, maintenance: number, relief: number): string {
-  if (!day.earned) return 'Free build is on, so the day paid nothing.';
-  const amount = day.earned - maintenance + relief;
-  const paid = amount >= 0 ? 'The crew earned ' + dollars(amount) : 'Paid ' + dollars(-amount);
-  if (relief) return paid + ' after upkeep. Repair relief covered ' + dollars(relief) + '.';
-  return paid + (maintenance ? ' after ' + dollars(maintenance) + ' upkeep.' : '.');
 }
 
 /** The budget in the glance and in the town's numbers, and the day's card. */
@@ -137,7 +129,7 @@ export class Pay {
     this.accounts.hidden = free;
     const maintenance = f.midnight?.maintenance ?? 0;
     const relief = f.midnight?.relief ?? 0;
-    const net = (day?.earned ?? 0) - maintenance + relief;
+    const operating = dailyResult(day?.earned ?? 0, maintenance, f.last);
     if (!free && (!this.accounts.childNodes.length || this.accounts.open)) accounts(this.accounts, f, day?.earned ?? 0);
     if (left !== this.glance.textContent) {
       const first = !this.glance.textContent;
@@ -153,14 +145,14 @@ export class Pay {
       }
       this.cash = cash;
     }
-    const balance = net >= 0 ? `Earned ${dollars(net)}.` : `Paid ${dollars(-net)} after upkeep.`;
+    const balance = `Operating result ${signed(operating)}.${day && !day.earned ? ' Free build at midnight.' : ''}`;
     const record = day
-      ? `Day ${day.day} · ${share(day, 'on time')} ${day.earned ? balance : 'Free build was on.'}`
+      ? `Day ${day.day} · ${share(day, 'on time')} ${balance}`
       : free ? 'Free build is on.'
       : this.sim.deck_enabled() ? 'Level up to earn more money and unlock map tiles.'
       : 'The crew gets paid at the end of each day.';
     if (record !== this.record.textContent) this.record.textContent = record;
-    if (day && day.day !== this.day) this.show(day, f.last, maintenance, relief);
+    if (day && day.day !== this.day) this.show(day, f.last, balance, relief);
     if (this.card.hidden || this.staysFor > 0) return;
     // It stays while it is being read: with the keyboard, or under a
     // pointer that hovers. A finger leaves a hover behind that means nothing.
@@ -176,14 +168,18 @@ export class Pay {
 
   /** Shows the card for the day that has just ended. It takes no focus and
    *  stops nothing. */
-  private show(day: Day, last: Ledger | null, maintenance: number, relief: number) {
+  private show(day: Day, last: Ledger | null, balance: string, relief: number) {
     this.day = day.day;
     this.title.textContent = `Day ${day.day} is done`;
     this.went.textContent = share(day, 'got in on time');
     const missed = this.sim.missed_pay();
     const shifts = missed ? ' Missed shift income: ' + dollars(missed) + '.' : '';
-    this.paid.textContent = pay(day, maintenance, relief) + shifts + (last && (last.fares || last.funding || last.costs)
-      ? ' Bus service ' + signed(result(last)) + '.' : '');
+    const details = [];
+    if (last?.deliveries) details.push('deliveries ' + signed(last.deliveries));
+    if (last && (last.fares || last.funding || last.costs)) details.push('buses ' + signed(result(last)));
+    const included = details.length ? ' Includes ' + details.join(' and ') + '.' : '';
+    const aid = relief ? ' Separate repair relief ' + signed(relief) + '.' : '';
+    this.paid.textContent = balance + included + aid + shifts;
     // The worst junction as the day turns, if drivers lost time at any.
     this.junction = this.roads ? null : readJunctions(this.sim.worst_junctions(1))[0] ?? null;
     this.worst.hidden = !this.junction;
@@ -193,9 +189,10 @@ export class Pay {
     }
     if (this.roads) {
       const note = this.roads.daily();
+      this.worst.classList.add('road-summary');
       this.worst.hidden = !note;
       this.worst.textContent = note;
-      this.worst.ariaLabel = note + '. Show road report';
+      this.worst.ariaLabel = note.replace(/\.$/, '') + '. Show road report';
     }
     this.card.hidden = false;
     this.staysFor = CARD_STAYS;

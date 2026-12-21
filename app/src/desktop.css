@@ -32,6 +32,22 @@
   #tools button span { font-size: 12px; }
   @media (max-height: 750px) { #dock { gap: 5px; } }
   #options, .sub-pill-bar { padding: 4px 6px; }
+  #dock:has([data-tool="road"][aria-pressed=true]) #options { gap: 3px; }
+  :is(#road-options, #road-curves, #road-levels, #hold-tools) .tile .icon {
+    width: 28px;
+    height: 28px;
+  }
+  #road-levels:not(:has(input:not([value="0"]):enabled)),
+  #road-curves + [role="separator"]:not(:has(+ #road-levels input:not([value="0"]):enabled)),
+  #road-curve-bar > [role="separator"]:has(+ #hold-tools[hidden]) { display: none; }
+  #road-modes[data-empty] label:has(input:is([value="upgrade"], [value="addlane"], [value="buslane"], [value="reshape"]):not(:checked)) {
+    display: none;
+  }
+  #highway-links button {
+    display: block;
+    min-height: var(--control-height);
+  }
+  #highway-links small { display: none; }
   #overlays { display: flex; position: relative; padding: 1px; border-radius: var(--radius-panel); }
   #overlay-button { display: inline-flex; font-size: 13px; }
   #right {
@@ -51,7 +67,12 @@
     max-height: calc((var(--panel-height) - var(--actions-height, 48px)) * 0.45);
     flex: none;
   }
-  #inspector, #building-panel { overflow-y: auto; }
+  #right > :is(#inspector, #building-panel) {
+    flex: 0 1 auto;
+    min-height: 0;
+    box-sizing: border-box;
+    overflow-y: auto;
+  }
   #junction-panel {
     --junction-top: calc((var(--gap) + var(--actions-height, 48px) + 10px) * var(--ui-scale, 1));
   }

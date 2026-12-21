@@ -57,7 +57,9 @@ export class OverlayKey {
     this.key.hidden = layer === 'none';
     find('#overlay-panel').hidden = this.key.hidden && find('#overlay-menu').hidden;
     if (layer === 'none') return;
-    setText(this.hint, layer === 'demand' ? 'Pick a colour to trace one commute' : 'Pick a colour to isolate it');
+    setText(this.hint, layer === 'demand' ? 'Pick a colour to trace one commute'
+      : layer === 'logistics' ? 'Select a building to see its links. Deliveries tracked since loading.'
+      : 'Pick a colour to isolate it');
     if (generated && (layer === 'noise' || layer === 'air')) this.key.dataset.field = layer;
     else delete this.key.dataset.field;
     this.items = (live ? liveModes : layers[layer].bands).map(({ color, label }, index) => {
@@ -84,10 +86,10 @@ export class OverlayKey {
     setText(this.hint, hint);
   }
 
-  update(layer: Layer, groups: Int8Array, counts: number[], districts = false) {
-    const { title, unit } = layers[layer];
+  update(layer: Layer, groups: Int8Array, counts: number[], title = layers[layer].title) {
+    const { unit } = layers[layer];
     const total = counts.reduce((sum, n) => sum + n, 0);
-    setText(find('#overlay-title'), districts ? 'Districts · worst supply' : title);
+    setText(find('#overlay-title'), title);
     setText(this.total, `${total.toLocaleString()} ${total === 1 ? unit.slice(0, -1) : unit}`);
     this.items.forEach(({ count, share }, i) => {
       setText(count, counts[i].toLocaleString());

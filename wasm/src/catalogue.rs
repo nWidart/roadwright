@@ -101,6 +101,15 @@ pub fn model_name(model: usize) -> String {
     model_number(model).map_or(String::new(), |model| model.spec().name.to_string())
 }
 
+/// The name of the freight good with this number, the bit that
+/// `supply_sites` sets for it. Empty if there is no such good.
+#[wasm_bindgen]
+pub fn resource_name(resource: u32) -> String {
+    town::Resource::ALL
+        .get(resource as usize)
+        .map_or(String::new(), |r| r.name().to_string())
+}
+
 /// What a model is for: 0 residential, 1 commercial, 2 office, 3 production.
 #[wasm_bindgen]
 pub fn model_kind(model: usize) -> u32 {

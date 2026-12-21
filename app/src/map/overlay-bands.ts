@@ -22,6 +22,15 @@ export const liveModes = [
   { color: 0x9676ff, label: 'On bus' },
 ];
 
+// Native maps still receive one reading per supplier. The web map also
+// distinguishes routes, potential customers and deliveries in transit.
+export const supplierBands = [
+  { upTo: 0, color: grey, label: 'Buyers full' },
+  { upTo: 0.3, color: red, label: 'Poor' },
+  { upTo: 0.7, color: yellow, label: 'Delayed' },
+  { upTo: Infinity, color: green, label: 'Flowing' },
+];
+
 export const layers = {
   demand: {
     title: 'Bus demand', unit: 'workers', bands: [
@@ -41,11 +50,15 @@ export const layers = {
     ],
   },
   logistics: {
-    title: 'Freight supply', unit: 'links', bands: [
-      { upTo: 0, color: grey, label: 'Buyers full' },
-      { upTo: 0.3, color: red, label: 'Poor' },
-      { upTo: 0.7, color: yellow, label: 'Delayed' },
-      { upTo: Infinity, color: green, label: 'Flowing' },
+    // Each line reads what happened between one supplier and one buyer:
+    // -3 no route, -2 buyer full, -1 nothing lately, 0 a load on the way,
+    // above 0 the health of a recent delivery.
+    title: 'Freight links', unit: 'links', bands: [
+      { upTo: -2.5, color: 0xbd254a, label: 'No route' },
+      { upTo: -1.5, color: 0x868e96, label: 'Buyer full' },
+      { upTo: -0.5, color: grey, label: 'Could supply' },
+      { upTo: Number.EPSILON, color: 0x4dabf7, label: 'On the way' },
+      ...supplierBands.slice(1),
     ],
   },
   access: {

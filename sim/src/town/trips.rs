@@ -275,6 +275,7 @@ impl Town {
     /// A vehicle has reached the end of its trip.
     pub(super) fn arrived(&mut self, graph: &Graph, tick: u64, arrival: &Arrival) {
         let generated = self.generated_play();
+        let opening_mission = self.deck_enabled && self.level == 1 && self.scenario.is_none();
         let Some(id) = self.driving.remove(&arrival.vehicle) else {
             return;
         };
@@ -309,6 +310,17 @@ impl Town {
         // move to a town for.
         // The drive to work is the one that people write letters about.
         let to_work = person.work == Some(trip.1) && person.home == trip.0;
+        if to_work && opening_mission && !person.drove_across_blocks {
+            // Record the sections driven at arrival. Road edits can rewrite a
+            // remembered route, even while the clock is paused.
+            person.drove_across_blocks = arrival.legs.windows(2).any(|pair| {
+                let from = graph.edge(pair[0].edge);
+                let to = graph.edge(pair[1].edge);
+                from.segment != to.segment
+                    && from.to == to.from
+                    && pair.iter().all(|leg| leg.share > 0.0)
+            });
+        }
         let before = person.to_work;
         let missed = generated && self.bus_starts.contains_key(&id);
         if generated {

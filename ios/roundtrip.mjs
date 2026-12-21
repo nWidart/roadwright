@@ -7,7 +7,7 @@ import { departures } from '../app/src/transit/timetable.ts';
 import { letterTowns } from '../app/browser/letter-towns.mjs';
 import { survey } from '../app/src/map/demand-survey.ts';
 import { TownHistory } from '../app/src/progress/history.ts';
-import { classify, layers, liveModes } from '../app/src/map/overlay-bands.ts';
+import { classify, layers, liveModes, supplierBands } from '../app/src/map/overlay-bands.ts';
 
 initSync({ module: readFileSync(new URL('../app/src/pkg/sim_wasm_bg.wasm', import.meta.url)) });
 const sim = Sim.scenario('river');
@@ -76,7 +76,7 @@ if (!output) {
   if (has('layers')) {
     const scales = JSON.parse(readFileSync(output + '.layers.json', 'utf8'));
     for (const layer of Object.keys(layers)) {
-      const { bands } = layers[layer];
+      const bands = layer === 'logistics' ? supplierBands : layers[layer].bands;
       const minimum = ['logistics', 'noise', 'air', 'access'].includes(layer) ? -1 : 0;
       assert.deepEqual(scales[layer], bands.map(({ color }, i) => [Math.fround(bands[i - 1]?.upTo ?? minimum), color]));
     }

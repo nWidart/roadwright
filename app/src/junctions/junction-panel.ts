@@ -171,7 +171,10 @@ export class JunctionPanel {
       .replaceAll('←', 'Left').replaceAll('↑', 'Straight').replaceAll('→', 'Right').replaceAll('↩', 'U-turn');
     const standard = this.sim.junction_is_default(this.node);
     const lit = this.sim.has_lights(this.node);
-    this.state.textContent = standard
+    const blocked = standard ? this.sim.junction_cut_off(this.node) : [];
+    this.state.textContent = blocked.length
+      ? `No automatic turn at ${Math.round(blocked[2])}°. Pick an incoming lane and click the dashed way out to allow it.`
+      : standard
       ? 'Default: lanes joined by the game, the usual rules of the road.'
       : 'Changed by you' + (lit ? ', with traffic lights.' : '.');
     this.resetButton.setAttribute('aria-disabled', String(standard));

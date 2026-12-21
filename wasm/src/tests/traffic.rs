@@ -120,3 +120,30 @@ fn environment_reach_excludes_the_zero_strength_boundary() {
     assert_eq!(sim.homes_in_reach(home[0] + 170., home[1], mill), 0);
     assert_eq!(sim.homes_in_reach(home[0] + 169., home[1], mill), 1);
 }
+
+#[test]
+fn freight_pairs_mark_a_cut_off_farm_and_focus_the_picked_building() {
+    let mut sim = Sim::scenario("freight").unwrap();
+    assert!(sim.supply_focus().is_empty());
+    // The farm in the freight scenario has no road to any buyer.
+    assert!(sim.pick_building(550., 345.));
+    let focus = sim.supply_focus();
+    let sites = sim.supply_sites();
+    let farm = sites
+        .chunks(5)
+        .position(|site| site[..2] == focus[..])
+        .unwrap();
+    let pairs = sim.supply_pairs();
+    let buyers = sites
+        .chunks(5)
+        .filter(|site| site[3] as u32 & sites[farm * 5 + 2] as u32 != 0)
+        .count();
+    let cut_off: Vec<_> = pairs
+        .chunks(4)
+        .filter(|pair| pair[0] as usize == farm)
+        .collect();
+    assert!(buyers > 0 && cut_off.len() == buyers);
+    assert!(cut_off.iter().all(|pair| pair[2] == -3. && pair[3] < 0.));
+    sim.deselect();
+    assert!(sim.supply_focus().is_empty());
+}

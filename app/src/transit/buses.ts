@@ -8,7 +8,7 @@ import type { ToolContext } from '../tools/context';
 import { colourOf, ink, lineManager, palette } from './manager';
 import { dollars, finances, quote } from './finance';
 import { scheduleEditor } from './schedule';
-import { dailyCost, duration, end, gap, intervals, peak, time, type Service } from './timetable';
+import { dailyCost, duration, end, gap, intervals, peak, time, waitEstimate, type Service } from './timetable';
 import { busPerformance } from './performance';
 import { stationIndex, stopEditor } from './stops';
 import { busMap, nearRoute, type Line, type Plan, type Station, type Stop } from './map';
@@ -482,6 +482,11 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
           @click=${() => { d.interval = t; refresh(); }}>${duration(t)}</button>`)}
       </div>
       ${valid ? html`<span>Estimated service every ${duration(gap(plan.seconds, d.fleet, d.interval))}</span>` : null}`}
+      ${valid && d.fleet && generated ? html`<p class="bus-tip">Round trip ${duration(plan.seconds)} ·
+        Estimated wait ${waitEstimate(plan.seconds, d.fleet, d.interval, d.periods)} while running.<br>
+        ${plan.demand + plan.connections
+          ? 'Reach counts possible commuters. A long wait can make walking or driving faster. Try a shorter route or more buses at shift changes.'
+          : 'No commutes covered. Place stops near both homes and workplaces.'}</p>` : null}
       <div class="ui-actions bus-draft-actions">
         ${valid ? html`<p class="bus-summary" data-change=${plan.lost ? 'loss' : plan.gained ? 'gain' : 'same'}
           title="Commuters with a route to work, including one change">

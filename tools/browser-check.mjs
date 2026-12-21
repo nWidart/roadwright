@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createRequire } from 'node:module';
 
-const ALONE = ['town', 'desktop', 'library', 'settings', 'scenarios', 'sandbox', 'letters', 'card', 'short', 'brush', 'interchanges', 'site'];
+const ALONE = ['landscape', 'town', 'desktop', 'library', 'settings', 'scenarios', 'sandbox', 'letters', 'card', 'short', 'brush', 'interchanges', 'site'];
 const [dir, ...words] = process.argv.slice(2);
 const only = words.find((word) => word !== 'shots');
 if (!dir || words.some((word) => ![...ALONE, 'quick', 'shots'].includes(word))) {
