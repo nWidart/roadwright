@@ -240,6 +240,8 @@ test('edit camera, picker and editing keys together and keep them after reload',
   await change('copy', 'KeyQ');
   await expect(page.locator('#key-status')).toContainText('Rotate left');
   await page.keyboard.press('0');
+  await expect(page.locator('#key-status')).toContainText('Option 10');
+  await page.keyboard.press('KeyZ');
   await change('undo', 'Control+KeyU');
   await change('stepBack', 'F3');
   await game.shot('editing-keys');
@@ -251,7 +253,7 @@ test('edit camera, picker and editing keys together and keep them after reload',
   await page.keyboard.press('KeyE');
   await expect(page.locator('input[name=junction][value="1"]')).toBeChecked();
   await page.keyboard.press('F3');
-  await page.keyboard.press('0');
+  await page.keyboard.press('KeyZ');
   await expect(page.locator('canvas[data-tool]')).toHaveAttribute('data-tool', 'copy');
   await page.keyboard.press('F3');
   await expect(page.locator('canvas[data-tool]')).toHaveAttribute('data-tool', 'look');
