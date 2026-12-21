@@ -175,10 +175,13 @@ test('discover highway tools and switch between junction editing and layouts', {
     await expect(action(name)).toBeInViewport({ ratio: 1 });
   }
   await game.shot('highway-links', 400);
-  for (const [name, id] of [['Add exit', 'exit'], ['Add entrance', 'entrance']]) {
-    await action(name).click();
-    await expect(page.locator('#' + id + '-ramp')).toHaveAttribute('aria-pressed', 'true');
+  for (const ramp of ['exit', 'entrance']) {
+    await action('Add ' + ramp).click();
+    await expect(page.locator('#dock')).toHaveAttribute('data-guided-ramp');
+    await expect(links).toBeHidden();
+    await expect(page.locator('#placement-status')).toHaveText(new RegExp(`^${ramp} · `, 'i'));
     await page.locator('#cancel-placement').click();
+    await expect(page.locator('#dock')).not.toHaveAttribute('data-guided-ramp');
   }
   await action('Interchanges').click();
   const selected = page.locator('input[name="layout"]:checked');

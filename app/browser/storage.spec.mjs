@@ -72,8 +72,8 @@ test('a linked map earns money without overwriting the hamlet', { tag: '@town' }
   expect(await game.nextCard(), 'the first day ended').toBe(true);
   const card = page.locator('#day-card');
   await card.hover();
-  await expect(card).toContainText(/earned \$[\d,]+/);
-  const paid = Number(/earned \$([\d,]+)/.exec(await card.textContent())[1].replaceAll(',', ''));
+  await expect(card).toContainText(/Operating result \+\$[\d,]+/);
+  const paid = Number(/Operating result \+\$([\d,]+)/.exec(await card.textContent())[1].replaceAll(',', ''));
   expect(paid).toBeGreaterThan(0);
   await expect.poll(game.budget).toBe(spent + paid);
 

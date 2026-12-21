@@ -254,7 +254,7 @@ test('Daily earnings, phone layout and kept towns', { tag: '@town' }, async ({ p
   expect(await nextCard()).toBe(true);
   await rewritten();
   const card = await page.locator('#day-card').textContent();
-  const earned = Number(/earned \$([\d,]+)/.exec(card)?.[1].replaceAll(',', ''));
+  const earned = Number(/Operating result \+\$([\d,]+)/.exec(card)?.[1].replaceAll(',', ''));
   expect
     .soft(
       /Day \d+ is done/.test(card) && /\d+ of \d+ workers? got in on time|Nobody had a shift/.test(card),
@@ -277,7 +277,7 @@ test('Daily earnings, phone layout and kept towns', { tag: '@town' }, async ({ p
   await page.locator('#stats-button').dispatchEvent('click');
   await settle();
   expect
-    .soft((await page.locator('#budget').textContent()).includes(`Earned $${earned}.`), 'the numbers keep the last day')
+    .soft((await page.locator('#budget').textContent()).includes(`Operating result +$${earned}.`), 'the numbers keep the last day')
     .toBeTruthy();
   expect
     .soft(

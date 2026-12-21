@@ -371,13 +371,17 @@ for (const view of [DESK, PHONE]) {
     await game.settle();
     await key('Escape');
     if ((await game.toolInHand()) !== 'bulldoze') await page.keyboard.press('KeyX');
-    const doomed = await box(pin);
-    await page.mouse.click(doomed.x, doomed.bottom - 4);
+    // Bulldoze opens a letter and removes nothing under its pin.
+    const removals = await told('removed');
+    expect(removals).toBeGreaterThan(0);
+    const kept = await box(pin);
+    await page.mouse.click(kept.x, kept.bottom - 4);
     await game.settle();
-    expect(await game.toolInHand()).toBe('bulldoze');
-    expect(await page.evaluate(() => window.said.at(-1))).toMatch(/removed$/);
-    await expect(inspector).toBeHidden();
-    await page.keyboard.press('KeyV');
+    expect(await game.toolInHand()).toBe('look');
+    await expect(pin).toHaveAttribute('aria-pressed', 'true');
+    await expect(inspector).toBeVisible();
+    expect(await told('removed')).toBe(removals);
+    await expect(pins).toHaveCount(lines.length - 1);
   });
 
   test(`payment, thank-you and reload on ${name}`, { tag: '@letters' }, async ({ page, game }) => {
@@ -477,8 +481,11 @@ test('the count fits alongside all town notices', { tag: '@letters' }, async ({ 
     show('#day-card');
     show('#day-title', 'Day 12 is done');
     show('#day-card .went', '148 of 161 workers got in on time.');
-    show('#day-card .went + p', 'The crew earned $1,148. $400 of that comes with every day.');
-    show('#day-card .worst', 'Worst junction: 12 cars held up');
+    // Only a generated town can miss shift income. Its last line sums up the
+    // roads where other towns name the worst junction.
+    show('#day-card .went + p', 'Operating result −$1,148. Includes deliveries +$1,240 and buses −$1,180. Separate repair relief +$490. Missed shift income: $1,320.');
+    show('#day-card .worst', 'Townwide · 148 repeat commutes · 102 faster · average 148.3 s → 121.6 s. 96 of 148 drove on the edited roads.');
+    document.querySelector('#day-card .worst').classList.add('road-summary');
   });
   const notices = ['#stats-button', '#letters-button', '#town-warning', '#keep-note', '#day-card'];
   for (const view of [DESK, PHONE, NARROW]) {
