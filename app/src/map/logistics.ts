@@ -132,11 +132,6 @@ export class Logistics {
     return focus.join() !== this.focus;
   }
 
-  /** The label on each line of the picked building, for checks. */
-  labels() {
-    return this.lines.flatMap(({ label }) => label ? [label.text] : []);
-  }
-
   position(index: number) {
     return this.lines[index]?.middle;
   }

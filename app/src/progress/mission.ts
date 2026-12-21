@@ -243,8 +243,7 @@ export class MissionCard {
       const worst = readJunctions(this.sim.worst_junctions(1))[0];
       if (worst) this.callbacks.goTo(worst.x, worst.y);
     };
-    const tone = (ok: boolean) => !measured ? '' : ok ? 'ok' : 'warn';
-    const satisfactionTone = placedCount > 0 ? (satOk ? 'ok' : 'warn') : '';
+    const tone = (ready: boolean, ok: boolean) => !ready ? '' : ok ? 'ok' : 'warn';
     const focus = challenge?.focus;
     const showGoal = focus ? () => this.callbacks.goTo(...focus) : undefined;
     const primary = html`
@@ -269,7 +268,7 @@ export class MissionCard {
         </div>`)}
       ${river || guided ? nothing : primary}
       ${row(flowOk, `${Math.round(targetFlow * 100)}% traffic flow`, measured ? pct(trafficFlow) : 'Waiting for trips',
-        measured && !flowOk ? worstJunction : undefined, tone(flowOk))}
+        measured && !flowOk ? worstJunction : undefined, tone(!!measured, flowOk))}
       ${hint ? html`<div class="m-subrow">
         <span class="m-sublabel">${hint[0]}</span>
         ${findButton('Show workplace and workers', () => this.callbacks.building(...hint[1], true))}
@@ -277,7 +276,7 @@ export class MissionCard {
       ${measured && (!flowOk || (level === 4 && challenge && !challenge.done))
         ? html`<button class="ui-primary" @click=${this.callbacks.reviewTraffic}>Review traffic</button>` : nothing}
       ${row(satOk, `${Math.round(targetSat * 100)}% building satisfaction`,
-        placedCount ? pct(satisfaction) : 'Pending', firstFocus, satisfactionTone)}
+        placedCount ? pct(satisfaction) : 'Pending', firstFocus, tone(placedCount > 0, satOk))}
       ${guided ? html`<div class="m-subrow">Satisfaction measures building needs. Happiness reflects how residents feel.</div>` : nothing}
       ${repeat(losses, loss => loss.code, ({ impact, label, focus }) => html`
         <div class="m-subrow">

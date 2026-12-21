@@ -5,8 +5,17 @@ import { marketTown, marketSave } from './market-town.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
 
+async function openTown(page, save) {
+  await page.addInitScript(value => {
+    localStorage.setItem('roadwright-muted', '1');
+    localStorage.setItem('roadwright.town', value);
+  }, save);
+  await page.goto('/?play');
+}
+
 async function shot(page, name) {
   if (process.env.ROADWRIGHT_SHOTS) {
+    if (process.env.ROADWRIGHT_VIDEO) await page.waitForTimeout(1400);
     await page.screenshot({ path: join(process.env.ROADWRIGHT_OUTPUT, name + '.png') });
   }
 }
@@ -16,11 +25,7 @@ test('Inspect letters, deliveries and services in a developed landscape', { tag:
   const save = marketSave(town);
   const { operating } = JSON.parse(town.city_finances()).days.at(-1);
   town.free();
-  await page.addInitScript(value => {
-    localStorage.setItem('roadwright-muted', '1');
-    localStorage.setItem('roadwright.town', value);
-  }, save);
-  await page.goto('/?play');
+  await openTown(page, save);
   // This level has no new trips yet, but satisfaction already meets its target.
   const card = page.locator('#mission-card');
   await expect(card).toContainText('Waiting for trips');
@@ -103,12 +108,9 @@ test('A sharp junction explains the missing turn and lets the player connect it'
     town.road_stop();
   }
   const [entry, exit] = town.junction_cut_off(town.junction_at(45, 0, 4));
-  await page.addInitScript(value => {
-    localStorage.setItem('roadwright-muted', '1');
-    localStorage.setItem('roadwright.town', value);
-  }, marketSave(town));
+  const save = marketSave(town);
   town.free();
-  await page.goto('/?play');
+  await openTown(page, save);
   await page.locator('button[data-tool="junction"]').click();
   await page.mouse.click(720, 450);
   const panel = page.locator('#junction-panel');

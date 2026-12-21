@@ -138,13 +138,13 @@ test('a picked building shows only its own freight, each line named with its goo
   assert.equal(supply.focused, true);
   assert.equal(groups.length, 3);
   assert(all > 3);
-  const labels = supply.labels();
+  const labels = supply.captions.children.map(label => label.text);
   assert.deepEqual(labels.sort(), [
     'Fish in · no route', 'Food out · on the way', 'Grain in · 4 h 30 min ago',
   ]);
   drawSupply(supply, sites, 1, 1, -1, pairs, []);
   assert.equal(supply.focused, false);
-  assert.deepEqual(supply.labels(), []);
+  assert.equal(supply.captions.children.length, 0);
 });
 
 test('colour boundaries match the key and an empty building is not an unhappy home', () => {

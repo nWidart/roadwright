@@ -515,17 +515,14 @@ export function setupEditor(
     for (const [their, picker] of Object.entries(pickers)) {
       for (const part of picker.parts) part.hidden = their !== tool;
     }
-    showRoadModes();
     if (tool === 'build' && sim.deck_enabled()) {
       const counts = sim.deck_counts();
       if ((counts[chosen('model')] ?? 0) === 0) {
         const first = counts.findIndex((c) => c > 0);
-        if (first >= 0) {
-          chooseModel(first);
-          showDeck();
-        }
+        if (first >= 0) chooseModel(first);
       }
     }
+    showRoadModes();
     options.hidden = !pickers[tool] || (tool === 'build' && sim.deck_enabled());
     touch.select(tool, cue === 'shortcut');
     showCaption();
