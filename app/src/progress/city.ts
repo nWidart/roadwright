@@ -121,8 +121,7 @@ export function setupCity(
     }
     const street = suggestStreet(sim);
     if (!street) {
-      announce('No preview here. Try a two-way road near striped soil.');
-      return '';
+      return null;
     }
     const { x, y, cost } = street;
     useUnlock('Street');

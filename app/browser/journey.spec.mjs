@@ -19,6 +19,7 @@ for (const [width, height, touch] of [[1440, 900, false], [1024, 700, false], [3
       else await preview.click();
       const hide = card.getByRole('button', { name: /350 m · \$350/ });
       await expect(hide).toBeInViewport();
+      if (touch) await expect(page.locator('#road-snap')).toHaveText('Start a road here');
       await expect(budget).toHaveText(cash);
       if (process.env.ROADWRIGHT_SHOTS) await page.screenshot({ path: info.outputPath('street.png') });
       await expect(page.locator('canvas[data-tool]')).toHaveAttribute('data-tool', 'road');
@@ -35,7 +36,7 @@ for (const [width, height, touch] of [[1440, 900, false], [1024, 700, false], [3
     });
 
     test('a scheduled worker can be followed before the drive', async ({ page }, info) => {
-      const sim = Sim.made_up(seed);
+      const sim = Sim.generated(seed);
       sim.set_generated_play(true);
       builder(sim, seed, { roads: 0, buildings: 0 }).develop(1);
       sim.step();
@@ -59,8 +60,37 @@ for (const [width, height, touch] of [[1440, 900, false], [1024, 700, false], [3
         await card.getByText('Run fast').click();
         await expect(page.locator('#pause')).toHaveAttribute('aria-pressed', 'false');
         await expect(card).toContainText('Arrived at work across two blocks', { timeout: 15000 });
+        await expect(card.getByRole('button', { name: /Other buildings/ })).toBeVisible();
         if (process.env.ROADWRIGHT_SHOTS) await page.screenshot({ path: info.outputPath('arrival.png') });
       }
     });
   });
 }
+
+test('the text hint alone leads to a first street without opening the preview', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() => localStorage.setItem('roadwright-muted', '1'));
+  await page.goto('/?seed=' + seed);
+  const card = page.locator('#mission-card');
+  await card.getByRole('button', { name: 'Draw a two-way street near striped soil' }).press('Enter');
+  await expect(card.getByText('Preview a street')).toBeVisible();
+  await page.mouse.click(660, 350);
+  await page.mouse.click(840, 440);
+  await expect(card).toContainText('Place a home beside the street');
+  await expect(card.getByText('Preview a street')).toHaveCount(0);
+});
+
+test('seed 2 keeps the street hint when the proposed layout cannot fit', async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem('roadwright-muted', '1'));
+  await page.goto('/?seed=2');
+  const card = page.locator('#mission-card');
+  const preview = card.getByRole('button', { name: 'Preview a street' });
+  await expect(preview).toBeVisible();
+  const budget = page.locator('#glance-budget');
+  const cash = await budget.textContent();
+  await preview.click();
+  await expect(card.getByText('No preview here.', { exact: false })).toBeVisible();
+  await expect(card.getByText('Draw a two-way street near striped soil')).toBeInViewport();
+  await expect(budget).toHaveText(cash);
+  if (process.env.ROADWRIGHT_SHOTS) await page.screenshot({ path: info.outputPath('fallback.png') });
+});

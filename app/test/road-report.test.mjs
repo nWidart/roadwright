@@ -31,7 +31,7 @@ test('daily evidence prioritises repairs and rechecks the peak before opening la
   };
   const locations = [];
   const roads = roadReport(sim, () => {}, (...args) => locations.push(args));
-  assert.equal(roads.daily(), '4 repeat commutes');
+  assert.equal(roads.daily(), 'Townwide · 4 repeat commutes. 2 of 4 drove on the edited roads.');
   roads.show();
   assert.match(panel.children[1].textContent, /3 missing/);
   assert.match(panel.children[2].textContent, /2 of 4/);

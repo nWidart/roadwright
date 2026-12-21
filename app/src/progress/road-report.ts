@@ -85,7 +85,11 @@ export function roadReport(
 
   function daily() {
     const report = read(sim);
-    if (report.recent && report.repair) return sim.commute_change();
+    if (report.recent && report.repair) {
+      const { matched, used } = report.repair;
+      const change = sim.commute_change();
+      return matched ? `Townwide · ${change}. ${used} of ${matched} drove on the edited roads.` : change;
+    }
     if (report.peak) return describe(report.peak);
     return report.loads ? `${report.loads} loads delivered today.` : '';
   }

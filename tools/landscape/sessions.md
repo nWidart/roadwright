@@ -51,3 +51,57 @@ cloud restore and migration. Automated runs provide no first-time player
 observations. Ask unfamiliar players to improve a journey of their choice.
 Record who benefited, what worsened and what they would try next, without
 suggesting a repair. Report the actual participant count.
+
+## Opening and repair checkpoint
+
+On integrated A (`2a64d0c6`), the muted Chromium checks in
+`journey.spec.mjs` and `road-report.spec.mjs` passed all ten cases.
+The session harness passed 14 cases with save version 26. These were
+scripted observations. No first-time players participated.
+
+On seed 3733755443 both the text prompt alone and the optional $350
+preview led to placing a street, then a home prompt. Previewing spent
+nothing. The council opening left the reason for waiting unclear.
+The new card showed Yara's 08:00 shift, Follow worker and Run fast.
+On desktop it marked the two-block arrival and still showed “Waiting
+for a shift” without naming the remaining building. At 390 px the
+aiming cursor said “No connection” over the suggested street. On seed 2
+the preview failed safely. The explanation went only to the screen reader.
+The visible button stayed unchanged. Keep the text route available.
+
+At 1280 × 717 the Level 8 goals pushed the daily queue below the visible
+part of the left column. Scrolling revealed the queue. After midnight
+we drew the $290 crossing, continued past Level 9 and read the next card.
+It showed 169 repeat commutes, 11 faster, averaging 33.5 s before and
+32.6 s after. The road label showed two freight passes. Enter opened the
+focused report. It showed 12 slower, 10 missing and zero of those 169
+commuters on the crossing. The townwide average alone cannot explain
+who used the new road. The pre-edit reference also picked a new 00:06
+queue of three instead of the previous day's displayed peak of seven.
+Keep the displayed problem available for comparison across midnight.
+
+For the matched comparison, start at 06:00 on Day 13 instead. Use
+`Sim.generated`, enable generated play, build the control layout for
+12 days and pass the live source to `compare` to retain observations.
+A cold reload alone loses the comparison history. The first work arrival
+at 14.4 simulation seconds and the split at Level 8 with 244 people and
+$4,643 matched the control. Both runs promoted at 14:50. Of 212 scheduled
+workers, 175 arrived on time in both runs on Day 13. The crossing led
+189 to 181 on Day 14 and trailed 181 to 182 on Day 15. No repeat commuter
+was recorded on the crossing in these three windows. Do not attribute
+the short-lived attendance difference to direct use by those commuters.
+
+### Follow-up checks
+
+The updated card sits above the mission list. The browser test checks
+that the queue is fully visible without scrolling and that its time,
+turn and count stay in the comparison after the crossing. The card now
+labels townwide results and shows how many repeat commuters used the
+edited roads. In a second browser run, zero of 170 did. The map recorded
+three freight passes. The clock kept running until the test paused it,
+so the sample differs from the first browser run.
+
+The touch hint now says where a street can start on an empty map. A
+failed preview leaves visible guidance. The arrival card identifies
+other buildings still waiting for a trip. All ten browser cases passed
+again. Human comprehension remains untested.

@@ -116,6 +116,8 @@ export class Pay {
 
     const close = element('button', { type: 'button', className: 'close', textContent: '×', ariaLabel: 'Close' });
     this.worst.addEventListener('click', () => this.roads ? this.roads.show() : this.junction && go(this.junction.x, this.junction.y));
+    // A tall mission list can hide the daily report until it expires.
+    if (roads) find('#mission-card').before(this.card);
     this.card.append(this.title, close, this.went, this.paid, this.worst);
     // A press anywhere on the card puts it away: on its junction too, once
     // the camera is on its way there. A click with no press is the keyboard.

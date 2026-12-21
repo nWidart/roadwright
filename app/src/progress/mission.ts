@@ -10,7 +10,7 @@ import type { Journey, MissionCard as MissionCardData } from '../panel-types';
 
 export interface MissionCallbacks {
   expand: () => void;
-  previewStreet: () => string;
+  previewStreet: () => string | null;
   emptyMap: () => boolean;
   models: () => Set<number>;
   road: () => void;
@@ -59,7 +59,7 @@ export class MissionCard {
   private badge = '';
   private crossing = '';
   private next?: () => TemplateResult;
-  private preview = '';
+  private preview: string | null = '';
   private hideGuide = false;
   journey: Journey | null = null;
   private ready = false;
@@ -141,10 +141,11 @@ export class MissionCard {
     if (this.level === 1) {
       if (this.callbacks.emptyMap()) return html`
         ${action(this.preview ? 'Join the two circles with a street' : 'Draw a two-way street near striped soil', road)}
+        ${this.preview === null ? html`<span role="status">No preview here. Choose a dry spot near striped soil.</span>` : html`
         <button @click=${() => {
           this.preview = this.callbacks.previewStreet();
           this.draw();
-        }}>${this.preview || 'Preview a street'}</button>`;
+        }}>${this.preview || 'Preview a street'}</button>`}`;
       const models = this.callbacks.models();
       if (!models.has(0)) return action('Place a home beside the street', () => place(0));
       if (!models.has(3)) return action('Add a shop for jobs and visits', () => place(3));
@@ -163,7 +164,7 @@ export class MissionCard {
           <button @click=${() => building(...at)}>${shop} ${i + 1} · ${supplied ? 'Supplied' : 'Needs supplies'}${incoming ? ' · Delivery underway' : ''}</button>`)}` : nothing}
       ${data.numbers[2] ? action(`Place ${data.numbers[2]} more`, openUnplaced)
         : (!journey || journey.state === 'arrived') && nextTrip
-          ? action(nextTrip[0], () => building(nextTrip[2], nextTrip[3], true)) : nothing}
+          ? action(journey?.state === 'arrived' ? `Other buildings · ${nextTrip[0]}` : nextTrip[0], () => building(nextTrip[2], nextTrip[3], true)) : nothing}
     `;
   }
 

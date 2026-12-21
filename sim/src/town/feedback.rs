@@ -100,7 +100,8 @@ impl Feedback {
             self.baseline.clone_from(&self.latest);
             self.after.clear();
             self.roads.clear();
-            self.original = self.busiest().or(self.last);
+            // Keep the rush shown on the daily card across midnight.
+            self.original = self.last.or_else(|| self.busiest());
             self.turns.clear();
         }
         self.edited = Some(tick);
