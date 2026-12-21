@@ -111,6 +111,7 @@ test('preview a building beside a 3D street and a ramp above it', { tag: '@town'
   const sim = hamlet('two');
   sim.unlock_everything();
   sim.set_free_build(true);
+  const lift = sim.level_height() * Math.cos(Math.PI / 5) * 6;
   const problems = await openTown(page, sim, { x: 298, y: 411, zoom: 6 }, { angle: 0, elevation: Math.PI / 5 });
   const shot = async name => {
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
@@ -134,7 +135,8 @@ test('preview a building beside a 3D street and a ramp above it', { tag: '@town'
   await shot('ghost-ramp');
   await page.mouse.click(925, 300);
   await page.keyboard.press('KeyV');
-  await page.mouse.move(890, 273);
+  // The deck stands one level above the ground under the line drawn.
+  await page.mouse.move(890, 295 - lift);
   await expect(page.locator('#map-tip')).toHaveAttribute('data-kind', 'road');
   await shot('finished-ramp');
   expect(problems).toEqual([]);

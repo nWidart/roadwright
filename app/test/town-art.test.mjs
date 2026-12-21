@@ -125,6 +125,7 @@ test('the white hulls stay visible when a mall is drawn before the harbour', () 
 
 test('firs have a distinct outline that returns after a road is removed', async () => {
   const { module: { Trees } } = await runnerImport('./src/map/scenery.ts', { root, configFile: false });
+  const { module: { Clearing } } = await runnerImport('./src/map/clearing.ts', { root, configFile: false });
   const layer = {
     shapes: [],
     clear() { this.shapes = []; },
@@ -133,34 +134,107 @@ test('firs have a distinct outline that returns after a road is removed', async 
     fill() {},
   };
   const spots = Array.from({ length: 20 }, (_, i) => [i * 20, 0, 3]).flat();
-  const trees = new Trees(layer, new Float32Array(spots));
+  const clearing = new Clearing();
+  const trees = new Trees(layer, new Float32Array(spots), clearing);
   trees.draw();
   const original = layer.shapes;
   assert.ok(original.some(shape => shape.length === 24));
-  trees.clearRoads(new Float32Array([2, 8, 6, 0, 0, 400, 0]));
+  clearing.clearRoads(new Float32Array([2, 8, 6, 0, 0, 400, 0]));
   trees.draw();
   assert.equal(layer.shapes.length, 0);
-  trees.clearRoads(new Float32Array());
+  clearing.clearRoads(new Float32Array());
   trees.draw();
   assert.deepEqual(layer.shapes, original);
 });
 
-test('road clearance keeps only trees outside the sampled squares, including across zero', async () => {
+test('trees keep their crowns a few metres back from roads and plots, including across zero', async () => {
   const { module: { Trees } } = await runnerImport('./src/map/scenery.ts', { root, configFile: false });
+  const { module: { Clearing } } = await runnerImport('./src/map/clearing.ts', { root, configFile: false });
   const layer = { clear() {}, poly() {}, circle() {}, fill() {} };
   const spots = [];
   for (let x = -104; x < 105; x += 8)
-    for (let y = -40; y <= 40; y += 4) spots.push(x, y, 3);
-  const trees = new Trees(layer, new Float32Array(spots));
+    for (let y = -40; y <= 40; y += 4) spots.push(x, y, 2 + (x & 3));
+  const clearing = new Clearing();
+  const trees = new Trees(layer, new Float32Array(spots), clearing);
   for (const width of [6, 32, 6]) {
-    const radius = Math.max(2, Math.ceil(width / 8) + 1);
-    trees.clearRoads(Float32Array.of(2, 8, width, -64, 0, 64, 0));
+    clearing.clearRoads(Float32Array.of(2, 8, width, -64, 0, 64, 0));
+    clearing.clearBuildings([[70, 20, 90, 20, 90, 40, 70, 40]]);
     trees.draw();
     const expected = [];
     for (let i = 0; i < spots.length; i += 3) {
-      if (Math.abs(spots[i]) > 64 + 4 * radius || Math.abs(spots[i + 1]) > 4 * radius) expected.push(i);
+      const [x, y, r] = spots.slice(i, i + 3);
+      const road = Math.hypot(Math.max(0, Math.abs(x) - 64), y) - width / 2;
+      const plot = Math.hypot(Math.max(0, 70 - x, x - 90), Math.max(0, 20 - y, y - 40));
+      if (road > r + 3 && plot > r + 3) expected.push(i);
     }
     assert.deepEqual(trees.drawn, expected);
+  }
+});
+
+test('a change tests again only the trees it can reach', async () => {
+  const { module: { Trees } } = await runnerImport('./src/map/scenery.ts', { root, configFile: false });
+  const { module: { Clearing } } = await runnerImport('./src/map/clearing.ts', { root, configFile: false });
+  const layer = { clear() {}, poly() {}, circle() {}, fill() {} };
+  const spots = [];
+  for (let x = -1000; x <= 1000; x += 10) for (let y = -1000; y <= 1000; y += 50) spots.push(x, y, 3);
+  const clearing = new Clearing();
+  const trees = new Trees(layer, new Float32Array(spots), clearing);
+  trees.draw();
+  const tested = [];
+  const taken = clearing.taken.bind(clearing);
+  clearing.taken = (x, y, ...rest) => { tested.push([x, y]); return taken(x, y, ...rest); };
+  // A home grows in the far corner, among the trees there.
+  const home = [[960, 990, 980, 990, 980, 1010, 960, 1010]];
+  clearing.clearBuildings(home);
+  trees.draw();
+  assert.ok(tested.length > 0 && tested.length < 20, `${tested.length} trees tested`);
+  assert.ok(tested.every(([x, y]) => x > 940 && y > 970));
+  assert.ok(!trees.drawn.includes(spots.findIndex((_, i) => i % 3 === 0 && spots[i] === 970 && spots[i + 1] === 1000)));
+  // Nothing changed: nothing to test.
+  tested.length = 0;
+  clearing.clearBuildings(home);
+  trees.draw();
+  assert.equal(tested.length, 0);
+  // The home goes, and the trees come back.
+  clearing.clearBuildings([]);
+  trees.draw();
+  assert.equal(trees.drawn.length, spots.length / 3);
+});
+
+test('a click on the hedge or a flower bed of a garden finds no home', async () => {
+  const { module: { Faces } } = await runnerImport('./src/map/solids.ts', { root, configFile: false });
+  const { module: { hitHeight } } = await runnerImport('./src/map/picking.ts', { root, configFile: false });
+  const { module: { Projection } } = await runnerImport('./src/map/projection.ts', { root, configFile: false });
+  const { width, depth } = catalogue[0];
+  const [deep, wide] = [depth / 2, width / 2];
+  // Looking from behind the home, so that its walls lean away from the garden.
+  const view = new Projection(-Math.PI / 2, 1.25);
+  for (let seed = 0; seed < 8; seed++) {
+    const faces = new Faces(), garden = new Faces(), ends = [];
+    drawBuildings(paint(), paint(), Float32Array.of(0, 0, 0, 0, width, depth), catalogue, 2,
+      { faces, ends, closed: new Set(), garden }, [seed]);
+    assert.ok(garden.indices.length > 0, 'the garden stands in 3D');
+    // The back hedge, and the back corners where the beds grow.
+    for (const [x, y] of [[-deep * 0.87, 0], [-deep * 0.87, wide * 0.5], [-deep * 0.8, wide * 0.86], [-deep * 0.8, -wide * 0.86]]) {
+      assert.ok(hitHeight(garden.vertices, garden.indices, 0, garden.indices.length, x, y, view) > 0 || Math.abs(y) > wide * 0.8);
+      assert.equal(hitHeight(faces.vertices, faces.indices, 0, ends[0], x, y, view), 0, `a click at ${x}, ${y} finds the home`);
+    }
+  }
+});
+
+test('the ghost of a home shows its hedge and flower beds, as the home will', async () => {
+  const { module: { Faces } } = await runnerImport('./src/map/solids.ts', { root, configFile: false });
+  const { module: { drawBuildingGhost } } = await runnerImport('./src/map/buildings.ts', { root, configFile: false });
+  const { width, depth } = catalogue[0];
+  const site = Float32Array.of(0, 0, 0, 0, width, depth);
+  for (let seed = 0; seed < 8; seed++) {
+    const ghost = new Faces();
+    drawBuildingGhost(paint(), site, catalogue, 2, true, ghost, [seed]);
+    const [home, garden] = [new Faces(), new Faces()];
+    drawBuildings(paint(), paint(), site, catalogue, 2, { faces: home, ends: [], closed: new Set(), garden }, [seed]);
+    assert.equal(ghost.indices.length, home.indices.length + garden.indices.length);
+    // The hedge stands at the back of the plot.
+    assert.ok(ghost.vertices.some((v, i) => i % 3 === 0 && v < -depth / 2 * 0.79 && ghost.vertices[i + 2] > 0.8));
   }
 });
 

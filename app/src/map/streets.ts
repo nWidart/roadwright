@@ -32,6 +32,11 @@ export function asphalt(strips: Float32Array, junctions: Float32Array) {
   return faces;
 }
 
+/** Height of a sidewalk above the road, m. */
+const SIDEWALK_HEIGHT = 0.26;
+/** Width of the kerb stone along the road side of a sidewalk, m. */
+const KERB_STONE = 0.24;
+
 export function streets(sidewalks: Float32Array, bridges: Float32Array, pavement: number,
   overhead?: { roads: Float32Array; levels: Points }) {
   const faces = new Faces();
@@ -54,7 +59,12 @@ export function streets(sidewalks: Float32Array, bridges: Float32Array, pavement
       }
     }
   });
-  for (const path of paths) ledge(faces, path, 0, pavement, 0, 0.22, 0xdcd6c7, 'slabs');
+  for (const path of paths) {
+    ledge(faces, path, 0, pavement, 0, SIDEWALK_HEIGHT, 0xdcd6c7, 'slabs');
+    // A kerb stone a little proud of the slabs, so that the edge of the
+    // street reads as a step in the tilted view.
+    ledge(faces, path, 0, KERB_STONE, 0, SIDEWALK_HEIGHT + 0.05, 0xf3efe4);
+  }
   const crossings: Span[] = [];
   eachLine(bridges, 2, (from, to, at) => {
     const path = sections(bridges.subarray(from, to));
@@ -116,7 +126,7 @@ interface Span { path: Section[]; width: number; speed: number }
 
 /** Break the guardrail where a slip road joins at the same height.
  *  Test the shoulder as well as the centre of the barrier. */
-function railRuns(path: Section[], offset: number, spans: Span[]) {
+export function railRuns(path: Section[], offset: number, spans: Span[]) {
   // Only test nearby spans along each rail. A long elevated motorway
   // otherwise checks the entire raised network every fraction of a metre.
   const pad = Math.abs(offset) * 2;
@@ -188,11 +198,15 @@ function deck(faces: Faces, path: Section[], width: number, colour: number, clea
     for (; next <= b.distance; next += 26) {
       const p = between(a, b, next);
       if (p.z < 1.45) continue;
+      // Taller piers are thicker, so a road two levels up does not stand on sticks.
+      const radius = 0.55 + 0.025 * p.z;
       for (const sign of [-1, 1]) {
         const [x, y] = point(p, sign * (edge - 0.3));
         if (clear && !clear(x, y, p.z)) continue;
-        faces.block(ring(x, y, 0.66, 0), p.z - 0.78, PILLAR);
-        faces.block(ring(x, y, 0.96, p.z - 1.23), 0.46, BRIDGE);
+        const foot = ring(x, y, radius, 0);
+        faces.block(foot, p.z - 0.78, PILLAR);
+        faces.contact(foot, 1.2);
+        faces.block(ring(x, y, radius + 0.3, p.z - 1.23), 0.46, BRIDGE);
       }
     }
   }

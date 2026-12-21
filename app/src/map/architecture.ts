@@ -1,4 +1,5 @@
 import { INK, mix } from '../theme';
+import { noise } from './draw';
 import type { Faces, Vertex } from './solids';
 
 export function ring(x: number, y: number, radius: number, height: number, count = 8): Vertex[] {
@@ -7,6 +8,25 @@ export function ring(x: number, y: number, radius: number, height: number, count
     return [x + radius * Math.cos(angle), y + radius * Math.sin(angle), height];
   });
 }
+
+/** A rounded shrub: a low ring, a wide middle and a smaller top towards
+ *  the light. */
+export function shrub(faces: Faces, x: number, y: number, r: number, high: number, seed: number, crown: number, light: number) {
+  const foot = ring(x, y, r * 0.72, 0, 6).reverse();
+  const middle = ring(x, y, r, high * 0.48, 6).reverse();
+  const top = ring(x - r * 0.12, y - r * 0.12, r * 0.55, high, 6).reverse();
+  for (let i = 0; i < 6; i++) {
+    middle[i][2] += r * (noise(seed + i) - 0.5) * 0.4;
+    top[i][2] -= r * noise(seed + i + 6) * 0.25;
+  }
+  faces.sides(foot, middle, crown);
+  faces.sides(middle, top, light);
+  faces.face(light, top);
+}
+
+/** The highest ridge of a one-floor home, m. With its chimney it stays
+ *  under a road one level (9 m) up, so the road reads as above the roof. */
+const LOW_RIDGE = 8.4;
 
 /** Local X points towards the street, local Y runs along it. */
 export function house(faces: Faces, x: number, y: number, facing: number, d: number, w: number,
@@ -17,6 +37,8 @@ export function house(faces: Faces, x: number, y: number, facing: number, d: num
     [point(u + a, v + b, h), point(u + a, v - b, h), point(u - a, v - b, h), point(u - a, v + b, h)];
   const walls = [0xffedcc, 0xfff3d9, 0xc3e6f4, 0xe7d5bc][kind];
   const floors = kind === 3 ? 1 : Math.max(1, Math.round(height / 4));
+  // Taller buildings gather a wider shade round their foot.
+  faces.contact(rect(0, 0, d, w, 0), Math.min(3, 1.6 + height * 0.06));
   faces.sides(rect(0, 0, d, w, 0), rect(0, 0, d, w, height), walls, floors, kind === 2 || kind === 1);
   // A recessed entry and a short canopy over the front door.
   const entrance = Math.min(w * 0.26, kind === 0 ? 0.85 : 2);
@@ -29,7 +51,8 @@ export function house(faces: Faces, x: number, y: number, facing: number, d: num
     // Roll the four corners along by one to turn the ridge through 90°.
     if (gable) edge.push(edge.shift()!);
     const [a, b, e, f] = edge;
-    const rise = Math.min(4.5, (gable ? w : d) * 0.65);
+    const highest = kind === 0 && floors === 1 ? LOW_RIDGE - height : 4.5;
+    const rise = Math.min(4.5, highest, (gable ? w : d) * 0.65);
     const ridge = (l: Vertex, r: Vertex): Vertex => [(l[0] + r[0]) / 2, (l[1] + r[1]) / 2, height + rise];
     const left = ridge(a, f), right = ridge(b, e);
     const light = (a[0] + b[0] - 2 * x + a[1] + b[1] - 2 * y) / (gable ? w : d);

@@ -32,7 +32,7 @@ export function setupCity(
   const tileLayer = new TileLayer(sim, find('#tile-pins'), (tx, ty) => {
     if (land) land.inspect([tx, ty]);
     else landChanged(sim.unlock_tile(tx, ty));
-  });
+  }, scene.grassReach);
   const land = sim.generated_play() ? setupLand(sim, tileLayer, centreOn, landChanged) : null;
 
   function landChanged(ok: boolean) {
@@ -158,7 +158,7 @@ export function setupCity(
     if (!home) return tip('Place a home beside the street.', () => selectDeckBuilding(0));
     if (!all.some(b => catalogue[b.model].kind !== 0)) return tip('Add a shop so residents can work and visit.', () => selectDeckBuilding(3));
     if (all.some(b => b.model === 3) && !all.some(b => b.model === 9)) {
-      return tip('Place a farm on striped soil. Trucks need a route to the shops.', () => selectDeckBuilding(9));
+      return tip('Place a farm on green farmland. Trucks need a route to the shops.', () => selectDeckBuilding(9));
     }
     if (missionCard.needsBlocks) {
       if (sim.block_commuter()) return tip('Let the clock run. Follow a worker across the junction.', showCommute);

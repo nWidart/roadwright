@@ -140,8 +140,8 @@ export class MissionCard {
       </div>`;
     if (this.level === 1) {
       if (this.callbacks.emptyMap()) return html`
-        ${action(this.preview ? 'Join the two circles with a street' : 'Draw a two-way street near striped soil', road)}
-        ${this.preview === null ? html`<span role="status">No preview here. Choose a dry spot near striped soil.</span>` : html`
+        ${action(this.preview ? 'Join the two circles with a street' : 'Draw a two-way street near farmland', road)}
+        ${this.preview === null ? html`<span role="status">No preview here. Choose a dry spot near farmland.</span>` : html`
         <button @click=${() => {
           this.preview = this.callbacks.previewStreet();
           this.draw();
@@ -149,7 +149,7 @@ export class MissionCard {
       const models = this.callbacks.models();
       if (!models.has(0)) return action('Place a home beside the street', () => place(0));
       if (!models.has(3)) return action('Add a shop for jobs and visits', () => place(3));
-      if (!models.has(9)) return html`${action('Place a farm on striped soil for shop deliveries', () => place(9))}${trip}`;
+      if (!models.has(9)) return html`${action('Place a farm on green farmland for shop deliveries', () => place(9))}${trip}`;
       if (!journey && this.needsBlocks) {
         if (!this.sim.first_resident()) return html`Let residents move in and find work.`;
         return action('Add a side street between homes and jobs', road);

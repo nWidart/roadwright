@@ -55,6 +55,10 @@ export function between(a: Section, b: Section, distance: number): Section {
 export function ledge(faces: Faces, path: Section[], inner: number, outer: number,
   bottom: number, top: number, colour: number, finish: 'plain' | 'slabs' | 'road' = 'plain', end = colour) {
   const wall = mix(colour, INK, 0.42);
+  // Light the long sides from the north west, like the walls of buildings,
+  // so that a kerb or a deck shows a bright face and a shaded one.
+  const lit = (nx: number, ny: number) => mix(colour, INK, 0.38 + 0.14 * (nx + ny));
+  const out = Math.sign(outer - inner);
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1], b = path[i];
     const corners = (p: Section) => [point(p, inner, bottom), point(p, inner, top),
@@ -62,8 +66,10 @@ export function ledge(faces: Faces, path: Section[], inner: number, outer: numbe
     const l = corners(a), r = corners(b);
     if (i === 1) faces.face(wall, l);
     if (i === path.length - 1) faces.face(wall, r);
-    faces.face(wall, [l[0], r[0], r[1], l[1]]);
-    faces.face(wall, [l[3], r[3], r[2], l[2]]);
+    const length = b.distance - a.distance || 1;
+    const nx = -(b.y - a.y) / length * out, ny = (b.x - a.x) / length * out;
+    faces.face(lit(-nx, -ny), [l[0], r[0], r[1], l[1]]);
+    faces.face(lit(nx, ny), [l[3], r[3], r[2], l[2]]);
     const joints = Math.max(1, Math.round((b.distance - a.distance) / 2.4));
     const topFace = [l[1], r[1], r[2], l[2]];
     if (finish === 'road') {

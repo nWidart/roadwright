@@ -15,10 +15,13 @@ import { Decks, levelOf } from './decks';
 import { eachLine } from './draw';
 import { RoadTargets } from './road-targets';
 import { RoadPaint } from './road-paint';
+import { Roadside } from './roadside';
 import { paintArrows, raisedArrows, readSigns, type LaneSign } from './lanes';
 import { RingLayer } from './lost-time';
-import { meadow } from './grass';
+import { grassReach, meadow } from './grass';
 import { Trees, drawGround, drawTerrain } from './scenery';
+import { Clearing } from './clearing';
+import { Cover, Land } from './cover';
 import { play } from '../sound';
 import { CanvasTrafficOverlay, TrafficOverlay } from './traffic';
 import { Environment } from './environment';
@@ -47,15 +50,18 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   const roadTargets = app.stage.addChild(new RoadTargets());
   const relief = app.renderer.type === RendererType.WEBGL
     ? {
-      town: new Solids(), forest: new Solids(), peaks: new Solids(), streets: new Solids(),
+      town: new Solids(), garden: new Solids(), forest: new Solids(), peaks: new Solids(), streets: new Solids(),
       deck: new Solids('deck'), asphalt: new Solids('asphalt'), posts: new Solids(),
       arrows: new Solids(), directions: new Solids(),
     } : null;
+  const roadside = relief ? new Roadside(sim, light) : null;
   const ground = new Graphics();
   const water = new Graphics();
   const mountains = new Graphics();
   const bridgeLayer = new Graphics();
   const driveLayer = new Graphics();
+  /** Soft edges round the lots, under them, in the tilted view. */
+  const lotEdges = new Graphics();
   const paint = new RoadPaint(lane_width());
   const { distantKerbs, kerbs, surfacesByColour, markings } = paint;
   const turnArrowLayer = new Graphics();
@@ -64,6 +70,8 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   const parking = new Parking();
   const cars = new Cars(app.renderer, vehicle_length());
   const buildingLayer = new Graphics();
+  /** The flat roofs of the buildings that also stand in 3D. */
+  const overheadLayer = new Graphics();
   const moodLayer = new Graphics();
   const demand = new BusDemand();
   const shelters = new BusShelters(map, !!relief);
@@ -78,12 +86,20 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   const ghost = relief ? new Ghost() : null;
   /** Traffic lights and signs. */
   const controlLayer = new Graphics();
+  // The country never changes. Roads and buildings clear room in it.
+  const treeSpots = sim.trees();
+  const terrain = sim.terrain();
+  const clearing = new Clearing();
+  // Plants on the ground near the camera. Phones and the canvas leave them out.
+  const cover = relief && !light ? new Cover(new Land(terrain, treeSpots), clearing) : undefined;
   map.addChild(
     ground,
-    meadow(),
+    meadow(!!relief),
     water,
     mountains,
+    ...(roadside ? [roadside.ground] : []),
     bridgeLayer,
+    lotEdges,
     driveLayer,
     distantKerbs,
     kerbs,
@@ -95,9 +111,12 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
     directionLayer,
     trafficLayer,
     ...(relief ? [relief.streets] : []),
+    ...(roadside ? [roadside.rails] : []),
     cars.layer,
     buildingLayer,
-    ...(relief ? [relief.town, relief.forest, relief.peaks] : []),
+    overheadLayer,
+    ...(cover ? [cover] : []),
+    ...(relief ? [relief.town, relief.garden, relief.forest, relief.peaks] : []),
     environment.layer,
     moodLayer,
     logisticsLayer,
@@ -105,6 +124,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
     shelters.layer,
     ...(relief ? [relief.deck, relief.arrows, relief.directions] : []),
     ...(relief ? [relief.posts] : []),
+    ...(roadside ? [roadside.lamps] : []),
     controlLayer,
     demand.layer,
     selection,
@@ -115,15 +135,14 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   const guides = map.addChild(new Graphics());
 
   // The country never changes: drawn once.
-  const treeSpots = sim.trees();
-  drawGround(ground, treeSpots);
-  const terrain = sim.terrain();
+  if (!relief) drawGround(ground, treeSpots);
   const surface = drawTerrain(water, mountains, terrain, relief?.peaks);
-  if (surface) map.addChildAt(surface.mesh, map.getChildIndex(water) + 1);
+  if (surface?.water) map.addChildAt(surface.water.mesh, map.getChildIndex(water) + 1);
+  if (surface?.fields) map.addChildAt(surface.fields, map.getChildIndex(water));
   // On phones, reuse the overhead crowns in both views. This saves a
   // second mesh for each tree while keeping the solid town.
   const forest = light ? undefined : relief?.forest;
-  const trees = new Trees(treeLayer, treeSpots, forest);
+  const trees = new Trees(treeLayer, treeSpots, clearing, forest);
   // Raised roads, over everything on the ground, with the overlays of their
   // lanes on them.
   const decks = new Decks(sim.highest_level());
@@ -211,7 +230,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
     drawnRoads = sim.road_changes();
     const roads = sim.roads();
     [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
-    trees.clearRoads(roads);
+    clearing.clearRoads(roads, { sidewalks: sim.sidewalks(), pavement: pavement(), junctions: sim.junctions_for_view(true) });
     trees.draw();
     const lanes = sim.lanes();
     traffic.setLanes(lanes);
@@ -314,12 +333,17 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
         postLevel = level;
       }
       relief.streets.visible = tilted && map.scale.x >= 0.65;
-      relief.town.visible = tilted && !moodLayer.visible && !logisticsLayer.visible;
+      relief.town.visible = relief.garden.visible = tilted && !moodLayer.visible && !logisticsLayer.visible;
+      overheadLayer.visible = !relief.town.visible;
+      lotEdges.visible = tilted;
       relief.forest.visible = relief.peaks.visible = tilted;
+      // Overlays read best on bare ground.
+      cover?.show(tilted && overlay === 'none', map.scale.x, app.screen);
       treeLayer.visible = !forest || !tilted;
     }
     roadTargets.place(sim, map, view, lifted ? levelHeight : 0);
     drawBuildingsIfChanged();
+    roadside?.refresh(view, map.scale.x, pavement(), app.screen);
   }
 
   function drawBuildingsIfChanged() {
@@ -328,10 +352,14 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
     buildings = sim.buildings();
     ends = [];
     const closed = new Set(sim.closed_buildings());
-    const solids = relief ? { faces: new Faces(), ends, closed } : undefined;
+    const solids = relief
+      ? { faces: new Faces(), garden: new Faces(), ends, closed, overhead: overheadLayer, edges: lotEdges } : undefined;
     const layouts = drawBuildings(driveLayer, buildingLayer, buildings, catalogue, pavement(), solids, sim.building_designs());
     parking.layout(sim.parking_plots(), layouts);
-    if (solids) relief?.town.replace(solids.faces);
+    if (solids) {
+      relief?.town.replace(solids.faces);
+      relief?.garden.replace(solids.garden);
+    }
     const all = plots();
     // Compute these once per edit, not once per label on every frame.
     plotBounds = all.map(({ plot, x, y }) => {
@@ -340,7 +368,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
       return { left: x - w, right: x + w, top: y - h, bottom: y + h };
     });
     drawClosed(all, closed);
-    trees.clearBuildings(all.map(({ plot }) => plot));
+    clearing.clearBuildings(all.map(({ plot }) => plot));
     trees.draw();
     if (moodLayer.visible || overlay === 'air' || overlay === 'noise' || demand.layer.visible) drawOverlay();
     hearHomes();
@@ -528,11 +556,13 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   }
 
   return {
+    /** Half the side of the grass under the map, m. */
+    grassReach: grassReach(!!relief),
     map, preview, environment, guides, planPaint, roadPlans, clearPreview, selection, roadTargets, demand, shelters, controlLayer, cars, parking, decks, ringLayers, bounds, plots, terrain,
     get strips() { return strips; },
     get raised() { return raised; },
     get elevation() { return lifted ? levelHeight : 0; },
-    advanceWater: surface?.advance,
+    advanceWater: surface?.water?.advance,
     drawRoads, drawTown, drawBuildingsIfChanged, ghost, pickRoad, pickPlot, lookAt, showOverlay, showDirections, refreshOverlays,
     get plotBounds() { return plotBounds; },
     get overlay() { return overlay; },
