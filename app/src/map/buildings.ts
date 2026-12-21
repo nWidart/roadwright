@@ -135,7 +135,8 @@ export function drawBuildingGhost(
   designs?: ArrayLike<number>,
 ) {
   paintBuildings(preview, preview, site, catalogue, pavement, buildable ? 0.55 : 0.3, buildable ? 0.82 : 0.5,
-    faces ? { faces, ends: [], closed: new Set() } : undefined, designs);
+    // The garden goes into the ghost too, so that it looks like the home.
+    faces ? { faces, ends: [], closed: new Set(), garden: faces } : undefined, designs);
 }
 
 function paintBuildings(

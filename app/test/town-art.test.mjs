@@ -222,6 +222,22 @@ test('a click on the hedge or a flower bed of a garden finds no home', async () 
   }
 });
 
+test('the ghost of a home shows its hedge and flower beds, as the home will', async () => {
+  const { module: { Faces } } = await runnerImport('./src/map/solids.ts', { root, configFile: false });
+  const { module: { drawBuildingGhost } } = await runnerImport('./src/map/buildings.ts', { root, configFile: false });
+  const { width, depth } = catalogue[0];
+  const site = Float32Array.of(0, 0, 0, 0, width, depth);
+  for (let seed = 0; seed < 8; seed++) {
+    const ghost = new Faces();
+    drawBuildingGhost(paint(), site, catalogue, 2, true, ghost, [seed]);
+    const [home, garden] = [new Faces(), new Faces()];
+    drawBuildings(paint(), paint(), site, catalogue, 2, { faces: home, ends: [], closed: new Set(), garden }, [seed]);
+    assert.equal(ghost.indices.length, home.indices.length + garden.indices.length);
+    // The hedge stands at the back of the plot.
+    assert.ok(ghost.vertices.some((v, i) => i % 3 === 0 && v < -depth / 2 * 0.79 && ghost.vertices[i + 2] > 0.8));
+  }
+});
+
 test('all building models have solid roofs and walls and closed sites keep the grey map symbol', async () => {
   const { module: { Faces } } = await runnerImport('./src/map/solids.ts', { root, configFile: false });
   const town = catalogue.flatMap(({ width, depth }, i) => [i * 100, 0, 0.7, i, width, depth]);
