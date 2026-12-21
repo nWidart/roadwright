@@ -5,7 +5,10 @@ import { runnerImport } from 'vite';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const { module: side } = await runnerImport('./src/map/roadside.ts', { root, configFile: false });
-const { LAMP_SPACING, VERGE_REACH, verges, walkVerges, lampSpots, lampBlockers, lampFaces, markerSpots, guardRails } = side;
+const { LAMP_SPACING, WALK_SHOULDER, shoulderWidth, verges, walkVerges, lampSpots, lampBlockers, lampFaces, markerSpots, guardRails, islands, islandFaces } = side;
+const { module: theme } = await runnerImport('./src/theme.ts', { root, configFile: false });
+/** How far a shoulder's uneven edge can reach past its width. */
+const reach = width => width * 1.25 + 0.1;
 
 const street = 30 / 3.6, motorway = 120 / 3.6;
 /** One strip: count, start speed, width, end speed, then the points. */
@@ -21,9 +24,9 @@ function valid(geometry, size) {
   assert.ok(positions.every(Number.isFinite), 'every position is a number');
   assert.equal(indices.length % 3, 0);
   assert.ok(indices.every(i => Number.isInteger(i) && i >= 0 && i < positions.length / size), 'indices in range');
-  if (geometry.colours) {
-    assert.equal(geometry.colours.length / 4, positions.length / size);
-    assert.ok(geometry.colours.every(c => Number.isFinite(c) && c >= 0 && c <= 1));
+  if (geometry.edges) {
+    assert.equal(geometry.edges.length / 3, positions.length / size);
+    assert.ok(geometry.edges.every(Number.isFinite));
   }
 }
 
@@ -64,7 +67,7 @@ test('no lamps inside junctions, on driveways, at shelters or under raised roads
   assert.ok(spots.some(s => s.y > 0 && s.x > 0 && s.x < 40), 'a free stretch keeps its lamps');
 });
 
-test('the verge follows a curved road on both sides', () => {
+test('the shoulder follows a curved road on both sides', () => {
   const arc = [];
   for (let i = 0; i <= 20; i++) {
     const angle = i / 20 * Math.PI / 2;
@@ -72,22 +75,37 @@ test('the verge follows a curved road on both sides', () => {
   }
   const verge = verges(Float32Array.from(strip(street, 7, arc)), new Float32Array());
   valid(verge, 2);
+  const width = shoulderWidth(street);
   const radii = [];
   for (let i = 0; i < verge.positions.length; i += 2) radii.push(Math.hypot(verge.positions[i], verge.positions[i + 1]));
   for (const r of radii) {
     const off = Math.abs(r - 50);
-    assert.ok(off > 3.5 - 0.01 && off < 3.5 + VERGE_REACH + 0.05, `a verge point lies ${off} m from the middle`);
+    assert.ok(off > 3.5 - 0.01 && off < 3.5 + reach(width) + 0.05, `a shoulder point lies ${off} m from the middle`);
   }
-  for (const edge of [46.5, 53.5, 46.5 - VERGE_REACH, 53.5 + VERGE_REACH]) {
-    assert.ok(radii.some(r => Math.abs(r - edge) < 0.05), `the verge reaches ${edge} m`);
+  for (const edge of [46.5, 53.5, 46.5 - reach(width), 53.5 + reach(width)]) {
+    assert.ok(radii.some(r => Math.abs(r - edge) < 0.05), `the shoulder reaches ${edge} m`);
   }
-  // The verge is darkest at the road and fades out to nothing.
-  const alphaAt = edge => verge.colours[radii.findIndex(r => Math.abs(r - edge) < 0.05) * 4 + 3];
-  assert.ok(alphaAt(53.5) > 0.1);
-  assert.equal(alphaAt(53.5 + VERGE_REACH), 0);
+  // Each corner says how far out from the edge it lies.
+  radii.forEach((r, i) => assert.ok(Math.abs(Math.abs(r - 50) - 3.5 - verge.edges[i * 3]) < 0.05));
 });
 
-test('the verge stops where a road crosses water and goes round junctions', () => {
+test('no dark halo: the shoulder is lighter than the grass and has no fading shade', () => {
+  const light = colour => 0.3 * (colour >> 16) + 0.59 * ((colour >> 8) & 255) + 0.11 * (colour & 255);
+  for (const colour of [theme.ROADSIDE_EARTH, theme.ROADSIDE_GRASS]) assert.ok(light(colour) > light(theme.GRASS));
+  const verge = verges(Float32Array.from(strip(street, 7, [0, 0, 100, 0])), new Float32Array());
+  assert.equal(verge.colours, undefined, 'the shoulder carries no shade colours');
+});
+
+test('the shoulder is wider beside faster roads and thin beside sidewalks', () => {
+  const [town, country, fast] = [30, 90, 120].map(kmh => shoulderWidth(kmh / 3.6));
+  assert.ok(WALK_SHOULDER < town && town < country && country < fast);
+  assert.ok(town <= 1.2 && fast >= 1.8 && fast <= 2.5);
+  const widthOf = speed => verges(Float32Array.from(strip(speed, 7, [0, 0, 100, 0])), new Float32Array()).edges[1];
+  assert.equal(widthOf(motorway), fast);
+  assert.equal(walkVerges(walks, pavement).edges[1], WALK_SHOULDER);
+});
+
+test('the shoulder stops where a road crosses water and goes round junctions and dead ends', () => {
   const strips = Float32Array.from(strip(street, 7, [0, 0, 200, 0]));
   const verge = verges(strips, new Float32Array(), (x) => x < 100);
   valid(verge, 2);
@@ -95,13 +113,43 @@ test('the verge stops where a road crosses water and goes round junctions', () =
   const junction = verges(new Float32Array(), Float32Array.of(4, 3.5, street, 0, 0, -5, -5, 5, -5, 5, 5, -5, 5));
   valid(junction, 2);
   const far = Math.max(...junction.positions.map(Math.abs));
-  assert.ok(Math.abs(far - (5 + VERGE_REACH)) < 0.05);
+  assert.ok(Math.abs(far - (5 + reach(shoulderWidth(street)))) < 0.05);
+  // A dead end: an apron round the end of the road, beyond it too.
+  const end = verges(new Float32Array(), Float32Array.of(2, 0, street, 0, 0, 0, -3.5, 0, 3.5));
+  valid(end, 2);
+  assert.ok(end.positions.some((x, i) => i % 2 === 0 && x > 1));
+  assert.ok(end.positions.some((x, i) => i % 2 === 0 && x < -1));
 });
 
-test('sidewalk verges lie beyond the slabs', () => {
+test('sidewalk shoulders lie beyond the slabs', () => {
   const verge = walkVerges(walks, pavement);
   valid(verge, 2);
   for (let i = 1; i < verge.positions.length; i += 2) assert.ok(Math.abs(verge.positions[i]) >= 3.5 + pavement - 0.01);
+});
+
+test('a roundabout island is found from its ring and planted low', () => {
+  // A ring of radius 15 cut into four arcs by its entries.
+  const arcs = [];
+  for (let k = 0; k < 4; k++) {
+    const points = [];
+    for (let i = 0; i <= 8; i++) {
+      const angle = (k + 0.1 + 0.8 * i / 8) * Math.PI / 2;
+      points.push(15 * Math.cos(angle) + 40, 15 * Math.sin(angle) - 20);
+    }
+    arcs.push(...strip(street, 7, points));
+  }
+  const found = islands(Float32Array.from(arcs));
+  assert.equal(found.length, 1);
+  assert.ok(Math.abs(found[0].x - 40) < 0.1 && Math.abs(found[0].y + 20) < 0.1 && Math.abs(found[0].radius - 11.5) < 0.1);
+  const faces = islandFaces(found);
+  valid(faces, 3);
+  const heights = faces.vertices.filter((_, i) => i % 3 === 2);
+  assert.ok(Math.max(...heights) <= 1, 'nothing on the island hides the far lanes');
+  for (let i = 0; i < faces.vertices.length; i += 3) {
+    assert.ok(Math.hypot(faces.vertices[i] - 40, faces.vertices[i + 1] + 20) <= 11.5 + 0.01, 'the planting stays on the island');
+  }
+  // A road that only bends is not a roundabout.
+  assert.equal(islands(Float32Array.from(arcs.slice(0, arcs.length / 4))).length, 0);
 });
 
 test('guard rails line a motorway and break for a slip road', () => {

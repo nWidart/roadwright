@@ -9,6 +9,10 @@ export const GRASS = 0xa8d672;
 /** Lighter and darker patches on the grass. */
 export const MEADOW = 0xb9e283;
 export const ROUGH = 0x98cb69;
+/** The ground beside a road: packed earth and gravel at its edge, then
+ *  dry, worn grass before the meadow. Lighter and warmer than the lawn. */
+export const ROADSIDE_EARTH = 0xd8caa3;
+export const ROADSIDE_GRASS = 0xbccb88;
 /** Lush green fertile soil where Farms must be placed. */
 export const FERTILE = 0x73c44b;
 

@@ -230,7 +230,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
     drawnRoads = sim.road_changes();
     const roads = sim.roads();
     [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
-    clearing.clearRoads(roads);
+    clearing.clearRoads(roads, { sidewalks: sim.sidewalks(), pavement: pavement(), junctions: sim.junctions_for_view(true) });
     trees.draw();
     const lanes = sim.lanes();
     traffic.setLanes(lanes);

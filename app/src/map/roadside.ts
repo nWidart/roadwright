@@ -4,16 +4,16 @@
 // road strips after each edit, like the roads themselves.
 import { Container, Geometry, GlProgram, Mesh, Shader, State } from 'pixi.js';
 import type { Sim } from '../pkg/sim_wasm.js';
-import { INK, mix } from '../theme';
+import { INK, ROADSIDE_EARTH, ROADSIDE_GRASS, mix } from '../theme';
+import { softNoiseShader } from './noise';
 import { ring } from './architecture';
-import { eachLine } from './draw';
+import { SHRUBS, shrub } from './cover';
+import { eachLine, noise } from './draw';
 import { Faces, Solids } from './solids';
 import type { Projection } from './projection';
 import { ledge, point, sections, type Section } from './strips';
 import { railRuns } from './streets';
 
-/** How far the verge reaches out from the edge of a road, m. */
-export const VERGE_REACH = 3;
 /** Distance between lamps on one side of a street, m. Lamps on the other
  *  side stand halfway between. */
 export const LAMP_SPACING = 32;
@@ -22,60 +22,71 @@ export const LAMP_WIDTH = 0.3;
 /** Distance between marker posts along a country road, m. */
 const MARKER_SPACING = 50;
 
-// The colour of the ground near a road: a dusty shoulder just beyond the
-// kerb line, then the shade that the road casts into the grass. Paint
-// under the kerb line is hidden, so the shoulder starts strong.
-const WORN = 0x697a45;
-const SHADE = 0x304124;
+/** Width of the shoulder beside a road, m, by its speed limit in m/s: a
+ *  gravel shoulder on fast roads, a thin worn strip beside town streets.
+ *  The kerb line covers the first half metre of it. */
+export function shoulderWidth(speed: number) {
+  const kmh = Math.round(speed * 3.6);
+  return kmh >= 100 ? 2.4 : kmh >= 70 ? 1.9 : 1.2;
+}
+/** Width of the worn strip at the foot of a sidewalk, m. */
+export const WALK_SHOULDER = 0.6;
+/** How far past its width the uneven edge of a shoulder may reach. */
+const RAGGED = 1.25;
 
-/** Across a verge: distance out from the edge, colour and opacity. */
-type Row = readonly [offset: number, colour: number, alpha: number];
-const ROAD_EDGE: Row[] = [[0, WORN, 0.7], [0.85, WORN, 0.58], [1.35, SHADE, 0.34], [VERGE_REACH, SHADE, 0]];
-const WALK_EDGE: Row[] = [[0, SHADE, 0.6], [1.1, SHADE, 0.38], [VERGE_REACH, SHADE, 0]];
-
-/** Flat ground paint with a colour at each corner. */
+/** Flat ground paint beside a road. Each corner carries how far it lies
+ *  out from the edge, the width of the shoulder there, and whether it is
+ *  beside a sidewalk; the shader draws the shoulder from those. */
 export class Verge {
   positions: number[] = [];
-  colours: number[] = [];
+  /** Distance out from the edge, shoulder width, 1 beside a sidewalk. */
+  edges: number[] = [];
   indices: number[] = [];
 
-  private add(x: number, y: number, [, colour, alpha]: Row) {
+  constructor(private width: number, private walk = 0) {}
+
+  /** Shoulders of another width from here on. */
+  set(width: number, walk = 0) {
+    this.width = width;
+    this.walk = walk;
+  }
+
+  private add(x: number, y: number, out: number) {
     this.positions.push(x, y);
-    // Premultiplied, as Pixi blends.
-    for (const shift of [16, 8, 0]) this.colours.push(((colour >> shift) & 255) / 255 * alpha);
-    this.colours.push(alpha);
+    this.edges.push(out, this.width, this.walk);
     return this.positions.length / 2 - 1;
   }
 
-  /** The rows across a band at each point, joined into quads. A point
+  /** How far the geometry reaches: the most the uneven edge can. */
+  get reach() { return this.width * RAGGED + 0.1; }
+
+  /** A band out from the edge at each point, joined into quads. A point
    *  that is left out breaks the band. */
-  band(points: { x: number; y: number; nx: number; ny: number; keep: boolean }[], rows: Row[]) {
+  band(points: { x: number; y: number; nx: number; ny: number; keep: boolean }[]) {
     let last: number[] | null = null;
     for (const p of points) {
       if (!p.keep) { last = null; continue; }
-      const next = rows.map(row => this.add(p.x + p.nx * row[0], p.y + p.ny * row[0], row));
+      const next = [0, this.reach].map(out => this.add(p.x + p.nx * out, p.y + p.ny * out, out));
       if (last) this.join(last, next);
       last = next;
     }
   }
 
   /** Round a corner, from one direction to the other. */
-  fan(x: number, y: number, from: number, sweep: number, rows: Row[]) {
+  fan(x: number, y: number, from: number, sweep: number) {
     const steps = Math.max(1, Math.ceil(Math.abs(sweep) / (Math.PI / 8)));
     let last: number[] | null = null;
     for (let i = 0; i <= steps; i++) {
       const angle = from + sweep * i / steps;
       const [c, s] = [Math.cos(angle), Math.sin(angle)];
-      const next = rows.map(row => this.add(x + c * row[0], y + s * row[0], row));
+      const next = [0, this.reach].map(out => this.add(x + c * out, y + s * out, out));
       if (last) this.join(last, next);
       last = next;
     }
   }
 
   private join(a: number[], b: number[]) {
-    for (let i = 1; i < a.length; i++) {
-      this.indices.push(a[i - 1], b[i - 1], b[i], a[i - 1], b[i], a[i]);
-    }
+    this.indices.push(a[0], b[0], b[1], a[0], b[1], a[1]);
   }
 }
 
@@ -84,18 +95,20 @@ type Dry = (x: number, y: number) => boolean;
 /** Both edges of every road strip, and round every junction. `dry` says
  *  where there is ground: a bridge has no verge. */
 export function verges(strips: Float32Array, junctions: Float32Array, dry: Dry = () => true) {
-  const verge = new Verge();
+  const verge = new Verge(0);
   eachLine(strips, 3, (from, to, at) => {
     const path = sections(strips.subarray(from, to));
     const edge = strips[at + 2] / 2;
+    verge.set(shoulderWidth(Math.min(strips[at + 1], strips[at + 3])));
     const keep = path.map(p => dry(p.x, p.y));
     for (const side of [-1, 1]) {
       verge.band(path.map((p, i) => ({
         x: p.x + side * edge * p.nx, y: p.y + side * edge * p.ny, nx: side * p.nx, ny: side * p.ny, keep: keep[i],
-      })), ROAD_EDGE);
+      })));
     }
   });
   eachLine(junctions, 4, (from, to, at) => {
+    verge.set(shoulderWidth(junctions[at + 2]));
     const corners: number[] = [];
     for (let i = from; i < to; i += 2) corners.push(junctions[i], junctions[i + 1]);
     outline(verge, corners);
@@ -132,24 +145,24 @@ function outline(verge: Verge, corners: number[]) {
     const [nx, ny] = normals[i];
     const a = { x: corners[2 * i], y: corners[2 * i + 1], nx, ny, keep: true };
     const b = { x: corners[2 * j], y: corners[2 * j + 1], nx, ny, keep: true };
-    verge.band([a, b], ROAD_EDGE);
+    verge.band([a, b]);
     // Round the corner at the end of this side when it turns outwards.
     const [mx, my] = normals[j];
     let sweep = Math.atan2(nx * my - ny * mx, nx * mx + ny * my);
     if (Math.abs(Math.abs(sweep) - Math.PI) < 1e-6) sweep = Math.PI;
-    if (sweep * turn > 1e-6 || count === 2) verge.fan(b.x, b.y, Math.atan2(ny, nx), count === 2 ? turn * Math.PI : sweep, ROAD_EDGE);
+    if (sweep * turn > 1e-6 || count === 2) verge.fan(b.x, b.y, Math.atan2(ny, nx), count === 2 ? turn * Math.PI : sweep);
   }
 }
 
-/** Shade at the foot of each sidewalk, beyond its slabs. */
+/** A thin worn strip at the foot of each sidewalk, beyond its slabs. */
 export function walkVerges(sidewalks: Float32Array, pavement: number) {
-  const verge = new Verge();
+  const verge = new Verge(WALK_SHOULDER, 1);
   eachLine(sidewalks, 0, (from, to) => {
     const path = sections(sidewalks.subarray(from, to));
     if (path.length < 2) return;
     verge.band(path.map(p => ({
       x: p.x + pavement * p.nx, y: p.y + pavement * p.ny, nx: p.nx, ny: p.ny, keep: true,
-    })), WALK_EDGE);
+    })));
   });
   return verge;
 }
@@ -260,6 +273,83 @@ function rail(faces: Faces, run: Section[], offset: number, side: number) {
     const [x, y] = point(p, offset + side * 0.2);
     faces.block(ring(x, y, 0.11, 0, 4), 0.62, RAIL_POST);
   });
+}
+
+/** The island in the middle of a roundabout: where it is and how far its
+ *  edge lies from the middle, m. */
+export interface Island { x: number; y: number; radius: number }
+
+/** Finds roundabout islands in the road strips: pieces of road that all
+ *  bend round the same middle at the same radius, and between them go
+ *  most of the way round. A road that only curves never does. */
+export function islands(strips: Float32Array): Island[] {
+  const arcs: { x: number; y: number; r: number; turn: number; inner: number }[] = [];
+  for (const { path, width } of readStrips(strips)) {
+    if (path.length < 3) continue;
+    const [a, b, c] = [path[0], path[path.length >> 1], path[path.length - 1]];
+    const circle = through(a, b, c);
+    if (!circle || circle.r < 6 || circle.r > 30) continue;
+    if (path.some(p => Math.abs(Math.hypot(p.x - circle.x, p.y - circle.y) - circle.r) > 0.3)) continue;
+    let turn = 0;
+    for (let i = 1; i < path.length; i++) {
+      const from = Math.atan2(path[i - 1].y - circle.y, path[i - 1].x - circle.x);
+      const to = Math.atan2(path[i].y - circle.y, path[i].x - circle.x);
+      turn += Math.abs(Math.atan2(Math.sin(to - from), Math.cos(to - from)));
+    }
+    arcs.push({ ...circle, turn, inner: circle.r - width / 2 });
+  }
+  const found: Island[] = [];
+  const used = new Set<number>();
+  arcs.forEach((arc, i) => {
+    if (used.has(i)) return;
+    const ring = arcs.map((other, j) => ({ other, j })).filter(({ other }) =>
+      Math.hypot(other.x - arc.x, other.y - arc.y) < 1 && Math.abs(other.r - arc.r) < 0.6);
+    // Entries take short gaps out of the ring.
+    if (ring.reduce((sum, { other }) => sum + other.turn, 0) < Math.PI * 1.4) return;
+    for (const { j } of ring) used.add(j);
+    found.push({ x: arc.x, y: arc.y, radius: Math.min(...ring.map(({ other }) => other.inner)) });
+  });
+  return found;
+}
+
+/** The circle through three points, if they are not in a line. */
+function through(a: Section, b: Section, c: Section) {
+  const d = 2 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
+  if (Math.abs(d) < 1e-6) return null;
+  const [sa, sb, sc] = [a.x * a.x + a.y * a.y, b.x * b.x + b.y * b.y, c.x * c.x + c.y * c.y];
+  const x = (sa * (b.y - c.y) + sb * (c.y - a.y) + sc * (a.y - b.y)) / d;
+  const y = (sa * (c.x - b.x) + sb * (a.x - c.x) + sc * (b.x - a.x)) / d;
+  return { x, y, r: Math.hypot(a.x - x, a.y - y) };
+}
+
+const ISLAND_KERB = 0xe6e0d0;
+
+/** A low kerb round each island and low shrubs inside it, never tall
+ *  enough to hide the lanes on the far side. */
+export function islandFaces(found: Island[], faces = new Faces()) {
+  for (const { x, y, radius } of found) {
+    if (radius < 2) continue;
+    const count = Math.max(16, Math.round(radius * 4));
+    const line: number[] = [];
+    for (let i = 0; i <= count; i++) {
+      const angle = i / count * Math.PI * 2;
+      line.push(x + radius * Math.cos(angle), y + radius * Math.sin(angle));
+    }
+    // Going round the right way, the inside lies to the left.
+    ledge(faces, sections(line), 0, 0.45, 0, 0.18, ISLAND_KERB);
+    // A loose ring of low shrubs, set a little in and out of line.
+    const shrubs = Math.max(3, Math.round(radius * 0.7));
+    for (let i = 0; i < shrubs; i++) {
+      const seed = Math.round(x * 13 + y * 7) + i * 31;
+      const angle = (i + 0.5 + 0.4 * (noise(seed) - 0.5)) / shrubs * Math.PI * 2;
+      const at = radius * (0.5 + 0.2 * noise(seed + 1));
+      const r = 0.7 + 0.35 * noise(seed + 2);
+      const { crown, light } = SHRUBS[i & 1];
+      shrub(faces, x + at * Math.cos(angle), y + at * Math.sin(angle), r, 0.55 + 0.25 * r, seed, crown, light);
+    }
+    if (radius > 5) shrub(faces, x, y, 1.1, 0.8, Math.round(x + y), SHRUBS[0].crown, SHRUBS[0].light);
+  }
+  return faces;
 }
 
 /** A post at the side of a road, and the way its lamp arm points. */
@@ -429,27 +519,54 @@ export function lampFaces(lamps: Spot[], markers: Spot[] = []) {
   return faces;
 }
 
-// Ground paint uses the map's own transform. Its depth comes from its
-// opacity, so that where two verges overlap the darker one shows and the
-// ground is shaded once.
+const glsl = (colour: number) =>
+  `vec3(${[16, 8, 0].map(shift => (((colour >> shift) & 255) / 255).toFixed(3)).join(', ')})`;
+
+// The shoulder is drawn on the ground with the map's own transform. Its
+// outer edge is broken by noise fixed to the world, so that it stays put
+// as the camera moves, and it is crisp: a soft fade would read as a glow.
+// Where two shoulders overlap, the one nearer its own road shows.
 const vertex = `
   in vec2 aPosition;
-  in vec4 aColour;
+  in vec3 aEdge;
   uniform mat3 uProjectionMatrix;
   uniform mat3 uWorldTransformMatrix;
   uniform mat3 uTransformMatrix;
-  out vec4 colour;
+  out vec3 edge;
+  out vec2 world;
   void main() {
     vec3 screen = uWorldTransformMatrix * uTransformMatrix * vec3(aPosition, 1.0);
-    colour = aColour;
-    gl_Position = vec4((uProjectionMatrix * screen).xy, 0.99 - 0.02 * aColour.a, 1.0);
+    edge = aEdge;
+    world = aPosition;
+    gl_Position = vec4((uProjectionMatrix * screen).xy, 0.985 + 0.01 * min(aEdge.x / 4.0, 1.0), 1.0);
   }
 `;
 const fragment = `
-  precision mediump float;
-  in vec4 colour;
+  precision highp float;
+  in vec3 edge;
+  in vec2 world;
+  ${softNoiseShader}
   void main() {
-    gl_FragColor = colour;
+    float out_ = edge.x, width = edge.y;
+    bool walk = edge.z > 0.5;
+    // Broad bays and small nicks along the edge.
+    float ragged = 0.72 + 0.42 * soft(world * 0.32) + 0.16 * (mottling(world * 2.1) - 0.5);
+    float limit = width * ragged;
+    if (out_ > limit) discard;
+    vec3 colour = ${glsl(ROADSIDE_GRASS)};
+    if (!walk) {
+      // Packed earth and gravel next to the road, then worn grass.
+      float earth = width * (0.5 + 0.2 * soft(world * 0.7 + 9.0));
+      colour = mix(${glsl(ROADSIDE_EARTH)}, colour, smoothstep(earth - 0.06, earth + 0.06, out_));
+      colour *= 0.97 + 0.05 * hash(floor(world * 5.0));
+    }
+    float alpha = 0.9;
+    // A thin dark line at the foot of a sidewalk, where it stands up.
+    if (walk && out_ < 0.14) {
+      colour = ${glsl(INK)};
+      alpha = 0.38;
+    }
+    gl_FragColor = vec4(colour * alpha, alpha);
   }
 `;
 
@@ -466,7 +583,7 @@ class VergeMesh extends Container {
     const geometry = this.geometry = new Geometry({
       attributes: {
         aPosition: { buffer: new Float32Array(verge.positions), format: 'float32x2' },
-        aColour: { buffer: new Float32Array(verge.colours), format: 'float32x4' },
+        aEdge: { buffer: new Float32Array(verge.edges), format: 'float32x3' },
       },
       indexBuffer: new Uint32Array(verge.indices),
     });
@@ -503,7 +620,7 @@ export class Roadside {
       const dry = dryGround(sim.bridges_for_view(true));
       this.roadVerge.replace(verges(strips, junctions, dry));
       this.walkVerge.replace(walkVerges(sim.sidewalks(), pavement));
-      this.rails.replace(guardRails(strips, dry));
+      this.rails.replace(islandFaces(islands(strips), guardRails(strips, dry)));
     }
     this.walkVerge.visible = view.tilted && zoom >= 0.65;
     this.rails.visible = view.tilted && zoom >= 2.5;

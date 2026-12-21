@@ -31,10 +31,10 @@ const terrain = Float32Array.from(shapes.flatMap(([kind, width, points]) => [kin
 const trees = Float32Array.of(-256, -256, 3, 512, 512, 3);
 const land = new Land(terrain, trees);
 
-function allCover(from = -2, to = 3) {
+function allCover(from = -2, to = 3, verges = false) {
   const props = [];
   for (let column = from; column <= to; column++)
-    for (let row = from; row <= to; row++) props.push(...coverIn(land, column, row));
+    for (let row = from; row <= to; row++) props.push(...coverIn(land, column, row, verges));
   return props;
 }
 
@@ -148,9 +148,10 @@ test('roads and buildings clear the cover, and it comes back when they go', () =
   clearing.clearBuildings([plot]);
   const left = standing(props, clearing);
   assert.ok(left.length < props.length);
-  for (const { x, y } of left) {
-    // A clear margin beside the kerb and round the plot.
-    assert.ok(distanceToLine(road, x, y) > 4 + 6, `cover at ${x}, ${y} is on the road`);
+  for (const { x, y, kind } of left) {
+    // A clear margin beside the kerb and round the plot. Only grass
+    // tufts grow near the road.
+    assert.ok(distanceToLine(road, x, y) > 4 + (kind === KINDS.tuft ? 1.5 : 6), `cover at ${x}, ${y} is on the road`);
     assert.ok(!inside(plot, x, y) && distanceToLine(plot, x, y, true) > 2.5, `cover at ${x}, ${y} is on the plot`);
   }
   // Cover grows close to the road, not only far from it.
@@ -205,4 +206,52 @@ test('a hedge breaks for both verges of a street and the rim of a plot', () => {
   clearing.clearBuildings([]);
   clearing.clearRoads(new Float32Array());
   assert.deepEqual(standing(hedge, clearing), hedge);
+});
+
+const { module: { shoulderWidth } } = await runnerImport('./src/map/roadside.ts', { root, configFile: false });
+
+test('tufts grow up to the shoulder, low and thicker, and never on the road', () => {
+  const props = allCover(-2, -1, true);
+  const clearing = new Clearing();
+  // Without a road the extra verge tufts do not grow.
+  assert.deepEqual(standing(props, clearing), props.filter(p => !p.verge));
+  for (const [speed, road] of [[30 / 3.6, [-250, -150, -10, -140]], [90 / 3.6, [-250, -60, -10, -70]]]) {
+    clearing.clearRoads(Float32Array.of(2, speed, 8, ...road));
+    const left = standing(props, clearing);
+    const room = Math.max(1.6, shoulderWidth(speed) + 0.5);
+    const tufts = left.filter(p => p.kind === KINDS.tuft);
+    for (const { x, y, low } of tufts) {
+      const away = distanceToLine(road, x, y);
+      assert.ok(away > 4 + room - 0.01, `a tuft at ${away} m from the middle stands on the shoulder`);
+      if (away < 4 + room + 1.5) assert.ok(low, 'tufts next to the road stay low');
+    }
+    assert.ok(tufts.some(p => distanceToLine(road, p.x, p.y) < 4 + room + 0.5), 'grass reaches the shoulder');
+    // Larger plants keep their margin.
+    for (const { x, y, kind } of left) {
+      if (kind !== KINDS.tuft) assert.ok(distanceToLine(road, x, y) > 4 + 6.9, `a ${kind} stands by the road`);
+    }
+    // The unmown strip is thicker than the open meadow round it.
+    const band = tufts.filter(p => { const d = distanceToLine(road, p.x, p.y); return d > 4 + room && d < 4 + room + 1.5; }).length;
+    const open = props.filter(p => p.kind === KINDS.tuft && !p.verge &&
+      distanceToLine(road, p.x, p.y) > 20 && distanceToLine(road, p.x, p.y) < 40).length;
+    assert.ok(band / 1.5 > open / 20, `${band} tufts in the strip, ${open} in the open`);
+  }
+});
+
+test('tufts keep off sidewalks and the patches where roads meet', () => {
+  const props = allCover(-2, -1, true);
+  const clearing = new Clearing();
+  const road = [-250, -150, -10, -150];
+  // A sidewalk 2.5 m wide on each side, and a wide patch where a side road joins.
+  const sidewalks = Float32Array.of(2, -250, -146, -10, -146, 2, -10, -154, -250, -154);
+  const patch = [-130, -160, -110, -160, -100, -175, -140, -175];
+  clearing.clearRoads(Float32Array.of(2, 30 / 3.6, 8, ...road),
+    { sidewalks, pavement: 2.5, junctions: Float32Array.of(4, 0, 30 / 3.6, -120, -150, ...patch) });
+  const left = standing(props, clearing);
+  for (const { x, y } of left) {
+    // Away from the ends, where the clearing rounds off.
+    if (x > -245 && x < -15) assert.ok(distanceToLine(road, x, y) > 4 + 2.5 + 1.49, `a tuft at ${x}, ${y} is on the sidewalk`);
+    assert.ok(!inside(patch, x, y) && distanceToLine(patch, x, y, true) > 1.59, `a tuft at ${x}, ${y} is in the junction`);
+  }
+  assert.ok(left.some(p => distanceToLine(road, p.x, p.y) < 4 + 2.5 + 2.5));
 });

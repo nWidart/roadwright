@@ -7,7 +7,8 @@
 
 import { Container, Point, type Rectangle } from 'pixi.js';
 import { ring } from './architecture';
-import type { Clearing } from './clearing';
+import { SIDEWALK, type Clearing } from './clearing';
+import { shoulderWidth } from './roadside';
 import { noise } from './draw';
 import { BARE, FIELD, Land, SHORE, cell, field } from './land';
 import { Faces, Solids, type Vertex } from './solids';
@@ -20,8 +21,13 @@ export const CHUNK = 128;
 /** Plants grow at most one to a square this wide, m. */
 const SPOT = 2;
 /** Room beyond the kerb, m, for the sidewalk, its verge and the spread
- *  of the plant. */
+ *  of the plant. Bushes, tall grass, rocks and flowers keep it. */
 const VERGE = 7;
+/** Grass tufts grow closer: just past the shoulder of a road, or the
+ *  foot of a sidewalk. */
+const tuftRoom = (speed: number) => speed === SIDEWALK ? 1.5 : Math.max(1.6, shoulderWidth(speed) + 0.5);
+/** How deep the strip of thicker, lower grass along a road is, m. */
+const VERGE_GRASS = 1.6;
 /** Zoom, in pixels a metre, from which the larger plants show, and from
  *  which the small ones join them. */
 const SHOW_FROM = 2.4;
@@ -46,6 +52,10 @@ export interface Prop {
   seed: number;
   /** Lush plants of a fertile field. */
   lush: boolean;
+  /** An extra tuft that grows only in the unmown strip along a road. */
+  verge?: boolean;
+  /** A tuft kept low beside a road, so that it never hides the kerb. */
+  low?: boolean;
 }
 
 /** Grass in open meadow and in fertile fields: a colour at the foot of a
@@ -57,15 +67,16 @@ const CATTAIL = 0x9a7150;
 /** Soft colours, so that flowers never draw the eye from the town. */
 const FLOWERS = [0xf3edcd, 0xf1db94, 0xe9bec1, 0xd6c6e4];
 /** Bushes a little paler than trees. */
-const SHRUBS = TREES.slice(0, 2).map(({ crown, light }) => ({ crown: mix(crown, GRASS, 0.45), light: mix(light, GRASS, 0.45) }));
+export const SHRUBS = TREES.slice(0, 2).map(({ crown, light }) => ({ crown: mix(crown, GRASS, 0.45), light: mix(light, GRASS, 0.45) }));
 
 const smoothstep = (from: number, to: number, x: number) => {
   const t = Math.max(0, Math.min(1, (x - from) / (to - from)));
   return t * t * (3 - 2 * t);
 };
 
-/** The plants and stones of one chunk, before roads and buildings clear any. */
-export function coverIn(land: Land, column: number, row: number): Prop[] {
+/** The plants and stones of one chunk, before roads and buildings clear
+ *  any. With `verges`, also the extra tufts that grow only along a road. */
+export function coverIn(land: Land, column: number, row: number, verges = false): Prop[] {
   const [left, top] = [column * CHUNK, row * CHUNK];
   const box = { left, top, right: left + CHUNK, bottom: top + CHUNK };
   const { bounds } = land;
@@ -97,6 +108,8 @@ export function coverIn(land: Land, column: number, row: number): Prop[] {
       if (roll >= thick) {
         // A few stones lie about in some parts of the meadow.
         if (!lush && roll > 1 - 0.006 * smoothstep(0.62, 0.85, field(x, y, 70, 103))) add(KINDS.rock);
+        // Grass grows thicker where a road passes and no one mows it.
+        else if (verges && noise(seed + 6) < 0.5) props.push({ kind: KINDS.tuft, x, y, size, seed, lush, verge: true });
         continue;
       }
       // Each patch of meadow has its own mix of plants.
@@ -117,9 +130,24 @@ export function coverIn(land: Land, column: number, row: number): Prop[] {
   return props;
 }
 
-/** The plants that roads and buildings leave standing. */
+/** The plants that roads and buildings leave standing. Tufts grow up to
+ *  the shoulder, low and a little thicker there; larger plants keep a
+ *  wider margin. */
 export function standing(props: Prop[], clearing: Clearing): Prop[] {
-  return props.filter(({ x, y, kind }) => !clearing.taken(x, y, VERGE, kind === KINDS.hedge ? 4.5 : 3.5));
+  const left: Prop[] = [];
+  const strip = (speed: number) => tuftRoom(speed) + VERGE_GRASS;
+  for (const prop of props) {
+    const { x, y, kind, verge } = prop;
+    if (kind !== KINDS.tuft) {
+      if (!clearing.taken(x, y, VERGE, kind === KINDS.hedge ? 4.5 : 3.5)) left.push(prop);
+      continue;
+    }
+    if (clearing.taken(x, y, tuftRoom, 3.5)) continue;
+    const beside = clearing.taken(x, y, strip, 0);
+    if (beside) left.push({ ...prop, low: true });
+    else if (!verge) left.push(prop);
+  }
+  return left;
 }
 
 /** A face with its own colour at each corner. */
@@ -162,7 +190,7 @@ function clump(faces: Faces, { x, y, seed }: Prop, count: number, spread: number
 
 /** A rounded shrub: a low ring, a wide middle and a smaller top towards
  *  the light. */
-function shrub(faces: Faces, x: number, y: number, r: number, high: number, seed: number, crown: number, light: number) {
+export function shrub(faces: Faces, x: number, y: number, r: number, high: number, seed: number, crown: number, light: number) {
   const foot = ring(x, y, r * 0.72, 0, 6).reverse();
   const middle = ring(x, y, r, high * 0.48, 6).reverse();
   const top = ring(x - r * 0.12, y - r * 0.12, r * 0.55, high, 6).reverse();
@@ -180,7 +208,7 @@ function grow(faces: Faces, prop: Prop) {
   const blades = lush ? LUSH : BLADES;
   switch (kind) {
     case KINDS.tuft:
-      return clump(faces, prop, 4 + Math.floor(size * 2), 0.3, 0.85 + 0.4 * size, 0.4, 0.35, blades);
+      return clump(faces, prop, 4 + Math.floor(size * 2), 0.3, prop.low ? 0.32 + 0.06 * size : 0.85 + 0.4 * size, 0.4, 0.35, blades);
     case KINDS.tall:
       return clump(faces, prop, 5 + Math.floor(size * 3), 0.5, (lush ? 1.55 : 1.3) + 0.65 * size, 0.85, 0.32, blades);
     case KINDS.reeds: {
@@ -326,7 +354,7 @@ export class Cover extends Container {
   }
 
   private build(key: number, column: number, row: number, close: boolean, chunk?: Chunk): Chunk {
-    const props = chunk?.props ?? coverIn(this.land, column, row);
+    const props = chunk?.props ?? coverIn(this.land, column, row, true);
     const left = standing(props, this.clearing);
     const same = chunk && chunk.close === close && chunk.standing.length === left.length &&
       chunk.standing.every((prop, i) => prop === left[i]);
