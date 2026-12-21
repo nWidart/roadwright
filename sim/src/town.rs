@@ -421,7 +421,7 @@ impl fmt::Display for NoSite {
             NoSite::Road => "A road is in the way.",
             NoSite::Building => "Something stands here already.",
             NoSite::LockedTile => "Outside unlocked land. Unlock an adjacent map tile first.",
-            NoSite::NeedsFertile => "Farms need striped green ground.",
+            NoSite::NeedsFertile => "Farms need fertile green ground.",
             NoSite::NeedsMountain => "Mines must be placed near a mountain.",
             NoSite::NeedsWater => "Fishing harbours must be placed near water.",
             NoSite::NotInDeck => "None left in your building deck. Level up to unlock more.",

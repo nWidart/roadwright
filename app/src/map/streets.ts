@@ -204,6 +204,7 @@ function deck(faces: Faces, path: Section[], width: number, colour: number, clea
         const [x, y] = point(p, sign * (edge - 0.3));
         if (clear && !clear(x, y, p.z)) continue;
         faces.block(ring(x, y, radius, 0), p.z - 0.78, PILLAR);
+        faces.contact(ring(x, y, radius, 0), 1.2);
         faces.block(ring(x, y, radius + 0.3, p.z - 1.23), 0.46, BRIDGE);
       }
     }
