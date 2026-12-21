@@ -215,12 +215,13 @@ function townSim() {
     strips: Float32Array.from([...street(0), ...street(2000)]),
     sidewalks: Float32Array.from([...walk(0), ...walk(2000)]),
     town: new Float32Array(),
+    shelters: '[]',
   };
   const sim = {
     road_changes: () => state.roads, building_changes: () => state.buildings, edit_revision: () => state.edits,
     pavement: () => state.strips, sidewalks: () => state.sidewalks, buildings: () => state.town,
     junctions_for_view: () => new Float32Array(), bridges_for_view: () => new Float32Array(),
-    raised_pavement: () => new Float32Array(), bus_shelters: () => '[]',
+    raised_pavement: () => new Float32Array(), bus_shelters: () => state.shelters,
   };
   return { sim, state };
 }
@@ -284,4 +285,63 @@ test('the roadside is built again after a road edit and after its undo', () => {
   roadside.refresh(close, 10, pavement);
   assert.equal(roadside.rails.end, 0);
   assert.deepEqual(lampCorners(roadside.lamps), lamps);
+});
+
+/** The lamps and posts that a roadside built afresh shows for `sim`. */
+function freshCorners(sim) {
+  const roadside = new Roadside(sim, false);
+  roadside.refresh(close, 10, pavement);
+  return lampCorners(roadside.lamps);
+}
+
+/** A house north of a kerb at `x`, `y`, with its drive across the spot there. */
+const houseAt = (x, y) => [x, y + 6.5, -Math.PI / 2, 0, 10, 10];
+
+test('a building that goes gives its place back to the lamp', () => {
+  const { sim, state } = townSim();
+  const roadside = new Roadside(sim, false);
+  roadside.refresh(close, 10, pavement);
+  const before = lampCorners(roadside.lamps);
+  const lamp = lampSpots(state.sidewalks, pavement, () => false).find(spot => spot.y > 2003);
+  state.town = Float32Array.from(houseAt(lamp.x, 2003.5));
+  state.buildings++;
+  roadside.refresh(close, 10, pavement);
+  assert.notDeepEqual(lampCorners(roadside.lamps), before);
+  state.town = new Float32Array();
+  state.buildings++;
+  roadside.refresh(close, 10, pavement);
+  assert.deepEqual(lampCorners(roadside.lamps), before);
+});
+
+test('a bus stop that comes moves the lamps away from it', () => {
+  const { sim, state } = townSim();
+  const roadside = new Roadside(sim, false);
+  roadside.refresh(close, 10, pavement);
+  const before = lampCorners(roadside.lamps);
+  const lamp = lampSpots(state.sidewalks, pavement, () => false).find(spot => spot.y > 3 && spot.y < 5);
+  state.shelters = JSON.stringify([{ kerb: [lamp.x, 3.5] }]);
+  state.edits++;
+  roadside.refresh(close, 10, pavement);
+  const after = lampCorners(roadside.lamps);
+  assert.notDeepEqual(after, before);
+  assert.deepEqual(after, freshCorners(sim));
+});
+
+test('lamps that move off screen are drawn when they come on screen', () => {
+  const { sim, state } = townSim();
+  const roadside = new Roadside(sim, false);
+  const [near, far] = [{ left: 0, top: -100, right: 1000, bottom: 100 }, { left: 0, top: 1900, right: 1000, bottom: 2100 }];
+  roadside.refresh(close, 10, pavement);
+  const before = lampCorners(roadside.lamps);
+  assert.ok(before.length > 0);
+  const lamp = lampSpots(state.sidewalks, pavement, () => false).find(spot => spot.y > 2003);
+  state.town = Float32Array.from(houseAt(lamp.x, 2003.5));
+  state.buildings++;
+  // The camera looks at the near street: the far one keeps its old lamps.
+  roadside.refresh(close, 10, pavement, near);
+  assert.deepEqual(lampCorners(roadside.lamps), before);
+  roadside.refresh(close, 10, pavement, far);
+  const fresh = lampSpots(state.sidewalks, pavement,
+    lampBlockers({ junctions: new Float32Array(), buildings: state.town, shelters: [], raised: new Float32Array(), pavement }));
+  assert.deepEqual(lampCorners(roadside.lamps), lampCorners({ vertices: Float32Array.from(lampFaces(fresh).vertices), children: [] }));
 });

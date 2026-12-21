@@ -374,3 +374,45 @@ test('a fertile field fades out over a band round its edge', async () => {
     assert.ok(Math.hypot(outX - 120, outY - 380) > Math.hypot(x - 120, y - 380) + 6.9, 'the band lies outside');
   }
 });
+
+test('the clearing remembers what changed, and forgets what is too old', () => {
+  const clearing = new Clearing();
+  const plot = (x, y) => [x, y, x + 10, y, x + 10, y + 10, x, y + 10];
+  const start = clearing.revision;
+  // More things came than the clearing keeps track of.
+  const many = Array.from({ length: 300 }, (_, i) => plot(i * 20, 0));
+  clearing.clearBuildings(many);
+  assert.equal(clearing.changes(start), null, 'too much changed to say where');
+  let seen = clearing.revision;
+  clearing.clearBuildings([...many.slice(1), plot(0, 500)]);
+  const boxes = clearing.changes(seen);
+  assert.equal(boxes.length, 2, 'one plot went and one came');
+  assert.ok(boxes.some(box => box.left < 0 && box.right > 10 && box.top < 0 && box.bottom > 10));
+  assert.ok(boxes.some(box => box.top < 500 && box.bottom > 510));
+  // Small changes, one after another, until the oldest fall out of the log.
+  seen = clearing.revision;
+  let homes = [...many];
+  for (let i = 0; i < 200; i++) {
+    homes = [...homes.slice(1), plot(i * 20, 1000)];
+    clearing.clearBuildings(homes);
+  }
+  assert.equal(clearing.changes(seen), null, 'a reader older than the log must look everywhere');
+  const recent = clearing.revision - 1;
+  assert.equal(clearing.changes(recent).length, 2);
+  assert.deepEqual(clearing.changes(clearing.revision), []);
+});
+
+test('the clearing notes a piece that goes even when another just like it stays', () => {
+  const clearing = new Clearing();
+  const road = [2, 8, 8, 0, 0, 100, 0];
+  clearing.clearRoads(Float32Array.of(...road, ...road));
+  const seen = clearing.revision;
+  clearing.clearRoads(Float32Array.of(...road));
+  const boxes = clearing.changes(seen);
+  assert.equal(boxes.length, 1);
+  assert.ok(boxes[0].left < 0 && boxes[0].right > 100);
+  // Nothing changed: nothing to note.
+  const again = clearing.revision;
+  clearing.clearRoads(Float32Array.of(...road));
+  assert.deepEqual(clearing.changes(again), []);
+});
