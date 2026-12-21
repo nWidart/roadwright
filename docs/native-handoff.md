@@ -53,7 +53,7 @@ Docker service or separate mobile database to deploy for this design.
 The existing bridge can create a generated map from a 32-bit seed, advance
 up to a 16-bit step count, report tick, people and vehicle counts, save binary
 bytes and restore a game. Restore returns no handle for invalid bytes. See
-the actual calls in [Swift](../native/check.swift) and [Kotlin](../android/game/src/test/kotlin/BridgeTest.kt).
+the actual calls in [Swift](../native/check.swift) and [Kotlin](../android/game/src/test/kotlin/com/playroadwright/game/BridgeTest.kt).
 These examples exercise the host library. They do not launch a mobile app.
 
 Run from the repository root on macOS with Xcode and Rust. For Kotlin, see
