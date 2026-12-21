@@ -46,7 +46,7 @@ export async function startTown() {
   let mine = opened !== null || (useSave && !townKept());
   const mapName: MapName = opened?.town.map ?? linked ?? newSeed();
   const sim = opened?.game ?? (linkedScenario && Sim.scenario(linkedScenario.id)) ??
-    (mapName === 'hamlet' ? new Sim() : Sim.made_up(mapName));
+    (mapName === 'hamlet' ? new Sim() : sandbox ? Sim.made_up(mapName) : Sim.generated(mapName));
   if (opened?.town.designs) sim.restore_designs(Int32Array.from(opened.town.designs));
   if (opened?.town.boarding?.length) sim.restore_boarding(Uint32Array.from(opened.town.boarding));
   const scenarioId = sim.scenario_name();

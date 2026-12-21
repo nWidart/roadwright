@@ -11,6 +11,7 @@ import { sandbox } from '../towns/keep';
 import type { scenario } from '../towns/scenarios';
 import type { Pay } from './pay';
 import { MissionCard } from './mission';
+import { setupLand } from './land';
 import { TileLayer } from './tiles';
 import { setupProgress } from './card';
 import { unlockNames } from './unlocks';
@@ -29,17 +30,24 @@ export function setupCity(
 
   // Large map tile boundaries & interactive "+" unlock pins.
   const tileLayer = new TileLayer(sim, find('#tile-pins'), (tx, ty) => {
-    if (sim.unlock_tile(tx, ty)) {
+    if (land) land.inspect([tx, ty]);
+    else landChanged(sim.unlock_tile(tx, ty));
+  });
+  const land = sim.generated_play() ? setupLand(sim, tileLayer, centreOn, landChanged) : null;
+
+  function landChanged(ok: boolean) {
+    if (ok) {
       play('unlock');
-      announce('Map tile unlocked!');
+      announce(land ? 'Map updated.' : 'Map tile unlocked!');
+      if (land) editor.showHistory();
       tileLayer.draw();
       showTilesBadge();
       showPreview();
     } else {
       play('refused');
-      announce('No tile unlock tokens left. Clear the current City Level to earn one.');
+      announce(land ? 'Tile unavailable. Scout the map again.' : 'No tile unlock tokens left. Clear the current City Level to earn one.');
     }
-  });
+  }
   map.addChildAt(tileLayer.layer, map.getChildIndex(preview));
   tileLayer.draw();
 
@@ -57,6 +65,12 @@ export function setupCity(
     tilesButton.setAttribute('aria-pressed', String(next));
     play('choose');
     if (next && sandbox) return announce('All map tiles are open in the sandbox.');
+    if (next && land) {
+      const info = tileLayer.info();
+      town.view.showTiles(info.originX, info.originY, info.size);
+      land.offerRelief();
+      return announce('Choose a green + to scout land and check building sites.');
+    }
     announce(next ? 'Map tile view on: click a green + tile to unlock it' : 'Map tile view off');
   });
 
@@ -68,7 +82,7 @@ export function setupCity(
     if (!tileLayer.isOpen()) tilesButton.click();
     tilesButton.focus();
     const info = tileLayer.info();
-    if (info.enabled) town.view.showTiles(info.originX, info.originY, info.size);
+    if (info.enabled && !land) town.view.showTiles(info.originX, info.originY, info.size);
   }
 
   function showAccess() {

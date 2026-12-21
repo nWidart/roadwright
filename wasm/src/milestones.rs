@@ -347,6 +347,37 @@ impl Sim {
             .collect()
     }
 
+    /// Availability depends on current buildings and roads. Never keep
+    /// survey results across an edit.
+    pub fn tile_preview(&self, x: i32, y: i32) -> String {
+        serde_json::to_string(&self.town.scout(self.world.graph(), (x, y))).unwrap()
+    }
+
+    pub fn land_guide(&self) -> String {
+        serde_json::to_string(&self.town.land_guide(self.world.graph())).unwrap()
+    }
+
+    pub fn land_relief(&self) -> String {
+        serde_json::to_string(&self.town.relief(self.world.graph())).unwrap()
+    }
+
+    pub fn advance_land(&mut self, x: i32, y: i32) -> bool {
+        if !self.town.advance_land(&mut self.world, (x, y)) {
+            return false;
+        }
+        self.edit_revision += 1;
+        true
+    }
+
+    pub fn exchange_tile(&mut self, x: i32, y: i32, tx: i32, ty: i32) -> bool {
+        let (old, new) = ((x, y), (tx, ty));
+        if !self.town.exchange(&mut self.world, old, new) {
+            return false;
+        }
+        self.record(super::Change::Exchange { old, new });
+        true
+    }
+
     /// Spends one tile unlock token to unlock adjacent tile `(tx, ty)`.
     pub fn unlock_tile(&mut self, tx: i32, ty: i32) -> bool {
         self.edit_revision += 1;

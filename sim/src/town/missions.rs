@@ -439,11 +439,16 @@ impl Town {
             added += count;
         }
         let money = world.budget_mut().award_level(spec.money_reward);
-        world.terrain_mut().tiles.tokens += spec.tile_tokens;
+        let tile_tokens = if self.generated_play() {
+            self.land.repay(spec.tile_tokens)
+        } else {
+            spec.tile_tokens
+        };
+        world.terrain_mut().tiles.tokens += tile_tokens;
         self.last_level_up = Some(LevelUp {
             new_level: self.level,
             money_awarded: money,
-            tile_tokens: spec.tile_tokens,
+            tile_tokens,
             buildings_added: added,
         });
     }

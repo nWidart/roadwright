@@ -443,6 +443,7 @@ impl Saved for Town {
             routing: _,
             scenario,
             generated_web: _,
+            land,
             entities,
             agenda,
             driving,
@@ -486,6 +487,7 @@ impl Saved for Town {
             bus_returns,
         } = self;
         scenario.write(out);
+        land.write(out);
         areas.write(out);
         visits.write(out);
         fleet.write(out);
@@ -548,6 +550,11 @@ impl Saved for Town {
         } else {
             Saved::read(from)?
         };
+        let land = if from.version >= crate::save::LAND {
+            land::Land::read(from)?
+        } else {
+            Default::default()
+        };
         let (areas, visits) = if from.version >= 24 {
             let areas = Vec::read(from)?;
             Self::validate_areas(&areas).map_err(|_| LoadError::Damaged)?;
@@ -595,6 +602,7 @@ impl Saved for Town {
         Ok(Self {
             scenario,
             generated_web: false,
+            land,
             areas,
             visits,
             entities,
@@ -648,6 +656,20 @@ impl Saved for Town {
 
 #[cfg(test)]
 impl Town {
+    pub(crate) fn strip_land(&self, bytes: &mut Vec<u8>) {
+        let mut town = Vec::new();
+        self.write(&mut town);
+        let mut prefix = Vec::new();
+        self.scenario.write(&mut prefix);
+        let mut land = Vec::new();
+        self.land.write(&mut land);
+        let start = bytes.len() - town.len() + prefix.len();
+        assert_eq!(
+            bytes.drain(start..start + land.len()).collect::<Vec<_>>(),
+            land
+        );
+    }
+
     // Older test fixtures start the line list immediately after the scenario.
     pub(crate) fn strip_fleet(&self, world: &World, bytes: &mut Vec<u8>, remove_stations: bool) {
         crate::save::tests::without_lights_taken_down(world, bytes);
@@ -666,6 +688,7 @@ impl Town {
         self.scenario.write(&mut prefix);
         let start = bytes.len() - town.len() + prefix.len();
         let mut stations = Vec::new();
+        self.land.write(&mut stations);
         self.areas.write(&mut stations);
         self.visits.write(&mut stations);
         self.fleet.write(&mut stations);

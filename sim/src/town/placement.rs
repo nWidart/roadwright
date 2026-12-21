@@ -107,7 +107,7 @@ impl Town {
             .iter()
             .filter(|(id, _)| Some(*id) != ignore)
             .map(|(_, other)| other.plot());
-        no_room(graph, site.model, &plot, others)
+        no_room(graph, site.model, &plot, others, self.mine_permit(site))
             .or_else(|| self.on_a_gate(&plot).then_some(NoSite::Building))
     }
 
@@ -307,7 +307,14 @@ impl Town {
             let pushed = pushed_back(graph, &building).find(|site| {
                 let others = (staying.iter().map(|(_, other)| other.plot()))
                     .chain(room.moved.iter().map(|(_, moved)| moved.plot()));
-                no_room(graph, site.model, &site.plot(), others).is_none()
+                no_room(
+                    graph,
+                    site.model,
+                    &site.plot(),
+                    others,
+                    self.mine_permit(site),
+                )
+                .is_none()
                     && !self.on_a_gate(&site.plot())
             });
             match pushed {

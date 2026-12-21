@@ -79,3 +79,20 @@ waiting both reached Level 17 after 25.7 seconds (08:30). The latest
 payroll 3.13 days in was 439/473 with the road and 431/473 without.
 The reported 413 versus 393 and five-day stall remain unverified. The
 layout, demand history and exact intervention time could differ.
+
+## Land recovery
+
+After building the replay bindings, run
+`node --test --test-concurrency=1 tools/landscape/land.test.mjs`.
+The four seed 2 runs use normal money and earned building batches. They
+buy west, south and southwest, then exchange the empty southwest tile or
+take an advance with buildings on every purchased tile. Both paths run
+with and without a save and reload. The clock reports the first morning
+check after promotion.
+
+Run `cargo test -p sim town::land --lib` for the separate terrain checks.
+The 27 seeds from the geometric screen use Level 4 fixtures to check real
+road and mine placement. They do not measure how often players get stuck.
+A survey samples existing streets and possible new street sites. It checks
+the actual footprint and street rules. A verified site may still need a
+road back to town. An empty survey can miss a tight site.

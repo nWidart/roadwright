@@ -49,6 +49,7 @@ mod frontage;
 mod gate;
 mod growth;
 mod inspection;
+mod land;
 mod letters;
 mod logistics;
 mod memory;
@@ -1175,6 +1176,7 @@ pub struct Town {
     scenario: Option<scenarios::Scenario>,
     /// Supplied by the web session each time it opens a town.
     generated_web: bool,
+    land: land::Land,
     /// Current City Level (1-based).
     level: u32,
     /// Unplaced buildings remaining in the player's deck, indexed by `Model::index`.
@@ -1241,6 +1243,7 @@ impl Town {
             through: Through::new(),
             scenario: None,
             generated_web: false,
+            land: Default::default(),
             level: 1,
             deck: [0; Model::ALL.len()],
             deck_enabled: false,

@@ -57,7 +57,9 @@ use crate::world::World;
 
 /// The version of the bytes that `save` writes. `load` reads it and every
 /// version back to `OLDEST`.
-pub const VERSION: u32 = 25;
+pub const VERSION: u32 = 26;
+/// The first version with land advances and legacy mine permits.
+pub(crate) const LAND: u32 = 26;
 /// The first version that remembers where the player took lights down.
 pub(crate) const LIGHTS_TAKEN_DOWN: u32 = 25;
 /// The first version with daily financial statements.
@@ -139,6 +141,9 @@ pub fn load(bytes: &[u8]) -> Result<(World, Town), LoadError> {
     }
     let (mut world, mut town) = (World::read(&mut from)?, Town::read(&mut from)?);
     check(from.bytes.is_empty())?;
+    if version < LAND {
+        town.legacy_land(world.graph());
+    }
     check(town.letters_make_sense(world.tick()))?;
     check(town.shifts_make_sense())?;
     if version < 19 {
@@ -549,6 +554,12 @@ pub(crate) mod tests {
         assert!(prefix.ends_with(&accounts));
         prefix.truncate(prefix.len() - accounts.len());
         prefix
+    }
+
+    pub(crate) fn before_land(world: &World, town: &Town) -> Vec<u8> {
+        let mut bytes = save(world, town);
+        town.strip_land(&mut bytes);
+        as_version(&bytes, LAND - 1)
     }
 
     pub(crate) fn before_buses(world: &World, town: &Town) -> Vec<u8> {

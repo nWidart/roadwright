@@ -133,6 +133,10 @@ fn angle(direction: Vec2) -> f32 {
 
 /// A change that can be undone.
 enum Change {
+    Exchange {
+        old: (i32, i32),
+        new: (i32, i32),
+    },
     Areas(sim::town::AreaPlan),
     /// The roads, and with `buildings` those moved back or pulled down to
     /// make room for them.
@@ -349,6 +353,12 @@ impl Sim {
         Sim::game(World::new(graph), town)
     }
 
+    /// A fresh regular web map. Do not reroll saves or sandbox maps.
+    pub fn generated(seed: u32) -> Sim {
+        let (graph, town) = maps::generated(seed);
+        Sim::game(World::new(graph), town)
+    }
+
     /// A game: roads cost metres of the budget. A world is made with free
     /// build on, and `with` alone leaves it so.
     fn game(mut world: World, town: Town) -> Sim {
@@ -482,6 +492,13 @@ impl Sim {
     /// Makes a change again with `forward`, or takes it back.
     fn make(&mut self, change: &mut Change, forward: bool) -> bool {
         match change {
+            Change::Exchange { old, new } => {
+                let (give, take) = if forward { (*old, *new) } else { (*new, *old) };
+                if !self.town.exchange(&mut self.world, give, take) {
+                    self.build_note = "The tile is in use or would cut off another tile.".into();
+                    return false;
+                }
+            }
             Change::Areas(plan) => self.town.swap_areas(plan),
             Change::Reshape(edit) => {
                 if let Err(problem) = edit.replay(&mut self.world, &mut self.town, forward) {
