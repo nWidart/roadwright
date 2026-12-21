@@ -83,14 +83,20 @@ fn one_load(source: Model, processor: Option<Model>, shop: Model) -> u32 {
     town.set_generated_play(true);
     assert!(town.generated_play());
     world.budget_mut().set_free(false);
-    town.step(&mut world);
+    let crew = staff(&mut town, &world, supplier, 60., 1);
+    if let Some(factory) = factory {
+        staff(&mut town, &world, factory, 150., 3);
+    }
+    start_suppliers(&mut town, &[customer]);
+    while town.active_freight_count() == 0 && world.time() < 50. {
+        town.step(&mut world);
+    }
     let trip = town.freight.active.values().next().unwrap();
     assert_eq!(trip.to, factory.unwrap_or(customer));
     assert_eq!(Some(trip.resource), source.spec().output);
-    town.entities
-        .query_one_mut::<&mut Building>(supplier)
-        .unwrap()
-        .taken = 0;
+    let worker = town.entities.query_one_mut::<&mut Person>(crew[0]).unwrap();
+    worker.place = Place::At(worker.home);
+    worker.wake_at = ticks(400.);
     run(&mut town, &mut world, 300., |_, _| {});
     if let Some(factory) = factory {
         assert_eq!(town.freight.inbound[&Order(factory, None)].count, 1);

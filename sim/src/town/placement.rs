@@ -382,6 +382,7 @@ impl Town {
 
     /// Puts a standing building at another site. Call `look_round` after.
     fn move_to(&mut self, id: Entity, site: Site) {
+        self.blocked_exits.remove(&id);
         let building = self
             .entities
             .query_one_mut::<&mut Building>(id)
@@ -561,6 +562,8 @@ impl Town {
         }
         self.forget_noise(id);
         self.freight.remove_building(id);
+        self.production.remove(&id);
+        self.blocked_exits.remove(&id);
         self.exposure.forget_vehicles(&self.freight);
         self.entities.despawn(id).expect("building stands");
         if self.deck_enabled

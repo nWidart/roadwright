@@ -1212,6 +1212,12 @@ pub struct Town {
     scenario: Option<scenarios::Scenario>,
     /// Supplied by the web session each time it opens a town.
     generated_web: bool,
+    /// Current shift clock, restored from the world on load.
+    pub(crate) staff_tick: u64,
+    /// Fraction of one load completed at each producer.
+    production: HashMap<Entity, f32>,
+    /// Last dispatch attempt failed for lack of a gap.
+    blocked_exits: std::collections::HashSet<Entity>,
     land: land::Land,
     /// Current City Level (1-based).
     level: u32,
@@ -1283,6 +1289,9 @@ impl Town {
             through: Through::new(),
             scenario: None,
             generated_web: false,
+            staff_tick: 0,
+            production: Default::default(),
+            blocked_exits: Default::default(),
             land: Default::default(),
             level: 1,
             deck: [0; Model::ALL.len()],
@@ -1428,6 +1437,7 @@ impl Town {
         self.slowness *= kept;
         self.drives *= kept;
         let tick = world.tick();
+        self.staff_tick = tick;
         let mut loads = 0;
         let mut funding = 0;
         if self.generated_play() {

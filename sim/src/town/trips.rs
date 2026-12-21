@@ -446,6 +446,9 @@ impl Town {
             .expect("person exists")
             .work
             == Some(building);
+        // A cancelled drive may leave someone at work without completing
+        // their commute. They cannot contribute to this shift.
+        let cancelled = !completed && is_work && self.generated_play();
         let is_shopping = kind == Kind::Commercial && !is_work;
         // Shoppers enjoy commercial visits while there is room.
         // Returning to the shop after an interrupted walk is not a second admission.
@@ -491,6 +494,9 @@ impl Town {
         person.place = Place::At(building);
         person.held = None;
         person.wake_at = wake_at;
+        if cancelled {
+            person.bound_for = None;
+        }
         if let Some((_, starts)) = shift {
             person.bound_for = Some(starts);
         }

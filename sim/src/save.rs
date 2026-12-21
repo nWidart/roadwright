@@ -57,7 +57,9 @@ use crate::world::World;
 
 /// The version of the bytes that `save` writes. `load` reads it and every
 /// version back to `OLDEST`.
-pub const VERSION: u32 = 29;
+pub const VERSION: u32 = 30;
+/// Work already done on the next freight load.
+pub(crate) const PRODUCTION: u32 = 30;
 /// Trip purpose, shopping boardings and visits by bus.
 pub(crate) const BUS_SHOPPING: u32 = 29;
 /// Frozen bus comparisons, missed connections and commute thank-you modes.
@@ -153,6 +155,7 @@ pub fn load(bytes: &[u8]) -> Result<(World, Town), LoadError> {
     check(town.letters_make_sense(world.tick()))?;
     check(town.exposure_makes_sense(&world))?;
     check(town.shifts_make_sense())?;
+    town.staff_tick = world.tick();
     if version < 19 {
         town.start_bus_history(world.tick());
     }

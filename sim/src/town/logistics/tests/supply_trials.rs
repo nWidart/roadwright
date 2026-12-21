@@ -32,7 +32,12 @@ fn the_mill_previews_an_unissued_buyer_then_points_to_the_shop_in_hand() {
     start_suppliers(&mut town, &[mine, mill]);
     let note = |town: &Town, world: &World| town.report(world, mill).unwrap().stock.unwrap();
     assert!(note(&town, &world).contains("Level 6 large shop"));
-    town.step(&mut world);
+    // Give the mine and mill a real opening shift.
+    staff(&mut town, &world, mine, origin.x + 55., 3);
+    staff(&mut town, &world, mill, origin.x + 150., 3);
+    while town.active_freight_count() == 0 && world.time() < 45. {
+        town.step(&mut world);
+    }
     let incoming = note(&town, &world);
     assert!(incoming.contains("on the way") && incoming.contains("Level 6"));
     run(&mut town, &mut world, 300., |_, _| {});
@@ -71,6 +76,8 @@ fn blocked_food_waits_and_a_reloaded_van_only_pays_once() {
         .query_one_mut::<&mut Building>(factory)
         .unwrap()
         .stock = Stock(1);
+    staff(&mut town, &world, factory, 150., 1);
+    town.production.insert(factory, 1.);
     let from = town.building(factory).unwrap();
     let to = town.building(shop).unwrap();
     let way = fast_way(&world, from.door, to.door).unwrap();
@@ -79,6 +86,14 @@ fn blocked_food_waits_and_a_reloaded_van_only_pays_once() {
         .unwrap();
     town.step_freight(&mut world);
     assert_eq!(town.active_freight_count(), 0);
+    assert!(
+        town.report(&world, factory)
+            .unwrap()
+            .stock
+            .unwrap()
+            .contains("Exit blocked")
+    );
+    assert_eq!(town.production[&factory], 1.);
     assert_eq!(town.building(factory).unwrap().stock, Stock(1));
     while town.active_freight_count() == 0 && world.time() < 60. {
         town.step(&mut world);

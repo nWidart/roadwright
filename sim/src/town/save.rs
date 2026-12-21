@@ -543,6 +543,9 @@ impl Saved for Town {
             routing: _,
             scenario,
             generated_web: _,
+            staff_tick: _,
+            production,
+            blocked_exits: _,
             land,
             entities,
             agenda,
@@ -593,6 +596,7 @@ impl Saved for Town {
         land.write(out);
         exposure.write(out);
         bus_starts.write(out);
+        production.write(out);
         areas.write(out);
         visits.write(out);
         fleet.write(out);
@@ -670,6 +674,11 @@ impl Saved for Town {
         } else {
             Default::default()
         };
+        let production: HashMap<Entity, f32> = if from.version >= crate::save::PRODUCTION {
+            Saved::read(from)?
+        } else {
+            Default::default()
+        };
         let (areas, visits) = if from.version >= 24 {
             let areas = Vec::read(from)?;
             Self::validate_areas(&areas).map_err(|_| LoadError::Damaged)?;
@@ -712,11 +721,22 @@ impl Saved for Town {
         for (id, person) in people {
             entities.spawn_at(id, (person,));
         }
+        if production.iter().any(|(&id, work)| {
+            !(0.0..=1.0).contains(work)
+                || !entities
+                    .get::<&Building>(id)
+                    .is_ok_and(|b| b.model.spec().output.is_some())
+        }) {
+            return Err(LoadError::Damaged);
+        }
         entities.set_freelist(&free);
         let agenda = Vec::<(u64, Entity)>::read(from)?;
         Ok(Self {
             scenario,
             generated_web: false,
+            staff_tick: 0,
+            production,
+            blocked_exits: Default::default(),
             land,
             areas,
             visits,
@@ -774,6 +794,23 @@ impl Saved for Town {
 
 #[cfg(test)]
 impl Town {
+    pub(crate) fn strip_production(&self, world: &World, bytes: &mut Vec<u8>) {
+        let mut prefix = vec![0; crate::save::HEADER];
+        world.write(&mut prefix);
+        self.scenario.write(&mut prefix);
+        self.land.write(&mut prefix);
+        self.exposure.write(&mut prefix);
+        self.bus_starts.write(&mut prefix);
+        let mut work = Vec::new();
+        self.production.write(&mut work);
+        assert_eq!(
+            bytes
+                .drain(prefix.len()..prefix.len() + work.len())
+                .collect::<Vec<_>>(),
+            work
+        );
+    }
+
     pub(crate) fn strip_exposure(&self, bytes: &mut Vec<u8>) {
         let mut town = Vec::new();
         self.write(&mut town);
@@ -783,6 +820,7 @@ impl Town {
         let mut exposure = Vec::new();
         self.exposure.write(&mut exposure);
         self.bus_starts.write(&mut exposure);
+        self.production.write(&mut exposure);
         let start = bytes.len() - town.len() + prefix.len();
         assert_eq!(
             bytes
@@ -801,6 +839,7 @@ impl Town {
         self.land.write(&mut land);
         self.exposure.write(&mut land);
         self.bus_starts.write(&mut land);
+        self.production.write(&mut land);
         let start = bytes.len() - town.len() + prefix.len();
         assert_eq!(
             bytes.drain(start..start + land.len()).collect::<Vec<_>>(),
@@ -829,6 +868,7 @@ impl Town {
         self.land.write(&mut stations);
         self.exposure.write(&mut stations);
         self.bus_starts.write(&mut stations);
+        self.production.write(&mut stations);
         self.areas.write(&mut stations);
         self.visits.write(&mut stations);
         self.fleet.write(&mut stations);
@@ -858,6 +898,22 @@ mod tests {
     use crate::town::letters::ANSWERED_AT;
     use crate::town::letters::tests::{drives_to_work, workers};
     use crate::vehicle::Leg;
+
+    #[test]
+    fn pre_production_saves_start_without_free_loads() {
+        let graph = crate::town::tests::street();
+        let mut town = Town::new();
+        let farm = crate::town::tests::put(&mut town, &graph, 60., 30., Model::Farm);
+        town.production.insert(farm, 0.75);
+        town.freight.next_dispatch.insert(farm, 10);
+        let world = World::new(graph);
+        let mut bytes = save(&world, &town);
+        town.strip_production(&world, &mut bytes);
+        let legacy = crate::save::tests::as_version(&bytes, crate::save::BUS_SHOPPING);
+        let (_, restored) = load(&legacy).unwrap();
+        assert!(restored.production.is_empty());
+        assert_eq!(restored.freight.next_dispatch[&farm], 10);
+    }
 
     /// Everyone's memory: the lanes they have driven, the ways they
     /// usually take and how long their trips take.

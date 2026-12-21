@@ -164,7 +164,7 @@ impl Town {
             takes: spec.inputs.iter().map(|resource| resource.name()).collect(),
             makes: spec.output.map(|resource| resource.name()),
             supplied,
-            stock: self.stock_note(id, &building, &survey),
+            stock: self.production_note(id, &building, &survey, &people),
             satisfaction,
             has_trip: building.has_trip,
             needs: (needs.iter())
@@ -174,6 +174,54 @@ impl Town {
                 .filter_map(|&person| self.person_line(world, person, &building, id, &survey))
                 .collect(),
         })
+    }
+
+    fn production_note(
+        &self,
+        id: Entity,
+        building: &Building,
+        survey: &Survey,
+        workers: &[Entity],
+    ) -> Option<String> {
+        let stock = self.stock_note(id, building, survey);
+        if !self.generated_play() {
+            return stock;
+        }
+        let spec = building.model.spec();
+        let output = spec.output?;
+        let staff = workers
+            .iter()
+            .filter(|&&worker| {
+                self.entities
+                    .get::<&Person>(worker)
+                    .is_ok_and(|p| self.working_at(&p) == Some(id))
+            })
+            .count() as u32;
+        let mut note = format!("{staff} on site · {} assigned. ", building.taken);
+        if let Some(stock) = stock {
+            note.push_str(stock.trim());
+            note.push(' ');
+        }
+        if staff == 0 {
+            note.push_str("Waiting for workers.");
+        } else if !spec.processes() || building.stock.0 > 0 {
+            let mut buyers = survey
+                .buyers(output)
+                .filter(|&to| survey.can(id, to))
+                .peekable();
+            if buyers.peek().is_none() {
+                note.push_str("No reachable buyer. ");
+            } else if buyers.all(|to| self.building(to).is_some_and(|b| b.stock.full())) {
+                note.push_str("Buyers have full stock. ");
+            } else if self.blocked_exits.contains(&id) {
+                note.push_str("Exit blocked. ");
+            } else if self.production.get(&id) == Some(&1.) {
+                note.push_str("Load ready. Waiting for an order. ");
+            }
+            let rate = HOUR / super::logistics::staffed_load_time(staff);
+            note.push_str(&format!("Capacity · {rate:.2} loads/game hour."));
+        }
+        Some(note.trim_end().to_owned())
     }
 
     fn stock_note(&self, id: Entity, building: &Building, survey: &Survey) -> Option<String> {
@@ -192,10 +240,12 @@ impl Town {
                 .map(|r| r.name().to_lowercase())
                 .collect::<Vec<_>>();
             format!("Waiting for {}.", inputs.join(" or "))
-        } else if !survey.has_buyer(output) {
+        } else if !survey.has_buyer(output) && !self.generated_play() {
             format!("No buyer for {} yet.", output.name().to_lowercase())
-        } else if building.taken == 0 {
+        } else if building.taken == 0 && !self.generated_play() {
             "Waiting for workers.".into()
+        } else if self.generated_play() {
+            String::new()
         } else {
             "Each shipment uses one load.".into()
         };

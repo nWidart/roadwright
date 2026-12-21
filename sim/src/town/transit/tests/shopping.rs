@@ -345,6 +345,7 @@ fn version_28_keeps_an_active_commute_a_service_day_and_a_visit() {
         bus: false,
     });
     let mut bytes = save(&world, &town);
+    town.strip_production(&world, &mut bytes);
     // Each new field is a single zero byte at the end of its record here.
     let mut remove = |record: &dyn Fn(&mut Vec<u8>)| {
         let mut data = vec![];

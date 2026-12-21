@@ -1079,6 +1079,10 @@ impl Survey {
         self.consumed.contains_key(&resource)
     }
 
+    pub(super) fn buyers(&self, output: Resource) -> impl Iterator<Item = Entity> + '_ {
+        self.consumed.get(&output).into_iter().flatten().copied()
+    }
+
     pub(super) fn can(&self, from: Entity, to: Entity) -> bool {
         let (Some(a), Some(b)) = (self.buildings.get(&from), self.buildings.get(&to)) else {
             return false;

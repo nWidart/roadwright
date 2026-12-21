@@ -212,6 +212,11 @@ fn freight_alternatives() {
             road(e, f, speed, both);
             road(f, c, speed, both);
         }
+        // House the crews beyond the ends of the freight corridor.
+        let west = graph.add_node(-180., 0.);
+        let east = graph.add_node(1220., 0.);
+        graph.add_road(west, a, 30. / 3.6);
+        graph.add_road(d, east, 30. / 3.6);
         let mut add = |x, y, model| {
             let site = town.site_near(&graph, Vec2::new(x, y), model).unwrap();
             town.put_up(&graph, site)
@@ -221,9 +226,27 @@ fn freight_alternatives() {
         let shops = [770., 846., 915.].map(|x| add(x, 24., Model::LargeCommercial));
         let home = add(390., -12., Model::SmallResidential);
         add(325., -12., Model::SmallOffice);
-        for id in mines.into_iter().chain(mills) {
-            let b = town.entities.query_one_mut::<&mut Building>(id).unwrap();
-            b.taken = b.places;
+        // Each producer has three shifts of neighbours. Keep the shops
+        // staffed too so hiring does not transfer the production crew.
+        let homes = [-120., -70., 1020., 1060., 1100., 1140., 1180.]
+            .map(|x| add(x, -12., Model::SmallResidential));
+        for (site, house) in mines.into_iter().chain(mills).chain(shops).zip(homes) {
+            let count = if shops.contains(&site) { 1 } else { 3 };
+            town.entities
+                .query_one_mut::<&mut Building>(house)
+                .unwrap()
+                .places = count;
+            for _ in 0..count {
+                town.move_in(&graph, house, 0);
+            }
+            for (id, hour) in town.residents(house).into_iter().zip([6., 14., 22.]) {
+                town.take_job(&graph, id, site, 0);
+                town.entities
+                    .query_one_mut::<&mut Person>(id)
+                    .unwrap()
+                    .shift = hour * HOUR;
+                town.arrive_at(&graph, id, house, 0);
+            }
         }
         town.set_generated_play(design != "control");
         let cost = crate::budget::network_value(&graph);

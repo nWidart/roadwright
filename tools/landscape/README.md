@@ -161,17 +161,21 @@ gave the following results. The last column values the roads in each layout.
 
 | Layout | Trucks past home | Ore delivered | Steel delivered | Late or missing orders out of 9 | Noise complaints | On-time shifts | Roads |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Original rules | 8 | 8 | 8 | 2 | 0 | 7/7 | $960 |
-| Shortcut | 8 | 8 | 8 | 2 | 1 | 7/7 | $960 |
-| One-way and slow detour | 0 | 6 | 6 | 3 | 0 | 5/7 | $1,440 |
-| Fast bypass | 0 | 8 | 8 | 3 | 0 | 7/7 | $1,440 |
-| Disconnected | 0 | 0 | 0 | 9 | 0 | 3/9 | $960 |
+| Original rules | 8 | 8 | 8 | 2 | 0 | 46/46 | $1,400 |
+| Shortcut | 7 | 7 | 6 | 5 | 1 | 47/47 | $1,400 |
+| One-way and slow detour | 0 | 6 | 4 | 5 | 0 | 47/47 | $1,880 |
+| Fast bypass | 0 | 6 | 6 | 5 | 0 | 47/47 | $1,880 |
+| Disconnected | 0 | 0 | 0 | 9 | 0 | 47/47 | $1,400 |
 
 The control counts completed freight trips along the street. The other
-rows measure passes at the home. Order freshness can lag behind deliveries.
-From the same saved complaint, the bypass delivered nine loads over two
-days and earned one unpaid thank-you. Disconnecting delivered none and
-left the complaint open. Both runs reloaded every half day.
+rows measure passes at the home. The fixture includes extra roads for
+workers to reach the producers. Under the original rules an assigned job
+was enough to make goods. Requiring staff on site increased late or missing
+steel orders from two to five in nine checks, even with the bypass.
+The bypass still kept all six steel deliveries away from the homes.
+From the same saved complaint, the bypass delivered six loads and earned
+one unpaid thank-you after a day. Cutting the link left the complaint open
+after two days. Both runs reloaded every half day.
 
 The shortcut peaked at 11 weighted passes in a minute. Counting trucks
 alone missed the mixed traffic. A car counts as one, a van as 1.5, a bus
@@ -200,3 +204,21 @@ than the direct service in this example. One worker cannot establish a
 townwide effect. A grant alone cannot answer a letter. The worker must
 reach work on time twice in a row within twice the reference time, without
 a late start or missed service.
+
+## Shopping by bus
+
+Run `cargo test -p sim --features replay --lib transit::tests::shopping`.
+The supplied shop is 340 m away. A direct return trip and a return trip
+with transfers each gave two door arrivals, one admission, $6 in fares,
+no commuter funding and no work arrivals. The transfer case took four
+boardings. When the shop filled before arrival the passenger still got
+home, with no admission. An earlier shopper took one of 16 seats on a
+full departure, leaving one worker waiting. The queue stays in arrival order.
+
+Before the staffing changes, seed 3733755443 at Level 3 compared the same
+06:00 save with and without two buses from (−115, 0) to (80, 0) at a
+five-second interval. The Food market covered the shop at (80, 17).
+Over three days there were 186 admissions with service, four by bus,
+and 187 without. On-time shifts were 168 of 174 with service and 171
+without. No one was left behind in this run. Demand changed between
+branches, so this sample cannot isolate a cause for the difference.
