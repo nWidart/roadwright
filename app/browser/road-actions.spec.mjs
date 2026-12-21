@@ -137,7 +137,7 @@ test('Pan and choose either side while removing a lane', async ({ page, game, ma
   const { x, y } = map.TILE;
   await zoomTo(x, y, 2);
   await roadGroup(page, 'Two-way');
-  await page.keyboard.press('Digit3');
+  await page.keyboard.press('Digit6');
   await road([[x - 160, y], [x + 160, y]]);
   await page.keyboard.press('KeyV');
   await map.click(x, y);
