@@ -344,6 +344,43 @@ the result.
 The benchmark build can also be profiled with simpleperf and Perfetto,
 since its manifest marks it profileable from the shell.
 
+#### A low-end emulator
+
+No real low-end phone has run either benchmark yet. Until one does, the
+target is an emulator made to look like one: a small phone with 720 ×
+1280 pixels at 320 dpi, 2 cores and 2 GB. Make it with:
+
+```sh
+avdmanager create avd -n Roadwright_Builder_P_Low_API_36 \
+  -k "system-images;android-36;google_apis_playstore;arm64-v8a" -d small_phone
+```
+
+Then, in the `config.ini` it writes under
+`~/.android/avd/Roadwright_Builder_P_Low_API_36.avd`, set
+`hw.lcd.width=720`, `hw.lcd.height=1280`, `hw.lcd.density=320`,
+`hw.ramSize=2G`, `hw.cpu.ncore=2` and `vm.heapSize=128M`. Start it with the Mac's graphics
+card, or every frame time is the software renderer's:
+
+```sh
+emulator -avd Roadwright_Builder_P_Low_API_36 -no-window -no-audio \
+  -no-snapshot-save -no-boot-anim -gpu host
+```
+
+The emulator's own graphics take 11 to 18 ms of each frame, so its frame
+times rarely drop below 17 ms whatever the app does. Read the "Parts"
+line instead: the main thread and the render thread's commands are the
+work the app gives a phone.
+
+On 20 and 21 December 2026, on that emulator, Alderhaven at 22:00 gave
+a render-thread command time of about 0.7 ms a frame for the whole
+town, and zoom settles under 200 ms with no blank or stale frame.
+Memory came back to 100 MiB after a trim and a collection, and the Java
+memory in use did not keep growing over an hour. The evening step at Fastest
+takes about 5 ms against its 12.5 ms budget, and a step with an
+autosave about 10 ms. The figures, the Mac's load for each and what is
+left are in
+[what the benchmark found](../docs/android-plan.md#what-the-benchmark-found).
+
 ## Screenshots
 
 Pictures of the app for reviews come from this machine, with no emulator.
