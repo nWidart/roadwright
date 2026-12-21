@@ -164,7 +164,19 @@ test.describe('Desktop controls', { tag: '@desktop' }, () => {
       expect(guide.y + guide.height).toBeLessThan((await bounds('#dock')).y);
       expect((await bounds('#redo')).y).toBeCloseTo((await bounds('button[data-tool=look]')).y);
       expect(await page.locator('#mission-card').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      if (height === 768) await game.shot('short-desktop-guide');
     }
+    // A small window starts with the goals folded. Opened, they scroll and
+    // leave the guide where it can be read.
+    await page.setViewportSize({ width: 1024, height: 700 });
+    await page.locator('#mission-toggle[aria-expanded=false]').click();
+    await expect(page.locator('#guide')).toBeInViewport({ ratio: 1 });
+    await game.shot('short-desktop-goals-open');
+    const last = page.locator('#mission-goals').getByRole('button', { name: 'Map tiles' });
+    await expect(last).not.toBeInViewport();
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('#guide')).toBeInViewport({ ratio: 1 });
   });
 
   test('sandbox is offered with the maps and names its temporary save', async ({ page, game }) => {
