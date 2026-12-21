@@ -1116,6 +1116,20 @@ mod tests {
     }
 
     #[test]
+    fn signal_trial_blocked_ring_explains_the_obstruction_and_keeps_the_street() {
+        let (mut sim, _) = crossroads_sim(30.0 / 3.6);
+        let before = sim.save();
+        let preview = sim.roundabout_preview(25., 25., 5., 1);
+        let fields: Vec<_> = preview.split('\t').collect();
+        assert_eq!(
+            &fields[4..6],
+            ["0", "Another road is in the way of the roundabout"]
+        );
+        assert!(!sim.roundabout_build(25., 25., 5., 1));
+        assert_eq!(sim.save(), before);
+    }
+
+    #[test]
     fn turn_lanes_go_on_a_crossroads_as_shown_and_come_off_with_undo() {
         let (mut sim, _) = crossroads_sim(30.0 / 3.6);
         let roads = sim.world.graph().live_segments().count();

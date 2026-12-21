@@ -16,6 +16,7 @@ mod merging;
 mod priority;
 mod queues;
 mod rescue_corridor;
+mod signal_trials;
 mod trucks;
 
 use crate::graph::Lanes;
