@@ -120,6 +120,19 @@ impl Sim {
         open.is_some()
     }
 
+    /// The last observed load behind a noise letter, from supplier to buyer.
+    pub fn inspect_noise_route(&self) -> Vec<f32> {
+        let Some(Selected::Person(writer)) = self.selected else {
+            return Vec::new();
+        };
+        self.town
+            .noise_route(self.world.graph(), writer)
+            .into_iter()
+            .flatten()
+            .flat_map(|point| [point.x, point.y])
+            .collect()
+    }
+
     /// The way the person picked usually takes to work, from their drive
     /// to that of their work, as x, y pairs. Empty if nobody is picked,
     /// they have no job or have never driven there, or the roads do not

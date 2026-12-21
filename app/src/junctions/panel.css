@@ -367,3 +367,45 @@
   background: var(--ring);
   forced-color-adjust: none;
 }
+
+/* Keep playback above the editor and building tools below it. */
+#phases.docked[open] {
+  position: fixed;
+  inset: calc((var(--gap) + var(--actions-height, 48px) + 10px) * var(--ui-scale, 1))
+    12px calc(var(--dock-height, 200px) + 2 * var(--gap)) auto;
+  z-index: 5;
+  margin: 0;
+  width: min(390px, 38vw);
+  height: auto;
+  max-height: none;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  color: var(--ink);
+}
+
+#phases.docked header { gap: 4px 8px; }
+#phases.docked h2 { padding: 0; }
+#phases.docked .current { font-size: 14px; font-weight: 700; }
+#phases.docked .phase-cards {
+  grid-template-columns: minmax(0, 1fr);
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-height: 150px;
+  padding: 3px;
+}
+#phases.docked .phase svg { width: min(100%, 160px); }
+#phases.docked .add { min-height: 54px; }
+#phases .before {
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+#phases.docked :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+#phases:not(.docked) .locate { display: none; }
+#phases.docked summary { cursor: pointer; font-size: 13px; }
+#phases.docked .phase { grid-template-columns: 41% 1fr; }
+#phases.docked .phase > :not(svg, .phase-demand) { grid-column: 1 / -1; }
+#phases.docked .phase-demand { align-self: center; }

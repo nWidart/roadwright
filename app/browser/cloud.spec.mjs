@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
-import { hamletSave } from '../test/hamlet.mjs';
+import { saves } from './saves.mjs';
+import { Sim, hamletSave } from '../test/hamlet.mjs';
 import { test, expect } from '@playwright/test';
 
-test('cloud backup and restore preserve the original town', async ({ page }) => {
-  test.skip(process.env.VITE_SUPABASE_URL !== 'https://roadwright-test.supabase.co', 'Needs the test cloud build');
+async function seedPlayer(page) {
   await page.addInitScript(legacy => {
     if (!localStorage.getItem('seeded')) {
       localStorage.setItem('roadwright.town', legacy);
@@ -15,6 +15,11 @@ test('cloud backup and restore preserve the original town', async ({ page }) => 
       user: { id: 'player', email: 'player@example.com' },
     }));
   }, hamletSave('west'));
+}
+
+test('cloud backup and restore preserve the original town', async ({ page }) => {
+  test.skip(process.env.VITE_SUPABASE_URL !== 'https://roadwright-test.supabase.co', 'Needs the test cloud build');
+  await seedPlayer(page);
   const rows = [];
   let town;
   await page.route('https://roadwright-test.supabase.co/**', async route => {
@@ -165,4 +170,39 @@ test('offline new saves retry only for the original signed-in player', async ({ 
   await expect(page.getByText('Local + cloud')).toHaveCount(2);
   expect(uploads).toHaveLength(2);
   expect(uploads.every(path => path.includes('/towns/first/'))).toBe(true);
+});
+
+test('restoring seed zero opens a separate generated town without replacing the active save', async ({ page }) => {
+  test.skip(process.env.VITE_SUPABASE_URL !== 'https://roadwright-test.supabase.co', 'Needs the test cloud build');
+  const sim = Sim.generated(0);
+  sim.set_generated_play(true);
+  const backup = JSON.stringify({ map: 0, name: 'Zero', people: sim.glance()[0], camera: null,
+    game: Buffer.from(sim.save()).toString('base64') });
+  sim.free();
+  await seedPlayer(page);
+  const unexpected = [];
+  await page.route('https://roadwright-test.supabase.co/**', route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/rpc/town_backups')) return route.fulfill({ json: [{
+      path: 'player/zero.json', saved_at: new Date().toISOString(), details: { title: 'Zero', id: 'zero' },
+    }] });
+    if (route.request().method() === 'GET' && path.endsWith('/towns/player/zero.json'))
+      return route.fulfill({ body: backup, contentType: 'application/json' });
+    unexpected.push(path);
+    return route.abort();
+  });
+  await page.goto('/');
+  await page.locator('#load-game').click();
+  const restore = page.getByRole('button', { name: 'Restore Zero' });
+  await expect(restore).toBeVisible();
+  const storage = saves(page);
+  const original = await storage.read();
+  expect(original).toBeTruthy();
+  await restore.click();
+  await page.getByRole('button', { name: 'Restore copy' }).click();
+  await page.getByRole('button', { name: 'Open Zero' }).click();
+  await expect(page.locator('#map-link')).toHaveText('Map 0');
+  await expect(page.locator('#mission-card')).toContainText('Draw a two-way street near striped soil');
+  expect(await storage.read()).toEqual(original);
+  expect(unexpected).toEqual([]);
 });

@@ -437,7 +437,8 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
     const original = lines.find(l => l.id === d.id);
     const paused = original?.paused;
     const f = finances(sim);
-    const cost = quote(f, d.fleet, paused ? 0 : original?.buses.length, dailyCost(d.periods, d.fleet, f.daily));
+    const generated = sim.generated_play();
+    const cost = quote(f, d.fleet, paused ? 0 : original?.buses.length, dailyCost(d.periods, d.fleet, f.daily), generated);
     return html`
       <input class="line-input" aria-label="Line name" maxlength="32" placeholder="Line name"
         .value=${liveValue(d.name)} @input=${(e: Event) => { d.name = (e.target as HTMLInputElement).value; }}>
@@ -474,7 +475,7 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
       ${compactSchedule(d)}
       ${!d.fleet ? html`<p class="bus-error">Run at least one bus in one period.</p>` : null}
       ${f.free ? null : html`<p class="bus-tip">${cost.service}<br>
-        ${dollars(f.fare)} fare + up to ${dollars(f.funding)} funding per trip</p>`}
+        ${dollars(f.fare)} fare + up to ${dollars(f.funding)} funding per ${generated ? 'commute' : 'trip'}</p>`}
       ${custom ? null : html`<strong>Minimum gap at stop 1</strong>
       <div class="ui-segments" role="group" aria-label="Minimum departure gap">
         ${intervals.map(t => html`<button aria-pressed=${d.interval === t}

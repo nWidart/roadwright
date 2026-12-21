@@ -12,7 +12,7 @@ function shortcut(selector: string) {
 
 type Topics = Record<string, [name: string, detail: string, key?: string][]>;
 
-function topics(): Topics {
+function topics(generated: boolean): Topics {
   const tool = (name: string) => shortcut(`button[data-tool="${name}"]`);
   const mode = (name: string) => shortcut(`#road-modes label:has(input[value="${name}"])`);
   const space = actionFor(keys, 'Space');
@@ -28,7 +28,7 @@ function topics(): Topics {
       ['Map tooltips', 'With Look, hover or hold a finger on a building, road or junction. Choose an overlay for its reading. Turn tooltips off in Settings.'],
       ['Road', 'Click to start, then click to add each piece. Drag to draw one piece. Trace a bend or hold before moving to aim the start. Press the tool key again to change road groups.', tool('road')],
       ['Build', 'Choose a building card. Click beside a road or drag along it to place a row.', tool('build')],
-      ['Building preview', 'Solid red circles show air pollution. Dashed purple circles show noise. The estimate shows building satisfaction at this spot. Deductions are in points. Jobs, deliveries and traffic can change the score.'],
+      ['Building preview', generated ? 'Red shows air pollution and purple shows estimated noise. Moving a building previews its full potential at the new spot. Open Air or Noise to see one effect at a time. Select a penalty band to highlight matching plots.' : 'Solid red circles show air pollution. Dashed purple circles show noise. The estimate shows building satisfaction at this spot. Deductions are in points. Jobs, deliveries and traffic can change the score.'],
       ['Move a building', 'Use Look to open the building, choose Move, then click its new site beside a road.'],
       ['Junction', 'Choose Lanes and select a junction to preview improvements. Choose lights, signs or priority to set traffic rules.', tool('junction')],
       ['Layouts', 'Add turn lanes, a roundabout or a motorway interchange. Drag from the centre to rotate an interchange. Click to preview, then type an angle or use the arrows to turn by 1°. Click elsewhere to keep the angle or on a straight highway to align. Check the fit and choose Build. Locked interchanges can be previewed.', tool('layout')],
@@ -36,8 +36,12 @@ function topics(): Topics {
       ['Service schedule', 'Choose Schedule in Fleet or while drawing a line. Set the start hour and bus count for each period. Zero turns off pickups. Buses already carrying riders finish their trips. More buses shorten the gap until the minimum is reached. Match demand uses your busiest hours to suggest counts. The line reserves its peak fleet and pays only for scheduled hours.'],
       ['Towns & districts', 'Choose Towns beside Tiles on the bottom toolbar. Paint a town with a brush or drag a Box between two corners. Erase works with either shape. Right-drag to pan. Save a town to pin its name on the map and add districts inside it. Each building belongs where its centre falls.'],
       ['Markets', 'Choose a speciality for each town or district. Gold dots show staffed shops with the right deliveries. A faster route can bring in shoppers from farther away. Compare workers and visits under Across the border. Check nearby homes for noise and air pollution before placing a business.'],
+      ...(generated ? [
+        ['Production', 'Use Look on a producer. Assigned workers must arrive for their shift before a load can leave. More staff on site finish it faster. Work carries over between shifts. Check the commute, missing inputs, the exit and the route to a buyer.'],
+        ['Shop capacity', 'Shops can serve more customers when staff arrive. If a shift ends, shoppers already inside finish their visit. Check free places in Look before adding a bus to a busy shop.'],
+      ] as Topics[string] : []),
       ['City finances', 'Open Overview, then City finances. Compare daily income and bills with cash changes that include rewards and purchases. Occupied homes and fully supplied shops pay tax. Wider and raised roads cost more to maintain. The forecast uses current schedules, taxes and roads with recent earnings.'],
-      ['Fleet and fares', 'Each bus costs $800 to buy and $60 per full day in service. Riders pay $3 once, including a transfer. The town earns $3 in funding for a completed ride and $6 more if it reaches the last stop within twice the empty-road drive plus one hour. Five to ten direct trips cover a bus for a day. Move an empty bus in Fleet, or pause a line to make all its buses available. If money runs out, resume service in the line manager when you can afford it. Open Town accounts in Overview to check spending.'],
+      ['Fleet and fares', `Each bus costs $800 to buy and $60 per full day in service. Riders pay $3 once, including a transfer. The town earns $3 in funding for a completed ${generated ? 'commute' : 'ride'} and $6 more if it reaches the last stop within twice the empty-road drive plus one hour. Five to ten direct ${generated ? 'commutes' : 'trips'} cover a bus for a day.${generated ? ' Shoppers can ride to a shop and home, with one change each way. They pay fares and earn no funding.' : ''} Move an empty bus in Fleet, or pause a line to make all its buses available. If money runs out, resume service in the line manager when you can afford it. Open Town accounts in Overview to check spending.`],
       ['Copy area', 'Drag a box or click two corners to copy whole road segments and plots. To filter the selection first, choose Layouts, then Select area.', shortcut('#copy-take')],
       ['Cut', 'Remove the selection and keep its layout. Residents leave when buildings come down. Undo restores the layout.', shortcut('#copy-cut')],
       ['Paste', 'Click to place a copy. Repeat to place more. Each paste uses the road budget and building cards.', shortcut('#copy-paste')],
@@ -100,14 +104,14 @@ function topics(): Topics {
       ['Bus demand', 'Estimated reach shows which workers can get to work by bus, directly or with one change. Larger circles (homes) and squares (jobs) mean more workers. Choose No link and Find next to trace one commute at a time, busiest first. Commuting now counts workers walking, driving or aboard a bus. Zoom in for individual buildings.'],
       ['Road use', 'Count vehicles on each lane right now. A quiet lane may still carry many trips.'],
       ['Trip access', 'Check for routes to the places a building needs. A route can exist before anyone arrives.'],
-      ['Noise', 'See how much noise reduces satisfaction at each home.'],
-      ['Air pollution', 'See how much polluted air reduces satisfaction at each home.'],
+      ['Noise', generated ? 'Street shading estimates recent traffic noise. Inspect a home for measured passes and nearby businesses. Route trucks around homes while keeping buyers supplied.' : 'See how much noise reduces satisfaction at each home.'],
+      ['Air pollution', generated ? 'Nearby sources add together. Industrial sites emit less when idle. Inspect a home to find its largest source and leave more space when building.' : 'See how much polluted air reduces satisfaction at each home.'],
       ['Happiness', 'Compare resident happiness across homes. Look shows building satisfaction based on needs. Scores are provisional while trip data is missing.'],
     ],
   };
 }
 
-export function setupReference() {
+export function setupReference(generated: boolean) {
   const open = find('#reference-button');
   const dialog = find<HTMLDialogElement>('#reference');
   const search = find<HTMLInputElement>('#reference-search');
@@ -146,7 +150,7 @@ export function setupReference() {
   }
 
   open.addEventListener('click', event => {
-    groups = topics();
+    groups = topics(generated);
     search.value = '';
     filter();
     // A shortcut should return to the map or control the player was using.

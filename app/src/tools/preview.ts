@@ -517,7 +517,8 @@ export function roadPreview(
         const point = map.toGlobal(marks.length === 6
           ? { x: (marks[0] + marks[3]) / 2, y: (marks[1] + marks[4]) / 2 }
           : { x: marks[0], y: marks[1] });
-        const connection = aligned ? 'Aligned · No connection' : sim.preview_note() || ['No connection', 'Snaps to junction', 'Snaps to road'][marks[2]];
+        const empty = sim.generated_play() && town.scene.bounds().left === Infinity;
+        const connection = aligned ? 'Aligned · No connection' : sim.preview_note() || [empty ? STARTS[0] : 'No connection', 'Snaps to junction', 'Snaps to road'][marks[2]];
         const text = wet ? 'Choose dry land' : [...raised, connection].join(' · ');
         return { point, text, wet, connected: marks[2] !== 0 };
       }

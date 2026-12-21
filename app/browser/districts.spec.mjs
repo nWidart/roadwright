@@ -1,4 +1,8 @@
 import { test, expect } from './fixtures.mjs';
+import { readFileSync } from 'node:fs';
+import { Sim, initSync } from '../src/pkg/sim_wasm.js';
+import { saves } from './saves.mjs';
+import { builder } from '../../tools/landscape/layout.mjs';
 
 test(
   'town borders, markets and nested districts can be drawn and edited without changing roads',
@@ -21,7 +25,7 @@ test(
       await page.mouse.up();
     };
     await expect(dialog).toContainText('Borders do not build homes or create jobs');
-    await expect(dialog).toContainText('Plan a second town');
+    await expect(dialog).not.toContainText('Plan a second town');
     await game.shot('areas-empty');
     await press('New town');
     await expect(dialog.getByRole('button', { name: 'Save town' })).toBeDisabled();
@@ -33,7 +37,7 @@ test(
     await press('Undo stroke');
     await press('Save town');
     await expect(dialog).toContainText('Food market');
-    await expect(dialog).toContainText('Plan a second town');
+    await expect(dialog).not.toContainText('Plan a second town');
     await game.shot('second-town');
     await press('New town');
     await press('Small');
@@ -51,6 +55,9 @@ test(
     await expect(dialog.getByLabel('Selected area')).toHaveValue('1');
     await region.getByRole('button', { name: /^Eastbank/ }).click();
     await press('Fit');
+    await expect(dialog).toContainText('Arrivals count completed trips');
+    await expect(dialog).toContainText('Shop visits by bus');
+    await dialog.locator('table').scrollIntoViewIfNeeded();
     await game.shot('region-links');
     await press('New district');
     await press('Small');
@@ -157,4 +164,30 @@ test('paint and erase a box in 3D while zoomed out, then cancel an edit', { tag:
   await page.locator('#turn-right').click();
   await expect.poll(async () => Math.abs((await pin.boundingBox()).x - start.x)).toBeGreaterThan(10);
   await expect(page.locator('#view-mode')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('focus a supplied shop without painting a town', { tag: '@town' }, async ({ game, page }) => {
+  initSync({ module: readFileSync(new URL('../src/pkg/sim_wasm_bg.wasm', import.meta.url)) });
+  const map = 3733755443;
+  const sim = Sim.generated(map);
+  sim.set_generated_play(true);
+  try {
+    builder(sim, map, { roads: 0, buildings: 0, refusedSites: 0, tiles: 0 }).develop(1);
+    for (let i = 0; i < 12000 && !sim.delivery_count(); i++) sim.step();
+    expect(JSON.parse(sim.area_report()).plan).toContain('Food market');
+    await game.reloads(() => page.goto('/?seed=1'));
+    await saves(page).clear();
+    await page.evaluate(json => localStorage.setItem('roadwright.town', json), JSON.stringify({
+      map, camera: null, people: sim.glance()[0], game: Buffer.from(sim.save()).toString('base64'),
+    }));
+  } finally {
+    sim.free();
+  }
+  await game.reloads(() => page.goto('/?play'));
+  await page.locator('#open-areas').click();
+  const dialog = page.locator('#areas');
+  await dialog.getByRole('button', { name: 'Show blue ring' }).click();
+  await expect(dialog).toContainText('game minutes there and back');
+  await expect(dialog.getByLabel('Selected area')).toHaveCount(0);
+  await game.shot('regional-opportunity');
 });

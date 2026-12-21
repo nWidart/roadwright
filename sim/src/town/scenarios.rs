@@ -315,6 +315,7 @@ impl Scenario {
         Challenge {
             goal,
             done: count >= target,
+            focus: None,
             tally: format!("{count}/{target}"),
         }
     }

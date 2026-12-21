@@ -143,16 +143,25 @@ impl World {
             .sum()
     }
 
+    fn junction_losses(&self) -> impl Iterator<Item = (NodeId, f32)> + '_ {
+        self.graph
+            .live_nodes()
+            .filter(|&node| self.graph.is_junction(node))
+            .map(|node| (node, self.time_lost(node)))
+    }
+
+    /// The level goal counts losses too small to label on the map.
+    pub(crate) fn worst_junction(&self) -> Option<(NodeId, f32)> {
+        self.junction_losses().min_by(|a, b| b.1.total_cmp(&a.1))
+    }
+
     /// The junctions where drivers lose the most time, worst first, with the
     /// time lost at each (see `time_lost`), at most `count` of them. A
     /// junction is a node where three or more roads meet, and one that
     /// loses little is left out.
     pub fn worst_junctions(&self, count: usize) -> Vec<(NodeId, f32)> {
         let mut worst: Vec<(NodeId, f32)> = self
-            .graph
-            .live_nodes()
-            .filter(|&node| self.graph.is_junction(node))
-            .map(|node| (node, self.time_lost(node)))
+            .junction_losses()
             .filter(|&(_, lost)| lost >= LOSS_WORTH_SHOWING)
             .collect();
         worst.sort_by(|a, b| b.1.total_cmp(&a.1));

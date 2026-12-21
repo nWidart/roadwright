@@ -50,7 +50,7 @@ export const cashChange = (day: Ledger) =>
   day.deliveries + day.letters + day.grants + result(day) - day.purchases - day.roads;
 
 // A paused line reserves no buses. Requote it when the player resumes.
-export function quote(f: Finances, size: number, assigned = 0, daily = size * f.daily) {
+export function quote(f: Finances, size: number, assigned = 0, daily = size * f.daily, generated = false) {
   const extra = Math.max(0, size - assigned);
   const reuse = Math.min(extra, f.available);
   const buy = extra - reuse;
@@ -69,6 +69,6 @@ export function quote(f: Finances, size: number, assigned = 0, daily = size * f.
     price, changes, short: price > 0 && left < 0,
     payment: price ? dollars(price) + ' now · ' + total : 'No purchase',
     onSave: price ? dollars(price) + ' on save · ' + total : 'No purchase',
-    service: dollars(daily) + '/day · ' + range + ' direct trips to break even',
+    service: dollars(daily) + '/day · ' + range + (generated ? ' direct commutes' : ' direct trips') + ' to break even',
   };
 }

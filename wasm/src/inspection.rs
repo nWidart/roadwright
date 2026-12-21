@@ -172,23 +172,13 @@ impl Sim {
         marks
     }
 
-    /// The selected road or the way ahead of a driver, as x, y pairs.
+    /// The selected road or the way ahead of a vehicle, as x, y pairs.
     pub fn inspect_route(&self) -> Vec<f32> {
         self.route_at(0., 0.)
     }
 
     /// The selected road follows the slope of its deck in the angled view.
     pub fn route_at(&self, dx: f32, dy: f32) -> Vec<f32> {
-        if let Some(Selected::Bus(id, i)) = self.selected {
-            return self
-                .town
-                .bus_vehicle(id, i)
-                .and_then(|vehicle| self.world.route_ahead(vehicle))
-                .unwrap_or_default()
-                .into_iter()
-                .flat_map(|p| p.to_array())
-                .collect();
-        }
         if let Some(Selected::Road(road)) = self.selected
             && self.world.graph().segment_is_live(road)
         {
@@ -201,16 +191,12 @@ impl Sim {
                 .flat_map(|(&p, &t)| (p + Vec2::new(dx, dy) * graph.height(road, t)).to_array())
                 .collect();
         }
-        let Some(Selected::Person(person)) = self.selected else {
-            return Vec::new();
-        };
-        self.town
-            .whereabouts(&self.world, person)
-            .and_then(|places| places.driving)
-            .and_then(|(_, vehicle)| self.world.route_ahead(vehicle))
-            .map_or_else(Vec::new, |line| {
-                line.iter().flat_map(|point| [point.x, point.y]).collect()
-            })
+        self.inspected_vehicle()
+            .and_then(|vehicle| self.world.route_ahead(vehicle))
+            .unwrap_or_default()
+            .into_iter()
+            .flat_map(|point| point.to_array())
+            .collect()
     }
 }
 
@@ -339,18 +325,5 @@ impl Sim {
         };
         let graph = self.world.graph();
         graph.segment_is_live(id).then(|| (id.0, graph.segment(id)))
-    }
-
-    pub fn native_inspection_route(&self) -> Vec<f32> {
-        if let Some(Selected::Freight(vehicle)) = self.selected {
-            return self
-                .world
-                .route_ahead(vehicle)
-                .unwrap_or_default()
-                .into_iter()
-                .flat_map(|point| point.to_array())
-                .collect();
-        }
-        self.inspect_route()
     }
 }

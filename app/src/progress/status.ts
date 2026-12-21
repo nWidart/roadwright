@@ -1,3 +1,4 @@
+import { roadReport } from './road-report';
 import { find, setText } from '../dom';
 import type { Sim } from '../pkg/sim_wasm.js';
 import type { Scene } from '../map/scene';
@@ -87,12 +88,14 @@ export function setupStatus(
 
   /** The glance at the town, the panel it opens and the list beside it. */
   const townCards = find('#left');
-  const queue = queueReview(sim, (x, y, node) => {
+  function locate(x: number, y: number, node?: number) {
     closePanels();
     centreOn(x, y);
     if (node !== undefined) openLanes(node);
     else find<HTMLInputElement>('input[name=overlay][value=traffic]').click();
-  });
+  }
+  const queue = queueReview(sim, locate);
+  const roads = sim.generated_play() ? roadReport(sim, () => openStats(true), locate) : null;
   const townHistory = new HistoryPanel(sim, showClock, () => {
     openStats(false);
     openOverlays(true);
@@ -151,7 +154,7 @@ export function setupStatus(
   }
 
   return {
-    reviewTraffic, showStatus, showLostTime, drawDelays, townHistory, closePopup, closePanels,
+    roads, reviewTraffic, showStatus, showLostTime, drawDelays, townHistory, closePopup, closePanels,
     get worstJunctions() { return worstJunctions; },
   };
 }

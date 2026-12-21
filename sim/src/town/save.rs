@@ -98,20 +98,81 @@ saved!(Thinking {
     known,
     roads
 });
-saved!(Ride {
-    line,
-    bus,
-    from,
-    to,
-    start,
-    end,
-    started,
-    ready,
-    leaving_stop,
-    alone,
-    transfer,
-    drive_instead
-});
+saved!(commute::BusStart { from, to, started });
+impl Saved for areas::Visit {
+    fn write(&self, out: &mut Vec<u8>) {
+        self.tick.write(out);
+        self.home.write(out);
+        self.shop.write(out);
+        self.bus.write(out);
+    }
+
+    fn read(from: &mut Reader) -> Result<Self, LoadError> {
+        Ok(Self {
+            tick: Saved::read(from)?,
+            home: Saved::read(from)?,
+            shop: Saved::read(from)?,
+            bus: from.version >= crate::save::BUS_SHOPPING && bool::read(from)?,
+        })
+    }
+}
+
+impl Saved for Ride {
+    fn write(&self, out: &mut Vec<u8>) {
+        self.line.write(out);
+        self.bus.write(out);
+        self.from.write(out);
+        self.to.write(out);
+        self.start.write(out);
+        self.end.write(out);
+        self.started.write(out);
+        self.ready.write(out);
+        self.leaving_stop.write(out);
+        self.alone.write(out);
+        self.transfer.write(out);
+        self.drive_instead.write(out);
+        self.reference.write(out);
+        self.shopping.write(out);
+    }
+    fn read(from: &mut Reader) -> Result<Self, LoadError> {
+        let line = Saved::read(from)?;
+        let bus = Saved::read(from)?;
+        let origin = Saved::read(from)?;
+        let to = Saved::read(from)?;
+        let start = Saved::read(from)?;
+        let end = Saved::read(from)?;
+        let started = Saved::read(from)?;
+        let ready = Saved::read(from)?;
+        let leaving_stop = Saved::read(from)?;
+        let alone = Saved::read(from)?;
+        let transfer = Saved::read(from)?;
+        let drive_instead = Saved::read(from)?;
+        let reference = if from.version >= crate::save::BUS_COMMUTES {
+            Option::<f32>::read(from)?
+        } else {
+            None
+        };
+        if reference.is_some_and(|r| !r.is_finite() || r <= 0. || r > alone * 1.5 + 5.) {
+            return Err(LoadError::Damaged);
+        }
+        Ok(Self {
+            line,
+            bus,
+            from: origin,
+            to,
+            start,
+            end,
+            started,
+            ready,
+            leaving_stop,
+            alone,
+            transfer,
+            drive_instead,
+            reference,
+            shopping: from.version >= crate::save::BUS_SHOPPING && bool::read(from)?,
+        })
+    }
+}
 
 impl Saved for Transfer {
     fn write(&self, out: &mut Vec<u8>) {
@@ -283,16 +344,55 @@ saved!(Letter {
     quick,
     latest
 });
-saved!(Thanks {
-    subject,
-    name,
-    work,
-    before,
-    seconds,
-    paid,
-    at,
-    home
-});
+impl Saved for Thanks {
+    fn write(&self, out: &mut Vec<u8>) {
+        self.subject.write(out);
+        self.name.write(out);
+        self.work.write(out);
+        self.before.write(out);
+        self.seconds.write(out);
+        self.paid.write(out);
+        self.at.write(out);
+        self.home.write(out);
+        match self.mode {
+            commute::Mode::Drive => 0u8,
+            commute::Mode::Walk => 1,
+            commute::Mode::Bus => 2,
+        }
+        .write(out);
+    }
+    fn read(from: &mut Reader) -> Result<Self, LoadError> {
+        let subject = Saved::read(from)?;
+        let name = Saved::read(from)?;
+        let work = Saved::read(from)?;
+        let before = Saved::read(from)?;
+        let seconds = Saved::read(from)?;
+        let paid = Saved::read(from)?;
+        let at = Saved::read(from)?;
+        let home = Saved::read(from)?;
+        let mode = if from.version >= crate::save::BUS_COMMUTES {
+            match u8::read(from)? {
+                0 => commute::Mode::Drive,
+                1 => commute::Mode::Walk,
+                2 => commute::Mode::Bus,
+                _ => return Err(LoadError::Damaged),
+            }
+        } else {
+            commute::Mode::Drive
+        };
+        Ok(Self {
+            subject,
+            name,
+            work,
+            before,
+            seconds,
+            paid,
+            at,
+            home,
+            mode,
+        })
+    }
+}
 saved!(Gate {
     pos,
     heading,
@@ -442,6 +542,11 @@ impl Saved for Town {
             visits,
             routing: _,
             scenario,
+            generated_web: _,
+            staff_tick: _,
+            production,
+            blocked_exits: _,
+            land,
             entities,
             agenda,
             driving,
@@ -462,6 +567,8 @@ impl Saved for Town {
             homes_grown,
             last_grown,
             moved_out,
+            #[cfg(feature = "replay")]
+                replay: _,
             changed_job,
             left,
             letters,
@@ -475,14 +582,21 @@ impl Saved for Town {
             mission_hold,
             last_level_up: _,
             commutes: _,
+            exposure,
+            feedback: _,
             before_edit: _,
             freight,
             lines,
             fleet,
             stations,
+            bus_starts,
             bus_returns,
         } = self;
         scenario.write(out);
+        land.write(out);
+        exposure.write(out);
+        bus_starts.write(out);
+        production.write(out);
         areas.write(out);
         visits.write(out);
         fleet.write(out);
@@ -545,6 +659,26 @@ impl Saved for Town {
         } else {
             Saved::read(from)?
         };
+        let land = if from.version >= crate::save::LAND {
+            land::Land::read(from)?
+        } else {
+            Default::default()
+        };
+        let exposure = if from.version >= crate::save::EXPOSURE {
+            exposure::Exposure::read(from)?
+        } else {
+            Default::default()
+        };
+        let bus_starts = if from.version >= crate::save::BUS_COMMUTES {
+            Saved::read(from)?
+        } else {
+            Default::default()
+        };
+        let production: HashMap<Entity, f32> = if from.version >= crate::save::PRODUCTION {
+            Saved::read(from)?
+        } else {
+            Default::default()
+        };
         let (areas, visits) = if from.version >= 24 {
             let areas = Vec::read(from)?;
             Self::validate_areas(&areas).map_err(|_| LoadError::Damaged)?;
@@ -587,10 +721,23 @@ impl Saved for Town {
         for (id, person) in people {
             entities.spawn_at(id, (person,));
         }
+        if production.iter().any(|(&id, work)| {
+            !(0.0..=1.0).contains(work)
+                || !entities
+                    .get::<&Building>(id)
+                    .is_ok_and(|b| b.model.spec().output.is_some())
+        }) {
+            return Err(LoadError::Damaged);
+        }
         entities.set_freelist(&free);
         let agenda = Vec::<(u64, Entity)>::read(from)?;
         Ok(Self {
             scenario,
+            generated_web: false,
+            staff_tick: 0,
+            production,
+            blocked_exits: Default::default(),
+            land,
             areas,
             visits,
             entities,
@@ -614,6 +761,8 @@ impl Saved for Town {
             homes_grown: Saved::read(from)?,
             last_grown: Saved::read(from)?,
             moved_out: Saved::read(from)?,
+            #[cfg(feature = "replay")]
+            replay: Default::default(),
             changed_job: Saved::read(from)?,
             left: Saved::read(from)?,
             level: Saved::read(from)?,
@@ -625,7 +774,10 @@ impl Saved for Town {
             mission_hold: Saved::read(from)?,
             last_level_up: None,
             commutes: Default::default(),
+            exposure,
+            feedback: Default::default(),
             before_edit: Default::default(),
+            bus_starts,
             bus_returns,
             freight: Saved::read(from)?,
             through: Saved::read(from)?,
@@ -642,6 +794,59 @@ impl Saved for Town {
 
 #[cfg(test)]
 impl Town {
+    pub(crate) fn strip_production(&self, world: &World, bytes: &mut Vec<u8>) {
+        let mut prefix = vec![0; crate::save::HEADER];
+        world.write(&mut prefix);
+        self.scenario.write(&mut prefix);
+        self.land.write(&mut prefix);
+        self.exposure.write(&mut prefix);
+        self.bus_starts.write(&mut prefix);
+        let mut work = Vec::new();
+        self.production.write(&mut work);
+        assert_eq!(
+            bytes
+                .drain(prefix.len()..prefix.len() + work.len())
+                .collect::<Vec<_>>(),
+            work
+        );
+    }
+
+    pub(crate) fn strip_exposure(&self, bytes: &mut Vec<u8>) {
+        let mut town = Vec::new();
+        self.write(&mut town);
+        let mut prefix = Vec::new();
+        self.scenario.write(&mut prefix);
+        self.land.write(&mut prefix);
+        let mut exposure = Vec::new();
+        self.exposure.write(&mut exposure);
+        self.bus_starts.write(&mut exposure);
+        self.production.write(&mut exposure);
+        let start = bytes.len() - town.len() + prefix.len();
+        assert_eq!(
+            bytes
+                .drain(start..start + exposure.len())
+                .collect::<Vec<_>>(),
+            exposure
+        );
+    }
+
+    pub(crate) fn strip_land(&self, bytes: &mut Vec<u8>) {
+        let mut town = Vec::new();
+        self.write(&mut town);
+        let mut prefix = Vec::new();
+        self.scenario.write(&mut prefix);
+        let mut land = Vec::new();
+        self.land.write(&mut land);
+        self.exposure.write(&mut land);
+        self.bus_starts.write(&mut land);
+        self.production.write(&mut land);
+        let start = bytes.len() - town.len() + prefix.len();
+        assert_eq!(
+            bytes.drain(start..start + land.len()).collect::<Vec<_>>(),
+            land
+        );
+    }
+
     // Older test fixtures start the line list immediately after the scenario.
     pub(crate) fn strip_fleet(&self, world: &World, bytes: &mut Vec<u8>, remove_stations: bool) {
         crate::save::tests::without_lights_taken_down(world, bytes);
@@ -660,6 +865,10 @@ impl Town {
         self.scenario.write(&mut prefix);
         let start = bytes.len() - town.len() + prefix.len();
         let mut stations = Vec::new();
+        self.land.write(&mut stations);
+        self.exposure.write(&mut stations);
+        self.bus_starts.write(&mut stations);
+        self.production.write(&mut stations);
         self.areas.write(&mut stations);
         self.visits.write(&mut stations);
         self.fleet.write(&mut stations);
@@ -689,6 +898,22 @@ mod tests {
     use crate::town::letters::ANSWERED_AT;
     use crate::town::letters::tests::{drives_to_work, workers};
     use crate::vehicle::Leg;
+
+    #[test]
+    fn pre_production_saves_start_without_free_loads() {
+        let graph = crate::town::tests::street();
+        let mut town = Town::new();
+        let farm = crate::town::tests::put(&mut town, &graph, 60., 30., Model::Farm);
+        town.production.insert(farm, 0.75);
+        town.freight.next_dispatch.insert(farm, 10);
+        let world = World::new(graph);
+        let mut bytes = save(&world, &town);
+        town.strip_production(&world, &mut bytes);
+        let legacy = crate::save::tests::as_version(&bytes, crate::save::BUS_SHOPPING);
+        let (_, restored) = load(&legacy).unwrap();
+        assert!(restored.production.is_empty());
+        assert_eq!(restored.freight.next_dispatch[&farm], 10);
+    }
 
     /// Everyone's memory: the lanes they have driven, the ways they
     /// usually take and how long their trips take.

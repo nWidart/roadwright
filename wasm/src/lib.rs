@@ -133,6 +133,10 @@ fn angle(direction: Vec2) -> f32 {
 
 /// A change that can be undone.
 enum Change {
+    Exchange {
+        old: (i32, i32),
+        new: (i32, i32),
+    },
     Areas(sim::town::AreaPlan),
     /// The roads, and with `buildings` those moved back or pulled down to
     /// make room for them.
@@ -349,6 +353,12 @@ impl Sim {
         Sim::game(World::new(graph), town)
     }
 
+    /// A fresh regular web map. Do not reroll saves or sandbox maps.
+    pub fn generated(seed: u32) -> Sim {
+        let (graph, town) = maps::generated(seed);
+        Sim::game(World::new(graph), town)
+    }
+
     /// A game: roads cost metres of the budget. A world is made with free
     /// build on, and `with` alone leaves it so.
     fn game(mut world: World, town: Town) -> Sim {
@@ -397,7 +407,7 @@ impl Sim {
     }
 
     pub fn area_report(&self) -> String {
-        self.town.area_report(self.world.tick()).to_string()
+        self.town.planning_report(&self.world).to_string()
     }
     pub fn set_areas(&mut self, data: &str) -> String {
         match self.town.set_areas(data) {
@@ -470,6 +480,8 @@ impl Sim {
         let after = self.world.junction_setup(node);
         if after != before {
             self.town.start_comparison();
+            self.town
+                .compare_roads(self.world.tick(), &self.world.graph().segments_at(node));
             self.record(Change::Junction {
                 node,
                 before: Box::new(before),
@@ -482,6 +494,13 @@ impl Sim {
     /// Makes a change again with `forward`, or takes it back.
     fn make(&mut self, change: &mut Change, forward: bool) -> bool {
         match change {
+            Change::Exchange { old, new } => {
+                let (give, take) = if forward { (*old, *new) } else { (*new, *old) };
+                if !self.town.exchange(&mut self.world, give, take) {
+                    self.build_note = "The tile is in use or would cut off another tile.".into();
+                    return false;
+                }
+            }
             Change::Areas(plan) => self.town.swap_areas(plan),
             Change::Reshape(edit) => {
                 if let Err(problem) = edit.replay(&mut self.world, &mut self.town, forward) {
@@ -498,6 +517,7 @@ impl Sim {
                     self.build_note = "A building is in the way of these roads.".into();
                     return false;
                 }
+                let restored = self.world.restored_roads(forward).to_vec();
                 let changed = if forward {
                     self.world.redo()
                 } else {
@@ -517,6 +537,7 @@ impl Sim {
                     self.make(&mut Change::Buildings, forward);
                 }
                 self.town.start_comparison();
+                self.town.compare_roads(self.world.tick(), &restored);
                 self.town.sync_roads(&mut self.world);
                 self.write_frame();
             }
@@ -538,9 +559,15 @@ impl Sim {
             } => {
                 let setup = if forward { after } else { before };
                 self.world.set_junction_setup(*node, setup);
+                self.town
+                    .compare_roads(self.world.tick(), &self.world.graph().segments_at(*node));
                 self.write_frame();
             }
             Change::Priority { on, marks } => {
+                self.town.compare_roads(
+                    self.world.tick(),
+                    &marks.iter().map(|m| m.0).collect::<Vec<_>>(),
+                );
                 for &(road, before) in marks.iter() {
                     let mark = if forward { Some(*on) } else { before };
                     self.world.controls_mut().set_priority(road, mark);

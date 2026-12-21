@@ -34,7 +34,7 @@ export function setupInspector(
   const { map, selection } = scene;
   const { centreOn, toMap, showBlockedTrip, followPoint } = view;
   const { activeTool, look, closePanels, showPreview, report } = actions;
-  let moving: Pick<Report, 'id' | 'model'> | null = null;
+  let moving: Pick<Report, 'id' | 'model' | 'at'> | null = null;
   /** Whether the inspector is looking at someone or something. */
   let inspecting = false;
   const inspector = find('#inspector');
@@ -61,13 +61,15 @@ export function setupInspector(
   const inspectorClose = find<HTMLButtonElement>('#inspector-close');
   const inspectorBack = find<HTMLButtonElement>('#inspector-back');
   const buildingPanel = new BuildingPanel(find('#building-panel'), (model) => modelIconUrls[model], {
+    generated: () => sim.generated_play(),
+    emissions: at => sim.generated_play() ? scene.environment.detail(at) : undefined,
     demand: ([x, y]) => scene.demand.at(x, y),
     goTo: (x, y) => centreOn(x, y),
     pick: pickPerson,
     demolish: actions.demolish,
-    move: ({ id, model }) => {
+    move: ({ id, model, at }) => {
       stopInspecting();
-      moving = { id, model };
+      moving = { id, model, at };
       showPreview();
       announce(`Choose a new spot beside a road. ${binding('stepBack')} cancels.`);
     },
@@ -92,9 +94,24 @@ export function setupInspector(
   const notes = setupNotes(letters, input, activeTool, showPreview, roadClearance(sim, scene, view));
   inspectorClose.addEventListener('click', stopInspecting);
 
-  /** The usual way to work of the writer of the letter picked, as it was when the inspector was last shown: when it was picked, when the
-   *  roads last changed, and a few times a second. */
+  /** Refresh the selected route with the inspector and after road edits. */
+  let freightWay = false;
   let usualWay: Float32Array | null = null;
+  const routeButton = find<HTMLButtonElement>('#freight-route');
+  function routeOnly(on: boolean) {
+    inspectorText.hidden = on;
+    setText(routeButton, on ? 'Show letter' : 'Show freight route');
+  }
+  routeButton.onclick = () => {
+    if (!freightWay || !usualWay) return;
+    routeOnly(!inspectorText.hidden);
+    if (!inspectorText.hidden) return;
+    setFollowing(false);
+    const points: [number, number][] = [];
+    for (let i = 0; i < usualWay.length; i += 2) points.push([usualWay[i], usualWay[i + 1]]);
+    const left = inspector.getBoundingClientRect().left;
+    view.showStreet(points, left > innerWidth / 2 ? left : innerWidth);
+  };
 
   /** Shows what the inspector is looking at, or puts it away. */
   function showInspector() {
@@ -116,7 +133,13 @@ export function setupInspector(
     follow.hidden = !inspecting || !sim.inspect_marks().length;
     if (follow.hidden) setFollowing(false);
     const advice = letter ? sim.letter_help() : '';
-    usualWay = inspecting && !advice ? sim.inspect_usual_way() : null;
+    const freight = advice && sim.generated_play() ? sim.inspect_noise_route() : null;
+    freightWay = !!freight?.length;
+    routeButton.hidden = !freightWay;
+    if (!freightWay && inspectorText.hidden) routeOnly(false);
+    usualWay = freightWay ? freight : inspecting && !advice ? sim.inspect_usual_way() : null;
+    const label = freightWay ? 'observed freight route' : 'usual way to work';
+    if (inspectorWay.lastChild && inspectorWay.lastChild.textContent !== label) inspectorWay.lastChild.textContent = label;
     const unnamed = !usualWay || usualWay.length < 4;
     if (inspectorWay.hidden !== unnamed) inspectorWay.hidden = unnamed;
     if (!inspecting) {
@@ -171,6 +194,7 @@ export function setupInspector(
     if (activeTool() !== 'look') look();
     cameFrom = null;
     setFollowing(false);
+    routeOnly(false);
     inspecting = letters.pick(place);
     showInspector();
     const letter = letters.picked;
@@ -258,7 +282,13 @@ export function setupInspector(
     if (buildingPanel.report) return drawPeopleOf(buildingPanel.report, pixel);
     const [dx, dy] = view.projection.ground(0, -scene.elevation * view.projection.rise);
     const route = sim.route_at(dx, dy);
-    if (usualWay && usualWay.length >= 4) drawWay(usualWay, pixel);
+    if (usualWay && usualWay.length >= 4) {
+      drawWay(usualWay, pixel);
+      if (freightWay) {
+        drawPlace(usualWay[0], usualWay[1], 2, pixel);
+        drawPlace(usualWay.at(-2)!, usualWay.at(-1)!, 3, pixel);
+      }
+    }
     if (route.length >= 4) {
       for (const [width, color] of [
         [Math.max(2.2, 7 * pixel), INK],

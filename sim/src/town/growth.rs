@@ -262,7 +262,10 @@ impl Town {
             .entities
             .query::<(Entity, &Person)>()
             .iter()
-            .filter(|(_, person)| person.work.is_none())
+            // Hiring a shopper at their destination would turn a visit into a shift.
+            .filter(|(_, person)| {
+                person.work.is_none() && (!self.generated_play() || person.at_home())
+            })
             .map(|(id, _)| id)
             .collect();
         if !jobless.is_empty() {
@@ -443,6 +446,10 @@ impl Town {
         let chance = GROW_EVERY as f32 * DT / LOOKS_FOR_WORK_EVERY;
         for id in looking {
             if self.rng.chance(chance) && self.change_job(graph, id, tick) {
+                #[cfg(feature = "replay")]
+                {
+                    self.replay.job_changes += 1;
+                }
                 self.changed_job.push(tick);
             }
         }
@@ -485,6 +492,7 @@ impl Town {
     /// shift that started before step `tick` went is kept: see `job_ends`.
     /// A letter they wrote about the drive to it goes.
     pub(super) fn quit_job(&mut self, id: Entity, tick: u64) {
+        self.bus_starts.remove(&id);
         self.bus_returns.remove(&id);
         self.drop_letter(id);
         let person = (self.entities)
@@ -496,6 +504,7 @@ impl Town {
         };
         self.commutes.remove(&(id, work));
         self.before_edit.remove(&(id, work));
+        self.feedback.forget(id, false);
         person.mind.forget_trips(person.home, work);
         // The next drive to work is yet to be measured.
         person.commute = 1.0;
@@ -511,6 +520,7 @@ impl Town {
     /// How their shifts went is kept for the day's pay. A letter they
     /// wrote goes with them.
     pub(super) fn leave_town(&mut self, id: Entity, tick: u64) {
+        self.bus_starts.remove(&id);
         self.bus_returns.remove(&id);
         self.drop_letter(id);
         let Ok(mut person) = self.entities.remove_one::<Person>(id) else {
@@ -520,6 +530,7 @@ impl Town {
         if let Some(work) = person.work {
             self.commutes.remove(&(id, work));
             self.before_edit.remove(&(id, work));
+            self.feedback.forget(id, false);
         }
         if let Some(mark) = person.mark_on(day(tick)) {
             self.left.0 += 1;

@@ -3,6 +3,8 @@
 //! Everything here is worked out on demand from the live buildings, roads,
 //! traffic delays and pollution fields so no per-junction or per-building
 //! cache can ever go stale across road edits.
+mod journey;
+mod shifts;
 
 use std::collections::{HashMap, HashSet};
 
@@ -15,6 +17,7 @@ use crate::progress;
 use crate::route::Access;
 use crate::world::{DT, World};
 
+use super::environment::Pollution;
 use super::logistics::{Order, delivery_fresh};
 use super::{Building, Influence, Person, Site, Town, hears, loudness};
 
@@ -78,6 +81,30 @@ pub struct Challenge {
     pub goal: &'static str,
     pub done: bool,
     pub tally: String,
+    /// Where to look for the problem shown by this tally.
+    pub focus: Option<[f32; 2]>,
+}
+
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct Journey {
+    pub worker: String,
+    pub name: &'static str,
+    pub state: &'static str,
+    pub shift: String,
+    pub home: [f32; 2],
+    pub job: [f32; 2],
+    pub workplace: &'static str,
+    pub junction: Option<[f32; 2]>,
+}
+
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct ShopOrder {
+    pub shop: &'static str,
+    pub at: [f32; 2],
+    pub incoming: bool,
+    pub supplied: bool,
 }
 
 /// Live snapshot of the active City Level mission card.
@@ -91,6 +118,9 @@ pub struct MissionStatus {
     pub all_new_active: bool,
     /// Includes buildings that lost access after completing a trip.
     pub route_blocked: bool,
+    pub shift_hint: Option<(String, [f32; 2])>,
+    pub journey: Option<Journey>,
+    pub shops: Vec<ShopOrder>,
     pub inactive_building: Option<Vec2>,
     pub challenge: Option<Challenge>,
     pub measured: bool,
@@ -130,6 +160,16 @@ impl Town {
         self.level
     }
 
+    /// Only regular generated web towns use the new progression rules.
+    pub fn generated_play(&self) -> bool {
+        self.generated_web && self.deck_enabled && self.scenario.is_none()
+    }
+
+    pub fn set_generated_play(&mut self, generated: bool) {
+        self.generated_web = generated;
+        self.rebuild_fields();
+    }
+
     /// How many buildings of `model` remain unplaced in the player's deck.
     pub fn deck_count(&self, model: Model) -> u32 {
         self.deck[model.index()]
@@ -153,13 +193,14 @@ impl Town {
     /// Enables or disables the finite building deck.
     pub fn set_deck_enabled(&mut self, enabled: bool) {
         self.deck_enabled = enabled;
+        self.rebuild_fields();
     }
 
     /// Loads the starting Level 1 building deck and resets level progression.
     pub fn init_level_one_deck(&mut self) {
         self.level = 1;
         self.deck = [0; Model::ALL.len()];
-        self.deck_enabled = true;
+        self.set_deck_enabled(true);
         self.mission_hold = 0.0;
         let spec = progress::level_spec(1);
         for (model, count) in spec.buildings {
@@ -201,6 +242,14 @@ impl Town {
         (home.door.segment != job.door.segment).then_some(work)
     }
 
+    fn arrived_across_blocks(&self, world: &World, person: &Person) -> bool {
+        self.job_across_blocks(person).is_some()
+            && person.commute_measured()
+            && person.usual_way_to_work().is_some_and(|route| {
+                route.len() > 1 && route.iter().all(|&e| world.graph().edge_is_live(e))
+            })
+    }
+
     /// A transport goal for each of the first four levels. Use trip
     /// records already in the save, so older towns can keep playing.
     fn challenge(&self, world: &World, buildings: &[(Entity, Building)]) -> Option<Challenge> {
@@ -209,22 +258,14 @@ impl Town {
         {
             return Some(scenario.challenge(self, world.tick()));
         }
+        let mut focus = None;
         let (goal, done, tally) = match self.level {
             1 => {
-                let crossed = self.entities.query::<&Person>().iter().any(|person| {
-                    let Some(work) = self.job_across_blocks(person) else {
-                        return false;
-                    };
-                    person.commute_measured()
-                        && person
-                            .mind
-                            .habits
-                            .get(&(person.home, work))
-                            .is_some_and(|route| {
-                                route.len() > 1
-                                    && route.iter().all(|&e| world.graph().edge_is_live(e))
-                            })
-                });
+                let crossed = self
+                    .entities
+                    .query::<&Person>()
+                    .iter()
+                    .any(|person| self.arrived_across_blocks(world, person));
                 ("Drive to work across two blocks", crossed, String::new())
             }
             2 => {
@@ -251,16 +292,23 @@ impl Town {
                 )
             }
             4 => {
-                let loss = world.worst_junctions(1).first().map_or(0.0, |row| row.1);
-                (
-                    "Worst junction under 120 s/min",
-                    loss < 120.0,
-                    format!("{loss:.0}"),
-                )
+                let worst = world.worst_junction();
+                // Count whole seconds so a passing 119.9 never reads as 120.
+                let loss = worst.map_or(0.0, |(_, loss)| loss.floor());
+                let done = loss < 120.0;
+                if !done {
+                    focus = worst.map(|(node, _)| world.graph().node(node).pos.to_array());
+                }
+                ("Worst junction under 120 s/min", done, loss.to_string())
             }
             _ => return None,
         };
-        Some(Challenge { goal, done, tally })
+        Some(Challenge {
+            goal,
+            done,
+            tally,
+            focus,
+        })
     }
 
     /// Evaluates the current City Level mission card on demand.
@@ -294,8 +342,37 @@ impl Town {
         let all_new_active = total > 0 && completed == total;
         let flow = self.measured_flow(world);
         let mut waiting = Vec::new();
+        // Only the web card needs these details. The simulation also checks
+        // the gates on every step while a level is ready to advance.
+        let guide = effects.is_some() && self.generated_play();
+        let mut shifts = shifts::Shifts::default();
+        let show_shifts = guide && self.level >= 5;
+        let survey = self.survey(world, &buildings, show_shifts.then_some(&mut shifts));
+        let journey = if guide && self.level <= 2 {
+            self.first_journey(world, &survey)
+        } else {
+            None
+        };
+        let mut shops = Vec::new();
+        if guide && self.level == 3 {
+            for (id, b) in &buildings {
+                if b.placed_at_level == self.level && b.kind == Kind::Commercial {
+                    shops.push(ShopOrder {
+                        shop: b.model.spec().name,
+                        at: b.pos.to_array(),
+                        incoming: b
+                            .model
+                            .spec()
+                            .inputs
+                            .iter()
+                            .any(|&item| survey.incoming.contains(&(*id, item))),
+                        supplied: self.shop_supplied(*id, b, world.tick()),
+                    });
+                }
+            }
+        }
         let (satisfaction, penalties, route_blocked) =
-            self.evaluate_satisfaction(world, &buildings, &mut waiting, effects);
+            self.evaluate_satisfaction(world, &survey, &buildings, &mut waiting, effects);
         let inactive_building = waiting.first().map(|row| row.2);
 
         MissionStatus {
@@ -307,6 +384,9 @@ impl Town {
             all_new_active,
             inactive_building,
             route_blocked,
+            shift_hint: shifts.hint(self),
+            journey,
+            shops,
             completed,
             total,
             waiting,
@@ -367,11 +447,16 @@ impl Town {
             added += count;
         }
         let money = world.budget_mut().award_level(spec.money_reward);
-        world.terrain_mut().tiles.tokens += spec.tile_tokens;
+        let tile_tokens = if self.generated_play() {
+            self.land.repay(spec.tile_tokens)
+        } else {
+            spec.tile_tokens
+        };
+        world.terrain_mut().tiles.tokens += tile_tokens;
         self.last_level_up = Some(LevelUp {
             new_level: self.level,
             money_awarded: money,
-            tile_tokens: spec.tile_tokens,
+            tile_tokens,
             buildings_added: added,
         });
     }
@@ -382,6 +467,7 @@ impl Town {
     fn evaluate_satisfaction(
         &self,
         world: &World,
+        survey: &Survey,
         buildings: &[(Entity, Building)],
         waiting: &mut Vec<(&'static str, u32, Vec2)>,
         mut effects: Option<&mut Vec<f32>>,
@@ -389,7 +475,6 @@ impl Town {
         if buildings.is_empty() {
             return (1.0, Vec::new(), false);
         }
-        let survey = self.survey(world, buildings);
 
         // Track cumulative city-wide penalty share and worst building per kind.
         let mut totals: HashMap<PenaltyKind, (f32, f32, Option<Vec2>)> = HashMap::new();
@@ -413,7 +498,7 @@ impl Town {
         let mut needs = Vec::new();
         for (id, b) in buildings {
             needs.clear();
-            self.needs_in(&survey, world, *id, b, &mut needs);
+            self.needs_in(survey, world, *id, b, &mut needs);
             if let Some(plots) = &mut effects {
                 plots.extend(plot_effects(&needs));
             }
@@ -455,7 +540,7 @@ impl Town {
         moving: Option<Entity>,
         buildable: bool,
     ) -> (Vec<Need>, Vec<Influence>) {
-        let mut sources = self.influences(moving);
+        let mut sources = self.preview_sources(moving);
         // Keep the boundary visible just outside its reach, too.
         sources.retain(|source| {
             source.pos.distance(site.pos) <= source.air.1.max(source.noise.1) + 60.
@@ -476,10 +561,15 @@ impl Town {
         } else {
             self.new_building(site)
         };
-        b.set_pollution(&sources);
+        let pollution = if self.generated_play() {
+            Pollution::at(sources.iter().map(|s| (s, s.pos.distance(site.pos))))
+        } else {
+            b.set_pollution(&sources);
+            Pollution::legacy(&b)
+        };
         buildings.push((id, b));
         let survey = if moving.is_some() {
-            let mut survey = self.survey(world, &buildings);
+            let mut survey = self.survey(world, &buildings, None);
             survey.home_commute.remove(&id);
             survey.work_commute.remove(&id);
             survey
@@ -488,7 +578,9 @@ impl Town {
             Self::survey_sites(world, &buildings)
         };
         let graph = world.graph();
-        let road = if b.kind == Kind::Residential {
+        let road = if b.kind == Kind::Residential && self.generated_play() {
+            self.predicted_road(world, site.pos)
+        } else if b.kind == Kind::Residential {
             Self::loudest_of(
                 world,
                 graph.live_segments().filter(|&road| {
@@ -499,7 +591,7 @@ impl Town {
             None
         };
         let mut needs = Vec::new();
-        self.needs_at(&survey, world, id, &b, road, &mut needs);
+        self.needs_at(&survey, world, id, &b, (road, pollution), &mut needs);
         (needs, sources)
     }
 
@@ -520,7 +612,7 @@ impl Town {
         found: &Building,
     ) -> (Vec<Need>, Survey) {
         let buildings = self.standing_buildings();
-        let survey = self.survey(world, &buildings);
+        let survey = self.survey(world, &buildings, None);
         let mut needs = Vec::new();
         self.needs_in(&survey, world, building, found, &mut needs);
         (needs, survey)
@@ -538,7 +630,7 @@ impl Town {
     /// satisfaction lost to noise and air pollution. -1 means no such need.
     pub fn building_effects(&self, world: &World) -> Vec<f32> {
         let buildings = self.standing_buildings();
-        let survey = self.survey(world, &buildings);
+        let survey = self.survey(world, &buildings, None);
         let mut effects = Vec::with_capacity(buildings.len() * 3);
         let mut needs = Vec::new();
         for (id, b) in buildings {
@@ -581,7 +673,12 @@ impl Town {
         survey
     }
 
-    fn survey(&self, world: &World, buildings: &[(Entity, Building)]) -> Survey {
+    fn survey(
+        &self,
+        world: &World,
+        buildings: &[(Entity, Building)],
+        mut shifts: Option<&mut shifts::Shifts>,
+    ) -> Survey {
         let mut survey = Self::survey_sites(world, buildings);
         for trip in self.freight.active.values() {
             survey.freight.extend([trip.from, trip.to]);
@@ -591,6 +688,9 @@ impl Town {
         // summed with their count, by home and by workplace.
         for person in self.entities.query::<&Person>().iter() {
             if let Some(work) = person.work {
+                if let Some(tally) = shifts.as_deref_mut() {
+                    tally.record(person, world.tick());
+                }
                 survey.assigned.entry(person.home).or_default().push(work);
                 survey.assigned.entry(work).or_default().push(person.home);
             }
@@ -636,7 +736,7 @@ impl Town {
         needs: &mut Vec<Need>,
     ) {
         let road = self.loudest_road(id, world);
-        self.needs_at(survey, world, id, b, road, needs);
+        self.needs_at(survey, world, id, b, (road, self.pollution(id, b)), needs);
     }
 
     /// Adds the needs of one building to `needs`, as `needs` gives them.
@@ -647,7 +747,7 @@ impl Town {
         world: &World,
         id: Entity,
         b: &Building,
-        loudest: Option<(SegmentId, f32)>,
+        (loudest, pollution): (Option<(SegmentId, f32)>, Pollution),
         needs: &mut Vec<Need>,
     ) {
         let tick = world.tick();
@@ -807,15 +907,20 @@ impl Town {
                     };
                     need(PenaltyKind::MapWideAccess, cost, Why::Reaches(share));
                 }
-                let air = b.air_pollution;
-                let cost = if air > 0.01 { air.min(0.45) } else { 0.0 };
-                need(PenaltyKind::AirPollution, cost, Why::Air);
                 let (road, road_noise) =
                     loudest.map_or((None, 0.0), |(road, noise)| (Some(road), noise));
-                let noise = road_noise + b.work_noise();
-                let cost = if noise > 0.02 { noise.min(0.35) } else { 0.0 };
-                let road = road.filter(|_| road_noise >= b.work_noise());
-                need(PenaltyKind::NoisePollution, cost, Why::Noise { road });
+                let (mut air, mut noise) = pollution.home_costs(road_noise);
+                if !self.generated_play() {
+                    if air <= 0.01 {
+                        air = 0.;
+                    }
+                    if noise <= 0.02 {
+                        noise = 0.;
+                    }
+                }
+                need(PenaltyKind::AirPollution, air, Why::Air);
+                let road = road.filter(|_| road_noise >= pollution.loudest);
+                need(PenaltyKind::NoisePollution, noise, Why::Noise { road });
             }
             Kind::Office => {
                 let (cost, why) = workers();
@@ -849,8 +954,8 @@ impl Town {
                 let (cost, why) = workers();
                 need(PenaltyKind::WorkerAccess, cost * 0.65, why);
                 if b.model == Model::Farm {
-                    let air = b.air_pollution;
-                    let cost = if air > 0.01 {
+                    let air = pollution.air;
+                    let cost = if self.generated_play() || air > 0.01 {
                         (air * 1.2).min(0.5)
                     } else {
                         0.0
@@ -998,6 +1103,10 @@ pub(super) struct Survey {
 impl Survey {
     pub(super) fn has_buyer(&self, resource: Resource) -> bool {
         self.consumed.contains_key(&resource)
+    }
+
+    pub(super) fn buyers(&self, output: Resource) -> impl Iterator<Item = Entity> + '_ {
+        self.consumed.get(&output).into_iter().flatten().copied()
     }
 
     pub(super) fn can(&self, from: Entity, to: Entity) -> bool {

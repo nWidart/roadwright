@@ -67,6 +67,8 @@ function driveClass(ratio: number | null): string {
 }
 
 export interface PanelCallbacks {
+  generated: () => boolean;
+  emissions: (at: Report['at']) => string | undefined;
   demand: (at: Report['at']) => Site | undefined;
   /** Moves the map to a point. */
   goTo: (x: number, y: number) => void;
@@ -132,13 +134,17 @@ export class BuildingPanel {
   private draw(report: Report) {
     const demand = this.callbacks.demand(report.at);
     const home = report.kind === 'home';
+    const emissions = !home && this.callbacks.emissions(report.at);
     const needs = this.tab === 'needs';
     const held = home ? 'living here' : 'workers';
     let summary = `${report.taken} of ${report.places} ${held}`;
-    // The shop limit counts everyone inside, including staff.
-    summary += report.shoppers > 0
-      ? ` · ${report.shopping} of ${report.shoppers} here now`
-      : ` · ${report.shopping} here now`;
+    if (report.shop_staff != null) {
+      summary = `${report.taken} of ${report.places} jobs filled · ${report.shop_staff} on site`;
+    } else {
+      summary += report.shoppers > 0
+        ? ` · ${report.shopping} of ${report.shoppers} here now`
+        : ` · ${report.shopping} here now`;
+    }
     const supplied = report.supplied;
     const takes = report.takes.length ? `Takes ${report.takes.join(' or ').toLowerCase()}` : '';
     const makes = report.makes ? `makes ${report.makes.toLowerCase()}` : '';
@@ -194,8 +200,13 @@ export class BuildingPanel {
               </span>`;
             })}</div>
           ` : flow ? capital(flow) + '.' : ''}
+          ${report.shop_staff != null ? html`<div class="bp-stock">
+            ${report.shopping} shopping · ${report.shopping >= report.shoppers ? 'Full' : `${report.shoppers - report.shopping} free`}
+            <div>Current capacity with ${report.shop_staff} on site is ${report.shoppers} shoppers.</div>
+          </div>` : nothing}
           ${report.stock ? html`<div class="bp-stock">${report.stock}</div>` : nothing}
         </div>
+        ${emissions ? html`<div class="bp-flow">Emissions now · ${emissions}</div>` : nothing}
         <ul class="bp-needs">${repeat(report.needs, need => need.title, need => this.need(need))}</ul>
       </div>
       <div class="bp-part" id="bp-people" role="tabpanel" ?hidden=${needs}>
@@ -216,7 +227,8 @@ export class BuildingPanel {
     const provisional = pending || !report.has_trip;
     const verdict = !worst && provisional ? 'Waiting for trips'
       : { good: 'Satisfied', fair: 'Fairly satisfied', bad: 'Unhappy' }[mood];
-    const waiting = pending ? 'No measured drive to work yet.' : !report.has_trip ? 'No completed trip yet.' : '';
+    const unmeasured = this.callbacks.generated() ? 'No measured commute yet.' : 'No measured drive to work yet.';
+    const waiting = pending ? unmeasured : !report.has_trip ? 'No completed trip yet.' : '';
     const reason = worst ? `Largest deduction · ${worst.title.toLowerCase()} (−${points(worst.cost)} points). ${waiting}`
       : waiting || 'It has all it needs.';
     return html`<div class="bp-score" data-mood=${provisional ? 'pending' : mood}>
@@ -250,7 +262,7 @@ export class BuildingPanel {
       home
         ? [`${people.filter((p) => p.works).length} / ${people.length}`, 'have a job']
         : [`${report.taken} / ${report.places}`, 'jobs filled'],
-      [mean === null ? '—' : times(mean), 'drive to work'],
+      [mean === null ? '—' : times(mean), this.callbacks.generated() ? 'commute' : 'drive to work'],
       home
         ? [String(people.filter((p) => p.driving).length), 'on the road']
         : [String(people.filter((p) => p.here).length), 'at work now'],
@@ -272,7 +284,12 @@ export class BuildingPanel {
 
   private person(person: PersonLine) {
     const { id, name, feeling, drive } = person;
-    const drives = drive === null ? '' : ` Drive to work: ${times(drive)} as long as on empty roads.`;
+    const generated = this.callbacks.generated();
+    const drives = drive === null ? '' : generated
+      ? ` Commute: ${times(drive)} the reference time.`
+      : ` Drive to work: ${times(drive)} as long as on empty roads.`;
+    const title = generated ? (drives.trim() || 'No measured commute yet')
+      : drive === null ? 'Has not driven to work yet' : 'Drive to work, as times as long as on empty roads';
     const label = `${name}. ${FEELING_NAMES[feeling]}. ${person.doing}${drives}`;
     const light = (event: Event) => this.hover(id, (event.currentTarget as HTMLElement).closest('li'));
     return html`<li class="bp-person" @pointerenter=${light}>
@@ -284,7 +301,7 @@ export class BuildingPanel {
           <span class="bp-doing${person.stuck ? ' stuck' : ''}">${person.doing}</span>
         </span>
         <span class="bp-drive ${driveClass(drive)}"
-          title=${drive === null ? 'Has not driven to work yet' : 'Drive to work, as times as long as on empty roads'}>
+          title=${title}>
           ${drive === null ? '—' : times(drive)}
         </span>
         ${guard([feeling], () => face(feeling))}

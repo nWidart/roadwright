@@ -1,3 +1,4 @@
+import { marketTown, marketSave } from './market-town.mjs';
 import { readFileSync } from 'node:fs';
 import { test, expect } from './fixtures.mjs';
 import { Sim } from '../test/hamlet.mjs';
@@ -59,4 +60,30 @@ test('A new town shows known expenses before it has a financial history', { tag:
   await expect(dialog).toContainText('Cash change so far');
   await expect(dialog).toContainText('$80');
   await game.shot('city-finances-new');
+});
+
+test('missed shifts explain the latest payment without changing the books', async ({ game, page }) => {
+  const sim = marketTown();
+  let workers, onTime, statement, snapshot;
+  try {
+    [, workers, onTime] = sim.last_day();
+    expect(onTime).toBeGreaterThan(50);
+    expect(workers).toBeGreaterThan(onTime);
+    statement = JSON.parse(sim.city_finances()).days.at(-1);
+    snapshot = marketSave(sim);
+  } finally { sim.free(); }
+  await page.evaluate(json => localStorage.setItem('roadwright.town', json), snapshot);
+  await game.reloads(() => page.goto('/?play'));
+  await page.locator('#stats-button').click();
+  await page.locator('#open-finances').click();
+  const panel = page.locator('#city-finances .statement');
+  await expect(panel).toContainText('+$' + statement.workers);
+  await expect(panel).toContainText('$' + (workers - onTime) + ' more');
+  await expect(panel).toContainText('Bus fares');
+  await expect(panel).toContainText('Since Day 8');
+  await expect(panel).toContainText('road upkeep');
+  await expect(panel).toContainText('bus service');
+  await game.shot('missed-pay');
+  await page.locator('.cash-chart button').first().click();
+  await expect(panel).not.toContainText('more for');
 });

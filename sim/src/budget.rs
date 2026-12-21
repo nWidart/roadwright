@@ -56,6 +56,12 @@ pub const FOR_EACH_EXTRA: u32 = 1;
 pub const FOR_EACH_LOAD: i32 = 3;
 pub const FOR_A_LETTER: u32 = 150;
 
+/// Income from punctual shifts, before tax, tolls and upkeep.
+pub fn worker_pay(on_time: u32) -> u32 {
+    (FOR_EACH_ON_TIME * on_time.min(FULL_RATE_WORKERS) as f32).round() as u32
+        + FOR_EACH_EXTRA * on_time.saturating_sub(FULL_RATE_WORKERS)
+}
+
 /// The metres a through driver's crossing pays at midnight, the toll, if
 /// it took up to `BEARABLE_COMMUTE` times as long as it would alone on the
 /// roads: as quick a drive as a resident does not mind. More makes the
@@ -347,9 +353,7 @@ impl Budget {
         };
         if !self.free {
             report.base = FLOOR;
-            report.workers = (FOR_EACH_ON_TIME * on_time.min(FULL_RATE_WORKERS) as f32).round()
-                as u32
-                + FOR_EACH_EXTRA * on_time.saturating_sub(FULL_RATE_WORKERS);
+            report.workers = worker_pay(on_time);
             report.toll = crossings.toll();
             report.assessment = assessment;
             self.metres = self.metres.saturating_add(report.settle(self.metres));

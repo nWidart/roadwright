@@ -103,7 +103,7 @@ for (const strip of [find('#options'), find('#overlay-choices')]) {
 }
 
 const town = { sim, scene, view, catalogue };
-const reference = setupReference();
+const reference = setupReference(sim.generated_play());
 const status = setupStatus(sim, scene, view.centreOn, keepInstead, () => editor.inspection.notes.letGoOfThanks(), node => {
   editor.setTool('junction');
   find<HTMLInputElement>('input[name=junction][value="0"]').click();
@@ -138,7 +138,7 @@ const { letters, showInspector, drawSelection } = inspection;
 const { levelUpModal } = editor.deck;
 const playback = setupPlayback();
 const hearTown = setupAtmosphere(town, floats, stepSeconds * steps_per_day());
-const pay = new Pay(sim, view.centreOn, announce, showPreview, sandbox);
+const pay = new Pay(sim, view.centreOn, announce, showPreview, sandbox, status.roads);
 const devConsole = setupCommands(sim, pay, mapLink, newMapLink, library.playtest);
 const keyboard = setupKeyboard(editor, view, status.closePopup, playback, devConsole);
 const settings = setupSettings(() => {

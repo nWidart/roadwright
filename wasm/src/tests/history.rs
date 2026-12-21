@@ -203,3 +203,33 @@ fn road_history_cannot_demolish_a_home_that_appeared_after_the_edit() {
         assert!(if redo { sim.can_redo() } else { sim.can_undo() });
     }
 }
+
+#[test]
+fn repair_evidence_is_local_to_a_generated_session() {
+    let mut sim = demo_with_space();
+    sim.set_deck_enabled(true);
+    sim.set_generated_play(true);
+    for _ in 0..steps_per_day() {
+        sim.step();
+    }
+    let node = sim.junction_at(150., 150., 6.);
+    assert!(node >= 0);
+    sim.set_lights(node as u32, !sim.has_lights(node as u32));
+    assert!(sim.town.repair().unwrap().missing > 0);
+    assert!(sim.undo());
+    assert!(sim.redo());
+    assert_eq!(sim.town.repair().unwrap().matched, 0);
+    for _ in 0..steps_per_day() {
+        sim.step();
+    }
+    assert!(sim.town.repair().unwrap().matched > 0);
+    let mut copy = Sim::from_bytes(&sim.save()).unwrap();
+    copy.set_generated_play(true);
+    assert!(copy.town.repair().is_none());
+    assert!(copy.town.rush(copy.world.graph()).is_none());
+    let mut other = Sim::made_up(0);
+    other.set_generated_play(true);
+    assert!(other.town.repair().is_none());
+    sim.set_generated_play(false);
+    assert!(sim.road_report().is_empty());
+}

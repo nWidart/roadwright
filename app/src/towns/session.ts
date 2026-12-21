@@ -19,6 +19,7 @@ import {
 import { townLibrary, uniqueName } from './library';
 import { setupSandbox } from './sandbox';
 import { scenario } from './scenarios';
+import { generatedPlay } from './file';
 
 /** A map nobody has seen: the one made up from this is new. */
 const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
@@ -45,11 +46,12 @@ export async function startTown() {
   let mine = opened !== null || (useSave && !townKept());
   const mapName: MapName = opened?.town.map ?? linked ?? newSeed();
   const sim = opened?.game ?? (linkedScenario && Sim.scenario(linkedScenario.id)) ??
-    (mapName === 'hamlet' ? new Sim() : Sim.made_up(mapName));
+    (mapName === 'hamlet' ? new Sim() : sandbox ? Sim.made_up(mapName) : Sim.generated(mapName));
   if (opened?.town.designs) sim.restore_designs(Int32Array.from(opened.town.designs));
   if (opened?.town.boarding?.length) sim.restore_boarding(Uint32Array.from(opened.town.boarding));
   const scenarioId = sim.scenario_name();
   const currentScenario = scenario(scenarioId);
+  sim.set_generated_play(generatedPlay(mapName, sandbox));
 
   function town(camera: Camera | null) {
     return {

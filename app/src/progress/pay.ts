@@ -5,6 +5,7 @@
 // they are saved with it and come back with it, and a new town starts with
 // free build off.
 
+import type { roadReport } from './road-report';
 import { dollars, finances, result, signed, type Ledger } from '../transit/finance';
 import { cityFinances } from './finances';
 import { accounts } from './accounts';
@@ -91,6 +92,7 @@ export class Pay {
      *  show again what the tool in hand would do. */
     private changed: () => void,
     sandbox: boolean,
+    private roads: ReturnType<typeof roadReport> | null,
   ) {
     // No card for a day that ended before the page was opened: a town that
     // was kept comes back with its last day.
@@ -113,7 +115,9 @@ export class Pay {
     find('#budget').append(this.record, this.launch, this.accounts, this.toggle, about);
 
     const close = element('button', { type: 'button', className: 'close', textContent: '×', ariaLabel: 'Close' });
-    this.worst.addEventListener('click', () => this.junction && go(this.junction.x, this.junction.y));
+    this.worst.addEventListener('click', () => this.roads ? this.roads.show() : this.junction && go(this.junction.x, this.junction.y));
+    // A tall mission list can hide the daily report until it expires.
+    if (roads) find('#mission-card').before(this.card);
     this.card.append(this.title, close, this.went, this.paid, this.worst);
     // A press anywhere on the card puts it away: on its junction too, once
     // the camera is on its way there. A click with no press is the keyboard.
@@ -124,6 +128,7 @@ export class Pay {
   /** Brings the budget up to date, shows the card when a day has ended and
    *  puts it away when it has been there a while. */
   refresh() {
+    this.roads?.refresh();
     const f = finances(this.sim);
     const { free, cash } = f;
     const left = free ? 'Free build' : dollars(cash) + (f.unfunded ? ' · Service paused' : '');
@@ -175,14 +180,22 @@ export class Pay {
     this.day = day.day;
     this.title.textContent = `Day ${day.day} is done`;
     this.went.textContent = share(day, 'got in on time');
-    this.paid.textContent = pay(day, maintenance, relief) + (last && (last.fares || last.funding || last.costs)
+    const missed = this.sim.missed_pay();
+    const shifts = missed ? ' Missed shift income: ' + dollars(missed) + '.' : '';
+    this.paid.textContent = pay(day, maintenance, relief) + shifts + (last && (last.fares || last.funding || last.costs)
       ? ' Bus service ' + signed(result(last)) + '.' : '');
     // The worst junction as the day turns, if drivers lost time at any.
-    this.junction = readJunctions(this.sim.worst_junctions(1))[0] ?? null;
+    this.junction = this.roads ? null : readJunctions(this.sim.worst_junctions(1))[0] ?? null;
     this.worst.hidden = !this.junction;
     if (this.junction) {
       this.worst.textContent = `Worst junction: ${words(this.junction)}`;
       this.worst.ariaLabel = `${this.worst.textContent}. Show on the map`;
+    }
+    if (this.roads) {
+      const note = this.roads.daily();
+      this.worst.hidden = !note;
+      this.worst.textContent = note;
+      this.worst.ariaLabel = note + '. Show road report';
     }
     this.card.hidden = false;
     this.staysFor = CARD_STAYS;

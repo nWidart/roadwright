@@ -114,6 +114,35 @@ fn a_lane_brought_back_by_an_undo_has_no_traffic_of_its_own() {
 }
 
 #[test]
+fn level_four_uses_the_worst_junction_even_below_the_map_filter() {
+    let (mut world, [_, worst], [_, routes]) = busy_and_quiet_crossroads();
+    let mut town = crate::town::Town::new();
+    town.init_level_one_deck();
+    for _ in 1..4 {
+        town.advance_level(&mut world);
+    }
+    let lane = routes[0][0].0 as usize;
+    // One departure per minute makes the lane delay equal the junction loss.
+    world.flows[lane].value = 1.0 / std::f32::consts::LN_2;
+    assert_eq!(world.flow(routes[0][0]), 1.0);
+    for (loss, tally, done) in [
+        (119.0, "119", true),
+        (119.99, "119", true),
+        (120.0, "120", false),
+        (150.0, "150", false),
+        (180.0, "180", false),
+    ] {
+        world.delays[lane].value = loss;
+        let goal = town.mission_status(&world).challenge.unwrap();
+        assert_eq!(goal.tally, tally);
+        let position = world.graph().node(worst).pos.to_array();
+        assert_eq!(goal.focus, (!done).then_some(position));
+        assert_eq!(goal.done, done);
+        assert_eq!(world.worst_junctions(1).is_empty(), loss < 180.0);
+    }
+}
+
+#[test]
 fn a_junction_with_a_queue_is_the_worst_and_the_list_follows_a_road_edit() {
     let (mut world, [busy, quiet], [busy_routes, quiet_routes]) = busy_and_quiet_crossroads();
     while world.time() < 240.0 {

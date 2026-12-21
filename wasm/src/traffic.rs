@@ -29,6 +29,16 @@ impl Sim {
             .collect()
     }
 
+    /// x, y, current air strength and radius, current noise strength and radius.
+    pub fn environment_sources(&self) -> Vec<f32> {
+        self.town.environment_sources()
+    }
+
+    /// Street estimates: strength, radius, point count and x/y pairs in metres.
+    pub fn environment_roads(&self) -> Vec<f32> {
+        self.town.environment_roads(&self.world)
+    }
+
     pub fn building_effects(&self) -> Vec<f32> {
         if let Some((tick, edit, values)) = &*self.effects.borrow()
             && *tick == self.world.tick()

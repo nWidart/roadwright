@@ -174,6 +174,7 @@ pub(super) fn no_room(
     model: Model,
     plot: &Plot,
     mut others: impl Iterator<Item = Plot>,
+    mine_permit: bool,
 ) -> Option<NoSite> {
     let terrain = graph.terrain();
     let span = plot.half.x.max(plot.half.y) * 2.0;
@@ -204,7 +205,9 @@ pub(super) fn no_room(
             }
         }
         Placement::NearMountain => {
-            if !terrain.near_mountain(plot.pos, span, MOUNTAIN_REACH) {
+            if !(terrain.near_mountain(plot.pos, span, MOUNTAIN_REACH)
+                || mine_permit && terrain.is_dry(plot.pos, span))
+            {
                 return Some(NoSite::NeedsMountain);
             }
         }

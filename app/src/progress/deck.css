@@ -225,3 +225,34 @@
   padding-inline: 12px;
 }
 #level-up-modal .lu-bcard { text-align: left; }
+
+.land-survey {
+  width: min(390px, 94vw);
+  font-size: var(--text-body);
+  line-height: 1.4;
+}
+.land-survey p { margin: var(--space-3) 0; }
+.land-survey button:not(.ui-icon) {
+  width: 100%;
+  margin-block: 3px;
+  min-height: 44px;
+}
+.land-survey summary { padding-block: 12px; cursor: pointer; }
+.land-warning {
+  padding: var(--space-3);
+  margin-block: var(--space-2);
+  background: var(--attention);
+  border-radius: var(--radius-control);
+}
+.land-label {
+  position: absolute;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 70vw;
+  border-radius: var(--radius-control);
+  background: var(--ink);
+  color: var(--paper);
+  padding: var(--space-2);
+  font-size: var(--text-small);
+  font-weight: 700;
+}

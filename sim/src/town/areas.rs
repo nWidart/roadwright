@@ -9,6 +9,13 @@ mod region;
 
 const CELL_METRES: f32 = 25.;
 
+pub(super) struct Visit {
+    pub tick: u64,
+    pub home: Vec2,
+    pub shop: Vec2,
+    pub bus: bool,
+}
+
 #[derive(Serialize, Deserialize)]
 pub(super) struct Area {
     pub(super) id: u32,
@@ -167,13 +174,23 @@ impl Town {
         {
             return Some(place);
         }
-        self.somewhere_out(world.graph(), home, here, wants_out)
+        let shop = self.somewhere_out(world.graph(), home, here, wants_out)?;
+        // A person leaving home has no shift check below to catch a missing
+        // return. An ordinary outing still needs a way back after closing.
+        if self.generated_play() && here == home && !self.lines.is_empty() {
+            let person = self.entities.get::<&Person>(id).ok()?;
+            let stay = outing(self.building(shop)?.model).2;
+            self.outing_travel(world, &person, here, shop, stay)?;
+        }
+        Some(shop)
     }
 
     fn market_trip(&self, world: &World, id: Entity, here: Entity, market: u8) -> Option<Entity> {
         let person = self.entities.get::<&Person>(id).ok()?;
         let home = self.building(person.home)?;
-        self.area_at(home.pos)?;
+        if !self.generated_play() {
+            self.area_at(home.pos)?;
+        }
         if !self.areas.iter().any(|a| a.market == market) {
             return None;
         }
@@ -190,21 +207,20 @@ impl Town {
             }
         }
         candidates.sort_unstable_by_key(|&(d, shop, _)| (d, shop));
-        let travel = |from, to| {
-            self.walk_time(graph, from, to).or_else(|| {
-                self.guessed_drive(graph, &person.mind, from, to, tick)
-                    .map(|s| s * 1.2 + 5.)
-            })
-        };
+        if candidates.is_empty() {
+            return None;
+        }
+        let has_room = self.shops_with_room();
         // Compare a small shortlist using the real road network in both directions.
         candidates
             .into_iter()
             .take(6)
             .filter_map(|(_, shop, model)| {
-                if self.visitors(shop) >= model.spec().shoppers {
+                if !has_room(shop, model) {
                     return None;
                 }
-                let trip = travel(here, shop)? + travel(shop, person.home)? + outing(model).2;
+                let stay = outing(model).2;
+                let trip = self.outing_travel(world, &person, here, shop, stay)? + stay;
                 if trip > 12. * HOUR {
                     return None;
                 }
@@ -220,8 +236,71 @@ impl Town {
             .map(|(_, shop)| shop)
     }
 
+    /// The return service may be different by the time the shop visit ends.
+    /// The result includes both journeys but excludes time spent inside.
+    pub(super) fn outing_travel(
+        &self,
+        world: &World,
+        person: &Person,
+        here: Entity,
+        out: Entity,
+        stay: f32,
+    ) -> Option<f32> {
+        let travel = |from, to, depart| {
+            if self.generated_play()
+                && !self.lines.is_empty()
+                && let Some(bus) = self.shopping_time(world, person, from, to, depart)
+            {
+                return Some(bus);
+            }
+            self.walk_or_drive(world, person, from, to)
+        };
+        let there = travel(here, out, world.tick())?;
+        let back = travel(out, person.home, world.tick() + ticks(there + stay))?;
+        Some(there + back)
+    }
+
+    fn walk_or_drive(
+        &self,
+        world: &World,
+        person: &Person,
+        from: Entity,
+        to: Entity,
+    ) -> Option<f32> {
+        self.walk_time(world.graph(), from, to).or_else(|| {
+            self.guessed_drive(world.graph(), &person.mind, from, to, world.tick())
+                .map(|s| s * 1.2 + 5.)
+        })
+    }
+
+    pub(super) fn record_work_arrival(
+        &mut self,
+        id: Entity,
+        (from, to): (Entity, Entity),
+        tick: u64,
+    ) {
+        if !self.generated_play()
+            || !self
+                .entities
+                .get::<&Person>(id)
+                .is_ok_and(|p| p.home == from && p.work == Some(to))
+        {
+            return;
+        }
+        if let Some((home, work)) = self.building(from).zip(self.building(to)) {
+            let arrivals = &mut self.feedback.arrivals;
+            while arrivals
+                .front()
+                .is_some_and(|(at, _, _)| tick.saturating_sub(*at) >= ticks(DAY))
+            {
+                arrivals.pop_front();
+            }
+            arrivals.push_back((tick, home.pos, work.pos));
+        }
+    }
+
     /// Count people who got in. A plan, a queue and a full shop are not visits.
-    pub(super) fn record_visit(&mut self, home: Entity, shop: Entity, tick: u64) {
+    pub(super) fn record_visit(&mut self, home: Entity, shop: Entity, tick: u64, bus: bool) {
         if self.areas.is_empty() {
             return;
         }
@@ -229,11 +308,16 @@ impl Town {
             while self
                 .visits
                 .front()
-                .is_some_and(|(at, _, _)| tick.saturating_sub(*at) >= ticks(DAY))
+                .is_some_and(|v| tick.saturating_sub(v.tick) >= ticks(DAY))
             {
                 self.visits.pop_front();
             }
-            self.visits.push_back((tick, a.pos, b.pos));
+            self.visits.push_back(Visit {
+                tick,
+                home: a.pos,
+                shop: b.pos,
+                bus,
+            });
         }
     }
 
@@ -259,9 +343,10 @@ impl Town {
             let area = self.area_at(b.pos);
             let open = self.market_open(id, b, area.map_or(0, |a| a.market), tick);
             region.plot(b, open, area);
+            let pollution = self.pollution(id, b);
             plots.push(
                 json!({"pos":b.pos.to_array(),"kind":b.kind,"taken":b.taken,"places":b.places,
-                "noise":b.work_noise(),"air":b.air_pollution,
+                "noise":pollution.noise,"air":pollution.air,
                 "open":open}),
             );
         }
@@ -276,17 +361,30 @@ impl Town {
                 Some([from.to_array(), work.pos.to_array()])
             })
             .collect();
+        let mut bus_visits = Vec::new();
         let visits: Vec<_> = self
             .visits
             .iter()
-            .filter(|(at, _, _)| tick.saturating_sub(*at) < ticks(DAY))
-            .map(|(_, from, to)| {
-                region.journey(*from, *to, None);
-                [from.to_array(), to.to_array()]
+            .filter(|v| tick.saturating_sub(v.tick) < ticks(DAY))
+            .map(|v| {
+                region.journey(v.home, v.shop, None);
+                let pair = [v.home.to_array(), v.shop.to_array()];
+                if v.bus {
+                    bus_visits.push(pair);
+                }
+                pair
             })
             .collect();
+        let arrivals = self.generated_play().then(|| {
+            self.feedback
+                .arrivals
+                .iter()
+                .filter(|(at, _, _)| tick.saturating_sub(*at) < ticks(DAY))
+                .map(|(_, from, to)| [from.to_array(), to.to_array()])
+                .collect::<Vec<_>>()
+        });
         let plan = region.plan();
-        json!({"plan":plan,"region":region.report(),"areas":self.areas,"plots":plots,"commutes":commutes,"visits":visits})
+        json!({"plan":plan,"arrivals":arrivals,"region":region.report(),"areas":self.areas,"plots":plots,"commutes":commutes,"visits":visits,"busVisits":self.generated_play().then_some(bus_visits)})
     }
 }
 

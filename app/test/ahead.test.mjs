@@ -13,6 +13,7 @@ test('late steps, edits and worker errors always leave one advance per tick', ()
   const sim = {
     vehicle_count: () => 1500,
     edit_revision: () => revision,
+    generated_play: () => true,
     save: () => new Uint8Array([tick]),
     step() { tick++; },
     follow_step(r, bytes) {
@@ -29,6 +30,7 @@ test('late steps, edits and worker errors always leave one advance per tick', ()
   steps.advance();
   assert.equal(tick, 1);
   assert.equal(requests[0].save[0], 0);
+  assert.equal(requests[0].generated, true);
   reply(0, 0, 0);
   reply(0, 1, 1);
   steps.advance();
@@ -65,6 +67,7 @@ test('a series of edits sends one fresh snapshot after the last edit', () => {
   const sim = {
     vehicle_count: () => 800,
     edit_revision: () => revision,
+    generated_play: () => true,
     save: () => new Uint8Array([tick]),
     step() { tick++; },
     follow_step(r, bytes) {
@@ -83,6 +86,7 @@ test('a series of edits sends one fresh snapshot after the last edit', () => {
   assert.equal(requests.length, 1);
   while (requests.length < 2 && tick < 25) steps.advance();
   assert.equal(requests[1].revision, revision);
+  assert.equal(requests[1].generated, true);
   assert.equal(requests[1].save[0], tick - 1);
   worker.onmessage({ data: { revision, index: 1, choices: new Uint8Array([tick]) } });
   worker.onmessage({ data: { revision: 0, index: 1, choices: new Uint8Array([1]) } });
@@ -96,6 +100,7 @@ test('a stalled worker cannot build up an unlimited queue', () => {
   const steps = new Steps({
     vehicle_count: () => 800,
     edit_revision: () => 0,
+    generated_play: () => true,
     save: () => new Uint8Array(),
     step: () => tick++,
   }, () => worker);

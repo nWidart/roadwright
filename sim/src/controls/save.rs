@@ -98,7 +98,7 @@ mod tests {
         let (graph, node, _) = crate::testing::crossover(40.0, crate::graph::Lanes::one_way(1));
         let world = World::new(graph);
         assert!(!world.controls().has_lights(world.graph(), node));
-        let mut bytes = save(&world, &Town::new());
+        let mut bytes = crate::save::tests::before_land(&world, &Town::new());
         crate::save::tests::without_lights_taken_down(&world, &mut bytes);
         let bytes = as_version(&bytes, LIGHTS_TAKEN_DOWN - 1);
         let (loaded, _) = load(&bytes).expect("a save loads");

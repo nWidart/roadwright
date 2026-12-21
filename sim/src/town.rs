@@ -44,11 +44,17 @@ use crate::vehicle::Leg;
 use crate::world::{Arrival, DT, World};
 
 mod areas;
+mod commute;
 mod economy;
+mod environment;
+mod exposure;
+mod feedback;
+pub use feedback::{Comparison, Passes, Peak};
 mod frontage;
 mod gate;
 mod growth;
 mod inspection;
+mod land;
 mod letters;
 mod logistics;
 mod memory;
@@ -59,6 +65,7 @@ mod report;
 mod road_changes;
 mod save;
 mod scenarios;
+mod shop_service;
 mod sites;
 mod through;
 mod transit;
@@ -72,8 +79,8 @@ pub use areas::AreaPlan;
 pub use gate::Gate;
 use logistics::Freight;
 pub use missions::{
-    Challenge, Delivery, LevelUp, MET, MissionStatus, Need, PenaltyKind, SatisfactionPenalty, Why,
-    plot_effects, satisfaction,
+    Challenge, Delivery, Journey, LevelUp, MET, MissionStatus, Need, PenaltyKind,
+    SatisfactionPenalty, ShopOrder, Why, plot_effects, satisfaction,
 };
 pub use neighbourhood::Influence;
 pub use report::{NeedLine, NeedState, PersonLine, Report};
@@ -672,6 +679,7 @@ pub struct NewRoad {
     pub roads: Vec<SegmentId>,
     /// How many people have driven it.
     pub tried: u32,
+    pub passes: Passes,
     /// How many of them have it on a way they usually take.
     pub uses: u32,
     /// How much of the time it is new for is still to come, from 1 just
@@ -685,6 +693,35 @@ pub struct NewRoad {
 impl NewRoad {
     /// What the drivers made of it, in a few words.
     pub fn said(&self) -> String {
+        if self.passes != Passes::default() {
+            let mut notes = Vec::new();
+            if self.tried > 0 {
+                notes.push(format!("{} tried · {} regular", self.tried, self.uses));
+            }
+            if self.passes.freight > 0 {
+                notes.push(format!(
+                    "{} freight {}",
+                    self.passes.freight,
+                    if self.passes.freight == 1 {
+                        "pass"
+                    } else {
+                        "passes"
+                    }
+                ));
+            }
+            if self.passes.buses > 0 {
+                notes.push(format!(
+                    "{} bus {}",
+                    self.passes.buses,
+                    if self.passes.buses == 1 {
+                        "pass"
+                    } else {
+                        "passes"
+                    }
+                ));
+            }
+            return notes.join(" · ");
+        }
         if !self.joined {
             return "Not joined to the town yet".to_string();
         }
@@ -887,16 +924,18 @@ impl Person {
     /// Their drive to work has ended at step `tick`. By the start of the
     /// shift they set off for, or a little after, they are on time for
     /// it. Nothing else makes a shift on time.
-    fn clock_in(&mut self, tick: u64) {
+    fn clock_in(&mut self, tick: u64) -> bool {
         if self.late_by(tick) > GRACE {
-            return;
+            return false;
         }
         let starts = self.bound_for.unwrap_or_else(|| self.shift_near(tick));
         self.owe(starts);
         let theirs = |mark: &&mut Mark| mark.starts == starts && self.hired_at < starts;
         if let Some(mark) = self.marks.iter_mut().flatten().find(theirs) {
             mark.on_time = true;
+            return true;
         }
+        false
     }
 
     /// Their job ends at step `tick`. A shift that has not started is no
@@ -1112,7 +1151,7 @@ pub fn count(count: usize, thing: &str) -> String {
 
 pub struct Town {
     areas: Vec<areas::Area>,
-    visits: std::collections::VecDeque<(u64, Vec2, Vec2)>,
+    visits: std::collections::VecDeque<areas::Visit>,
     routing: memory::Routing,
     /// Buildings and people.
     entities: hecs::World,
@@ -1155,6 +1194,8 @@ pub struct Town {
     /// job, over the last day.
     moved_out: Vec<u64>,
     changed_job: Vec<u64>,
+    #[cfg(feature = "replay")]
+    pub replay: Replay,
     /// The shifts of the day that is running of those who have left town
     /// since: how many, and how many of them were made on time. The day's
     /// pay counts them.
@@ -1171,6 +1212,15 @@ pub struct Town {
     /// `through`.
     through: Through,
     scenario: Option<scenarios::Scenario>,
+    /// Supplied by the web session each time it opens a town.
+    generated_web: bool,
+    /// Current shift clock, restored from the world on load.
+    pub(crate) staff_tick: u64,
+    /// Fraction of one load completed at each producer.
+    production: HashMap<Entity, f32>,
+    /// Last dispatch attempt failed for lack of a gap.
+    blocked_exits: std::collections::HashSet<Entity>,
+    land: land::Land,
     /// Current City Level (1-based).
     level: u32,
     /// Unplaced buildings remaining in the player's deck, indexed by `Model::index`.
@@ -1181,15 +1231,19 @@ pub struct Town {
     mission_hold: f32,
     /// Measured commutes this session, by resident and workplace.
     commutes: HashMap<(Entity, Entity), f32>,
+    exposure: exposure::Exposure,
+    feedback: feedback::Feedback,
     before_edit: HashMap<(Entity, Entity), f32>,
     /// Latest level-up reward, waiting to be read by the UI.
     last_level_up: Option<LevelUp>,
-    /// Continuous unlimited freight dispatch and delivery health.
+    /// Original departure while a missed or interrupted rider walks or drives.
+    bus_starts: HashMap<Entity, commute::BusStart>,
     /// Workers who left their car at home for this shift.
     bus_returns: HashMap<Entity, Entity>,
     fleet: transit::Fleet,
     lines: Vec<transit::Line>,
     stations: Vec<transit::Station>,
+    /// Continuous unlimited freight dispatch and delivery health.
     freight: Freight,
 }
 
@@ -1226,6 +1280,8 @@ impl Town {
             homes_grown: 0,
             last_grown: Vec2::ZERO,
             moved_out: Vec::new(),
+            #[cfg(feature = "replay")]
+            replay: Replay::default(),
             changed_job: Vec::new(),
             left: (0, 0),
             letters: Vec::new(),
@@ -1234,13 +1290,21 @@ impl Town {
             gates: Vec::new(),
             through: Through::new(),
             scenario: None,
+            generated_web: false,
+            staff_tick: 0,
+            production: Default::default(),
+            blocked_exits: Default::default(),
+            land: Default::default(),
             level: 1,
             deck: [0; Model::ALL.len()],
             deck_enabled: false,
             mission_hold: 0.0,
             last_level_up: None,
             commutes: HashMap::new(),
+            exposure: Default::default(),
+            feedback: Default::default(),
             before_edit: HashMap::new(),
+            bus_starts: HashMap::new(),
             bus_returns: HashMap::new(),
             fleet: Default::default(),
             lines: Vec::new(),
@@ -1263,7 +1327,7 @@ impl Town {
     /// Unlocks all road tools and turns off the finite building deck.
     pub fn unlock_everything(&mut self) {
         self.level = self.level.max(progress::last_unlock_level());
-        self.deck_enabled = false;
+        self.set_deck_enabled(false);
     }
 
     /// Clears all live cars, vans and trucks from the roads and puts drivers
@@ -1354,19 +1418,26 @@ impl Town {
     pub(crate) fn step_with(&mut self, world: &mut World, plan: &mut crate::world::plan::Plan) {
         self.sync_roads(world);
         let tick = world.tick();
+        let mut woke = false;
         while let Some(&Reverse((at, person))) = self.agenda.peek()
             && at <= tick
         {
             self.agenda.pop();
+            woke = true;
             self.wake(world, person, at, plan);
         }
         self.send_through(world);
         self.run_fleet(world);
         self.dispatch_buses(world);
+        let loads_before = self.freight.active.len();
         self.step_freight(world);
+        if woke || loads_before != self.freight.active.len() {
+            self.refresh_activity();
+        }
         if tick.is_multiple_of(GROW_EVERY) {
             self.grow(world, None);
         }
+        world.record_passes = self.generated_play();
         world.step_with(plan);
         // Drives that finished earlier count for a little less.
         let kept = 1.0 - DT / COMMUTE_MEMORY;
@@ -1374,8 +1445,12 @@ impl Town {
         self.slowness *= kept;
         self.drives *= kept;
         let tick = world.tick();
+        self.staff_tick = tick;
         let mut loads = 0;
         let mut funding = 0;
+        if self.generated_play() {
+            self.observe_noise(world);
+        }
         for arrival in world.arrivals() {
             if let Some(collected) = self.bus_arrived(world, arrival.vehicle) {
                 funding += collected;
@@ -1388,12 +1463,23 @@ impl Town {
                 self.crossed(world.graph(), tick, arrival);
             }
         }
+        if self.generated_play() {
+            if !world.arrivals().is_empty() || self.exposure.fields.next_shift == tick {
+                self.refresh_activity();
+            }
+            self.feedback.observe(world, &self.built, loads as u32);
+        } else if loads > 0 {
+            self.exposure.forget_vehicles(&self.freight);
+        }
         world.budget_mut().fund_service(funding);
         world.budget_mut().pay_deliveries(loads);
         self.answer_letters(world.budget_mut(), tick);
         self.check_level_up(world);
         if day(tick) != day(tick - 1) {
             self.midnight_letters(world);
+            if self.generated_play() {
+                self.exposure.midnight(tick);
+            }
             self.pay_for_the_day(world);
         }
     }
@@ -1787,6 +1873,21 @@ fn whole(seconds: f32) -> f32 {
 pub fn time(seconds: f32) -> String {
     let minutes = (seconds.rem_euclid(DAY) / MINUTE).round() as u32 % (24 * 60);
     format!("{:02}:{:02}", minutes / 60, minutes % 60)
+}
+
+/// Transient observations for the generated-town replay. Never saved.
+#[cfg(feature = "replay")]
+#[derive(Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Replay {
+    journeys: u32,
+    work_arrivals: u32,
+    first_work: Option<u64>,
+    shoppers: u32,
+    job_changes: u32,
+    /// Optional per-window sample of completed private commutes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drives: Option<Vec<(u32, u32, u32, bool)>>,
 }
 
 #[cfg(test)]

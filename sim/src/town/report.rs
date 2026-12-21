@@ -34,10 +34,11 @@ pub struct Report {
     /// Residents for a home, jobs for any other, and how many are taken.
     pub places: u32,
     pub taken: u32,
-    /// For a shop, how many shoppers it holds and how many people are in
-    /// it now, as the town counts them when it lets more in.
+    /// Current limit and occupancy. Generated shops count only customers.
     pub shoppers: u32,
     pub shopping: u32,
+    /// Workers on site when shop capacity depends on staffing.
+    pub shop_staff: Option<u32>,
     /// What it takes in and what it makes, by name.
     pub takes: Vec<&'static str>,
     pub makes: Option<&'static str>,
@@ -151,6 +152,8 @@ impl Town {
             Kind::Residential => self.residents(id),
             _ => self.workers(id),
         };
+        let shop = (building.kind == Kind::Commercial && self.generated_play())
+            .then(|| self.inside_shop(id));
         Some(Report {
             id: bits(id),
             model: building.model.index(),
@@ -159,21 +162,70 @@ impl Town {
             kind: building.kind,
             places: building.places,
             taken: building.taken,
-            shoppers: spec.shoppers,
-            shopping: self.visitors(id),
+            shoppers: shop.map_or(spec.shoppers, |s| s.limit(building.model, true)),
+            shopping: shop.map_or_else(|| self.visitors(id), |s| s.customers),
+            shop_staff: shop.map(|s| s.staff),
             takes: spec.inputs.iter().map(|resource| resource.name()).collect(),
             makes: spec.output.map(|resource| resource.name()),
             supplied,
-            stock: self.stock_note(id, &building, &survey),
+            stock: self.production_note(id, &building, &survey, &people),
             satisfaction,
             has_trip: building.has_trip,
             needs: (needs.iter())
-                .map(|need| self.need_line(world, &building, need, &people))
+                .map(|need| self.need_line(world, id, &building, need, &people))
                 .collect(),
             people: (people.iter())
                 .filter_map(|&person| self.person_line(world, person, &building, id, &survey))
                 .collect(),
         })
+    }
+
+    fn production_note(
+        &self,
+        id: Entity,
+        building: &Building,
+        survey: &Survey,
+        workers: &[Entity],
+    ) -> Option<String> {
+        let stock = self.stock_note(id, building, survey);
+        if !self.generated_play() {
+            return stock;
+        }
+        let spec = building.model.spec();
+        let output = spec.output?;
+        let staff = workers
+            .iter()
+            .filter(|&&worker| {
+                self.entities
+                    .get::<&Person>(worker)
+                    .is_ok_and(|p| self.working_at(&p) == Some(id))
+            })
+            .count() as u32;
+        let mut note = format!("{staff} on site · {} assigned. ", building.taken);
+        if let Some(stock) = stock {
+            note.push_str(stock.trim());
+            note.push(' ');
+        }
+        if staff == 0 {
+            note.push_str("Waiting for workers.");
+        } else if !spec.processes() || building.stock.0 > 0 {
+            let mut buyers = survey
+                .buyers(output)
+                .filter(|&to| survey.can(id, to))
+                .peekable();
+            if buyers.peek().is_none() {
+                note.push_str("No reachable buyer. ");
+            } else if buyers.all(|to| self.building(to).is_some_and(|b| b.stock.full())) {
+                note.push_str("Buyers have full stock. ");
+            } else if self.blocked_exits.contains(&id) {
+                note.push_str("Exit blocked. ");
+            } else if self.production.get(&id) == Some(&1.) {
+                note.push_str("Load ready. Waiting for an order. ");
+            }
+            let rate = HOUR / super::logistics::staffed_load_time(staff);
+            note.push_str(&format!("Capacity · {rate:.2} loads/game hour."));
+        }
+        Some(note.trim_end().to_owned())
     }
 
     fn stock_note(&self, id: Entity, building: &Building, survey: &Survey) -> Option<String> {
@@ -182,7 +234,8 @@ impl Town {
         if spec.inputs.is_empty() {
             return None;
         }
-        let state = if let Some(trip) = self.freight.active.values().find(|trip| trip.to == id) {
+        let mut state = if let Some(trip) = self.freight.active.values().find(|trip| trip.to == id)
+        {
             format!("{} on the way.", trip.resource.name())
         } else if building.stock.0 == 0 {
             let inputs = spec
@@ -191,13 +244,27 @@ impl Town {
                 .map(|r| r.name().to_lowercase())
                 .collect::<Vec<_>>();
             format!("Waiting for {}.", inputs.join(" or "))
-        } else if !survey.has_buyer(output) {
+        } else if !survey.has_buyer(output) && !self.generated_play() {
             format!("No buyer for {} yet.", output.name().to_lowercase())
-        } else if building.taken == 0 {
+        } else if building.taken == 0 && !self.generated_play() {
             "Waiting for workers.".into()
+        } else if self.generated_play() {
+            String::new()
         } else {
             "Each shipment uses one load.".into()
         };
+        if output == Resource::Steel && self.generated_play() && !survey.has_buyer(output) {
+            let shop = Model::LargeCommercial;
+            let offer = crate::tuning::with(|t| t.buildings.models[shop.index()]);
+            if self.deck_count(shop) > 0 {
+                state.push_str(" Place your large shop and connect it to the mill.");
+            } else if self.level() < offer.level && offer.weight > 0. {
+                state.push_str(&format!(
+                    " Your first steel buyer is the Level {} large shop.",
+                    offer.level
+                ));
+            }
+        }
         Some(format!(
             "Inputs in stock · {} of {} loads. {state}",
             building.stock.0,
@@ -210,10 +277,24 @@ impl Town {
     fn need_line(
         &self,
         world: &World,
+        id: Entity,
         building: &Building,
         need: &Need,
         people: &[Entity],
     ) -> NeedLine {
+        if self.generated_play() && matches!(need.why, Why::Air | Why::Noise { .. }) {
+            return self.environment_line(world, id, need);
+        }
+        let travel = |drives: Option<f32>, whose| {
+            if self.generated_play() {
+                drives.map_or_else(
+                    || "No measured commute yet.".into(),
+                    |times| format!("Commutes take {times:.1}× the reference time for each mode."),
+                )
+            } else {
+                drives_words(drives, whose)
+            }
+        };
         let (why, fix) = match need.why {
             Why::NoRoad => ("It stands on no road.".into(), "Join it to a road."),
             Why::Blocked(from, to) => {
@@ -229,7 +310,7 @@ impl Town {
             Why::Near => ("A shop is near.".into(), ""),
             Why::TooFar => ("No shop is near enough.".into(), "Place a shop near it."),
             Why::Drives(drives) => (
-                drives_words(drives, "Drives to work"),
+                travel(drives, "Drives to work"),
                 "Ease the worst hold-up on their way, or give them another way.",
             ),
             Why::Staff { filled, drives } => (
@@ -237,7 +318,7 @@ impl Town {
                     "{} of {} jobs filled. {}",
                     building.taken,
                     building.places,
-                    drives_words(drives, "Their drives")
+                    travel(drives, "Their drives")
                 ),
                 match filled < 1.0 {
                     true => "Place homes that can reach it.",
@@ -302,6 +383,7 @@ impl Town {
                 .product
                 .map(Resource::name)
                 .unwrap_or_else(|| match need.why {
+                    Why::Drives(_) if self.generated_play() => "Quick commute",
                     Why::Drives(_) => "Quick drive to work",
                     Why::Freight { out: true, .. } => "Goods going out",
                     Why::Freight { out: false, .. } => "Goods coming in",
@@ -315,6 +397,58 @@ impl Town {
                 .then(|| self.cause(world, building, need, people))
                 .flatten()
                 .map(|at| [at.x, at.y]),
+        }
+    }
+
+    /// Explain what reaches this particular plot. Two yards of the same
+    /// kind can have different shifts, distances and amounts of stock.
+    fn environment_line(&self, world: &World, id: Entity, need: &Need) -> NeedLine {
+        let noise = need.kind == PenaltyKind::NoisePollution;
+        let mut sources: Vec<_> = self
+            .neighbours(id)
+            .filter_map(|(source, distance)| {
+                let (air, sound) = source.at(distance);
+                let amount = if noise { sound } else { air };
+                (amount > 0.).then_some((amount, source, distance))
+            })
+            .collect();
+        sources.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut focus = sources.first().map(|(_, source, _)| source.pos);
+        let mut why = String::new();
+        let mut fix = "Leave more space between this plot and the pollution source.";
+        if noise {
+            why = self.noise_note(id, world.tick());
+            let road = self.road_noise(id, world);
+            if road > 0. {
+                why += &format!(" Road noise at home {:.1}%.", road * 100.);
+                why += " Street estimates can differ from this home's history.";
+            }
+            if let Why::Noise { road: Some(road) } = need.why {
+                focus = Some(world.graph().segment(road).centre.middle());
+                fix = "Divert traffic away from homes.";
+            } else {
+                fix = "Leave a buffer around noisy workplaces.";
+            }
+        } else if sources.is_empty() {
+            why = "The air is clean.".into();
+        }
+        for (amount, source, metres) in sources {
+            if !why.is_empty() {
+                why.push(' ');
+            }
+            why += &format!(
+                "{} · {metres:.0} m · {:.1}%.",
+                source.model.spec().name,
+                amount * 100.
+            );
+        }
+        NeedLine {
+            title: title(need.kind),
+            state: need.state(),
+            cost: need.cost,
+            why,
+            fix: (need.cost >= MET).then_some(fix),
+            focus: focus.filter(|_| need.cost >= MET).map(|pos| pos.to_array()),
         }
     }
 

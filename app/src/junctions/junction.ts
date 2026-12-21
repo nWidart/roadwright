@@ -162,7 +162,7 @@ export class JunctionTool {
     slip: number,
   ) {
     this.panel = new JunctionPanel(sim, report, changed, previewLayout, slip);
-    this.lights = new LightsDialog(sim, report, changed);
+    this.lights = new LightsDialog(sim, report, changed, view.centreOn);
   }
 
   help(control: string): string {
@@ -171,12 +171,14 @@ export class JunctionTool {
 
   /** Shows the lanes panel of `node`, or puts it away with -1. */
   open(node: number) {
+    this.lights.close();
     this.panel.open(node);
   }
 
   /** The lanes panel is the Lanes button's: another puts it away. */
   chose(control: string) {
-    if (CONTROLS[Number(control)] !== 'lanes') this.open(-1);
+    if (CONTROLS[Number(control)] !== 'lanes') this.panel.open(-1);
+    if (CONTROLS[Number(control)] !== 'lights') this.lights.close();
   }
 
   /** Brings the panel and the lights dialog up to date. */
@@ -307,7 +309,8 @@ export class JunctionTool {
   /** Draws every light and sign, and marks the junction the panel shows. */
   draw(layer: Graphics, pixel: number, view: Bounds, level: number) {
     const projection = this.view.projection;
-    const state = [pixel, level, projection.angle, projection.elevation, this.panel.node, this.sim.edit_revision()];
+    const selected = this.lights.selected;
+    const state = [selected, pixel, level, projection.angle, projection.elevation, this.panel.node, this.sim.edit_revision()];
     if (pixel <= FARTHEST) state.push(this.sim.time(), view.left, view.top, view.right, view.bottom);
     if (state.every((value, i) => value === this.lastDraw[i])) return;
     this.lastDraw = state;
@@ -317,6 +320,8 @@ export class JunctionTool {
       const [x, y] = this.sim.node_position(this.panel.node);
       ring(layer, x, y, MARK, pixel, BUILDABLE);
     }
+    const centre = selected >= 0 ? this.sim.node_position(selected) : null;
+    if (centre) ring(layer, centre[0], centre[1], MARK, pixel, BUILDABLE);
     if (pixel > FARTHEST) return;
     const controls = this.sim.junction_controls();
     const margin = (6 + level * this.sim.highest_level() + 8 * pixel) / projection.squash;
@@ -325,6 +330,11 @@ export class JunctionTool {
       if (x < view.left - margin || x > view.right + margin ||
           y < view.top - margin || y > view.bottom + margin) continue;
       const kind = controls[at], facing = controls[at + 3];
+      if (centre && kind > 0 && kind < YIELD && this.lights.isApproach(x - centre[0], y - centre[1])) {
+        const dx = Math.cos(facing), dy = Math.sin(facing);
+        layer.moveTo(x - dx * 10, y - dy * 10).lineTo(x - dx, y - dy)
+          .stroke({ width: 2, color: LAMP_KINDS[kind], alpha: 0.75, cap: 'round' });
+      }
       if (!projection.tilted && kind !== BUS) {
         drawControl(layer, kind, x, y, facing, pixel);
         continue;

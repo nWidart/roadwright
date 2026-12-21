@@ -38,6 +38,9 @@ pub(super) struct MissionCard {
     numbers: [f32; 16],
     badge: &'static str,
     worker: Option<String>,
+    shift_hint: Option<(String, [f32; 2])>,
+    journey: Option<town::Journey>,
+    shops: Vec<town::ShopOrder>,
     challenge: Option<town::Challenge>,
     waiting: Vec<(&'static str, u32, f32, f32)>,
     penalties: Vec<f32>,
@@ -164,6 +167,15 @@ impl Sim {
         self.town.deck().to_vec()
     }
 
+    pub fn generated_play(&self) -> bool {
+        self.town.generated_play()
+    }
+
+    pub fn set_generated_play(&mut self, generated: bool) {
+        self.town.set_generated_play(generated);
+        self.edit_revision += 1;
+    }
+
     /// Whether the finite building deck is active.
     pub fn deck_enabled(&self) -> bool {
         self.town.deck_enabled()
@@ -189,6 +201,21 @@ impl Sim {
             .map_or_else(String::new, |(id, _)| id.to_bits().get().to_string())
     }
 
+    #[cfg(feature = "replay")]
+    pub fn progression_sample(&self) -> String {
+        self.town.progression_sample(&self.world)
+    }
+
+    #[cfg(feature = "replay")]
+    pub fn sample_private_drives(&mut self) {
+        self.town.replay.drives = Some(Vec::new());
+    }
+
+    #[cfg(feature = "replay")]
+    pub fn take_replay_counts(&mut self) -> String {
+        serde_json::to_string(&std::mem::take(&mut self.town.replay)).unwrap()
+    }
+
     pub fn first_resident(&self) -> String {
         self.town
             .entities()
@@ -200,7 +227,40 @@ impl Sim {
             })
     }
 
+    /// Copy only observations from the synthetic town that supplied this save.
+    #[cfg(feature = "replay")]
+    pub fn replay_baseline(&mut self, source: &Sim) {
+        self.town.replay_baseline(&source.town, self.world.tick());
+    }
+
+    pub fn road_report(&self) -> String {
+        if !self.generated_play() {
+            return String::new();
+        }
+        let graph = self.world.graph();
+        serde_json::json!({
+            "repair":self.town.repair(),
+            "recent":self.town.recent_repair(self.world.tick()),
+            "peak":self.town.rush(graph),
+            "original":self.town.original_rush(graph),
+            "loads":self.town.last_loads(),
+        })
+        .to_string()
+    }
+
     pub fn commute_change(&self) -> String {
+        if self.generated_play() {
+            let Some(r) = self.town.repair() else {
+                return String::new();
+            };
+            if r.matched == 0 {
+                return "Waiting for the same people to make the same commute again.".into();
+            }
+            return format!(
+                "{} repeat commutes · {} faster · average {:.1} s → {:.1} s",
+                r.matched, r.faster, r.before, r.after
+            );
+        }
         self.commute_comparison().map_or_else(String::new, |(n, old, new, faster)| {
             format!("Since the road edit · {n} repeat commuters · {old:.1} s → {new:.1} s · {faster} faster")
         })
@@ -226,6 +286,9 @@ impl Sim {
             badge: status.next_badge,
             penalties: mission_penalties(&status),
             worker: self.river_worker(&status),
+            shift_hint: status.shift_hint,
+            journey: status.journey,
+            shops: status.shops,
             challenge: status.challenge,
             waiting: status
                 .waiting
@@ -327,6 +390,37 @@ impl Sim {
             .into_iter()
             .flat_map(|(tx, ty)| [tx, ty])
             .collect()
+    }
+
+    /// Availability depends on current buildings and roads. Never keep
+    /// survey results across an edit.
+    pub fn tile_preview(&self, x: i32, y: i32) -> String {
+        serde_json::to_string(&self.town.scout(self.world.graph(), (x, y))).unwrap()
+    }
+
+    pub fn land_guide(&self) -> String {
+        serde_json::to_string(&self.town.land_guide(self.world.graph())).unwrap()
+    }
+
+    pub fn land_relief(&self) -> String {
+        serde_json::to_string(&self.town.relief(self.world.graph())).unwrap()
+    }
+
+    pub fn advance_land(&mut self, x: i32, y: i32) -> bool {
+        if !self.town.advance_land(&mut self.world, (x, y)) {
+            return false;
+        }
+        self.edit_revision += 1;
+        true
+    }
+
+    pub fn exchange_tile(&mut self, x: i32, y: i32, tx: i32, ty: i32) -> bool {
+        let (old, new) = ((x, y), (tx, ty));
+        if !self.town.exchange(&mut self.world, old, new) {
+            return false;
+        }
+        self.record(super::Change::Exchange { old, new });
+        true
     }
 
     /// Spends one tile unlock token to unlock adjacent tile `(tx, ty)`.

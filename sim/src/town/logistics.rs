@@ -20,7 +20,61 @@ use crate::tuning;
 use crate::vehicle::VehicleClass;
 use crate::world::{Arrival, DT, SpawnError, World};
 
-use super::{Building, MOST_SLOWNESS, Town, ticks};
+use super::{Building, DAY, MOST_SLOWNESS, Person, Place, Town, WORKDAY, ticks};
+
+/// One worker can finish a load during a short shift. Only the work
+/// above the minimum loading time can be divided among more hands.
+pub(super) fn staffed_load_time(workers: u32) -> f32 {
+    tuning::with(|t| {
+        let minimum = t.freight.quickest_load;
+        let solo = t.freight.work_per_load * WORKDAY / DAY;
+        minimum + (solo - minimum).max(0.) / workers as f32
+    })
+}
+
+impl Town {
+    pub(super) fn working_at(&self, person: &Person) -> Option<Entity> {
+        let Place::At(at) = person.place else {
+            return None;
+        };
+        let start = person.bound_for?;
+        (person.work == Some(at)
+            && person.held.is_none()
+            && (start..start.saturating_add(ticks(WORKDAY))).contains(&self.staff_tick))
+        .then_some(at)
+    }
+
+    /// Count all workplaces in one pass, independent of the display frame rate.
+    pub(super) fn staff_on_site(&self) -> HashMap<Entity, u32> {
+        let mut staff = HashMap::new();
+        for person in self.entities.query::<&Person>().iter() {
+            if let Some(at) = self.working_at(person) {
+                *staff.entry(at).or_default() += 1;
+            }
+        }
+        staff.retain(|&id, _| {
+            self.entities
+                .get::<&Building>(id)
+                .is_ok_and(|b| b.taken > 0 && b.model.has_jobs())
+        });
+        staff
+    }
+
+    /// Credit only this step. Keep at most one finished load, including
+    /// while the exit is blocked or there is no buyer.
+    fn make_loads(&mut self, producers: &[(Entity, Building, Resource)]) -> HashMap<Entity, u32> {
+        let staff = self.staff_on_site();
+        for &(id, source, _) in producers {
+            if let Some(&workers) = staff.get(&id)
+                && (!source.model.spec().processes() || source.stock.0 > 0)
+            {
+                let work = self.production.entry(id).or_default();
+                *work = (*work + DT / staffed_load_time(workers)).min(1.);
+            }
+        }
+        staff
+    }
+}
 
 /// Retry interval when a producer's driveway is momentarily blocked, s.
 const RETRY_BLOCKED: f32 = 3.0;
@@ -54,7 +108,7 @@ impl Stock {
 pub(super) struct Order(pub Entity, pub Option<Resource>);
 
 impl Order {
-    fn for_load(id: Entity, model: Model, resource: Resource) -> Self {
+    pub(super) fn for_load(id: Entity, model: Model, resource: Resource) -> Self {
         Self(id, model.separate_orders().then_some(resource))
     }
 
@@ -98,7 +152,7 @@ pub(super) struct DeliveryHealth {
 pub(super) struct Freight {
     /// Live freight vehicles keyed by their world vehicle entity.
     pub active: HashMap<Entity, FreightTrip>,
-    /// Next step at which each producer building has a load ready.
+    /// Next dispatch attempt. Outside generated play this also times production.
     pub next_dispatch: HashMap<Entity, u64>,
     /// Recent outbound delivery health per producer building.
     pub outbound: HashMap<Entity, DeliveryHealth>,
@@ -208,6 +262,13 @@ impl Town {
         producers.sort_by_key(|(id, ..)| *id);
         consumers.sort_by_key(|(id, _)| *id);
 
+        let staffed = self.generated_play() && !producers.is_empty();
+        let staff = if staffed {
+            self.make_loads(&producers)
+        } else {
+            HashMap::new()
+        };
+
         // Many orders ask about the same supplier. Turns stay fixed during
         // this step, even as departing trucks change the live travel times.
         let mut reach = HashMap::new();
@@ -222,6 +283,12 @@ impl Town {
             if tick < due || (from_bldg.model.spec().processes() && from_bldg.stock.0 == 0) {
                 continue;
             }
+            if staffed
+                && (!staff.contains_key(&from_id) || self.production.get(&from_id) != Some(&1.))
+            {
+                continue;
+            }
+            self.blocked_exits.remove(&from_id);
             let retry = |seconds: f32| tick + ticks(seconds);
             if from_bldg.taken == 0 {
                 self.freight
@@ -298,12 +365,28 @@ impl Town {
                         {
                             return false;
                         }
-                        let Some(wait) =
+                        if staffed && !staff.contains_key(&other) {
+                            return false;
+                        }
+                        let Some(mut wait) =
                             self.freight
                                 .ready_in(other, source, tick, last_load(order).is_none())
                         else {
                             return false;
                         };
+                        if staffed {
+                            let remaining =
+                                1. - self.production.get(&other).copied().unwrap_or_default();
+                            if remaining > 0. && last_load(order).is_none() {
+                                return false;
+                            }
+                            let loading = remaining * staffed_load_time(staff[&other]);
+                            wait = if source.model.spec().processes() && source.stock.0 == 0 {
+                                wait + loading
+                            } else {
+                                wait.max(loading)
+                            };
+                        }
                         // Approximate travel at 36 km/h before checking connectivity.
                         source.pos.distance(bldg.pos) + wait * 10. < distance
                             && can_supply(source.door, bldg.door)
@@ -363,12 +446,22 @@ impl Town {
                             departed: tick,
                         },
                     );
+                    self.production.remove(&from_id);
+                    if self.generated_play() {
+                        self.freight.next_dispatch.remove(&from_id);
+                        return true;
+                    }
                     let jitter = self.rng.between(0.85, 1.15);
                     let load_time =
                         tuning::with(|tuning| tuning.freight.load_time(from_bldg.taken));
                     (load_time * jitter, true)
                 }
-                Err(SpawnError::Blocked) => (RETRY_BLOCKED, false),
+                Err(SpawnError::Blocked) => {
+                    if self.generated_play() {
+                        self.blocked_exits.insert(from_id);
+                    }
+                    (RETRY_BLOCKED, false)
+                }
                 Err(SpawnError::InvalidRoute) => (RETRY_IDLE, false),
             };
         self.freight
@@ -509,6 +602,10 @@ mod tests {
     use super::*;
     use crate::town::tests::{put, street};
 
+    mod production;
+    mod supply_control;
+    mod supply_trials;
+
     /// A street with a farm on its south side and two shops on its
     /// north side, the farm with `workers`.
     fn farm_and_shops(workers: u32) -> (World, Town, Entity, [Entity; 2]) {
@@ -531,6 +628,39 @@ mod tests {
             town.step(world);
             look(town, world.tick());
         }
+    }
+
+    // Keep a known crew at work for the opening shift, without commute traffic.
+    fn staff(town: &mut Town, world: &World, site: Entity, x: f32, count: u32) -> Vec<Entity> {
+        let graph = world.graph();
+        let door = town.building(site).unwrap().door;
+        let y = graph.segment(door.segment).centre.point_at(door.along).y;
+        let plot = town
+            .site_near(graph, glam::Vec2::new(x, y - 12.), Model::SmallResidential)
+            .unwrap();
+        let home = town.put_up(graph, plot);
+        town.entities
+            .query_one_mut::<&mut Building>(home)
+            .unwrap()
+            .places = count;
+        town.entities
+            .query_one_mut::<&mut Building>(site)
+            .unwrap()
+            .taken = 0;
+        for _ in 0..count {
+            town.move_in(world.graph(), home, 0);
+        }
+        let people = town.residents(home);
+        for &id in &people {
+            town.take_job(world.graph(), id, site, 0);
+            let p = town.entities.query_one_mut::<&mut Person>(id).unwrap();
+            p.shift = crate::town::DAWN;
+            p.bound_for = Some(0);
+            p.place = Place::At(site);
+            p.wake_at = ticks(WORKDAY);
+            town.agenda.push(std::cmp::Reverse((p.wake_at, id)));
+        }
+        people
     }
 
     fn start_suppliers(town: &mut Town, suppliers: &[Entity]) {

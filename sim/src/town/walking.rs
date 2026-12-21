@@ -139,6 +139,7 @@ impl Town {
             person.set_out(started);
         }
         self.bus_returns.remove(&id);
+        person.held = None;
         person.place = Place::Walking { from, to, started };
         person.wake_at = started + ticks(time).max(1);
         self.agenda.push(Reverse((person.wake_at, id)));
@@ -154,6 +155,7 @@ impl Town {
         started: u64,
     ) {
         let tick = world.tick();
+        let generated = self.generated_play();
         let elapsed = tick.saturating_sub(started);
         // A road edit can interrupt a walk or make the trip longer.
         if self
@@ -173,7 +175,9 @@ impl Town {
         let took = elapsed as f32 * DT;
         person.mind.took.insert((from, to), took);
         person.last = None;
-        if person.work == Some(to) {
+        if generated {
+            self.record_commute(id, (from, to), tick, commute::Mode::Walk, took, took);
+        } else if person.work == Some(to) {
             person.clock_in(tick);
             person.commute = 1.;
             person.to_work = Some(1.);

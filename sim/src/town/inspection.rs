@@ -60,14 +60,16 @@ impl Town {
 
     /// One line about a building. `None` if it is not one.
     pub fn describe_building(&self, world: &World, building: Entity) -> Option<String> {
+        let found = self.building(building)?;
         let Building {
             model,
             places,
             taken,
-            noisy_work,
-            air_pollution,
             ..
-        } = self.building(building)?;
+        } = found;
+        let pollution = self.pollution(building, &found);
+        let air_pollution = pollution.air;
+        let noisy_work = pollution.work;
         let spec = model.spec();
         let name = spec.name;
         Some(match spec.kind {
@@ -80,12 +82,22 @@ impl Town {
                     let work = work.spec().name.to_lowercase();
                     around += &format!(" A {work} is near: noisy.");
                 }
-                if self.road_noise(building, world) >= HEARD_ROAD {
+                if self.generated_play() {
+                    around += &format!(" {}", self.noise_note(building, world.tick()));
+                } else if self.road_noise(building, world) >= HEARD_ROAD {
                     around += " A busy road is near: noisy.";
                 }
                 format!("{name}: {taken} of {places} residents.{around}")
             }
             Kind::Office => format!("{name}: {taken} of {places} workers."),
+            Kind::Commercial if self.generated_play() => {
+                let inside = self.inside_shop(building);
+                let free = inside.limit(model, true).saturating_sub(inside.customers);
+                format!(
+                    "{name}: {} of {taken} assigned workers on site · {} shoppers · {free} free.",
+                    inside.staff, inside.customers
+                )
+            }
             Kind::Commercial => {
                 let shoppers = self.visitors(building);
                 format!(
@@ -219,7 +231,17 @@ impl Town {
             }
             .to_string(),
         );
-        if commute_cost(person.commute) > 0.0 {
+        if self.generated_play() {
+            if let Some(trip) = self.feedback.work.get(&id) {
+                lines.push(trip.describe());
+            }
+            if commute_cost(person.commute) > 0.0 {
+                lines.push(format!(
+                    "Unhappy about the last commute. It took {:.1}× the reference time.",
+                    person.commute
+                ));
+            }
+        } else if commute_cost(person.commute) > 0.0 {
             lines.push(format!(
                 "Unhappy about the drive to work: it took {:.1}× as long as on empty roads.",
                 person.commute

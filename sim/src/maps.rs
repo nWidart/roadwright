@@ -110,16 +110,22 @@ pub fn hamlet_with_lanes() -> Graph {
 /// A new map for each game: a made-up country, picked by `seed`, with no
 /// roads. The same seed always makes the same map.
 pub fn made_up(seed: u32) -> (Graph, Town) {
-    made_up_in(seed, false)
+    made_up_in(seed, false, false)
 }
 
 /// The map of `made_up` with lanes like those of `hamlet_with_lanes`, of a
 /// new shape, for tests that want roads from the start.
 pub fn made_up_with_lanes(seed: u32) -> (Graph, Town) {
-    made_up_in(seed, true)
+    made_up_in(seed, true, false)
 }
 
-fn made_up_in(seed: u32, with_lanes: bool) -> (Graph, Town) {
+/// The numeric web session checks early resource access before accepting a
+/// country. Existing saves always use the terrain stored in their bytes.
+pub fn generated(seed: u32) -> (Graph, Town) {
+    made_up_in(seed, false, true)
+}
+
+fn made_up_in(seed: u32, with_lanes: bool, scout: bool) -> (Graph, Town) {
     // Countries are made up until one can be played: nearly every seed
     // gives one at the first try.
     (0u32..)
@@ -131,7 +137,7 @@ fn made_up_in(seed: u32, with_lanes: bool) -> (Graph, Town) {
             } else {
                 Vec::new()
             };
-            hamlet_in(country, &lanes)
+            hamlet_in(country, &lanes).filter(|(graph, town)| !scout || town.viable_land(graph))
         })
         .expect("a map that can be played")
 }

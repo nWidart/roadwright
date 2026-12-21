@@ -1,8 +1,9 @@
 import { lane_width, model_reach, pavement } from '../pkg/sim_wasm.js';
 import { drawBuildingGhost, footprint } from '../map/buildings';
+import { potential } from '../map/environment';
 import { announce } from '../dom';
 import { play } from '../sound';
-import { BUILDABLE, INK, REFUSED, mix } from '../theme';
+import { BUILDABLE, INK, NOISY, POLLUTED, REFUSED, mix } from '../theme';
 import type { Point, Press } from '../input/pointer';
 import type { Report } from '../inspection/building-panel';
 import { drawInfluences, outlook } from './influences';
@@ -16,7 +17,7 @@ export function setupConstruction(
   const { sim, scene: { preview, map }, view: { toMap }, catalogue, input, showChips } = context;
   const roadWidth = 2 * lane_width();
 
-  function showBuilding(x: number, y: number, moving: Pick<Report, 'id' | 'model'> | null) {
+  function showBuilding(x: number, y: number, moving: Pick<Report, 'id' | 'model' | 'at'> | null) {
     const { press } = input;
     const pixel = 1 / map.scale.x;
     const model = moving?.model ?? chosen('model');
@@ -32,10 +33,15 @@ export function setupConstruction(
     const [siteX, siteY, facing] = site.length > 0 ? site : [x, y, Math.PI / 2];
     const buildable = site[5] === 1;
     const color = buildable ? BUILDABLE : REFUSED;
-    drawInfluences(preview, site, pixel);
+    const generated = sim.generated_play();
+    if (generated && site.length) {
+      context.scene.environment.proposal = { x: siteX, y: siteY, model, moving: moving?.at };
+    } else {
+      drawInfluences(preview, site, pixel);
+    }
     // How far what it does reaches.
     const reaches = model_reach(model);
-    if (reaches > 0 && site.length > 0) {
+    if (!generated && reaches > 0 && site.length > 0) {
       preview.circle(siteX, siteY, reaches);
       preview.fill({ color, alpha: 0.08 }).stroke({ width: 2 * pixel, color: mix(color, INK, 0.3) });
     }
@@ -77,9 +83,23 @@ export function setupConstruction(
     // In free build the toolbar already lists the facts about this model.
     const details = moving ? ['Free'] : sim.deck_enabled() ? facts : [];
     const chips = buildable
-      ? [moving ? `Move ${name}` : name, ...outlook(site), ...details]
+      ? [moving ? `Move ${name}` : name, ...outlook(site, generated), ...details]
       : [sim.build_note()];
     if (buildable && reaches > 0) {
+      if (generated) {
+        const spec = potential(model);
+        for (const tone of ['noise', 'air'] as const) {
+          const radius = spec?.[tone][1];
+          if (!radius) continue;
+          chips.splice(1, 0, { text: `Potential ${tone} · ${radius} m`, tone });
+          const layer = context.scene.overlay;
+          if ((layer === 'noise' || layer === 'air') && layer !== tone) continue;
+          // Keep the limit visible even when the ghost covers most of the gradient.
+          preview.circle(siteX, siteY, radius).stroke({
+            width: 1.5 * pixel, color: tone === 'air' ? POLLUTED : NOISY, alpha: 0.9,
+          });
+        }
+      }
       const homes = sim.homes_in_reach(siteX, siteY, model);
       if (homes) chips.splice(1, 0, { text: homes === 1 ? '1 home in range' : `${homes} homes in range`, tone: 'noise' });
     }

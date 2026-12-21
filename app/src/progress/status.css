@@ -470,3 +470,19 @@
 #queue-review div { display: flex; flex-wrap: wrap; gap: 4px; }
 #queue-review button { flex: auto; min-height: 44px; padding-inline: 8px; }
 #queue-review button:first-child { background: var(--sun); }
+
+#road-report {
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+#road-report summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+#road-report button {
+  white-space: normal;
+  text-align: start;
+  margin-block: 3px;
+}

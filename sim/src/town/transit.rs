@@ -69,6 +69,9 @@ pub struct Ride {
     pub(super) alone: f32,
     pub(super) transfer: Transfer,
     pub(super) drive_instead: DriveInstead,
+    pub(super) reference: Option<f32>,
+    // Keep the purpose even if the rider changes jobs during the trip.
+    pub(super) shopping: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -399,6 +402,28 @@ impl Town {
     }
 
     pub(crate) fn transit_makes_sense(&self, world: &World) -> bool {
+        if self.bus_starts.iter().any(|(&id, s)| {
+            s.started > world.tick()
+                || self.building(s.from).is_none()
+                || self.building(s.to).is_none()
+                || !self.entities.get::<&Person>(id).is_ok_and(|p| {
+                    p.commutes((s.from, s.to))
+                        && match &p.place {
+                            Place::At(at) => {
+                                *at == s.from && p.held.is_some_and(|(to, _)| to == s.to)
+                            }
+                            Place::Driving(d) => (d.from, d.to) == (s.from, s.to),
+                            Place::Walking { from, to, started } => {
+                                (*from, *to) == (s.from, s.to)
+                                    && s.started <= *started
+                                    && *started <= world.tick()
+                            }
+                            Place::Bus(_) => false,
+                        }
+                })
+        }) {
+            return false;
+        }
         if !self.fleet_valid(world.tick()) {
             return false;
         }
@@ -444,6 +469,7 @@ impl Town {
             let Place::Bus(r) = p.place else { return true };
             self.lines.iter().any(|line| {
                 line.id == r.line
+                    && r.started <= world.tick()
                     && r.start < line.stops.len()
                     && r.end < line.stops.len()
                     && r.start != r.end

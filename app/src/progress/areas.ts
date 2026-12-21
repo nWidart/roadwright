@@ -28,25 +28,27 @@ function totals(report: Report, a: Area) {
 
 function connections(report: Report, a: Area) {
   const others = report.areas.filter((other) => other.parent === 0 && other.id !== (a.parent || a.id));
-  const rows = new Map<string, number[]>();
+  const rows = new Map<number, { name: string; values: number[] }>();
   function count(pairs: Report['commutes'], index: number) {
     for (const [home, dest] of pairs) {
       const out = contains(a, home);
       if (out === contains(a, dest)) continue;
       const p = out ? dest : home;
       const town = others.find((other) => contains(other, p));
-      const name =
-        town?.name ??
-        (a.parent && report.areas.some((parent) => parent.id === a.parent && contains(parent, p))
-          ? 'Rest of town'
-          : 'Unassigned');
-      const row = rows.get(name) ?? [0, 0, 0, 0];
-      row[index + Number(out)]++;
-      rows.set(name, row);
+      const local = a.parent && report.areas.some((parent) => parent.id === a.parent && contains(parent, p));
+      const key = town?.id ?? (local ? -1 : 0);
+      const row = rows.get(key) ?? {
+        name: town?.name ?? (local ? 'Rest of town' : 'Unassigned'),
+        values: Array(report.arrivals ? 6 : 4).fill(0),
+      };
+      row.values[index + Number(out)]++;
+      rows.set(key, row);
     }
   }
   count(report.commutes, 0);
-  count(report.visits, 2);
+  if (report.arrivals) count(report.arrivals, 2);
+  count(report.visits, report.arrivals ? 4 : 2);
+  const localVisits = (pairs: Report['visits']) => pairs.filter(([, shop]) => contains(a, shop)).length;
   return html`<h3>Across the border</h3>
     ${
       rows.size
@@ -54,11 +56,13 @@ function connections(report: Report, a: Area) {
             <thead>
               <tr>
                 <th></th>
-                <th colspan="2">Workers</th>
+                <th colspan="2">${report.arrivals ? 'Jobs' : 'Workers'}</th>
+                ${report.arrivals ? html`<th colspan="2">Arrivals</th>` : null}
                 <th colspan="2">Visits</th>
               </tr>
               <tr>
                 <th>Area</th>
+                ${report.arrivals ? html`<th>In</th><th>Out</th>` : null}
                 <th>In</th>
                 <th>Out</th>
                 <th>In</th>
@@ -68,7 +72,7 @@ function connections(report: Report, a: Area) {
             <tbody>
               ${Array.from(
                 rows,
-                ([name, values]) =>
+                ([, { name, values }]) =>
                   html`<tr>
                     <th>${name}</th>
                     ${values.map((n) => html`<td>${n || '–'}</td>`)}
@@ -78,8 +82,13 @@ function connections(report: Report, a: Area) {
           </table>`
         : html`<p>No cross-border jobs or shop visits yet.</p>`
     }
+    ${report.busVisits ? html`<p>Shop visits by bus · ${localVisits(report.busVisits)} of ${localVisits(report.visits)}
+      admissions here in the last 24 game hours, including local shoppers.</p>` : null}
     <p>
-      Workers show current job assignments. Visits count shoppers admitted in the last 24 game hours, grouped by home.
+      ${report.arrivals
+        ? 'Jobs show current assignments. Arrivals count completed trips from home to work in the last 24 game hours this session.'
+        : 'Workers show current job assignments.'}
+      Visits count shoppers admitted in the last 24 game hours, grouped by home.
       Visits are recorded only while the map has named areas.
     </p>`;
 }
@@ -369,7 +378,8 @@ export function setupAreas(town: TownMap, changed: () => void, expand: () => voi
                 ${selected && !selected.parent ? html`<button @click=${() => edit(selected!.id)}>New district</button>` : null}
               </div>
               ${tiles[0] ? html`<button @click=${showTiles}>Map tiles · ${tiles[5]} token${tiles[5] === 1 ? '' : 's'}</button>` : null}
-              ${report.plan && !selected?.parent ? html`<h3>Plan a second town</h3><p>${report.plan}</p>` : null}
+              ${report.plan && !selected?.parent ? html`<h3>Plan a second town</h3><p>${report.plan}</p>
+                ${report.focus ? html`<button @click=${() => map.showOpportunity(report.focus!)}>Show blue ring</button>` : null}` : null}
               ${
                 selected
                   ? details(selected)

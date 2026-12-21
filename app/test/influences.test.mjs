@@ -20,3 +20,17 @@ test('air and noise use their own radii and mark exposure even on plots with no 
   site[0] = -40;
   assert.deepEqual(outlook(site).map(chip => chip.text ?? chip), ['Est. satisfaction 65%', 'Workers −35']);
 });
+
+test('generated placement estimates noise before a home has recorded traffic', () => {
+  const site = new Float32Array(14);
+  site[13] = 0.1;
+  assert.equal(outlook(site, true)[1].text, 'Est. noise −10');
+  assert.equal(outlook(site)[1].text, 'Noise −10');
+});
+
+test('noise falls to zero exactly at the reach in generated towns', () => {
+  const site = new Float32Array(18);
+  site[14] = site[17] = 50;
+  assert.equal(outlook(site, true).length, 1);
+  assert.equal(outlook(site)[1].text, 'Noise');
+});

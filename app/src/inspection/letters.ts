@@ -183,7 +183,9 @@ export class Letters {
     return [
       quote,
       atTheDrive ? 'The pin is where they wait to pull out of their drive.' : 'The pin is where they lose the most time.',
-      `${quick} of ${needed} quick drives to work. ${needed} in a row answer the letter${pays}.`,
+      this.sim.generated_play()
+        ? `${quick} of ${needed} reliable trips to work. Drive, walk or ride. Leave by shift start and arrive on time within twice the reference time. Missed service breaks the run. ${needed} in a row answer the letter${pays}.`
+        : `${quick} of ${needed} quick drives to work. ${needed} in a row answer the letter${pays}.`,
     ];
   }
 

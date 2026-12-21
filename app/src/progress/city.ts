@@ -1,3 +1,5 @@
+import { Graphics } from 'pixi.js';
+import { suggestStreet } from './street';
 import { choices, choose } from '../tools/choices';
 import { binding } from '../settings';
 import { announce, find } from '../dom';
@@ -9,6 +11,7 @@ import { sandbox } from '../towns/keep';
 import type { scenario } from '../towns/scenarios';
 import type { Pay } from './pay';
 import { MissionCard } from './mission';
+import { setupLand } from './land';
 import { TileLayer } from './tiles';
 import { setupProgress } from './card';
 import { unlockNames } from './unlocks';
@@ -27,17 +30,24 @@ export function setupCity(
 
   // Large map tile boundaries & interactive "+" unlock pins.
   const tileLayer = new TileLayer(sim, find('#tile-pins'), (tx, ty) => {
-    if (sim.unlock_tile(tx, ty)) {
+    if (land) land.inspect([tx, ty]);
+    else landChanged(sim.unlock_tile(tx, ty));
+  });
+  const land = sim.generated_play() ? setupLand(sim, tileLayer, centreOn, landChanged) : null;
+
+  function landChanged(ok: boolean) {
+    if (ok) {
       play('unlock');
-      announce('Map tile unlocked!');
+      announce(land ? 'Map updated.' : 'Map tile unlocked!');
+      if (land) editor.showHistory();
       tileLayer.draw();
       showTilesBadge();
       showPreview();
     } else {
       play('refused');
-      announce('No tile unlock tokens left. Clear the current City Level to earn one.');
+      announce(land ? 'Tile unavailable. Scout the map again.' : 'No tile unlock tokens left. Clear the current City Level to earn one.');
     }
-  });
+  }
   map.addChildAt(tileLayer.layer, map.getChildIndex(preview));
   tileLayer.draw();
 
@@ -55,6 +65,12 @@ export function setupCity(
     tilesButton.setAttribute('aria-pressed', String(next));
     play('choose');
     if (next && sandbox) return announce('All map tiles are open in the sandbox.');
+    if (next && land) {
+      const info = tileLayer.info();
+      town.view.showTiles(info.originX, info.originY, info.size);
+      land.offerRelief();
+      return announce('Choose a green + to scout land and check building sites.');
+    }
     announce(next ? 'Map tile view on: click a green + tile to unlock it' : 'Map tile view off');
   });
 
@@ -66,7 +82,7 @@ export function setupCity(
     if (!tileLayer.isOpen()) tilesButton.click();
     tilesButton.focus();
     const info = tileLayer.info();
-    if (info.enabled) town.view.showTiles(info.originX, info.originY, info.size);
+    if (info.enabled && !land) town.view.showTiles(info.originX, info.originY, info.size);
   }
 
   function showAccess() {
@@ -75,7 +91,7 @@ export function setupCity(
   }
 
   function showCommute() {
-    const worker = sim.block_commuter();
+    const worker = sim.generated_play() ? missionCard.journey?.worker : sim.block_commuter();
     if (!worker) return showAccess();
     setTool('look');
     openResident(worker);
@@ -95,8 +111,36 @@ export function setupCity(
     }
   }
 
+  let sketch: Graphics | undefined;
+  let sketchEdit = -1;
+  function previewStreet() {
+    if (sketch) {
+      sketch.destroy();
+      sketch = undefined;
+      return '';
+    }
+    const street = suggestStreet(sim);
+    if (!street) {
+      return null;
+    }
+    const { x, y, cost } = street;
+    useUnlock('Street');
+    sketch = map.addChildAt(new Graphics(), map.getChildIndex(preview));
+    sketchEdit = sim.edit_revision();
+    for (let at = -175; at < 175; at += 20) {
+      sketch.moveTo(x + at, y).lineTo(x + Math.min(at + 12, 175), y);
+    }
+    sketch.stroke({ width: 7, color: 0x174354, alpha: 0.8 });
+    for (const end of [x - 175, x + 175]) {
+      sketch.circle(end, y, 9).fill(0xffffff).stroke({ width: 3, color: 0x174354 });
+    }
+    town.view.showStreet([[x - 175, y], [x + 175, y]]);
+    return `350 m · $${cost} · Hide preview`;
+  }
+
   function guidePlayer(worstJunctions: Junction[]) {
     if (!sim.deck_enabled() || sim.city_level() !== 1 || inspection.inspecting || inspection.moving) return tip();
+    if (sim.generated_play()) return tip();
     const blocked = missionCard.blocked;
     if (currentScenario) {
       if (!missionCard.needsBlocks) return tip();
@@ -133,7 +177,11 @@ export function setupCity(
   }
 
   const missionCard = new MissionCard(sim, {
-    expand, reviewTraffic,
+    expand, reviewTraffic, previewStreet,
+    emptyMap: () => bounds().left === Infinity,
+    models: () => new Set(plots().map(b => b.model)),
+    road: () => useUnlock('Street'),
+    place: selectDeckBuilding,
     goTo: (x, y) => centreOn(x, y),
     building: openBuilding,
     showCommute,
@@ -173,6 +221,7 @@ export function setupCity(
   }
 
   function refresh(worstJunctions: Junction[]) {
+    if (sketch && sketchEdit !== sim.edit_revision()) previewStreet();
     missionCard.refresh();
     guidePlayer(worstJunctions);
     showProgress();

@@ -136,6 +136,14 @@ impl Sim {
         })
     }
 
+    /// Extra worker income if every shift had been on time. Never posted.
+    pub fn missed_pay(&self) -> Option<u32> {
+        use sim::budget::worker_pay;
+        let day = self.world.budget().last_day()?;
+        (self.generated_play() && day.earned > 0)
+            .then(|| worker_pay(day.workers).saturating_sub(worker_pay(day.on_time)))
+    }
+
     /// Whether free build is on: every road is free, and the budget stays
     /// as it is.
     pub fn free_build(&self) -> bool {
@@ -655,6 +663,31 @@ mod tests {
         let report = sim.town.city_finances(&sim.world);
         assert_eq!(report["days"][0]["assessment"]["maintenance"], 4);
         assert_eq!(sim.budget(), START + earned as i32 - 4);
+    }
+
+    #[test]
+    fn missed_pay_is_only_the_difference_between_paid_and_possible_shifts() {
+        let mut sim = Sim::generated(0);
+        sim.set_free_build(false);
+        sim.set_generated_play(true);
+        assert_eq!(sim.missed_pay(), None);
+        for (on_time, missed) in [(0, 205), (49, 9), (50, 5), (53, 2), (55, 0)] {
+            sim.world
+                .budget_mut()
+                .end_day(2, 55, on_time, Crossings::default());
+            let cash = sim.budget();
+            assert_eq!(sim.missed_pay(), Some(missed));
+            assert_eq!(sim.budget(), cash);
+        }
+        sim.set_generated_play(false);
+        assert_eq!(sim.missed_pay(), None);
+        sim.set_generated_play(true);
+        sim.set_free_build(true);
+        sim.world
+            .budget_mut()
+            .end_day(3, 55, 0, Crossings::default());
+        sim.set_free_build(false);
+        assert_eq!(sim.missed_pay(), None);
     }
 
     #[test]

@@ -69,3 +69,54 @@ fn advice_follows_a_live_queue_and_expires_when_its_road_goes() {
     sim.demolish(sim.world.graph().edge(south).segment.0);
     assert!(sim.queue_advice().is_none());
 }
+
+#[test]
+fn environment_feeds_follow_generated_web_play_and_live_geometry() {
+    let (graph, road) = bend_wider_outside(0);
+    let mut sim = Sim::with(World::new(graph), Town::new());
+    sim.set_deck_enabled(true);
+    assert!(sim.environment_roads().is_empty());
+    sim.set_generated_play(true);
+    let roads = sim.environment_roads();
+    let points = sim.world.graph().segment(road).centre.points();
+    assert!(roads[0] > 0. && roads[0] <= 0.045);
+    assert_eq!(roads[2] as usize, points.len());
+    assert_eq!(
+        &roads[3..],
+        points.iter().flat_map(|p| p.to_array()).collect::<Vec<_>>()
+    );
+    sim.set_deck_enabled(false);
+    assert!(sim.environment_roads().is_empty());
+    let mut sim = demo_with_space();
+    sim.set_deck_enabled(true);
+    sim.set_generated_play(true);
+    let sources = sim.environment_sources();
+    assert!(!sources.is_empty() && sources.len().is_multiple_of(6));
+    let mut copy = Sim::from_bytes(&sim.save()).unwrap();
+    assert!(copy.environment_sources().is_empty());
+    copy.set_generated_play(true);
+    assert_eq!(copy.environment_sources(), sources);
+    for mut scenario in [Sim::new(), Sim::scenario("freight").unwrap()] {
+        if !scenario.scenario_name().is_empty() {
+            scenario.set_generated_play(true);
+        }
+        assert!(scenario.environment_sources().is_empty());
+        assert!(scenario.environment_roads().is_empty());
+    }
+}
+
+#[test]
+fn environment_reach_excludes_the_zero_strength_boundary() {
+    let mut graph = Graph::new();
+    let [a, b] = [0., 500.].map(|x| graph.add_node(x, 0.));
+    graph.add_road(a, b, 10.);
+    let mut sim = Sim::with(World::new(graph), Town::new());
+    assert!(sim.build_place(75., -12., Model::SmallResidential.index()) && sim.build_end());
+    let home = sim.buildings();
+    let mill = Model::SteelMill.index();
+    assert_eq!(sim.homes_in_reach(home[0] + 170., home[1], mill), 1);
+    sim.set_deck_enabled(true);
+    sim.set_generated_play(true);
+    assert_eq!(sim.homes_in_reach(home[0] + 170., home[1], mill), 0);
+    assert_eq!(sim.homes_in_reach(home[0] + 169., home[1], mill), 1);
+}

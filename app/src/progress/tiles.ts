@@ -6,6 +6,7 @@ import { Container, Graphics } from 'pixi.js';
 import { element } from '../dom';
 import type { Sim } from '../pkg/sim_wasm.js';
 import { INK } from '../theme';
+import type { Site } from './land';
 import { tileBorder } from './tile-border';
 
 export interface TileGridInfo {
@@ -19,6 +20,9 @@ export interface TileGridInfo {
 
 export class TileLayer {
   readonly layer = new Container();
+  private guide = new Graphics();
+  private markLabel = element('span', { className: 'land-label', hidden: true });
+  private marked?: { revision: number; site: Site };
   private shade = new Graphics();
   private border = new Graphics();
   private buttons = new Map<string, HTMLButtonElement>();
@@ -30,7 +34,7 @@ export class TileLayer {
     private host: HTMLElement,
     private onUnlock: (tx: number, ty: number) => void,
   ) {
-    this.layer.addChild(this.shade, this.border);
+    this.layer.addChild(this.shade, this.border, this.guide);
   }
 
   isOpen(): boolean {
@@ -55,7 +59,30 @@ export class TileLayer {
     };
   }
 
+  focus(tx: number, ty: number) {
+    this.buttons.get(`${tx},${ty}`)?.focus({ preventScroll: true });
+  }
+
+  mark(site: Site) {
+    this.marked = { revision: this.sim.edit_revision(), site };
+    this.host.append(this.markLabel);
+    this.markLabel.textContent = site.model + (site.street ? ' · Proposed street in white' : ' · Existing street');
+    this.markLabel.hidden = false;
+    this.guide.clear();
+    if (site.street) {
+      const [a, b] = site.street;
+      this.guide.moveTo(...a).lineTo(...b).stroke({ width: 6, color: 0xffffff });
+    }
+    this.guide.circle(...site.point, 10).fill({ color: 0xffce25 }).stroke({ width: 2, color: INK });
+  }
+
   draw() {
+    if (this.marked && (!this.open || this.marked.revision !== this.sim.edit_revision())) {
+      this.marked = undefined;
+      this.markLabel.hidden = true;
+      this.guide.clear();
+    }
+    const scout = this.sim.generated_play();
     const info = this.info();
     const unlocked = this.sim.unlocked_tiles();
     const unlockable = this.sim.unlockable_tiles();
@@ -124,7 +151,7 @@ export class TileLayer {
             type: 'button',
             className: 'tile-unlock-pin',
             textContent: '+',
-            ariaLabel: `Unlock map tile (${tx}, ${ty})`,
+            ariaLabel: `${scout ? 'Scout' : 'Unlock'} map tile (${tx}, ${ty})`,
           });
           btn.dataset.tx = String(tx);
           btn.dataset.ty = String(ty);
@@ -135,8 +162,8 @@ export class TileLayer {
           this.host.append(btn);
           this.buttons.set(id, btn);
         }
-        btn.disabled = info.tokens <= 0;
-        btn.title = info.tokens > 0 ? 'Click to unlock this tile' : 'Level up to earn a tile unlock token';
+        btn.disabled = !scout && info.tokens <= 0;
+        btn.title = scout ? 'Preview terrain and sites' : info.tokens > 0 ? 'Click to unlock this tile' : 'Level up to earn a tile unlock token';
       }
     }
     for (const [id, btn] of this.buttons) {
@@ -149,6 +176,11 @@ export class TileLayer {
 
   /** Positions any active "+" tile buttons on screen from world coordinates. */
   place(worldToScreen: (x: number, y: number) => [number, number]) {
+    if (this.marked) {
+      const [x, y] = worldToScreen(...this.marked.site.point);
+      this.markLabel.style.left = `${x}px`;
+      this.markLabel.style.top = `${y + 40}px`;
+    }
     if (this.buttons.size === 0) return;
     const info = this.info();
     for (const btn of this.buttons.values()) {

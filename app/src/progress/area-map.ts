@@ -20,11 +20,14 @@ interface Plot {
 }
 export interface Report {
   plan: string | null;
+  focus?: Point | null;
+  arrivals: [Point, Point][] | null;
   region: Settlement[];
   areas: Area[];
   plots: Plot[];
   commutes: [Point, Point][];
   visits: [Point, Point][];
+  busVisits: [Point, Point][] | null;
 }
 
 // Keep the plan in metres. Only the overlay is transformed as the camera moves.
@@ -199,6 +202,19 @@ export function areaMap(
         ctx.lineWidth = 2;
         ctx.stroke();
       }
+    const focus = report().focus;
+    if (focus && !draft) {
+      const { x, y } = project(...focus);
+      used.push(new DOMRect(x - 13, y - 13, 26, 26));
+      ctx.beginPath();
+      ctx.arc(x, y, 11, 0, Math.PI * 2);
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 6;
+      ctx.stroke();
+      ctx.strokeStyle = '#1555a4';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
     ctx.font = 'bold 13px system-ui';
     ctx.textAlign = 'center';
     for (const { x, y, colour, name, active } of labels.reverse().sort((a, b) => +b.active - +a.active)) {
@@ -367,6 +383,10 @@ export function areaMap(
     toolHint,
     zoom,
     fit,
+    showOpportunity(point: Point) {
+      view.moveCamera(project(...point), centre(), 1.25, minimum);
+      paint();
+    },
     paint,
     close() {
       resize.disconnect();

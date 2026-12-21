@@ -107,7 +107,7 @@ impl Town {
             .iter()
             .filter(|(id, _)| Some(*id) != ignore)
             .map(|(_, other)| other.plot());
-        no_room(graph, site.model, &plot, others)
+        no_room(graph, site.model, &plot, others, self.mine_permit(site))
             .or_else(|| self.on_a_gate(&plot).then_some(NoSite::Building))
     }
 
@@ -268,8 +268,10 @@ impl Town {
             {
                 person.commute = 1.0;
                 person.to_work = None;
+                self.bus_starts.remove(&person_id);
                 self.commutes.remove(&(person_id, work));
                 self.before_edit.remove(&(person_id, work));
+                self.feedback.forget(person_id, true);
             }
         }
     }
@@ -307,7 +309,14 @@ impl Town {
             let pushed = pushed_back(graph, &building).find(|site| {
                 let others = (staying.iter().map(|(_, other)| other.plot()))
                     .chain(room.moved.iter().map(|(_, moved)| moved.plot()));
-                no_room(graph, site.model, &site.plot(), others).is_none()
+                no_room(
+                    graph,
+                    site.model,
+                    &site.plot(),
+                    others,
+                    self.mine_permit(site),
+                )
+                .is_none()
                     && !self.on_a_gate(&site.plot())
             });
             match pushed {
@@ -373,6 +382,7 @@ impl Town {
 
     /// Puts a standing building at another site. Call `look_round` after.
     fn move_to(&mut self, id: Entity, site: Site) {
+        self.blocked_exits.remove(&id);
         let building = self
             .entities
             .query_one_mut::<&mut Building>(id)
@@ -550,7 +560,11 @@ impl Town {
                 self.quit_job(person_id, tick);
             }
         }
+        self.forget_noise(id);
         self.freight.remove_building(id);
+        self.production.remove(&id);
+        self.blocked_exits.remove(&id);
+        self.exposure.forget_vehicles(&self.freight);
         self.entities.despawn(id).expect("building stands");
         if self.deck_enabled
             && let Some(model) = model

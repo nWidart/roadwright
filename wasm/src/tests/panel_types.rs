@@ -20,6 +20,8 @@ fn panel_types() -> String {
         PersonLine::decl(&cfg),
         Report::decl(&cfg),
         Challenge::decl(&cfg),
+        sim::town::Journey::decl(&cfg),
+        sim::town::ShopOrder::decl(&cfg),
         MissionCard::decl(&cfg),
         Stage::decl(&cfg),
         PhaseHistory::decl(&cfg),
