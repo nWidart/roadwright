@@ -50,7 +50,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   const roadTargets = app.stage.addChild(new RoadTargets());
   const relief = app.renderer.type === RendererType.WEBGL
     ? {
-      town: new Solids(), forest: new Solids(), peaks: new Solids(), streets: new Solids(),
+      town: new Solids(), garden: new Solids(), forest: new Solids(), peaks: new Solids(), streets: new Solids(),
       deck: new Solids('deck'), asphalt: new Solids('asphalt'), posts: new Solids(),
       arrows: new Solids(), directions: new Solids(),
     } : null;
@@ -116,7 +116,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
     buildingLayer,
     overheadLayer,
     ...(cover ? [cover] : []),
-    ...(relief ? [relief.town, relief.forest, relief.peaks] : []),
+    ...(relief ? [relief.town, relief.garden, relief.forest, relief.peaks] : []),
     environment.layer,
     moodLayer,
     logisticsLayer,
@@ -333,7 +333,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
         postLevel = level;
       }
       relief.streets.visible = tilted && map.scale.x >= 0.65;
-      relief.town.visible = tilted && !moodLayer.visible && !logisticsLayer.visible;
+      relief.town.visible = relief.garden.visible = tilted && !moodLayer.visible && !logisticsLayer.visible;
       overheadLayer.visible = !relief.town.visible;
       lotEdges.visible = tilted;
       relief.forest.visible = relief.peaks.visible = tilted;
@@ -352,10 +352,14 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
     buildings = sim.buildings();
     ends = [];
     const closed = new Set(sim.closed_buildings());
-    const solids = relief ? { faces: new Faces(), ends, closed, overhead: overheadLayer, edges: lotEdges } : undefined;
+    const solids = relief
+      ? { faces: new Faces(), garden: new Faces(), ends, closed, overhead: overheadLayer, edges: lotEdges } : undefined;
     const layouts = drawBuildings(driveLayer, buildingLayer, buildings, catalogue, pavement(), solids, sim.building_designs());
     parking.layout(sim.parking_plots(), layouts);
-    if (solids) relief?.town.replace(solids.faces);
+    if (solids) {
+      relief?.town.replace(solids.faces);
+      relief?.garden.replace(solids.garden);
+    }
     const all = plots();
     // Compute these once per edit, not once per label on every frame.
     plotBounds = all.map(({ plot, x, y }) => {

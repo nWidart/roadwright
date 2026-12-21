@@ -108,6 +108,9 @@ interface BuildingMesh {
   overhead?: Graphics;
   /** Takes the soft edges of the lots, for the tilted view only. */
   edges?: Graphics;
+  /** Takes the hedges and flower beds of the gardens, which stand in 3D on
+   *  the map but are no part of the home that a click finds. */
+  garden?: Faces;
 }
 
 export function drawBuildings(
@@ -219,7 +222,7 @@ function paintBuildings(
       tops.add(0xffe6c6, part(f - d * 0.42, chimney, d * 0.12, w * 0.14));
     };
 
-    const lot = { faces, at2, pads, objects, accents, part, round, wide, deep };
+    const lot = { faces, garden: faces && solids?.garden, at2, pads, objects, accents, part, round, wide, deep };
     const side = noise(seed + 31) < 0.5 ? -1 : 1;
 
     const layout: LotLayout = { heading: facing + Math.PI, bays: [] };

@@ -6,10 +6,18 @@ import { Faces } from '../app/src/map/faces.ts';
 import { vehicleBody } from '../app/src/map/vehicle-body.ts';
 import { drawBuildings } from '../app/src/map/buildings.ts';
 
+/** The app lays no soft shade on the ground round its buildings: leave it
+ *  out of the bake. */
+class Baked extends Faces {
+  contact() {}
+}
+
 function mesh({ vertices, paint, windows, indices }) {
   assert(vertices.length && vertices.length === paint.length && vertices.length === windows.length);
   assert(indices.length && indices.length % 3 === 0);
   assert(indices.every(i => Number.isInteger(i) && i >= 0 && i < vertices.length / 3));
+  // The app draws only what the indices name: bake no other vertices.
+  assert.equal(new Set(indices).size, vertices.length / 3, 'every vertex is drawn');
   assert([...vertices, ...paint, ...windows].every(Number.isFinite));
   const points = [];
   for (let i = 0; i < vertices.length; i += 3) {
@@ -21,7 +29,7 @@ function mesh({ vertices, paint, windows, indices }) {
 }
 
 function buildingMesh(plot, catalogue, seed) {
-  const faces = new Faces();
+  const faces = new Baked();
   // Keep lot paint in drawing order below the walls. The web game's
   // second layer contains flat substitutes for the solid roofs.
   const ground = [];
@@ -39,6 +47,7 @@ function buildingMesh(plot, catalogue, seed) {
     },
   };
   const flat = { clear() {}, poly() {}, fill() {} };
+  // With no garden to take them, hedges and flower beds stay flat paint.
   const [layout] = drawBuildings(drives, flat, plot, catalogue, 0, { faces, ends: [], closed: new Set() }, [seed]);
   for (const { color, corners } of ground) faces.face(color, corners);
   return { ...mesh(faces), bays: layout.bays };

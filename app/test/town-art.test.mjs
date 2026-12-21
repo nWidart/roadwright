@@ -201,6 +201,27 @@ test('a change tests again only the trees it can reach', async () => {
   assert.equal(trees.drawn.length, spots.length / 3);
 });
 
+test('a click on the hedge or a flower bed of a garden finds no home', async () => {
+  const { module: { Faces } } = await runnerImport('./src/map/solids.ts', { root, configFile: false });
+  const { module: { hitHeight } } = await runnerImport('./src/map/picking.ts', { root, configFile: false });
+  const { module: { Projection } } = await runnerImport('./src/map/projection.ts', { root, configFile: false });
+  const { width, depth } = catalogue[0];
+  const [deep, wide] = [depth / 2, width / 2];
+  // Looking from behind the home, so that its walls lean away from the garden.
+  const view = new Projection(-Math.PI / 2, 1.25);
+  for (let seed = 0; seed < 8; seed++) {
+    const faces = new Faces(), garden = new Faces(), ends = [];
+    drawBuildings(paint(), paint(), Float32Array.of(0, 0, 0, 0, width, depth), catalogue, 2,
+      { faces, ends, closed: new Set(), garden }, [seed]);
+    assert.ok(garden.indices.length > 0, 'the garden stands in 3D');
+    // The back hedge, and the back corners where the beds grow.
+    for (const [x, y] of [[-deep * 0.87, 0], [-deep * 0.87, wide * 0.5], [-deep * 0.8, wide * 0.86], [-deep * 0.8, -wide * 0.86]]) {
+      assert.ok(hitHeight(garden.vertices, garden.indices, 0, garden.indices.length, x, y, view) > 0 || Math.abs(y) > wide * 0.8);
+      assert.equal(hitHeight(faces.vertices, faces.indices, 0, ends[0], x, y, view), 0, `a click at ${x}, ${y} finds the home`);
+    }
+  }
+});
+
 test('all building models have solid roofs and walls and closed sites keep the grey map symbol', async () => {
   const { module: { Faces } } = await runnerImport('./src/map/solids.ts', { root, configFile: false });
   const town = catalogue.flatMap(({ width, depth }, i) => [i * 100, 0, 0.7, i, width, depth]);

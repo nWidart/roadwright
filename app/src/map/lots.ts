@@ -9,6 +9,8 @@ const PAVING = [LOTS, 0xefd2a1, 0xc3d3de, 0xb5aba2];
 const FLOWERS = [0xff9eb5, 0xfff1a8, 0xffffff, 0xf7b267];
 interface Lot {
   faces?: Faces;
+  /** The hedges and flower beds, apart from the home. */
+  garden?: Faces;
   at2: (forward: number, along: number) => [number, number];
   pads: Fills;
   objects: Fills;
@@ -60,7 +62,7 @@ export function shrub(lot: Lot, f: number, a: number, radius: number) {
 /** A low clipped hedge, flat on the map and standing in 3D. */
 export function hedge(lot: Lot, f: number, a: number, d: number, w: number) {
   lot.pads.add(0x508651, lot.part(f, a, d, w));
-  lot.faces?.block(slab(lot, f, a, d, w), 0.9, 0x508651, 0x5e9c58);
+  lot.garden?.block(slab(lot, f, a, d, w), 0.9, 0x508651, 0x5e9c58);
 }
 
 // A footway across the front of the plot, broken at the drive.
@@ -138,7 +140,7 @@ export function lotGround(lot: Lot, gardens: Fills, edges: Fills | undefined, co
 
 /** Two small beds of flowers at the back corners of a garden, in 3D only. */
 export function flowerBeds(lot: Lot, seed: number) {
-  const { faces, wide, deep } = lot;
+  const { garden: faces, wide, deep } = lot;
   if (!faces) return;
   for (const side of [-1, 1]) {
     if (noise(seed + 71 + side) < 0.35) continue;
