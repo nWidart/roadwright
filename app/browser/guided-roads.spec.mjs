@@ -244,7 +244,7 @@ test('connect both ramp directions to a raised street', { tag: ['@interchanges',
   const status = page.locator('#placement-status');
   await map.focus(420, 435, -500);
   for (const [mode, pin] of [['exit', 270], ['entrance', 570]]) {
-    await page.locator('#' + mode + '-ramp').click();
+    await page.getByRole('button', { name: 'Add ' + mode }).click();
     await map.click(pin, 404);
     await expect(status).toContainText('Open end');
     await game.shot(mode + '-open', 250);

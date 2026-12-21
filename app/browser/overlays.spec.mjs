@@ -175,7 +175,7 @@ test('a saved full factory explains why deliveries stopped', { tag: '@town' }, a
   ]);
   await page.locator('#overlay-button').click();
   await page.locator('#overlay-choices').getByText('Logistics').click();
-  const full = page.locator('#overlay-key').getByRole('button', { name: /Buyers full/ });
+  const full = page.locator('#overlay-key').getByRole('button', { name: /Buyer full/ });
   await expect(full.locator('strong')).toHaveText('1');
   await page.locator('#overlay-button').click();
   await page.mouse.click(550, 310);

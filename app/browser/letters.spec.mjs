@@ -371,13 +371,17 @@ for (const view of [DESK, PHONE]) {
     await game.settle();
     await key('Escape');
     if ((await game.toolInHand()) !== 'bulldoze') await page.keyboard.press('KeyX');
-    const doomed = await box(pin);
-    await page.mouse.click(doomed.x, doomed.bottom - 4);
+    // Bulldoze opens a letter and removes nothing under its pin.
+    const removals = await told('removed');
+    expect(removals).toBeGreaterThan(0);
+    const kept = await box(pin);
+    await page.mouse.click(kept.x, kept.bottom - 4);
     await game.settle();
-    expect(await game.toolInHand()).toBe('bulldoze');
-    expect(await page.evaluate(() => window.said.at(-1))).toMatch(/removed$/);
-    await expect(inspector).toBeHidden();
-    await page.keyboard.press('KeyV');
+    expect(await game.toolInHand()).toBe('look');
+    await expect(pin).toHaveAttribute('aria-pressed', 'true');
+    await expect(inspector).toBeVisible();
+    expect(await told('removed')).toBe(removals);
+    await expect(pins).toHaveCount(lines.length - 1);
   });
 
   test(`payment, thank-you and reload on ${name}`, { tag: '@letters' }, async ({ page, game }) => {
