@@ -38,7 +38,7 @@ export function roadPreview(
   showChips: (chips: string[], refused?: boolean, level?: number, clearance?: number | DOMRect) => void,
   useRoadCursor: (free: boolean) => boolean,
 ) {
-  const { sim, view, scene: { map, preview } } = town;
+  const { sim, view, scene: { map, preview, guides } } = town;
   const ghostLayer = () => town.scene.elevation ? town.scene.ghost : null;
 
   function paintPlans(roads: RoadPlan[], paste = false) {
@@ -110,13 +110,18 @@ export function roadPreview(
   }
 
   // Keep the map's translation, but draw handles in screen pixels above the ghost.
-  const { guides } = town.scene;
   function screen(x: number, y: number) {
     const { projection } = view;
     const zoom = map.scale.x;
     guides.rotation = -projection.angle;
     guides.scale.set(1 / zoom, 1 / (zoom * projection.squash));
     return projection.project(x * zoom, y * zoom);
+  }
+
+  function screenTick(x: number, y: number, pixels: number) {
+    const [u, v] = view.projection.project(-y, x);
+    const scale = pixels / Math.hypot(u, v);
+    return [u * scale, v * scale];
   }
 
   function drawMark(x: number, y: number, radius: number, color: number, filled: boolean) {
@@ -203,9 +208,7 @@ export function roadPreview(
   function drawSelector(anchorX: number, anchorY: number, outX: number, outY: number, width: number, color: number) {
     const [a, b] = screen(anchorX, anchorY);
     const [c, d] = screen(anchorX + outX * width, anchorY + outY * width);
-    const [nx, ny] = view.projection.project(-outY, outX);
-    const tick = 5 / Math.hypot(nx, ny);
-    const dx = nx * tick, dy = ny * tick;
+    const [dx, dy] = screenTick(outX, outY, 5);
     const bar = () => guides.moveTo(a, b).lineTo(c, d)
       .moveTo(a - dx, b - dy).lineTo(a + dx, b + dy)
       .moveTo(c - dx, d - dy).lineTo(c + dx, d + dy);
@@ -426,9 +429,8 @@ export function roadPreview(
       const long = Math.round(distance / RULER) % RULER_LONG === 0;
       const [u, v] = screen(x - dy * width / 2, y + dx * width / 2);
       const top = v - rise * ((levels[i] ?? 0) * (1 - t) + (levels[i + 1] ?? 0) * t);
-      const [nx, ny] = view.projection.project(-dy, dx);
-      const length = (long ? 10 : 5) / Math.hypot(nx, ny);
-      guides.moveTo(u, top).lineTo(u + nx * length, top + ny * length);
+      const [nx, ny] = screenTick(dx, dy, long ? 10 : 5);
+      guides.moveTo(u, top).lineTo(u + nx, top + ny);
     });
     guides.stroke({ width: 1.5, color: INK, alpha: 0.85, cap: 'round' });
   }

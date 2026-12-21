@@ -65,7 +65,8 @@ export function setupNotes(
       : Math.max(20, Math.min(space, Math.max(x, window.innerWidth - x) - width - 5));
     const fitsRight = x + gap + width < window.innerWidth;
     // The road options and help can take several rows.
-    const roadNote = (activeTool() === 'road' && at === input.point) || space > 0;
+    const drawing = activeTool() === 'road' && at === input.point;
+    const roadNote = drawing || space > 0;
     const bottom = roadNote ? dock.getBoundingClientRect().top - 4 : window.innerHeight - BOTTOM_ROOM;
     const fitsBelow = y + 22 + height < bottom;
     let top = fitsBelow ? y + 22 : y - 22 - height;
@@ -77,7 +78,7 @@ export function setupNotes(
       const below = Math.max(y + 36, plot.bottom + 8);
       top = above >= 70 || below + height > bottom ? above : below;
     }
-    const blocked = !plot && activeTool() === 'road' && at === input.point && roadObstacles();
+    const blocked = !plot && drawing && roadObstacles();
     if (blocked && blocked(left, top, width, height)) {
       const opposite = fitsRight ? x - gap - width : x + gap;
       const otherTop = fitsBelow ? y - 22 - height : y + 22;

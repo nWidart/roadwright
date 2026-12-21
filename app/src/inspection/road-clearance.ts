@@ -15,11 +15,15 @@ export function roadClearance(sim: Sim, scene: Scene, view: View) {
   let rise = 0;
   function project(line: Float32Array, width: number, into: Span[], heights?: Float32Array, stride = 2) {
     if (line.length < 2 * stride) return;
-    let [x, y] = projection.project(line[0], line[1]);
-    y -= rise * (stride === 3 ? line[2] : heights?.[0] ?? 0);
+    // Decks carry a level after each x,y pair. Plans supply a separate list.
+    function point(i: number) {
+      const [x, y] = projection.project(line[i], line[i + 1]);
+      const level = stride === 3 ? line[i + 2] : heights?.[i / 2] ?? 0;
+      return [x, y - rise * level];
+    }
+    let [x, y] = point(0);
     for (let i = stride; i < line.length; i += stride) {
-      const [endX, v] = projection.project(line[i], line[i + 1]);
-      const endY = v - rise * (stride === 3 ? line[i + 2] : heights?.[i / 2] ?? 0);
+      const [endX, endY] = point(i);
       into.push({ x, y, endX, endY, radius: width / 2 + sidewalk });
       x = endX;
       y = endY;
@@ -31,10 +35,10 @@ export function roadClearance(sim: Sim, scene: Scene, view: View) {
     const lift = scene.elevation * view.projection.rise;
     if (strips !== scene.strips || projection !== view.projection || rise !== lift) {
       rise = lift;
-      strips = scene.strips;
+      const ground = scene.strips;
+      strips = ground;
       projection = view.projection;
       spans = [];
-      const ground = strips;
       eachLine(ground, 3, (from, to, at) => project(ground.subarray(from, to), ground[at + 2], spans));
       const raised = scene.raised;
       for (let at = 0; rise && at < raised.length;) {
