@@ -481,8 +481,11 @@ test('the count fits alongside all town notices', { tag: '@letters' }, async ({ 
     show('#day-card');
     show('#day-title', 'Day 12 is done');
     show('#day-card .went', '148 of 161 workers got in on time.');
-    show('#day-card .went + p', 'The crew earned $1,148. $400 of that comes with every day.');
-    show('#day-card .worst', 'Worst junction: 12 cars held up');
+    // Only a generated town can miss shift income. Its last line sums up the
+    // roads where other towns name the worst junction.
+    show('#day-card .went + p', 'Operating result −$1,148. Includes deliveries +$1,240 and buses −$1,180. Separate repair relief +$490. Missed shift income: $1,320.');
+    show('#day-card .worst', 'Townwide · 148 repeat commutes · 102 faster · average 148.3 s → 121.6 s. 96 of 148 drove on the edited roads.');
+    document.querySelector('#day-card .worst').classList.add('road-summary');
   });
   const notices = ['#stats-button', '#letters-button', '#town-warning', '#keep-note', '#day-card'];
   for (const view of [DESK, PHONE, NARROW]) {
