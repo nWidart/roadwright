@@ -164,6 +164,15 @@ impl Sim {
         self.town.deck().to_vec()
     }
 
+    pub fn generated_play(&self) -> bool {
+        self.town.generated_play()
+    }
+
+    pub fn set_generated_play(&mut self, generated: bool) {
+        self.town.set_generated_play(generated);
+        self.edit_revision += 1;
+    }
+
     /// Whether the finite building deck is active.
     pub fn deck_enabled(&self) -> bool {
         self.town.deck_enabled()

@@ -141,6 +141,7 @@ export function compare(save, plans, windows, sample) {
     throw Error("The control must remain untouched");
   for (const [name, edit] of Object.entries({ wait: () => {}, ...plans })) {
     const s = Sim.load(save);
+    s.set_generated_play(true);
     try {
       const start = state(s),
         days = [],
@@ -184,6 +185,7 @@ function play(seed, limit, plans, windows, sample) {
     opening = [],
     log = edits(),
     queues = new Map();
+  s.set_generated_play(true);
   const { develop } = builder(s, seed, log);
   let built = 0;
   try {

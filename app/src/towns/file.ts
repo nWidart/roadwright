@@ -1,6 +1,11 @@
 /** The map a town is on: the first hamlet, or the one made up from a seed. */
 export type MapName = 'hamlet' | number;
 
+/** The simulation also checks the saved scenario and building deck. */
+export function generatedPlay(map: MapName, sandbox: boolean): boolean {
+  return !sandbox && typeof map === 'number';
+}
+
 /** The place on the map in the middle of the window, m, and how far the
  *  map is zoomed, px per m. */
 export interface Camera {

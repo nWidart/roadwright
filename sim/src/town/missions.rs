@@ -132,6 +132,15 @@ impl Town {
         self.level
     }
 
+    /// Only regular generated web towns use the new progression rules.
+    pub fn generated_play(&self) -> bool {
+        self.generated_web && self.deck_enabled && self.scenario.is_none()
+    }
+
+    pub fn set_generated_play(&mut self, generated: bool) {
+        self.generated_web = generated;
+    }
+
     /// How many buildings of `model` remain unplaced in the player's deck.
     pub fn deck_count(&self, model: Model) -> u32 {
         self.deck[model.index()]

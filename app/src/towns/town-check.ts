@@ -8,7 +8,8 @@ const ready = init().then(() => tuneAll());
 self.onmessage = async ({ data }) => {
   try {
     await ready;
-    const sim = Sim.load(data.preview ?? data.playtest ?? data);
+    const sim = Sim.load(data.preview ?? data.game);
+    sim.set_generated_play(!!data.generated);
     // Bundled towns were built with earlier rewards. Give only a fresh
     // playtest copy the current starting budget, before the trial run.
     if (data.playtest) sim.add_budget(starting_budget() - sim.budget());

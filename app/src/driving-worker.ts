@@ -11,6 +11,7 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
     if (data.save) {
       sim?.free();
       sim = Sim.load(data.save);
+      sim.set_generated_play(!!data.generated);
     }
     if (!sim) throw Error('Missing town');
     for (let i = 0; i < data.count; i++) {

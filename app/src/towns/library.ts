@@ -5,7 +5,7 @@ import {
   activeName, addTown, database, keepNow, removeTown, returnToMenu, sandbox, slots, openNewTown, switchTown,
   type Slot, type Town,
 } from './keep';
-import { NAME_LIMIT, readFile, townFile } from './file';
+import { NAME_LIMIT, generatedPlay, readFile, townFile } from './file';
 import { unpack } from './storage';
 import './library.css';
 
@@ -405,7 +405,7 @@ export function townLibrary(
         confirm.textContent = restore ? 'Restore copy' : 'Import';
         confirm.onclick = () => form.requestSubmit();
       };
-      check.postMessage(level ? { playtest: town.game } : town.game);
+      check.postMessage({ game: town.game, playtest: !!level, generated: generatedPlay(town.map, sandbox) });
     } catch {
       invalid();
     }

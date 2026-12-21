@@ -442,6 +442,7 @@ impl Saved for Town {
             visits,
             routing: _,
             scenario,
+            generated_web: _,
             entities,
             agenda,
             driving,
@@ -593,6 +594,7 @@ impl Saved for Town {
         let agenda = Vec::<(u64, Entity)>::read(from)?;
         Ok(Self {
             scenario,
+            generated_web: false,
             areas,
             visits,
             entities,

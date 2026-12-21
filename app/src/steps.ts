@@ -5,6 +5,7 @@ export interface Request {
   index: number;
   count: number;
   save?: Uint8Array;
+  generated?: boolean;
 }
 
 export interface Reply {
@@ -70,7 +71,10 @@ export class Steps {
     const request: Request = {
       revision, index: this.requested, count: this.index + LOOKAHEAD - this.requested,
     };
-    if (!this.requested) request.save = this.sim.save();
+    if (!this.requested) {
+      request.save = this.sim.save();
+      request.generated = this.sim.generated_play();
+    }
     // Bound the queue even when the worker is suspended or can't keep up.
     if (this.requested - this.received > 4 * LOOKAHEAD) return this.stop();
     this.worker.postMessage(request, request.save ? [request.save.buffer] : []);

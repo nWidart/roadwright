@@ -1173,6 +1173,8 @@ pub struct Town {
     /// `through`.
     through: Through,
     scenario: Option<scenarios::Scenario>,
+    /// Supplied by the web session each time it opens a town.
+    generated_web: bool,
     /// Current City Level (1-based).
     level: u32,
     /// Unplaced buildings remaining in the player's deck, indexed by `Model::index`.
@@ -1238,6 +1240,7 @@ impl Town {
             gates: Vec::new(),
             through: Through::new(),
             scenario: None,
+            generated_web: false,
             level: 1,
             deck: [0; Model::ALL.len()],
             deck_enabled: false,
