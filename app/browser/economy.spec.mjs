@@ -60,3 +60,33 @@ test('A new town shows known expenses before it has a financial history', { tag:
   await expect(dialog).toContainText('$80');
   await game.shot('city-finances-new');
 });
+
+test('missed shifts explain the latest payment without changing the books', async ({ game, page }) => {
+  const { developNetwork, seed } = await import('../../tools/landscape/network-start.mjs');
+  const sim = Sim.generated(seed);
+  sim.set_generated_play(true);
+  developNetwork(sim, true, town => {
+    for (let i = 0; i < steps_per_day(); i++) town.step();
+  });
+  const [, workers, onTime] = sim.last_day();
+  expect(onTime).toBeGreaterThan(50);
+  expect(workers).toBeGreaterThan(onTime);
+  const statement = JSON.parse(sim.city_finances()).days.at(-1);
+  const town = { map: seed, people: sim.glance()[0], camera: { x: 45, y: 0, zoom: 1.5 },
+    game: Buffer.from(sim.save()).toString('base64') };
+  sim.free();
+  await page.evaluate(json => localStorage.setItem('roadwright.town', json), JSON.stringify(town));
+  await game.reloads(() => page.goto('/?play'));
+  await page.locator('#stats-button').click();
+  await page.locator('#open-finances').click();
+  const panel = page.locator('#city-finances .statement');
+  await expect(panel).toContainText('+$' + statement.workers);
+  await expect(panel).toContainText('$' + (workers - onTime) + ' more');
+  await expect(panel).toContainText('Bus fares');
+  await expect(panel).toContainText('Since Day 8');
+  await expect(panel).toContainText('road upkeep');
+  await expect(panel).toContainText('bus service');
+  await game.shot('missed-pay');
+  await page.locator('.cash-chart button').first().click();
+  await expect(panel).not.toContainText('more for');
+});

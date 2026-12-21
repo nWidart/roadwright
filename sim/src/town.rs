@@ -1885,6 +1885,9 @@ pub struct Replay {
     first_work: Option<u64>,
     shoppers: u32,
     job_changes: u32,
+    /// Optional per-window sample of completed private commutes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drives: Option<Vec<(u32, u32, u32, bool)>>,
 }
 
 #[cfg(test)]

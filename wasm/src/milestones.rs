@@ -207,6 +207,11 @@ impl Sim {
     }
 
     #[cfg(feature = "replay")]
+    pub fn sample_private_drives(&mut self) {
+        self.town.replay.drives = Some(Vec::new());
+    }
+
+    #[cfg(feature = "replay")]
     pub fn take_replay_counts(&mut self) -> String {
         serde_json::to_string(&std::mem::take(&mut self.town.replay)).unwrap()
     }

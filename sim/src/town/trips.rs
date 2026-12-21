@@ -325,6 +325,10 @@ impl Town {
                     .legs
                     .iter()
                     .any(|leg| self.feedback.includes(graph.edge(leg.edge).segment));
+                #[cfg(feature = "replay")]
+                if let Some(drives) = &mut self.replay.drives {
+                    drives.push((id.id(), trip.0.id(), trip.1.id(), used));
+                }
                 self.feedback.finish(
                     (id, trip.0, trip.1),
                     self.commutes[&(id, trip.1)],

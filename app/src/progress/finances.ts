@@ -1,7 +1,7 @@
 import { html, render } from 'lit-html';
 import { element } from '../dom';
 import { cashChange, dollars, signed, type Ledger } from '../transit/finance';
-import type { Sim } from '../pkg/sim_wasm.js';
+import { full_rate_workers, pay_extra, pay_on_time, type Sim } from '../pkg/sim_wasm.js';
 import './finances.css';
 
 interface Assessment {
@@ -66,21 +66,34 @@ function row(title: string, value: number, subtotal = false) {
   return html`<div class="cash-row" data-total=${subtotal}><span>${title}</span>${money(value)}</div>`;
 }
 
-function statement(d: Statement) {
+function comparison(day: Statement, previous?: Statement) {
+  if (!previous || previous.free || day.free || previous.day === 1 || previous.day + 1 !== day.day) return null;
+  const upkeep = day.assessment.maintenance - previous.assessment.maintenance;
+  const service = day.activity.costs - previous.activity.costs;
+  return html`<p>Since Day ${previous.day}, shift income changed by ${signed(day.workers - previous.workers)},
+    road upkeep by ${signed(upkeep)} and bus service costs by ${signed(service)}.</p>`;
+}
+
+function statement(d: Statement, generated: boolean, missed?: number, previous?: Statement) {
   const a = d.activity;
   const rewards = a.grants + a.letters;
   return html`<div class="statement">
     <h3>Day ${d.day}${d.free ? ' · Free build at midnight' : d.day === 1 ? ' · From dawn' : ''}</h3>
     ${row('Daily grant', d.base)}
     ${row('On-time workers', d.workers)}
+    ${missed === undefined ? null : html`<p>${missed
+      ? dollars(missed) + ' more for perfect attendance.'
+      : 'All available shift income earned.'}</p>`}
     ${row('Residential tax', d.assessment.residential)}
     ${row('Commercial tax', d.assessment.commercial)}
     ${row('Deliveries and tolls', a.deliveries + d.toll)}
-    ${row('Fares and transit funding', a.fares + a.funding)}
+    ${generated ? html`${row('Bus fares', a.fares)}${row('Transit funding', a.funding)}`
+      : row('Fares and transit funding', a.fares + a.funding)}
     ${row('Bus service', -a.costs)}
     ${row('Road upkeep', -d.assessment.maintenance)}
     ${row('Operating result', d.operating, true)}
-    ${row('Levels and letters', rewards)}
+    ${generated ? comparison(d, previous) : null}
+    ${generated ? html`${row('Level grants', a.grants)}${row('Letters', a.letters)}` : row('Levels and letters', rewards)}
     ${row('Roads after refunds', -a.roads)}
     ${row('Bus purchases', -a.purchases)}
     ${d.relief ? row('Repair relief', d.relief) : null}
@@ -105,7 +118,7 @@ function firstDay(a: Ledger) {
   </section>`;
 }
 
-function outlook(f: Forecast) {
+function outlook(f: Forecast, generated: boolean) {
   return html`<section class="outlook">
     <h3>Daily forecast</h3>
     ${row('Daily grant', f.base)}
@@ -120,6 +133,7 @@ function outlook(f: Forecast) {
     <p>${f.samples ? 'Variable income uses ' + f.samples + (f.samples === 1 ? ' recent day.' : ' recent days.')
       : 'Variable income starts after a full day.'} Based on current taxes, roads and schedules. Excludes rewards, purchases and relief.</p>
     <h3>What changes the balance?</h3>
+    ${generated ? html`<p>The first ${full_rate_workers()} on-time workers earn ${dollars(pay_on_time())} each, then ${dollars(pay_extra())} each. Compare extra shift income with daily upkeep and bus costs.</p>` : null}
     <p>Every four residents pay $1. Each filled shop job pays $1 when all its products have arrived recently.</p>
     <p>Upkeep follows construction value. The first $500 is free, the next $30,000 costs 2% daily, then 1% on the rest.</p>
     <p>A bus costs $60 per full day. Timely trips earn $6 extra. Reduce service during quiet hours to save money.</p>
@@ -134,6 +148,8 @@ export function cityFinances(sim: Sim) {
 
   function show() {
     const { cash, days, forecast, today }: Report = JSON.parse(sim.city_finances());
+    const generated = sim.generated_play();
+    const missed = sim.missed_pay();
     const week = cash + 7 * forecast.operating;
     let selected = days.at(-1);
     let net = false;
@@ -160,9 +176,9 @@ export function cityFinances(sim: Sim) {
               </div>
             </div>
             ${trend(days, selected, net, day => { selected = day; draw(); })}
-            ${statement(selected)}
+            ${statement(selected, generated, selected === days.at(-1) ? missed : undefined, days[days.indexOf(selected) - 1])}
           </section>` : firstDay(today)}
-          ${outlook(forecast)}
+          ${outlook(forecast, generated)}
         </div>`, dialog);
     }
     draw();

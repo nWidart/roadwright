@@ -180,7 +180,9 @@ export class Pay {
     this.day = day.day;
     this.title.textContent = `Day ${day.day} is done`;
     this.went.textContent = share(day, 'got in on time');
-    this.paid.textContent = pay(day, maintenance, relief) + (last && (last.fares || last.funding || last.costs)
+    const missed = this.sim.missed_pay();
+    const shifts = missed ? ' Missed shift income: ' + dollars(missed) + '.' : '';
+    this.paid.textContent = pay(day, maintenance, relief) + shifts + (last && (last.fares || last.funding || last.costs)
       ? ' Bus service ' + signed(result(last)) + '.' : '');
     // The worst junction as the day turns, if drivers lost time at any.
     this.junction = this.roads ? null : readJunctions(this.sim.worst_junctions(1))[0] ?? null;
