@@ -6,13 +6,12 @@
 // square chunks, and only when the camera is close enough to see it.
 
 import { Container, Point, type Rectangle } from 'pixi.js';
-import { ring } from './architecture';
-import { SIDEWALK, type Clearing } from './clearing';
-import { shoulderWidth } from './roadside';
+import { ring, shrub } from './architecture';
+import { SIDEWALK, shoulderWidth, type Clearing } from './clearing';
 import { noise } from './draw';
-import { BARE, FIELD, Land, SHORE, cell, field } from './land';
+import { BARE, FIELD, Land, SHORE, cell, field, smoothstep } from './land';
 import { Faces, Solids, type Vertex } from './solids';
-import { GRASS, HEDGE, INK, ROCK, TREES, mix } from '../theme';
+import { GRASS, HEDGE, INK, ROCK, SHRUBS, TREES, mix } from '../theme';
 
 export { Land } from './land';
 
@@ -43,7 +42,7 @@ export const KINDS = { tuft: 0, tall: 1, flowers: 2, bush: 3, rock: 4, reeds: 5,
 /** Small plants that only show close up. */
 const SMALL = new Set([KINDS.tuft, KINDS.flowers]);
 
-export interface Prop {
+interface Prop {
   kind: number;
   x: number;
   y: number;
@@ -66,13 +65,6 @@ const REEDS = [0x6f9a43, 0xa9c868];
 const CATTAIL = 0x9a7150;
 /** Soft colours, so that flowers never draw the eye from the town. */
 const FLOWERS = [0xf3edcd, 0xf1db94, 0xe9bec1, 0xd6c6e4];
-/** Bushes a little paler than trees. */
-export const SHRUBS = TREES.slice(0, 2).map(({ crown, light }) => ({ crown: mix(crown, GRASS, 0.45), light: mix(light, GRASS, 0.45) }));
-
-const smoothstep = (from: number, to: number, x: number) => {
-  const t = Math.max(0, Math.min(1, (x - from) / (to - from)));
-  return t * t * (3 - 2 * t);
-};
 
 /** The plants and stones of one chunk, before roads and buildings clear
  *  any. With `verges`, also the extra tufts that grow only along a road. */
@@ -142,25 +134,13 @@ export function standing(props: Prop[], clearing: Clearing): Prop[] {
       if (!clearing.taken(x, y, VERGE, kind === KINDS.hedge ? 4.5 : 3.5)) left.push(prop);
       continue;
     }
-    if (clearing.taken(x, y, tuftRoom, 3.5)) continue;
+    // Most verge tufts are far from a road: drop those first.
     const beside = clearing.taken(x, y, strip, 0);
-    if (beside) left.push({ ...prop, low: true });
-    else if (!verge) left.push(prop);
+    if (verge && !beside) continue;
+    if (clearing.taken(x, y, tuftRoom, 3.5)) continue;
+    left.push(beside ? { ...prop, low: true } : prop);
   }
   return left;
-}
-
-/** A face with its own colour at each corner. */
-function shaded(faces: Faces, points: Vertex[], colours: number[]) {
-  const first = faces.vertices.length / 3;
-  points.forEach((point, i) => {
-    const colour = colours[i];
-    faces.vertices.push(...point);
-    faces.paint.push((colour >> 16) / 255, ((colour >> 8) & 255) / 255, (colour & 255) / 255);
-    faces.windows.push(0, 0, 0);
-    faces.light.push(0, 0, 0);
-    if (i >= 2) faces.indices.push(first, first + i - 1, first + i);
-  });
 }
 
 /** One blade of grass, leaning towards `angle`, darker on the side away
@@ -169,7 +149,7 @@ function blade(faces: Faces, x: number, y: number, angle: number, height: number
   [foot, tip]: number[]) {
   const [c, s] = [Math.cos(angle), Math.sin(angle)];
   const shade = 0.055 + 0.055 * (c + s) / Math.SQRT2;
-  shaded(faces, [
+  faces.shaded([
     [x - s * width / 2, y + c * width / 2, 0],
     [x + s * width / 2, y - c * width / 2, 0],
     [x + c * lean * height, y + s * lean * height, height],
@@ -186,21 +166,6 @@ function clump(faces: Faces, { x, y, seed }: Prop, count: number, spread: number
     blade(faces, x + Math.cos(angle) * reach, y + Math.sin(angle) * reach, angle + 0.6 * (noise(k + 2) - 0.5),
       height * (0.7 + 0.45 * noise(k + 3)), width, lean, colours[Math.floor(noise(k + 4) * colours.length)]);
   }
-}
-
-/** A rounded shrub: a low ring, a wide middle and a smaller top towards
- *  the light. */
-export function shrub(faces: Faces, x: number, y: number, r: number, high: number, seed: number, crown: number, light: number) {
-  const foot = ring(x, y, r * 0.72, 0, 6).reverse();
-  const middle = ring(x, y, r, high * 0.48, 6).reverse();
-  const top = ring(x - r * 0.12, y - r * 0.12, r * 0.55, high, 6).reverse();
-  for (let i = 0; i < 6; i++) {
-    middle[i][2] += r * (noise(seed + i) - 0.5) * 0.4;
-    top[i][2] -= r * noise(seed + i + 6) * 0.25;
-  }
-  faces.sides(foot, middle, crown);
-  faces.sides(middle, top, light);
-  faces.face(light, top);
 }
 
 function grow(faces: Faces, prop: Prop) {

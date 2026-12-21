@@ -1,4 +1,5 @@
 import { INK, mix } from '../theme';
+import { noise } from './draw';
 import type { Faces, Vertex } from './solids';
 
 export function ring(x: number, y: number, radius: number, height: number, count = 8): Vertex[] {
@@ -6,6 +7,21 @@ export function ring(x: number, y: number, radius: number, height: number, count
     const angle = -i * Math.PI * 2 / count;
     return [x + radius * Math.cos(angle), y + radius * Math.sin(angle), height];
   });
+}
+
+/** A rounded shrub: a low ring, a wide middle and a smaller top towards
+ *  the light. */
+export function shrub(faces: Faces, x: number, y: number, r: number, high: number, seed: number, crown: number, light: number) {
+  const foot = ring(x, y, r * 0.72, 0, 6).reverse();
+  const middle = ring(x, y, r, high * 0.48, 6).reverse();
+  const top = ring(x - r * 0.12, y - r * 0.12, r * 0.55, high, 6).reverse();
+  for (let i = 0; i < 6; i++) {
+    middle[i][2] += r * (noise(seed + i) - 0.5) * 0.4;
+    top[i][2] -= r * noise(seed + i + 6) * 0.25;
+  }
+  faces.sides(foot, middle, crown);
+  faces.sides(middle, top, light);
+  faces.face(light, top);
 }
 
 /** The highest ridge of a one-floor home, m. With its chimney it stays

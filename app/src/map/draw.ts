@@ -50,6 +50,83 @@ export function backwards(points: Points): number[] {
   return turned;
 }
 
+/** Whether a point is inside an outline of x, y pairs. */
+export function inside(points: Points, x: number, y: number): boolean {
+  let found = false;
+  for (let i = 0, j = points.length - 2; i < points.length; j = i, i += 2) {
+    const [ax, ay, bx, by] = [points[i], points[i + 1], points[j], points[j + 1]];
+    if ((ay > y) !== (by > y) && x < ax + (bx - ax) * (y - ay) / (by - ay)) found = !found;
+  }
+  return found;
+}
+
+/** The middle of an outline, and its size: how far its points are from the
+ *  middle on average. */
+export function middleOf(points: Points): [number, number, number] {
+  let [x, y, size] = [0, 0, 0];
+  const count = points.length / 2;
+  for (let at = 0; at < points.length; at += 2) {
+    x += points[at] / count;
+    y += points[at + 1] / count;
+  }
+  for (let at = 0; at < points.length; at += 2) {
+    size += Math.hypot(points[at] - x, points[at + 1] - y) / count;
+  }
+  return [x, y, size];
+}
+
+/** An outline made `size` times as big about a point, then moved. */
+export function scaled(points: Points, x: number, y: number, size: number, moveX = 0, moveY = 0): number[] {
+  const result: number[] = [];
+  for (let at = 0; at < points.length; at += 2) {
+    result.push(x + (points[at] - x) * size + moveX, y + (points[at + 1] - y) * size + moveY);
+  }
+  return result;
+}
+
+// Small whole numbers make quick keys: up to 4096 squares either way of the middle.
+const squareKey = (column: number, row: number) => (column + 4096) * 8192 + row + 4096;
+
+/** Things filed under the squares of ground they reach, so that a test at
+ *  a point only looks at what is near it. */
+export class Grid<T> {
+  private squares = new Map<number, T[]>();
+  /** The side of a square, m. */
+  private size: number;
+
+  constructor(size: number) {
+    this.size = size;
+  }
+
+  clear() {
+    this.squares.clear();
+  }
+
+  /** Files a thing under every square that a line or outline of x, y
+   *  pairs reaches, with `reach` metres round it. */
+  add(thing: T, points: Points, reach: number) {
+    let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < points.length; i += 2) {
+      [left, right] = [Math.min(left, points[i]), Math.max(right, points[i])];
+      [top, bottom] = [Math.min(top, points[i + 1]), Math.max(bottom, points[i + 1])];
+    }
+    const { size } = this;
+    for (let column = Math.floor((left - reach) / size); column <= Math.floor((right + reach) / size); column++) {
+      for (let row = Math.floor((top - reach) / size); row <= Math.floor((bottom + reach) / size); row++) {
+        const key = squareKey(column, row);
+        const filed = this.squares.get(key);
+        if (filed) filed.push(thing);
+        else this.squares.set(key, [thing]);
+      }
+    }
+  }
+
+  /** The things filed under the square that a point is in. */
+  at(x: number, y: number): T[] {
+    return this.squares.get(squareKey(Math.floor(x / this.size), Math.floor(y / this.size))) ?? [];
+  }
+}
+
 /** Calls `visit` at every `every` metres along a line, first at `start`,
  *  with the place and the unit direction of the line there. */
 export function walk(

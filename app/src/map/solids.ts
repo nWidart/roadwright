@@ -3,6 +3,7 @@ import { asphaltShader } from './asphalt';
 import { Faces } from './faces';
 import { hitHeight } from './picking';
 import type { Projection } from './projection';
+import { SOLID_SHADOW } from '../theme';
 
 export { Faces, type Vertex } from './faces';
 
@@ -28,7 +29,7 @@ const vertex = `
   out vec3 light;
   out float height;
   out float zoom;
-  #if defined(ASPHALT) || defined(DECK) || defined(GHOST)
+  #ifdef COATED
     out highp vec2 world;
   #endif
   void main() {
@@ -40,7 +41,7 @@ const vertex = `
     paint = aPaint;
     light = aLight;
     height = z;
-    #if defined(ASPHALT) || defined(DECK) || defined(GHOST)
+    #ifdef COATED
       world = p;
     #endif
     #ifdef VEHICLE
@@ -88,12 +89,15 @@ const vertex = `
 const fragment = `
   precision highp float;
   uniform mediump float uShadow;
+  const vec3 shadow = vec3(${SOLID_SHADOW.join(', ')});
+  // A refused or proposed plan shows through what is behind it.
+  const float ghostFade = 0.68;
   in vec3 paint;
   in vec3 windows;
   in vec3 light;
   in float height;
   in float zoom;
-  #if defined(ASPHALT) || defined(DECK) || defined(GHOST)
+  #ifdef COATED
     in highp vec2 world;
     ${asphaltShader}
   #endif
@@ -102,13 +106,13 @@ const fragment = `
       // The contact shade fades out quickly from the wall.
       float strength = 0.38 * light.z * sqrt(light.z);
       #ifdef GHOST
-        strength *= 0.68;
+        strength *= ghostFade;
       #endif
-      gl_FragColor = vec4(0.033, 0.045, 0.084, 1.0) * strength;
+      gl_FragColor = vec4(shadow, 1.0) * strength;
       return;
     }
     if (uShadow > 0.0) {
-      gl_FragColor = vec4(0.033, 0.045, 0.084, 0.22);
+      gl_FragColor = vec4(shadow, 0.22);
       return;
     }
     vec3 colour = paint;
@@ -148,7 +152,7 @@ const fragment = `
       colour *= mix(vec3(1.0), tone * mix(vec3(1.0), tint, abs(light.y)), light.x);
     }
     #ifdef GHOST
-      gl_FragColor = vec4(colour * 0.68, 0.68);
+      gl_FragColor = vec4(colour * ghostFade, ghostFade);
     #else
       gl_FragColor = vec4(colour, 1.0);
     #endif
@@ -163,7 +167,9 @@ export class Solids extends Container {
   private shaders: Shader[];
   constructor(kind: 'static' | 'vehicle' | 'ghost' | 'asphalt' | 'deck' | 'cover' = 'static') {
     super();
-    const flags = kind === 'static' ? '' : '#define ' + kind.toUpperCase() + '\n';
+    // Asphalt, decks and ghosts can carry a coat of road surface.
+    const coated = kind === 'asphalt' || kind === 'deck' || kind === 'ghost' ? '#define COATED\n' : '';
+    const flags = (kind === 'static' ? '' : '#define ' + kind.toUpperCase() + '\n') + coated;
     const glProgram = GlProgram.from({ vertex: flags + vertex, fragment: flags + fragment });
     // The shadow uses the same mesh projected onto the ground. All shadows
     // have the same depth so that overlapping faces darken the ground once.

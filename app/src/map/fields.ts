@@ -2,26 +2,21 @@
 // soft, uneven edge, drawn by the graphics card.
 
 import { Geometry, GlProgram, Mesh, Shader } from 'pixi.js';
+import { middleOf } from './draw';
 import { softNoiseShader } from './noise';
 
 /** How far the edge of a field fades out across, m. */
-export const FEATHER = 7;
+const FEATHER = 7;
 
 /** A fan from the middle of each outline, which the simulation samples
  *  round its middle, and a band round it that fades out. Each corner
  *  stores how far it is beyond the outline, in widths of the band:
  *  below 0 inside, 0 on the outline, 1 at the outer edge of the band. */
-export function fieldGeometry(fields: number[][]) {
+function fieldGeometry(fields: number[][]) {
   const positions: number[] = [], edges: number[] = [], indices: number[] = [];
   for (const points of fields) {
     const count = points.length / 2;
-    let [x, y] = [0, 0];
-    for (let i = 0; i < points.length; i += 2) {
-      x += points[i] / count;
-      y += points[i + 1] / count;
-    }
-    let radius = 0;
-    for (let i = 0; i < points.length; i += 2) radius += Math.hypot(points[i] - x, points[i + 1] - y) / count;
+    const [x, y, radius] = middleOf(points);
     const centre = positions.length / 2;
     positions.push(x, y);
     edges.push(-radius / FEATHER);

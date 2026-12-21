@@ -4,11 +4,11 @@
 // road strips after each edit, like the roads themselves.
 import { Container, Geometry, GlProgram, Mesh, Shader, State } from 'pixi.js';
 import type { Sim } from '../pkg/sim_wasm.js';
-import { INK, ROADSIDE_EARTH, ROADSIDE_GRASS, mix } from '../theme';
+import { INK, ROADSIDE_EARTH, ROADSIDE_GRASS, SHRUBS, glsl, mix } from '../theme';
 import { softNoiseShader } from './noise';
-import { ring } from './architecture';
-import { SHRUBS, shrub } from './cover';
-import { eachLine, noise } from './draw';
+import { ring, shrub } from './architecture';
+import { WALK_SHOULDER, shoulderWidth } from './clearing';
+import { Grid, eachLine, inside, noise } from './draw';
 import { Faces, Solids } from './solids';
 import type { Projection } from './projection';
 import { ledge, point, sections, type Section } from './strips';
@@ -18,38 +18,26 @@ import { railRuns } from './streets';
  *  side stand halfway between. */
 export const LAMP_SPACING = 32;
 /** Width of a lamp post, m. Lamps are hidden when this is under 2 pixels. */
-export const LAMP_WIDTH = 0.3;
+const LAMP_WIDTH = 0.3;
 /** Distance between marker posts along a country road, m. */
 const MARKER_SPACING = 50;
+/** Distance from the edge of a road to a guard rail or a marker post, m. */
+const POST_OFFSET = 1.1;
 
-/** Width of the shoulder beside a road, m, by its speed limit in m/s: a
- *  gravel shoulder on fast roads, a thin worn strip beside town streets.
- *  The kerb line covers the first half metre of it. */
-export function shoulderWidth(speed: number) {
-  const kmh = Math.round(speed * 3.6);
-  return kmh >= 100 ? 2.4 : kmh >= 70 ? 1.9 : 1.2;
-}
-/** Width of the worn strip at the foot of a sidewalk, m. */
-export const WALK_SHOULDER = 0.6;
 /** How far past its width the uneven edge of a shoulder may reach. */
 const RAGGED = 1.25;
 
 /** Flat ground paint beside a road. Each corner carries how far it lies
  *  out from the edge, the width of the shoulder there, and whether it is
  *  beside a sidewalk; the shader draws the shoulder from those. */
-export class Verge {
+class Verge {
   positions: number[] = [];
   /** Distance out from the edge, shoulder width, 1 beside a sidewalk. */
   edges: number[] = [];
   indices: number[] = [];
 
-  constructor(private width: number, private walk = 0) {}
-
-  /** Shoulders of another width from here on. */
-  set(width: number, walk = 0) {
-    this.width = width;
-    this.walk = walk;
-  }
+  /** `width` can change between bands: it holds from there on. */
+  constructor(public width: number, private walk = 0) {}
 
   private add(x: number, y: number, out: number) {
     this.positions.push(x, y);
@@ -75,14 +63,10 @@ export class Verge {
   /** Round a corner, from one direction to the other. */
   fan(x: number, y: number, from: number, sweep: number) {
     const steps = Math.max(1, Math.ceil(Math.abs(sweep) / (Math.PI / 8)));
-    let last: number[] | null = null;
-    for (let i = 0; i <= steps; i++) {
+    this.band(Array.from({ length: steps + 1 }, (_, i) => {
       const angle = from + sweep * i / steps;
-      const [c, s] = [Math.cos(angle), Math.sin(angle)];
-      const next = [0, this.reach].map(out => this.add(x + c * out, y + s * out, out));
-      if (last) this.join(last, next);
-      last = next;
-    }
+      return { x, y, nx: Math.cos(angle), ny: Math.sin(angle), keep: true };
+    }));
   }
 
   private join(a: number[], b: number[]) {
@@ -99,7 +83,7 @@ export function verges(strips: Float32Array, junctions: Float32Array, dry: Dry =
   eachLine(strips, 3, (from, to, at) => {
     const path = sections(strips.subarray(from, to));
     const edge = strips[at + 2] / 2;
-    verge.set(shoulderWidth(Math.min(strips[at + 1], strips[at + 3])));
+    verge.width = shoulderWidth(Math.min(strips[at + 1], strips[at + 3]));
     const keep = path.map(p => dry(p.x, p.y));
     for (const side of [-1, 1]) {
       verge.band(path.map((p, i) => ({
@@ -108,7 +92,7 @@ export function verges(strips: Float32Array, junctions: Float32Array, dry: Dry =
     }
   });
   eachLine(junctions, 4, (from, to, at) => {
-    verge.set(shoulderWidth(junctions[at + 2]));
+    verge.width = shoulderWidth(junctions[at + 2]);
     const corners: number[] = [];
     for (let i = from; i < to; i += 2) corners.push(junctions[i], junctions[i + 1]);
     outline(verge, corners);
@@ -168,20 +152,15 @@ export function walkVerges(sidewalks: Float32Array, pavement: number) {
 }
 
 /** Where a bridge crosses water, from the bridges and their widths. */
-export function dryGround(bridges: Float32Array): Dry {
-  const spans: { points: Float32Array; reach: number; l: number; r: number; t: number; b: number }[] = [];
+function dryGround(bridges: Float32Array): Dry {
+  const spans = new Grid<{ points: Float32Array; reach: number }>(GRID);
   eachLine(bridges, 2, (from, to, at) => {
     const points = bridges.subarray(from, to);
     // Wide enough for a lane that eases out beside the bridge.
     const reach = bridges[at + 1] / 2 + 2;
-    let l = Infinity, r = -Infinity, t = Infinity, b = -Infinity;
-    for (let i = 0; i < points.length; i += 2) {
-      l = Math.min(l, points[i] - reach); r = Math.max(r, points[i] + reach);
-      t = Math.min(t, points[i + 1] - reach); b = Math.max(b, points[i + 1] + reach);
-    }
-    spans.push({ points, reach, l, r, t, b });
+    spans.add({ points, reach }, points, reach);
   });
-  return (x, y) => !spans.some(s => x >= s.l && x <= s.r && y >= s.t && y <= s.b && nearLine(s.points, x, y, s.reach));
+  return (x, y) => !spans.at(x, y).some(s => nearLine(s.points, x, y, s.reach));
 }
 
 function nearLine(points: ArrayLike<number>, x: number, y: number, reach: number) {
@@ -193,38 +172,8 @@ function nearLine(points: ArrayLike<number>, x: number, y: number, reach: number
   return false;
 }
 
-/** Things filed by the squares of ground they reach, so that a test at a
- *  point only looks at what is near it. */
-class Grid<T> {
-  private cells = new Map<string, T[]>();
-  private static SIZE = 64;
-
-  add(item: T, l: number, t: number, r: number, b: number) {
-    const size = Grid.SIZE;
-    for (let x = Math.floor(l / size); x <= Math.floor(r / size); x++) {
-      for (let y = Math.floor(t / size); y <= Math.floor(b / size); y++) {
-        const key = x + ',' + y;
-        const cell = this.cells.get(key);
-        if (cell) cell.push(item);
-        else this.cells.set(key, [item]);
-      }
-    }
-  }
-
-  /** File a thing over the ground a line of x, y pairs covers, and `reach` round it. */
-  addLine(item: T, points: ArrayLike<number>, reach: number) {
-    let l = Infinity, r = -Infinity, t = Infinity, b = -Infinity;
-    for (let i = 0; i < points.length; i += 2) {
-      l = Math.min(l, points[i]); r = Math.max(r, points[i]);
-      t = Math.min(t, points[i + 1]); b = Math.max(b, points[i + 1]);
-    }
-    this.add(item, l - reach, t - reach, r + reach, b + reach);
-  }
-
-  at(x: number, y: number): T[] {
-    return this.cells.get(Math.floor(x / Grid.SIZE) + ',' + Math.floor(y / Grid.SIZE)) ?? [];
-  }
-}
+/** Side of the squares that things near a road are filed under, m. */
+const GRID = 64;
 
 interface Strip { path: Section[]; width: number; speed: number }
 
@@ -249,7 +198,7 @@ export function guardRails(strips: Float32Array, dry: Dry = () => true) {
   for (const strip of all) {
     if (strip.speed < 100 || strip.width < 6) continue;
     for (const side of [-1, 1]) {
-      const offset = side * (strip.width / 2 + 1.1);
+      const offset = side * (strip.width / 2 + POST_OFFSET);
       for (const run of railRuns(strip.path, offset, all)) {
         // Leave out the parts over water: a bridge has rails of its own.
         let piece: Section[] = [];
@@ -277,7 +226,7 @@ function rail(faces: Faces, run: Section[], offset: number, side: number) {
 
 /** The island in the middle of a roundabout: where it is and how far its
  *  edge lies from the middle, m. */
-export interface Island { x: number; y: number; radius: number }
+interface Island { x: number; y: number; radius: number }
 
 /** Finds roundabout islands in the road strips: pieces of road that all
  *  bend round the same middle at the same radius, and between them go
@@ -353,17 +302,17 @@ export function islandFaces(found: Island[], faces = new Faces()) {
 }
 
 /** A post at the side of a road, and the way its lamp arm points. */
-export interface Spot { x: number; y: number; ax: number; ay: number }
+interface Spot { x: number; y: number; ax: number; ay: number }
 
 /** Marker posts on both sides of country roads, at a regular spacing. */
 export function markerSpots(strips: Float32Array, blocked: (x: number, y: number) => boolean) {
   const spots: Spot[] = [];
   const all = readStrips(strips);
   // Not on another road, such as a slip road that eases out beside this one.
-  const roads = new Grid<{ strip: Strip; line: number[]; reach: number }>();
+  const roads = new Grid<{ strip: Strip; line: number[]; reach: number }>(GRID);
   for (const strip of all) {
     const line = strip.path.flatMap(p => [p.x, p.y]), reach = strip.width / 2 + 0.6;
-    roads.addLine({ strip, line, reach }, line, reach);
+    roads.add({ strip, line, reach }, line, reach);
   }
   const onRoad = (x: number, y: number, self: Strip) =>
     roads.at(x, y).some(other => other.strip !== self && nearLine(other.line, x, y, other.reach));
@@ -372,7 +321,7 @@ export function markerSpots(strips: Float32Array, blocked: (x: number, y: number
     if (speed < 70 || speed >= 100 || width < 6) continue;
     for (const side of [-1, 1]) {
       along(path, MARKER_SPACING / 2, MARKER_SPACING, p => {
-        const [x, y] = point(p, side * (width / 2 + 1.1));
+        const [x, y] = point(p, side * (width / 2 + POST_OFFSET));
         if (!blocked(x, y) && !onRoad(x, y, strip)) spots.push({ x, y, ax: -side * p.nx, ay: -side * p.ny });
       });
     }
@@ -401,16 +350,11 @@ const LAMP_SETBACK = 0.55;
  *  street, as far as `blocked` allows. */
 export function lampSpots(sidewalks: Float32Array, pavement: number, blocked: (x: number, y: number) => boolean) {
   const spots: Spot[] = [];
-  const near = new Map<string, Spot[]>();
-  const cell = LAMP_SPACING;
-  const key = (x: number, y: number) => Math.floor(x / cell) + ',' + Math.floor(y / cell);
+  const near = new Grid<Spot>(LAMP_SPACING);
   /** Distance to the nearest lamp already placed, up to a spacing. */
   const gap = (x: number, y: number) => {
-    let best = cell;
-    const [cx, cy] = [Math.floor(x / cell), Math.floor(y / cell)];
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
-      for (const s of near.get((cx + i) + ',' + (cy + j)) ?? []) best = Math.min(best, Math.hypot(s.x - x, s.y - y));
-    }
+    let best = LAMP_SPACING;
+    for (const s of near.at(x, y)) best = Math.min(best, Math.hypot(s.x - x, s.y - y));
     return best;
   };
   const setback = Math.min(LAMP_SETBACK, pavement / 2);
@@ -435,8 +379,7 @@ export function lampSpots(sidewalks: Float32Array, pavement: number, blocked: (x
     }
     for (const spot of best) {
       spots.push(spot);
-      const k = key(spot.x, spot.y);
-      near.set(k, [...near.get(k) ?? [], spot]);
+      near.add(spot, [spot.x, spot.y], LAMP_SPACING);
     }
   });
   return spots;
@@ -455,42 +398,33 @@ interface Blockers {
 /** Places where a lamp must not stand: in or at the mouth of a junction,
  *  across a driveway, at a bus shelter or under a raised road. */
 export function lampBlockers({ junctions, buildings, shelters, raised, pavement }: Blockers) {
-  const near = new Grid<(x: number, y: number) => boolean>();
+  const near = new Grid<(x: number, y: number) => boolean>(GRID);
   eachLine(junctions, 4, (from, to, at) => {
     const corners = Array.from(junctions.subarray(from, to));
     const [radius, cx, cy] = [junctions[at + 1], junctions[at + 3], junctions[at + 4]];
     const ring = [...corners, corners[0], corners[1]];
-    near.addLine((x, y) => Math.hypot(x - cx, y - cy) < radius + 2.5 ||
+    near.add((x, y) => Math.hypot(x - cx, y - cy) < radius + 2.5 ||
       (corners.length >= 4 && (inside(corners, x, y) || nearLine(ring, x, y, 2.5))), [...corners, cx, cy], radius + 2.5);
   });
   for (let at = 0; at < buildings.length; at += 6) {
     const [bx, by, facing, , width, depth] = buildings.subarray(at, at + 6);
     const [fx, fy] = [Math.cos(facing), Math.sin(facing)];
     // The drive runs from the front of the plot across the sidewalk.
-    near.addLine((x, y) => {
+    near.add((x, y) => {
       const forward = (x - bx) * fx + (y - by) * fy, side = fy * (x - bx) - fx * (y - by);
       return forward > depth / 2 - 1 && forward < depth / 2 + pavement + 2 && Math.abs(side) < 4.2;
     }, [bx, by], Math.hypot(width, depth) / 2 + pavement + 3);
   }
-  for (const { kerb: [sx, sy] } of shelters) near.addLine((x, y) => Math.hypot(x - sx, y - sy) < 6, [sx, sy], 6);
+  for (const { kerb: [sx, sy] } of shelters) near.add((x, y) => Math.hypot(x - sx, y - sy) < 6, [sx, sy], 6);
   for (let at = 0; at < raised.length;) {
     const [count, kind, width] = [raised[at], raised[at + 1], raised[at + 2]];
     at += 5;
     const points: number[] = [];
     for (let i = 0; i < count; i++, at += 3) if (raised[at + 2] > 0) points.push(raised[at], raised[at + 1]);
     const reach = width / 2 + 1.5;
-    if (!kind && points.length >= 4) near.addLine((x, y) => nearLine(points, x, y, reach), points, reach);
+    if (!kind && points.length >= 4) near.add((x, y) => nearLine(points, x, y, reach), points, reach);
   }
   return (x: number, y: number) => near.at(x, y).some(test => test(x, y));
-}
-
-function inside(corners: number[], x: number, y: number) {
-  let hit = false;
-  for (let i = 0, j = corners.length - 2; i < corners.length; j = i, i += 2) {
-    const [xi, yi, xj, yj] = [corners[i], corners[i + 1], corners[j], corners[j + 1]];
-    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) hit = !hit;
-  }
-  return hit;
 }
 
 const POLE = 0x4a5168;
@@ -518,9 +452,6 @@ export function lampFaces(lamps: Spot[], markers: Spot[] = []) {
   }
   return faces;
 }
-
-const glsl = (colour: number) =>
-  `vec3(${[16, 8, 0].map(shift => (((colour >> shift) & 255) / 255).toFixed(3)).join(', ')})`;
 
 // The shoulder is drawn on the ground with the map's own transform. Its
 // outer edge is broken by noise fixed to the world, so that it stays put
@@ -603,6 +534,12 @@ export class Roadside {
   private walkVerge = this.ground.addChild(new VergeMesh());
   private roads = -1;
   private lampKey = '';
+  /** The ground-level roads as of the last road change, which the lamps
+   *  need again when only the buildings change. */
+  private strips: Float32Array = new Float32Array();
+  private junctions: Float32Array = new Float32Array();
+  private sidewalks: Float32Array = new Float32Array();
+  private dry: Dry = () => true;
 
   /** On phones there are no lamps or marker posts. */
   constructor(private sim: Sim, private light: boolean) {
@@ -615,11 +552,12 @@ export class Roadside {
     const { sim } = this;
     if (this.roads !== sim.road_changes()) {
       this.roads = sim.road_changes();
-      const strips = sim.pavement(true);
-      const junctions = sim.junctions_for_view(true);
-      const dry = dryGround(sim.bridges_for_view(true));
+      const strips = this.strips = sim.pavement(true);
+      const junctions = this.junctions = sim.junctions_for_view(true);
+      const dry = this.dry = dryGround(sim.bridges_for_view(true));
+      this.sidewalks = sim.sidewalks();
       this.roadVerge.replace(verges(strips, junctions, dry));
-      this.walkVerge.replace(walkVerges(sim.sidewalks(), pavement));
+      this.walkVerge.replace(walkVerges(this.sidewalks, pavement));
       this.rails.replace(islandFaces(islands(strips), guardRails(strips, dry)));
     }
     this.walkVerge.visible = view.tilted && zoom >= 0.65;
@@ -629,13 +567,11 @@ export class Roadside {
     const key = `${sim.road_changes()}:${sim.building_changes()}:${sim.edit_revision()}`;
     if (key === this.lampKey) return;
     this.lampKey = key;
-    const strips = sim.pavement(true);
-    const junctions = sim.junctions_for_view(true);
+    const { strips, junctions, sidewalks, dry } = this;
     const shelters = JSON.parse(sim.bus_shelters()) as { kerb: [number, number] }[];
     const blocked = lampBlockers({ junctions, buildings: sim.buildings(), shelters, raised: sim.raised_pavement(), pavement });
-    const dry = dryGround(sim.bridges_for_view(true));
     this.lamps.replace(lampFaces(
-      lampSpots(sim.sidewalks(), pavement, blocked),
+      lampSpots(sidewalks, pavement, blocked),
       markerSpots(strips, (x, y) => !dry(x, y) || blocked(x, y)),
     ));
   }

@@ -5,9 +5,9 @@ import { ring } from './architecture';
 import { Faces, type Solids, type Vertex } from './solids';
 import { waterSurface } from './water';
 import { fieldSurface } from './fields';
-import { BEACH, FERTILE_ZONE, LAKE, MOUNTAIN, RIVER, shapesIn } from './land';
+import { BEACH, FERTILE_ZONE, LAKE, MOUNTAIN, RIVER, shapesIn, treeBounds } from './land';
 import type { Clearing } from './clearing';
-import { noise, polyline, type Points } from './draw';
+import { middleOf, noise, polyline, scaled } from './draw';
 import {
   FERTILE,
   INK,
@@ -34,38 +34,10 @@ const LEVELS = [
 /** How far the crown of a tree stays from a road or a plot, m. */
 const TREE_ROOM = 3;
 
-/** The middle of an outline, and its size: how far its points are from the
- *  middle on average. */
-function middleOf(points: Points): [number, number, number] {
-  let [x, y, size] = [0, 0, 0];
-  const count = points.length / 2;
-  for (let at = 0; at < points.length; at += 2) {
-    x += points[at] / count;
-    y += points[at + 1] / count;
-  }
-  for (let at = 0; at < points.length; at += 2) {
-    size += Math.hypot(points[at] - x, points[at + 1] - y) / count;
-  }
-  return [x, y, size];
-}
-
-/** An outline made `size` times as big about a point, then moved. */
-function scaled(points: Points, x: number, y: number, size: number, moveX = 0, moveY = 0): number[] {
-  const result: number[] = [];
-  for (let at = 0; at < points.length; at += 2) {
-    result.push(x + (points[at] - x) * size + moveX, y + (points[at + 1] - y) * size + moveY);
-  }
-  return result;
-}
-
 /** Lighter and darker patches, so that the grass is not one flat colour,
  *  over the country that `trees` (x, y and size of each) stand in. */
 export function drawGround(ground: Graphics, trees: Float32Array) {
-  let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
-  for (let at = 0; at < trees.length; at += 3) {
-    [left, right] = [Math.min(left, trees[at]), Math.max(right, trees[at])];
-    [top, bottom] = [Math.min(top, trees[at + 1]), Math.max(bottom, trees[at + 1])];
-  }
+  const { left, top, right, bottom } = treeBounds(trees);
   if (left > right) return;
   // As many patches as 34 of each colour in a square 2800 m across.
   const patches = Math.round((34 * (right - left) * (bottom - top)) / 2800 ** 2);

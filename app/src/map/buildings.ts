@@ -179,6 +179,13 @@ function paintBuildings(
 
     const faces = solids && !solids.closed.has(at / 6) ? solids.faces : undefined;
     ({ shadows, outlines, roofs, details, tops } = faces && solids?.overhead ? raised : flat);
+    /** A round tower, such as a silo or a chimney, with a soft shade round its foot. */
+    const tower = (forward: number, along: number, radius: number, height: number, colour: number, roof?: number) => {
+      if (!faces) return;
+      const base = ring(...at2(forward, along), radius, 0);
+      faces.contact(base, 1.4);
+      faces.block(base, height, colour, roof);
+    };
     const walls = (forward: number, along: number, halfDeep: number, halfWide: number, height: number,
       colour: number, gable?: boolean) => {
       if (faces) {
@@ -412,8 +419,7 @@ function paintBuildings(
       pitched(deep * 0.32, -wide * 0.48, deep * 0.36, wide * 0.28, FARM_BARN);
       const silo = Math.min(4.2, wide * 0.16, deep * 0.21);
       for (const offset of [0.27, 0.65]) {
-        faces?.contact(ring(...at2(deep * 0.34, wide * offset), silo, 0), 1.4);
-        faces?.block(ring(...at2(deep * 0.34, wide * offset), silo, 0), 10, 0xece6d8, 0xfffbeb);
+        tower(deep * 0.34, wide * offset, silo, 10, 0xece6d8, 0xfffbeb);
         shadows.add(0x000000, round(deep * 0.34 + 1, wide * offset + 1, silo), SHADE);
         tops.add(INK, round(deep * 0.34, wide * offset, silo));
         tops.add(0xece6d8, round(deep * 0.34, wide * offset, silo * 0.8));
@@ -467,8 +473,7 @@ function paintBuildings(
         details.add(0xf6d190, part(-deep * 0.22, wide * skylight, deep * 0.35, wide * 0.075));
       }
       for (const sy of [-0.45, -0.05, 0.35]) {
-        faces?.contact(ring(...at2(deep * sy - deep * 0.22, wide * 0.64), 3.5, 0), 1.4);
-        faces?.block(ring(...at2(deep * sy - deep * 0.22, wide * 0.64), 3.5, 0), 13, 0xfff6dc);
+        tower(deep * sy - deep * 0.22, wide * 0.64, 3.5, 13, 0xfff6dc);
         tops.add(INK, round(deep * sy - deep * 0.22, wide * 0.64, 4.0));
         tops.add(0xfaf4e6, round(deep * sy - deep * 0.22, wide * 0.64, 3.2));
       }
@@ -482,8 +487,7 @@ function paintBuildings(
         roofs.add(mix(COPPER_ORE, 0xffffff, 0.24), part(-deep * 0.22, along - half / 2, deep * 0.62, half / 2));
         roofs.add(mix(COPPER_ORE, INK, 0.16), part(-deep * 0.22, along + half / 2, deep * 0.62, half / 2));
       }
-      faces?.contact(ring(...at2(-deep * 0.5, -wide * 0.66), 2.6, 0), 1.4);
-      faces?.block(ring(...at2(-deep * 0.5, -wide * 0.66), 2.6, 0), 26, COPPER_ORE, INK);
+      tower(-deep * 0.5, -wide * 0.66, 2.6, 26, COPPER_ORE, INK);
       shadows.add(0x000000, round(-deep * 0.5 + 3, -wide * 0.66 + 3, 3.4), SHADE);
       tops.add(INK, round(-deep * 0.5, -wide * 0.66, 3.4));
       tops.add(0xf3d4b8, round(-deep * 0.5, -wide * 0.66, 2.5));
@@ -499,8 +503,7 @@ function paintBuildings(
       }
       // Twin blast furnace smokestacks with glowing orange vents
       for (const sx of [-0.62, -0.34]) {
-        faces?.contact(ring(...at2(-deep * 0.52, wide * sx), 3.4, 0), 1.4);
-        faces?.block(ring(...at2(-deep * 0.52, wide * sx), 3.4, 0), 32, STEEL_ROOF, 0xd96b43);
+        tower(-deep * 0.52, wide * sx, 3.4, 32, STEEL_ROOF, 0xd96b43);
         shadows.add(0x000000, round(-deep * 0.52 + 4, wide * sx + 4, 4.4), SHADE);
         tops.add(INK, round(-deep * 0.52, wide * sx, 4.4));
         tops.add(0xd96b43, round(-deep * 0.52, wide * sx, 3.1));

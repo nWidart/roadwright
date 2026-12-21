@@ -30,6 +30,8 @@ export const TREES = [
   { crown: 0x4f9d4b, light: 0x72bf5a },
   { crown: 0x3c8a5a, light: 0x57a873 },
 ];
+/** Crown and highlight of bushes: a little paler than trees. */
+export const SHRUBS = TREES.slice(0, 2).map(({ crown, light }) => ({ crown: mix(crown, GRASS, 0.45), light: mix(light, GRASS, 0.45) }));
 
 /** Road surfaces, from a town street to a motorway. */
 export const STREET = 0xfbf7ec;
@@ -145,6 +147,9 @@ export const PAPER = 0xfffdf5;
 /** How dark a shadow is, and how far it falls to the south east, m. */
 export const SHADE = 0.16;
 export const SHADOW = 1.6;
+/** The colour of the shadows and contact shades of the solids in the
+ *  tilted view: red, green and blue, from 0 to 1. */
+export const SOLID_SHADOW = [0.033, 0.045, 0.084];
 
 /** A colour as CSS writes it. */
 export function hex(color: number): string {
@@ -158,6 +163,11 @@ export function mix(from: number, to: number, share: number): number {
     return Math.round(a + (b - a) * share) << shift;
   };
   return channel(16) | channel(8) | channel(0);
+}
+
+/** A colour as a shader writes it, to three places. */
+export function glsl(colour: number): string {
+  return `vec3(${[16, 8, 0].map(shift => (((colour >> shift) & 255) / 255).toFixed(3)).join(', ')})`;
 }
 
 /** The colours of the lamps of traffic lights. */

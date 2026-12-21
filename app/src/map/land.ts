@@ -2,7 +2,7 @@
 // fields and open meadow. The terrain never changes, so this is worked out
 // once for each map.
 
-import { noise } from './draw';
+import { inside, noise } from './draw';
 
 /** Kinds of shape the simulation gives for the terrain. */
 export const LAKE = 0;
@@ -19,7 +19,7 @@ const HEDGE_STEP = 2.6;
 
 /** What grows on a piece of ground. */
 export const BARE = -1;
-export const OPEN = 0;
+const OPEN = 0;
 export const FIELD = 1;
 export const SHORE = 2;
 
@@ -44,13 +44,18 @@ export interface Box { left: number; top: number; right: number; bottom: number 
 
 export interface Area extends Box { kind: number; points: number[]; half: number }
 
+/** 0 up to `from`, 1 from `to`, and an easy curve between. */
+export function smoothstep(from: number, to: number, x: number) {
+  const t = Math.max(0, Math.min(1, (x - from) / (to - from)));
+  return t * t * (3 - 2 * t);
+}
+
 /** A number from 0 up to 1 that changes smoothly across the ground, in
  *  patches about `size` metres across. */
 export function field(x: number, y: number, size: number, seed: number): number {
   const [u, v] = [x / size, y / size];
   const [column, row] = [Math.floor(u), Math.floor(v)];
-  const smooth = (t: number) => t * t * (3 - 2 * t);
-  const [s, t] = [smooth(u - column), smooth(v - row)];
+  const [s, t] = [smoothstep(0, 1, u - column), smoothstep(0, 1, v - row)];
   const at = (i: number, j: number) => noise(seed + cell(column + i, row + j));
   return (at(0, 0) * (1 - s) + at(1, 0) * s) * (1 - t) + (at(0, 1) * (1 - s) + at(1, 1) * s) * t;
 }
@@ -62,7 +67,7 @@ export function cell(column: number, row: number): number {
 
 /** The hedgerows round fields, less the stretches inside another field
  *  that overlaps: x, y and a seed for each plant. */
-export function hedgerows(fields: number[][]) {
+function hedgerows(fields: number[][]) {
   return fields.flatMap((points, index) => hedgerow(points)
     .filter(({ x, y }) => !fields.some((other, i) => i !== index && inside(other, x, y))));
 }
@@ -89,10 +94,22 @@ function hedgerow(points: number[]): { x: number; y: number; seed: number }[] {
   return plants;
 }
 
+/** How far the map reaches: the box round its trees, from x, y and the
+ *  size of each. With no trees, the box is empty: left is past right. */
+export function treeBounds(trees: Float32Array): Box {
+  const bounds = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+  for (let at = 0; at < trees.length; at += 3) {
+    bounds.left = Math.min(bounds.left, trees[at]);
+    bounds.right = Math.max(bounds.right, trees[at]);
+    bounds.top = Math.min(bounds.top, trees[at + 1]);
+    bounds.bottom = Math.max(bounds.bottom, trees[at + 1]);
+  }
+  return bounds;
+}
+
 /** The terrain of a map, and how far the map reaches. */
 export class Land {
   readonly bounds: Box;
-  readonly fields: number[][];
   readonly hedges: { x: number; y: number; seed: number }[];
   private areas: Area[];
 
@@ -109,16 +126,8 @@ export class Land {
         top: Math.min(...ys) - reach, bottom: Math.max(...ys) + reach,
       };
     });
-    this.fields = shapes.filter(({ kind }) => kind === FERTILE_ZONE).map(({ points }) => points);
-    this.hedges = hedgerows(this.fields);
-    const bounds = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
-    for (let at = 0; at < trees.length; at += 3) {
-      bounds.left = Math.min(bounds.left, trees[at]);
-      bounds.right = Math.max(bounds.right, trees[at]);
-      bounds.top = Math.min(bounds.top, trees[at + 1]);
-      bounds.bottom = Math.max(bounds.bottom, trees[at + 1]);
-    }
-    this.bounds = bounds;
+    this.hedges = hedgerows(shapes.filter(({ kind }) => kind === FERTILE_ZONE).map(({ points }) => points));
+    this.bounds = treeBounds(trees);
   }
 
   /** The shapes that reach into a box, so that many points in the box are
@@ -158,15 +167,6 @@ export class Land {
     }
     return ground;
   }
-}
-
-function inside(points: number[], x: number, y: number): boolean {
-  let found = false;
-  for (let i = 0, j = points.length - 2; i < points.length; j = i, i += 2) {
-    const [ax, ay, bx, by] = [points[i], points[i + 1], points[j], points[j + 1]];
-    if ((ay > y) !== (by > y) && x < ax + (bx - ax) * (y - ay) / (by - ay)) found = !found;
-  }
-  return found;
 }
 
 /** How far a point is from a line, or from an outline when `closed`. */

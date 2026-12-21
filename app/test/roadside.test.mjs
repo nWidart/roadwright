@@ -5,7 +5,8 @@ import { runnerImport } from 'vite';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const { module: side } = await runnerImport('./src/map/roadside.ts', { root, configFile: false });
-const { LAMP_SPACING, WALK_SHOULDER, shoulderWidth, verges, walkVerges, lampSpots, lampBlockers, lampFaces, markerSpots, guardRails, islands, islandFaces } = side;
+const { LAMP_SPACING, verges, walkVerges, lampSpots, lampBlockers, lampFaces, markerSpots, guardRails, islands, islandFaces } = side;
+const { module: { WALK_SHOULDER, shoulderWidth } } = await runnerImport('./src/map/clearing.ts', { root, configFile: false });
 const { module: theme } = await runnerImport('./src/theme.ts', { root, configFile: false });
 /** How far a shoulder's uneven edge can reach past its width. */
 const reach = width => width * 1.25 + 0.1;

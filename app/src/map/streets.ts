@@ -33,7 +33,7 @@ export function asphalt(strips: Float32Array, junctions: Float32Array) {
 }
 
 /** Height of a sidewalk above the road, m. */
-const SIDEWALK = 0.26;
+const SIDEWALK_HEIGHT = 0.26;
 /** Width of the kerb stone along the road side of a sidewalk, m. */
 const KERB_STONE = 0.24;
 
@@ -60,10 +60,10 @@ export function streets(sidewalks: Float32Array, bridges: Float32Array, pavement
     }
   });
   for (const path of paths) {
-    ledge(faces, path, 0, pavement, 0, SIDEWALK, 0xdcd6c7, 'slabs');
+    ledge(faces, path, 0, pavement, 0, SIDEWALK_HEIGHT, 0xdcd6c7, 'slabs');
     // A kerb stone a little proud of the slabs, so that the edge of the
     // street reads as a step in the tilted view.
-    ledge(faces, path, 0, KERB_STONE, 0, SIDEWALK + 0.05, 0xf3efe4);
+    ledge(faces, path, 0, KERB_STONE, 0, SIDEWALK_HEIGHT + 0.05, 0xf3efe4);
   }
   const crossings: Span[] = [];
   eachLine(bridges, 2, (from, to, at) => {
@@ -203,8 +203,9 @@ function deck(faces: Faces, path: Section[], width: number, colour: number, clea
       for (const sign of [-1, 1]) {
         const [x, y] = point(p, sign * (edge - 0.3));
         if (clear && !clear(x, y, p.z)) continue;
-        faces.block(ring(x, y, radius, 0), p.z - 0.78, PILLAR);
-        faces.contact(ring(x, y, radius, 0), 1.2);
+        const foot = ring(x, y, radius, 0);
+        faces.block(foot, p.z - 0.78, PILLAR);
+        faces.contact(foot, 1.2);
         faces.block(ring(x, y, radius + 0.3, p.z - 1.23), 0.46, BRIDGE);
       }
     }

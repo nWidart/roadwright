@@ -7,7 +7,7 @@ export type Vertex = [x: number, y: number, z: number];
  *  slope; -1 marks a contact shade on the ground. The second is how much a
  *  wall faces the sun, from -1 to 1. The third is the strength of a contact
  *  shade, from 1 at the wall to 0 at its outer edge. */
-const SHADE = -1;
+const CONTACT = -1;
 
 /** Faces steeper than this count as walls in full. */
 const STEEP = 0.4;
@@ -30,11 +30,28 @@ export class Faces {
     const wall = upright(points);
     for (let i = 0; i < points.length; i++) {
       this.vertices.push(...points[i]);
-      this.paint.push((colour >> 16) / 255, ((colour >> 8) & 255) / 255, (colour & 255) / 255);
+      this.addPaint(colour);
       this.windows.push(i === 1 || i === 2 ? columns : start, i >= 2 ? rows : 0, style);
       this.light.push(wall, wall && sun, 0);
       if (i >= 2) this.indices.push(first, first + i - 1, first + i);
     }
+  }
+
+  /** A face with its own colour at each corner, lit evenly, like a level
+   *  face, whatever way it leans. */
+  shaded(points: Vertex[], colours: number[]) {
+    const first = this.vertices.length / 3;
+    points.forEach((point, i) => {
+      this.vertices.push(...point);
+      this.addPaint(colours[i]);
+      this.windows.push(0, 0, 0);
+      this.light.push(0, 0, 0);
+      if (i >= 2) this.indices.push(first, first + i - 1, first + i);
+    });
+  }
+
+  private addPaint(colour: number) {
+    this.paint.push((colour >> 16) / 255, ((colour >> 8) & 255) / 255, (colour & 255) / 255);
   }
 
   /** Connect two clockwise outlines, lit from the north west. */
@@ -58,7 +75,7 @@ export class Faces {
 
   /** A soft shade on the ground round a convex footprint, strongest at the
    *  wall and gone `reach` metres out, so the building sits on the ground. */
-  contact(base: Vertex[], reach = 1.6) {
+  contact(base: Vertex[], reach: number) {
     const n = base.length;
     if (n < 3) return;
     const first = this.vertices.length / 3;
@@ -79,7 +96,7 @@ export class Faces {
       this.vertices.push(x, y, 0, ...outer);
       this.paint.push(0, 0, 0, 0, 0, 0);
       this.windows.push(0, 0, 0, 0, 0, 0);
-      this.light.push(SHADE, 0, 1, SHADE, 0, 0);
+      this.light.push(CONTACT, 0, 1, CONTACT, 0, 0);
       const j = (i + 1) % n;
       this.shade.push(first + 2 * i, first + 2 * j, first + 2 * j + 1,
         first + 2 * i, first + 2 * j + 1, first + 2 * i + 1);

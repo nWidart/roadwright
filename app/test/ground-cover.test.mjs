@@ -208,7 +208,7 @@ test('a hedge breaks for both verges of a street and the rim of a plot', () => {
   assert.deepEqual(standing(hedge, clearing), hedge);
 });
 
-const { module: { shoulderWidth } } = await runnerImport('./src/map/roadside.ts', { root, configFile: false });
+const { module: { shoulderWidth } } = await runnerImport('./src/map/clearing.ts', { root, configFile: false });
 
 test('tufts grow up to the shoulder, low and thicker, and never on the road', () => {
   const props = allCover(-2, -1, true);
