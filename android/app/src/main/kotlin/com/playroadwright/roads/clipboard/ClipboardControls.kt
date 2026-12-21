@@ -37,7 +37,6 @@ import com.playroadwright.BarText
 import com.playroadwright.LocalCovers
 import com.playroadwright.caption
 import com.playroadwright.covering
-import com.playroadwright.game.Session
 import com.playroadwright.game.roads.clipboard.ClipboardTool
 import com.playroadwright.game.roads.clipboard.openClipboard
 import com.playroadwright.game.roads.clipboard.summary

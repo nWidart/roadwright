@@ -8,7 +8,6 @@ import com.playroadwright.buildings.catalogueTab
 import com.playroadwright.cloud.TownPage
 import com.playroadwright.game.Source
 import com.playroadwright.game.areas.AreaPlanner
-import com.playroadwright.game.buildings.BuildingTool.Mode
 import com.playroadwright.game.buildings.buildings
 import com.playroadwright.game.buildings.copyWithUnlimitedBuildings
 import com.playroadwright.game.inspection.Inspection
