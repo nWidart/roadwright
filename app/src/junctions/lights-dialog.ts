@@ -2,6 +2,7 @@
 // each phase, with its own drawing, its green, and buttons to move it, take
 // it out or add another. The lights tool opens it.
 
+import { beforeTiming, phaseLayout, reading, type Before } from './signal-readings';
 import { TURNS } from './junction-panel';
 import { html, render } from 'lit-html';
 import { guard } from 'lit-html/directives/guard.js';
@@ -21,7 +22,7 @@ function seconds(ticks: number) {
 }
 
 export class LightsDialog {
-  /** The junction whose lights the dialog shows, or -1. */
+  /** The junction selected while the editor is open. */
   private node = -1;
   private dialog: HTMLDialogElement;
   private cards: HTMLElement;
@@ -30,11 +31,22 @@ export class LightsDialog {
   private workOut: HTMLButtonElement;
   private title: HTMLElement;
 
+  private help = element('details');
+  private guide = element('p', { className: 'measurements' });
+  private how = element('p', { className: 'how' });
+  private current = element('p', { className: 'current' });
+  private before?: Before;
+  private layout = '';
+  private wide = matchMedia('(min-width: 821px) and (min-height: 600px)');
+  private revision = -1;
+  private approaches: Lane[] = [];
+
   constructor(
     private sim: Sim,
     private announce: (message: string) => void,
     /** Called when the lights change, so the map can show it. */
     private changed: () => void,
+    private centre: (x: number, y: number) => void,
   ) {
     this.dialog = element('dialog', { id: 'phases', className: 'card' });
     this.dialog.setAttribute('aria-labelledby', 'phases-name');
@@ -49,19 +61,26 @@ export class LightsDialog {
     }, 'ui-danger');
     // Takes the focus when the button that had it goes.
     this.title = element('h2', { id: 'phases-name', textContent: 'Traffic lights', tabIndex: -1 });
-    head.append(this.title, this.cycle, this.workOut, takeDown, button('×', 'Close', () => this.dialog.close(), 'close ui-icon'));
+    head.append(this.title, this.cycle, this.workOut, takeDown, button('×', 'Close', () => this.close(true), 'close ui-icon'));
     this.cards = element('ol', { className: 'phase-cards' });
-    const how = element('p', {
-      className: 'how',
-      textContent: 'Choose a lane light to switch between red and green. Directions show where traffic comes from. Dashed turns give way. Use Enter or Space on the keyboard.',
+    this.how.textContent = 'Choose a lane light to switch between red and green. Directions show where traffic comes from. Dashed turns give way. Use Enter or Space on the keyboard.';
+    const locate = button('Find junction', '', () => this.locate(), 'locate');
+    head.append(locate);
+    this.dialog.append(head, this.current, this.guide, this.help, this.cards);
+
+    // Undo or a map edit can change the lanes between two panel refreshes.
+    this.dialog.addEventListener('click', event => {
+      if (!this.docked || this.revision === this.sim.edit_revision()) return;
+      event.stopImmediatePropagation();
+      this.refresh();
+    }, true);
+    this.wide.addEventListener('change', () => {
+      if (!this.isOpen || !this.sim.generated_play()) return;
+      const focus = document.activeElement;
+      this.dialog.close();
+      this.show();
+      if (focus instanceof HTMLElement || focus instanceof SVGElement) focus.focus();
     });
-    const guide = element('p', { className: 'measurements' });
-    guide.append(
-      this.period,
-      ' · Peak counts vehicles waiting below 1 m/s. Green use counts traffic crossing at 1 m/s or faster. Edits reset history.',
-    );
-    this.dialog.append(head, how, guide, this.cards);
-    this.dialog.addEventListener('close', () => (this.node = -1));
     document.body.append(this.dialog);
   }
 
@@ -72,9 +91,64 @@ export class LightsDialog {
 
   /** Shows the lights at `node`. */
   open(node: number) {
+    if (this.isOpen && this.node === node) return this.locate();
     this.node = node;
-    this.dialog.showModal();
+    this.before = undefined;
+    this.show();
+    this.cards.scrollTop = 0;
+    if (this.docked) {
+      this.locate();
+      this.title.focus();
+    }
+  }
+
+  get docked() {
+    return this.isOpen && this.dialog.classList.contains('docked');
+  }
+
+  private show() {
+    const dock = this.sim.generated_play() && this.wide.matches;
+    this.dialog.classList.toggle('docked', dock);
+    this.current.hidden = !dock;
+    const measures = 'Peak counts vehicles waiting below 1 m/s. Green use counts traffic crossing at 1 m/s or faster.';
+    this.help.hidden = !dock;
+    this.help.open = false;
+    if (dock) {
+      this.guide.replaceChildren(this.period, ' · Edits reset live readings.');
+      this.help.replaceChildren(element('summary', { textContent: 'How to read the lights' }), this.how,
+        element('p', { className: 'how', textContent: measures }));
+    } else {
+      this.guide.before(this.how);
+      this.guide.replaceChildren(this.period, ' · ' + measures + ' Edits reset history.');
+    }
+    if (dock) this.dialog.show();
+    else this.dialog.showModal();
     this.refresh();
+  }
+
+  private locate() {
+    if (!this.docked || !this.sim.has_lights(this.node)) return;
+    const [x, y] = this.sim.node_position(this.node);
+    this.centre(x, y);
+  }
+
+  close(returnToMap = false) {
+    if (returnToMap && this.docked) {
+      this.locate();
+      this.dialog.close();
+      document.querySelector<HTMLCanvasElement>('canvas[role=application]')?.focus({ preventScroll: true });
+    } else this.dialog.close();
+  }
+
+  /** Match the stop lines against the live lamps the map already draws. */
+  get selected() {
+    if (!this.docked) return -1;
+    if (this.revision !== this.sim.edit_revision()) this.refresh();
+    return this.docked ? this.node : -1;
+  }
+
+  isApproach(x: number, y: number) {
+    return this.approaches.some(lane => Math.abs(lane.x - x) < 0.01 && Math.abs(lane.y - y) < 0.01);
   }
 
   /** Brings the dialog up to date. */
@@ -94,6 +168,15 @@ export class LightsDialog {
     // Phases have no stable IDs. The controls and lane handles act on
     // positions in the plan, even when two phases have identical turns.
     const roads = JSON.stringify([lanes, links]);
+    this.revision = this.sim.edit_revision();
+    if (this.sim.generated_play()) {
+      this.layout = phaseLayout(this.node, roads, plan.phases);
+      if (this.before?.layout !== this.layout) this.before = undefined;
+      this.approaches = lanes.filter(lane => lane.coming);
+      const active = plan.phases[plan.phase];
+      const label = plan.stage === 'red' || !active?.moves.length ? 'All red' : `${active.name} · ${plan.stage}`;
+      setText(this.current, `${label} · ${plan.left} s left`);
+    }
     const add = () => {
       this.sim.phase_add(this.node);
       this.afterChange();
@@ -105,7 +188,8 @@ export class LightsDialog {
     `, this.cards);
   }
 
-  private afterChange() {
+  private afterChange(timing = false) {
+    if (!timing) this.before = undefined;
     this.changed();
     this.refresh();
   }
@@ -166,9 +250,16 @@ export class LightsDialog {
     const stage = turns ? plan.stage : 'all red';
     const timing = turns ? 'green' : 'hold';
     const count = plan.phases.length;
+    const before = this.before && reading(this.before, at, step_seconds());
     const longer = (by: number) => () => {
+      const revision = this.sim.edit_revision();
+      if (revision !== this.revision) return this.refresh();
+      const latest: Plan | undefined = this.sim.generated_play() ? JSON.parse(this.sim.light_plan(this.node)) : undefined;
       this.sim.set_phase_green(this.node, at, phase.green + by);
-      this.afterChange();
+      if (latest && revision !== this.sim.edit_revision()) {
+        this.before = beforeTiming(this.before, this.layout, latest);
+      }
+      this.afterChange(true);
       const updated = this.cards.children[at];
       const duration = updated.querySelector('output')!.textContent;
       this.announce(`${phase.name}: ${duration} · ${this.cycle.textContent}`);
@@ -195,6 +286,7 @@ export class LightsDialog {
         <span class="use-bar" ?hidden=${!green} style="--used: ${percent}%"></span>
         <span class="share">${turns ? `Planned green · ${share}% of cycle` : 'Hold all lanes on red'}</span>
       </div>
+      ${before ? html`<p class="before">${before}</p>` : ''}
       <p class="warn ui-feedback" data-warning ?hidden=${!phase.clash}>
         Roads at an angle cross on this green. Drivers expect to share a green only with the road opposite.
         <button type="button" @click=${() => this.workOutPhases()}>Work out safe phases</button>

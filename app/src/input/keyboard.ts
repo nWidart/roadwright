@@ -68,16 +68,31 @@ export function setupKeyboard(
       levelUpModal.close();
       return;
     }
-    if (event.defaultPrevented || event.isComposing || document.querySelector('dialog[open]')) return;
+    if (event.defaultPrevented || event.isComposing || document.querySelector('dialog[open]:not(#phases.docked)')) return;
     const target = event.target;
     if (target instanceof HTMLElement && (target.isContentEditable ||
       target.closest('select, textarea, input:not([type=radio]):not([type=checkbox])'))) return;
     const key = event.key;
     if (key === 'Tab' || key === 'Enter' || key.startsWith('Arrow')) clicked = null;
     if ((key === ' ' || key === 'Enter' || key.startsWith('Arrow')) && target instanceof Element &&
-      target !== clicked && target.closest('button, input')) return;
+      target !== clicked && target.closest('button, input, #phases summary')) return;
     const shortcut = shortcutKey(event);
     const action = actionFor(keys, shortcut);
+    const lights = editor.junctions.lights;
+    if (lights.docked && (key === 'Escape' || action === 'stepBack')) {
+      event.preventDefault();
+      lights.close(true);
+      return;
+    }
+    if (lights.docked && target instanceof Element && target.closest('#phases')) {
+      if (action === 'zoomIn' || action === 'zoomOut') {
+        event.preventDefault();
+        const point = { x: innerWidth / 2, y: innerHeight / 2 };
+        view.moveCamera(point, point, view.zoom() * (action === 'zoomIn' ? 1.25 : 0.8));
+        return;
+      }
+      if (!action || !(action in PAN || action === 'pause')) return;
+    }
     // Wait for release so a Space-drag never changes playback.
     if (shortcut === 'Space' && (!action || action === 'pause')) {
       event.preventDefault();
@@ -170,7 +185,7 @@ export function setupKeyboard(
       const tap = input.held.space === 'pending';
       input.held.space = null;
       if (tap && keys.pause === 'Space' && !document.body.hasAttribute('data-watch') &&
-          !document.querySelector('dialog[open]')) playback.togglePause();
+          !document.querySelector('dialog[open]:not(#phases.docked)')) playback.togglePause();
     }
     panning.delete(code);
     const held = holds.get(code);
