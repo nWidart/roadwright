@@ -354,3 +354,23 @@ test('cover reaches the edges of a large screen where it first shows', () => {
   assert.ok(view.wanted() > 30);
   assert.equal(view.shown(), view.wanted());
 });
+
+test('a fertile field fades out over a band round its edge', async () => {
+  const { module: { fieldGeometry } } = await runnerImport('./src/map/fields.ts', { root, configFile: false });
+  const field = circle(120, 380, 70, 24);
+  const { positions, edges, indices } = fieldGeometry([field]);
+  assert.equal(positions.length / 2, edges.length);
+  assert.equal(indices.length % 3, 0);
+  assert.ok(indices.every(i => Number.isInteger(i) && i >= 0 && i < edges.length));
+  // The middle lies inside, below 0.
+  assert.ok(edges[0] < 0 && Math.hypot(positions[0] - 120, positions[1] - 380) < 1);
+  for (let i = 1; i < edges.length; i += 2) {
+    const [x, y, outX, outY] = positions.slice(2 * i, 2 * i + 4);
+    // Each corner of the outline, then a point a band's width out from it.
+    assert.equal(edges[i], 0);
+    assert.equal(edges[i + 1], 1);
+    assert.ok(field.some((v, k) => k % 2 === 0 && Math.abs(v - x) < 1e-3 && Math.abs(field[k + 1] - y) < 1e-3));
+    assert.ok(Math.abs(Math.hypot(outX - x, outY - y) - 7) < 1e-6, 'the band is as wide all round');
+    assert.ok(Math.hypot(outX - 120, outY - 380) > Math.hypot(x - 120, y - 380) + 6.9, 'the band lies outside');
+  }
+});

@@ -172,6 +172,28 @@ test('guard rails line a motorway and break for a slip road', () => {
   assert.equal(guardRails(Float32Array.from(strip(street, 7, [0, 0, 300, 0]))).vertices.length, 0);
 });
 
+test('guard rails break where a motorway crosses water', () => {
+  // The simulation lays a road out in short pieces.
+  const line = Array.from({ length: 31 }, (_, i) => [i * 10, 0]).flat();
+  const rails = guardRails(Float32Array.from(strip(motorway, 7, line)), x => x < 100 || x > 200);
+  valid(rails, 3);
+  const xs = rails.vertices.filter((_, i) => i % 3 === 0);
+  assert.ok(xs.some(x => x < 90) && xs.some(x => x > 210), 'rails line the road on dry ground');
+  assert.ok(xs.every(x => x < 101 || x > 199), 'the bridge has rails of its own');
+});
+
+test('marker posts keep off a road that runs beside', () => {
+  const country = strip(90 / 3.6, 7, [0, 0, 400, 0]);
+  // A slip road eases out along the north side between x = 100 and 300.
+  const slip = strip(50 / 3.6, 3.5, [100, 6.5, 300, 6.5]);
+  const alone = markerSpots(Float32Array.from(country), () => false);
+  const beside = markerSpots(Float32Array.from([...country, ...slip]), () => false);
+  const north = spots => spots.filter(s => s.y > 0 && s.x > 100 && s.x < 300);
+  assert.ok(north(alone).length >= 3);
+  assert.equal(north(beside).length, 0);
+  assert.equal(beside.filter(s => s.y < 0).length, alone.filter(s => s.y < 0).length, 'the far side keeps its posts');
+});
+
 test('lamp and marker post geometry is whole', () => {
   valid(lampFaces(lampSpots(walks, pavement, () => false), markerSpots(Float32Array.from(strip(90 / 3.6, 7, [0, 0, 400, 0])), () => false)), 3);
   const markers = markerSpots(Float32Array.from(strip(90 / 3.6, 7, [0, 0, 400, 0])), () => false);
@@ -245,3 +267,21 @@ test('a building moves only the lamps near it, to where a fresh layout puts them
   for (const chunk of shown) for (let i = 1; i < chunk.vertices.length; i += 3) assert.ok(chunk.vertices[i] > 1000);
 });
 
+test('the roadside is built again after a road edit and after its undo', () => {
+  const { sim, state } = townSim();
+  const roadside = new Roadside(sim, false);
+  roadside.refresh(close, 10, pavement);
+  const [streets, lamps] = [state.strips, lampCorners(roadside.lamps)];
+  assert.equal(roadside.rails.end, 0, 'streets have no guard rails');
+  // A motorway across the map, and no sidewalks along it.
+  state.strips = Float32Array.from([...streets, ...strip(motorway, 7, [0, 1000, 1000, 1000])]);
+  state.roads++;
+  roadside.refresh(close, 10, pavement);
+  assert.ok(roadside.rails.end > 0, 'the motorway has guard rails');
+  // Undo.
+  state.strips = streets;
+  state.roads++;
+  roadside.refresh(close, 10, pavement);
+  assert.equal(roadside.rails.end, 0);
+  assert.deepEqual(lampCorners(roadside.lamps), lamps);
+});

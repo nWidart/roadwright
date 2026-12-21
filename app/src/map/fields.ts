@@ -12,7 +12,7 @@ const FEATHER = 7;
  *  round its middle, and a band round it that fades out. Each corner
  *  stores how far it is beyond the outline, in widths of the band:
  *  below 0 inside, 0 on the outline, 1 at the outer edge of the band. */
-function fieldGeometry(fields: number[][]) {
+export function fieldGeometry(fields: number[][]) {
   const positions: number[] = [], edges: number[] = [], indices: number[] = [];
   for (const points of fields) {
     const count = points.length / 2;
