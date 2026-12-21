@@ -454,6 +454,12 @@ test('expand from the reward, level goals and regional map', { tag: '@desktop' }
     return rect.top + rect.height / 2;
   }));
   expect(Math.abs(centers[0] - centers[1])).toBeLessThanOrEqual(1);
+  for (const selector of ['.lu-icon', 'strong']) {
+    const offsets = await reward.locator('.lu-bcard').evaluateAll((cards, selector) => {
+      return cards.map(card => card.querySelector(selector).getBoundingClientRect().left - card.getBoundingClientRect().left);
+    }, selector);
+    expect(new Set(offsets).size, selector + ' left inset').toBe(1);
+  }
   const home = reward.locator('.lu-bcard strong').filter({ hasText: 'Medium residential' });
   await expect(home).toBeVisible();
   expect(await home.evaluate(el => {

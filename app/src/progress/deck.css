@@ -177,6 +177,7 @@
   gap: var(--menu-gap);
 }
 #level-up-modal .lu-bcard {
+  justify-content: flex-start;
   display: flex;
   align-items: center;
   gap: 9px;
