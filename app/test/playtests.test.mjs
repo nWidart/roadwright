@@ -174,6 +174,33 @@ test('running ahead agrees with local driving and never replays over edits', () 
   for (const game of [sim, ahead, local]) game.free();
 });
 
+test('Look traces the remaining trip of a freight truck and a delivery van in Millbrook', () => {
+  const { sim } = loadPlaytest(5);
+  try {
+    sim.set_generated_play(true);
+    // Both deliveries end at shops on the same street, by different driveways.
+    for (const [x, y, kind, stopX] of [
+      [-32, 49, 'Freight truck', 51],
+      [-202, 134, 'Delivery van', -129],
+    ]) {
+      assert(sim.pick(x, y, 3));
+      assert.ok(sim.inspect().startsWith(kind));
+      const route = sim.route_at(0, 0);
+      assert.ok(route.length >= 4, kind);
+      assert.ok(Math.hypot(route[0] - x, route[1] - y) < 6);
+      assert.ok(Math.hypot(route.at(-2) - stopX, route.at(-1) - 49) < 1);
+      sim.deselect();
+      assert.equal(sim.inspect_route().length, 0);
+    }
+    assert(sim.pick(-32, 49, 3));
+    for (let i = 0; i < steps_per_day() && sim.inspect(); i++) sim.step();
+    assert.equal(sim.inspect(), '');
+    assert.equal(sim.inspect_route().length, 0);
+  } finally {
+    sim.free();
+  }
+});
+
 test('compact freight sites describe every supply link in Alderhaven', () => {
   const { sim } = loadPlaytest(100);
   const sites = sim.supply_sites();

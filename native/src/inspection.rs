@@ -113,7 +113,7 @@ impl Game {
             writer: sim.inspected_writer(),
             note,
             report: sim.inspect_building(),
-            route: sim.native_inspection_route(),
+            route: sim.inspect_route(),
             usual: sim.inspect_usual_way(),
             marks: sim.inspect_marks(),
             route_levels: if orbit {
