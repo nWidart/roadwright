@@ -1,3 +1,4 @@
+import { marketTown, marketSave } from './market-town.mjs';
 import { readFileSync } from 'node:fs';
 import { test, expect } from './fixtures.mjs';
 import { Sim } from '../test/hamlet.mjs';
@@ -62,20 +63,16 @@ test('A new town shows known expenses before it has a financial history', { tag:
 });
 
 test('missed shifts explain the latest payment without changing the books', async ({ game, page }) => {
-  const { developNetwork, seed } = await import('../../tools/landscape/network-start.mjs');
-  const sim = Sim.generated(seed);
-  sim.set_generated_play(true);
-  developNetwork(sim, true, town => {
-    for (let i = 0; i < steps_per_day(); i++) town.step();
-  });
-  const [, workers, onTime] = sim.last_day();
-  expect(onTime).toBeGreaterThan(50);
-  expect(workers).toBeGreaterThan(onTime);
-  const statement = JSON.parse(sim.city_finances()).days.at(-1);
-  const town = { map: seed, people: sim.glance()[0], camera: { x: 45, y: 0, zoom: 1.5 },
-    game: Buffer.from(sim.save()).toString('base64') };
-  sim.free();
-  await page.evaluate(json => localStorage.setItem('roadwright.town', json), JSON.stringify(town));
+  const sim = marketTown();
+  let workers, onTime, statement, snapshot;
+  try {
+    [, workers, onTime] = sim.last_day();
+    expect(onTime).toBeGreaterThan(50);
+    expect(workers).toBeGreaterThan(onTime);
+    statement = JSON.parse(sim.city_finances()).days.at(-1);
+    snapshot = marketSave(sim);
+  } finally { sim.free(); }
+  await page.evaluate(json => localStorage.setItem('roadwright.town', json), snapshot);
   await game.reloads(() => page.goto('/?play'));
   await page.locator('#stats-button').click();
   await page.locator('#open-finances').click();

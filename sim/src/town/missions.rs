@@ -342,12 +342,12 @@ impl Town {
         let all_new_active = total > 0 && completed == total;
         let flow = self.measured_flow(world);
         let mut waiting = Vec::new();
-        let mut shifts = shifts::Shifts::default();
-        let show_shifts = effects.is_some() && self.generated_play() && self.level >= 5;
-        let survey = self.survey(world, &buildings, show_shifts.then_some(&mut shifts));
         // Only the web card needs these details. The simulation also checks
         // the gates on every step while a level is ready to advance.
         let guide = effects.is_some() && self.generated_play();
+        let mut shifts = shifts::Shifts::default();
+        let show_shifts = guide && self.level >= 5;
+        let survey = self.survey(world, &buildings, show_shifts.then_some(&mut shifts));
         let journey = if guide && self.level <= 2 {
             self.first_journey(world, &survey)
         } else {
