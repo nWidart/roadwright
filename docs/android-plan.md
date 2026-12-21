@@ -398,7 +398,7 @@ The emulator's own graphics take 11 to 18 ms of every frame, so frame
 p50 cannot fall much below 17 ms there; the commands are the app's work.
 Close up, at 4×, where brake lights show, vehicles are still drawn one
 by one. The close view's commands stay under 1 ms. Panning at 4× takes
-3.6 to 4.0 ms of commands, before and after, to draw the map itself.
+3.6 to 4.1 ms of commands, before and after, to draw the map itself.
 
 **Zoom.** A pinch to each zoom from 0.03× to 4×, paused and at Normal,
 turned sharp in 33 to 192 ms, with at most two coarse frames and no
@@ -406,11 +406,12 @@ blank or stale frame, in two hour-long runs under a load of 8 to 46.
 
 **Memory.** Opened at 104 MiB PSS. The native heap was 77 MiB of it,
 and the picture of the whole town, 25 MiB, is counted inside that. Zooming in and out three times took
-it to 141 MiB with 15 MiB of sharper pictures; a trim let go of them and
+PSS to 141 MiB with 15 MiB of sharper pictures; a trim let go of them and
 a collection brought it back to 100 MiB. Over an hour at Normal, under a
 load of 8 to 10, the Java memory in use rose and fell between 13 and
 58 MiB. Its mean by quarter hour was 27, 37, 36 and 34 MiB: it rose
-while the town filled up, then held. The native memory allocated rose
+in the second quarter, for no reason the run shows, then held and fell
+a little. The native memory allocated rose
 12 MiB from the first minute to the last; its mean by quarter hour was
 77.5, 80.8, 83.2 and 84.0 MiB, rising more slowly each quarter. No run
 ran out of memory.
@@ -419,7 +420,8 @@ ran out of memory.
 earlier runs, at a load of 27 to 37, found the live evening step at
 Fastest at 5.7 to 9.2 ms at p50 against its 12.5 ms budget, and the miss
 in the autosave every 100 steps: a batch with an autosave took 14 to
-46 ms, over the budget at Fastest, because the worker encoded the town and wrote it,
+46 ms, over the budget at Fastest and sometimes at Fast and Normal,
+because the worker encoded the town and wrote it,
 with an fsync, before the next step. #185 writes it on another thread,
 in order with every other file call. Two runs of each, alternated, at a
 load of 6 to 8, p50:
@@ -440,8 +442,8 @@ phase.
 
 - The evening batch with an autosave at Fastest is under its budget,
   but not well under it. About 2 to 4 ms of it is Rust's `game.save()`,
-  timed on a copy of the same emulator, which must read the town at
-  that tick on the worker. A cheaper save
+  which must read the town at that tick on the worker. That was timed
+  on a copy of the same emulator. A cheaper save
   needs a Rust change, out of this wave.
 - The evening step itself, about 5 ms at p50 on the emulator, is the
   simulation's own work in Rust. A profile of the step on the Mac found

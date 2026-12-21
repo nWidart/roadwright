@@ -375,7 +375,7 @@ On 20 and 21 December 2026, on that emulator, Alderhaven at 22:00 gave
 a render-thread command time of about 0.7 ms a frame for the whole
 town, and zoom settles under 200 ms with no blank or stale frame.
 Memory came back to 100 MiB after a trim and a collection, and the Java
-memory in use held steady over an hour. The evening step at Fastest
+memory in use did not keep growing over an hour. The evening step at Fastest
 takes about 5 ms against its 12.5 ms budget, and a step with an
 autosave about 10 ms. The figures, the Mac's load for each and what is
 left are in
