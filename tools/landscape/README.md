@@ -1,0 +1,81 @@
+# Generated town controls
+
+Run from the root with Node 22.12+ and the web build prerequisites. Build
+again after changing the simulation or tuning. Output is one JSON object per
+command. The tests pin the unchanged control. Run the commands separately
+on experimental branches and keep differences, including failed builds of a
+town, in the review.
+
+```sh
+sh tools/landscape/build.sh
+node --test --test-concurrency=1 tools/landscape/control.test.mjs
+node tools/landscape/replay.mjs control > target/control.json
+node tools/landscape/replay.mjs late > target/late.json
+node tools/landscape/replay.mjs screen > target/screen.json
+```
+
+The replay feature adds counters to the test build only. They reset on
+read and load and never enter a save. To cross-check the regular bindings,
+run `npm --prefix app run wasm` then prefix a replay command with `STOCK=1`.
+That output omits journeys, work arrivals, first work time, shoppers and job
+changes. Missing fields mean unobserved, never zero.
+
+## Reading the results
+
+Both towns start with normal money and finite batches. The builder lays
+ordinary streets, buys tiles and places each new batch at 06:00. Edits take
+zero simulation time. Each opening row counts roads, buildings, tiles and
+refused site probes separately from watchSeconds. These are scripted actions.
+They cannot tell us how long a player thought. A rejected edit ends its
+branch with a reason. A timeout keeps the history.
+
+Each run reloads the same synthetic snapshot at start.clock, edits once,
+then waits through equal 06:00 to 06:00 windows. No demand is forced after
+the split. Compare people, assignments and workers in each row. Workers
+and onTime come from the completed calendar day (payDay), as do grants
+and operating cash from the ledger. Other counts cover the observation
+window. Journeys count resident arrivals by all modes, including returns.
+Work arrivals are a subset. Shoppers got in. Deliveries reached a destination.
+Rides are completed bus journeys, boardings count legs, and missed counts
+missed rides. Do not add these to journeys.
+
+FirstRoad and firstWork use seconds since town creation. LastActive is
+the first one-second sample with the entire batch placed and active in
+that window. Promotion uses the exact simulation step and the rounded
+game clock. Run promotion seconds start at intervention. Daily times
+start at from. Peak lane delay includes memory. Its location is the lane
+end. PeakWaiting counts slow vehicles with a turn ahead across town.
+Recurring records the first advised junction seen in two consecutive
+windows, including the lane evidence. A continuous queue can qualify.
+
+Import `control(sample)` or `lateTown(40, sample)` from replay.mjs to stream
+the comparisons. The callback receives the plan name, zero-based window,
+[flow %, maximum lane delay in seconds, satisfaction %, level, waiting vehicles],
+elapsed seconds in that window and lane end. Use `compare(save, plans, windows,
+sample)` for new pairs. Supply synthetic Sim.save() bytes and a map of names
+to synchronous edit functions that throw on refusal. Wait is automatic.
+Use `observe(sim, queues, sample)` for one day without edits, passing the
+same Map between days. Its callback receives the last three arguments above.
+
+## Unchanged evidence
+
+Seed 3733755443 reaches Day 13 at Level 8 with 244 people and $4,643.
+All 3,600 one-second readings of the original four fields matched the
+review. Waiting and spending $290 both promoted at 14:50. Waiting missed
+72% flow on 85 of 88 preceding samples. The crossing improved Day 14
+attendance from 181 to 189 of 212, then recorded 181 against 182 for waiting on Day 15.
+
+The screen uses only mountain bounds on seeds 1 through 100. Five seeds
+flag the fixed west, south, southwest purchases. Twenty-seven flag at
+least three distant neighbours around a distant start. These are geometric
+exclusions. The screen does no placement, travel or progression testing.
+
+Seed 2 is an independent reconstruction. The review supplied no edit
+sequence for the late town. Earlier attempts stalled at levels 10, 13
+and 14. Spreading later batches across three eastern streets reached
+Level 16 on ordinary roads. On Day 29 at 06:00, 549 people had 473 jobs
+and 10 of 12 new buildings were active. The $640 road at x = 400 and
+waiting both reached Level 17 after 25.7 seconds (08:30). The latest
+payroll 3.13 days in was 439/473 with the road and 431/473 without.
+The reported 413 versus 393 and five-day stall remain unverified. The
+layout, demand history and exact intervention time could differ.

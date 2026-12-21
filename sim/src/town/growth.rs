@@ -443,6 +443,10 @@ impl Town {
         let chance = GROW_EVERY as f32 * DT / LOOKS_FOR_WORK_EVERY;
         for id in looking {
             if self.rng.chance(chance) && self.change_job(graph, id, tick) {
+                #[cfg(feature = "replay")]
+                {
+                    self.replay.job_changes += 1;
+                }
                 self.changed_job.push(tick);
             }
         }

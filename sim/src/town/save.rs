@@ -462,6 +462,8 @@ impl Saved for Town {
             homes_grown,
             last_grown,
             moved_out,
+            #[cfg(feature = "replay")]
+                replay: _,
             changed_job,
             left,
             letters,
@@ -614,6 +616,8 @@ impl Saved for Town {
             homes_grown: Saved::read(from)?,
             last_grown: Saved::read(from)?,
             moved_out: Saved::read(from)?,
+            #[cfg(feature = "replay")]
+            replay: Default::default(),
             changed_job: Saved::read(from)?,
             left: Saved::read(from)?,
             level: Saved::read(from)?,

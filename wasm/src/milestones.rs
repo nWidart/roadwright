@@ -189,6 +189,11 @@ impl Sim {
             .map_or_else(String::new, |(id, _)| id.to_bits().get().to_string())
     }
 
+    #[cfg(feature = "replay")]
+    pub fn take_replay_counts(&mut self) -> String {
+        serde_json::to_string(&std::mem::take(&mut self.town.replay)).unwrap()
+    }
+
     pub fn first_resident(&self) -> String {
         self.town
             .entities()

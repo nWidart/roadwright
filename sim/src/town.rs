@@ -1155,6 +1155,8 @@ pub struct Town {
     /// job, over the last day.
     moved_out: Vec<u64>,
     changed_job: Vec<u64>,
+    #[cfg(feature = "replay")]
+    pub replay: Replay,
     /// The shifts of the day that is running of those who have left town
     /// since: how many, and how many of them were made on time. The day's
     /// pay counts them.
@@ -1226,6 +1228,8 @@ impl Town {
             homes_grown: 0,
             last_grown: Vec2::ZERO,
             moved_out: Vec::new(),
+            #[cfg(feature = "replay")]
+            replay: Replay::default(),
             changed_job: Vec::new(),
             left: (0, 0),
             letters: Vec::new(),
@@ -1787,6 +1791,18 @@ fn whole(seconds: f32) -> f32 {
 pub fn time(seconds: f32) -> String {
     let minutes = (seconds.rem_euclid(DAY) / MINUTE).round() as u32 % (24 * 60);
     format!("{:02}:{:02}", minutes / 60, minutes % 60)
+}
+
+/// Transient observations for the generated-town replay. Never saved.
+#[cfg(feature = "replay")]
+#[derive(Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Replay {
+    journeys: u32,
+    work_arrivals: u32,
+    first_work: Option<u64>,
+    shoppers: u32,
+    job_changes: u32,
 }
 
 #[cfg(test)]

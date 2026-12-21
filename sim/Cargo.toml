@@ -3,6 +3,9 @@ name = "sim"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+replay = []
+
 [dependencies]
 garde = { version = "0.23.0", features = ["derive"] }
 glam = "0.34.3"

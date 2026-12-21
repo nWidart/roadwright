@@ -326,6 +326,18 @@ impl Town {
         trip: (Entity, Entity),
         tick: u64,
     ) {
+        #[cfg(feature = "replay")]
+        {
+            self.replay.journeys += 1;
+            if self
+                .entities
+                .get::<&Person>(id)
+                .is_ok_and(|p| p.work == Some(trip.1))
+            {
+                self.replay.work_arrivals += 1;
+                self.replay.first_work.get_or_insert(tick);
+            }
+        }
         self.trip_ended(id, tick, true);
         // Mark both origin and destination as having completed a live trip.
         for bldg_id in [trip.0, trip.1] {
@@ -373,6 +385,10 @@ impl Town {
         // Shoppers enjoy commercial visits while there is room.
         let room = is_shopping && self.visitors(building) < shoppers;
         if room {
+            #[cfg(feature = "replay")]
+            {
+                self.replay.shoppers += 1;
+            }
             self.record_visit(home, building, tick);
         }
         let fun = room.then(|| outing(model));
