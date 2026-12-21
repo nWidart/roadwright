@@ -5,12 +5,11 @@ import { ring } from './architecture';
 import { Faces, type Solids, type Vertex } from './solids';
 import { waterSurface } from './water';
 import { fieldSurface } from './fields';
-import { BEACH, FERTILE_ZONE, LAKE, MOUNTAIN, RIVER, hedgerows, shapesIn } from './land';
+import { BEACH, FERTILE_ZONE, LAKE, MOUNTAIN, RIVER, shapesIn } from './land';
 import type { Clearing } from './clearing';
 import { noise, polyline, type Points } from './draw';
 import {
   FERTILE,
-  HEDGE,
   INK,
   MEADOW,
   mix,
@@ -109,7 +108,6 @@ export function drawTerrain(water: Graphics, mountains: Graphics, terrain: Float
     for (const meadow of meadows) water.poly(meadow.points);
     if (meadows.length) water.fill({ color: FERTILE, alpha: 0.8 });
   }
-  drawHedgerows(water, meadows.map(({ points }) => points));
 
   // Three coats, each over all the water at once, so that a river runs into
   // a lake with no line between them: beach, bank, water.
@@ -155,20 +153,6 @@ export function drawTerrain(water: Graphics, mountains: Graphics, terrain: Float
   }
   peaks?.replace(faces);
   if (peaks) return { water: waterSurface(rivers, lakes), fields: fieldSurface(meadows.map(({ points }) => points)) };
-}
-
-/** The hedgerows round the fields, seen from above: round bushes with
- *  gaps between. In the tilted view the solid hedges stand on them, and
- *  roads and buildings drawn over the ground hide those in their way. */
-function drawHedgerows(layer: Graphics, fields: number[][]) {
-  const plants = hedgerows(fields);
-  if (!plants.length) return;
-  for (const { x, y } of plants) layer.circle(x + 0.7, y + 0.7, 2.1);
-  layer.fill({ color: 0x000000, alpha: SHADE });
-  for (const { x, y, seed } of plants) layer.circle(x, y, 1.75 + 0.4 * noise(seed + 3));
-  layer.fill({ color: HEDGE });
-  for (const { x, y } of plants) layer.circle(x - 0.55, y - 0.55, 0.9);
-  layer.fill({ color: TREES[1].light });
 }
 
 /** Join the same ridges in both views. The uneven snow line follows the

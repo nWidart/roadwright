@@ -25,13 +25,13 @@ const MARKER_SPACING = 50;
 // The colour of the ground near a road: a dusty shoulder just beyond the
 // kerb line, then the shade that the road casts into the grass. Paint
 // under the kerb line is hidden, so the shoulder starts strong.
-const WORN = 0x9a9264;
-const SHADE = 0x1f3317;
+const WORN = 0x697a45;
+const SHADE = 0x304124;
 
 /** Across a verge: distance out from the edge, colour and opacity. */
 type Row = readonly [offset: number, colour: number, alpha: number];
-const ROAD_EDGE: Row[] = [[0, WORN, 0.62], [1, WORN, 0.55], [1.25, SHADE, 0.3], [VERGE_REACH, SHADE, 0]];
-const WALK_EDGE: Row[] = [[0, SHADE, 0.55], [0.9, SHADE, 0.32], [VERGE_REACH, SHADE, 0]];
+const ROAD_EDGE: Row[] = [[0, WORN, 0.7], [0.85, WORN, 0.58], [1.35, SHADE, 0.34], [VERGE_REACH, SHADE, 0]];
+const WALK_EDGE: Row[] = [[0, SHADE, 0.6], [1.1, SHADE, 0.38], [VERGE_REACH, SHADE, 0]];
 
 /** Flat ground paint with a colour at each corner. */
 export class Verge {

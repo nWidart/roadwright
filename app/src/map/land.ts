@@ -81,7 +81,7 @@ function hedgerow(points: number[]): { x: number; y: number; seed: number }[] {
     for (let step = Math.ceil(along / HEDGE_STEP) * HEDGE_STEP - along; step < length; step += HEDGE_STEP) {
       const [x, y] = [ax + dx * step / length, ay + dy * step / length];
       const seed = cell(Math.round(x * 4), Math.round(y * 4));
-      if (field(along + step, 0, 13, 901) < 0.34) continue;
+      if (field(along + step, 0, 10, 901) < 0.51) continue;
       plants.push({ x: x + (noise(seed) - 0.5) * 0.9, y: y + (noise(seed + 1) - 0.5) * 0.9, seed });
     }
     along += length;

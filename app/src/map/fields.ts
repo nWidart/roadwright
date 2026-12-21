@@ -77,10 +77,10 @@ const fragment = `
     float away = edge + 0.9 * (waver - 0.5);
     float alpha = 1. - smoothstep(-0.1, 0.55, away);
     if (alpha <= 0.) discard;
-    float broad = soft(p / 37. + 3.);
-    vec3 colour = mix(vec3(0.33, 0.64, 0.22), vec3(0.45, 0.75, 0.27), broad);
+    float broad = mix(0.5, soft(p / 37. + 3.), 0.45 + 0.55 * smoothstep(0.5, 2., zoom));
+    vec3 colour = mix(vec3(0.42, 0.66, 0.34), vec3(0.51, 0.74, 0.38), broad);
     float clumps = smoothstep(0.4, 1.4, zoom);
-    colour *= 1. + clumps * 0.14 * (soft(p / 4.4 + 11.) - 0.5);
+    colour *= 1. + clumps * 0.09 * (soft(p / 4.4 + 11.) - 0.5);
     float close = smoothstep(4., 9., zoom);
     if (close > 0.) {
       colour *= 1. + close * 0.1 * (soft(p * 1.3) - 0.5);
@@ -88,7 +88,7 @@ const fragment = `
       vec2 inCell = fract(p * 1.6) - 0.5;
       float dot = close * (1. - smoothstep(0.12, 0.2, length(inCell))) * step(0.965, speck);
       vec3 flower = speck > 0.983 ? vec3(1., 0.98, 0.89) : vec3(1., 0.86, 0.41);
-      colour = mix(colour, flower, dot);
+      colour = mix(colour, flower, dot * 0.75);
     }
     gl_FragColor = vec4(colour * alpha, alpha);
   }

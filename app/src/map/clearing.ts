@@ -51,13 +51,13 @@ export class Clearing {
 
   /** Whether a point is on a road or a plot, or nearer to one than
    *  `margin` metres. `margin` is at most `REACH`. */
-  taken(x: number, y: number, margin: number): boolean {
+  taken(x: number, y: number, margin: number, plotMargin = margin): boolean {
     const key = blockKey(Math.floor(x / BLOCK), Math.floor(y / BLOCK));
     for (const { x: startX, y: startY, dx, dy, half } of this.roads.get(key) ?? []) {
       if (near(startX, startY, dx, dy, x, y, half + margin)) return true;
     }
     for (const plot of this.plots.get(key) ?? []) {
-      if (onPlot(plot, x, y, margin)) return true;
+      if (onPlot(plot, x, y, plotMargin)) return true;
     }
     return false;
   }

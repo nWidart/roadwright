@@ -73,6 +73,10 @@ test('the same ground always grows the same cover', () => {
   const near = coverFaces(first, true), far = coverFaces(first, false);
   assert.ok(far.indices.length > 0 && far.indices.length < near.indices.length);
   assert.ok(near.vertices.every(Number.isFinite));
+  for (const mesh of [near, far]) {
+    assert.equal(mesh.light.length, mesh.vertices.length, 'every blade has lighting data');
+    assert.equal(mesh.windows.length, mesh.vertices.length);
+  }
 });
 
 test('cover keeps off water, beaches and mountains, with reeds along the banks', () => {
@@ -120,7 +124,10 @@ test('fertile land grows thicker cover and a broken hedgerow along its edge', ()
   // Gaps of open ground break the hedgerow.
   const angles = hedge.map(({ x, y }) => Math.atan2(y - 380, x - 120)).sort((a, b) => a - b);
   const gaps = angles.map((angle, i) => ((angles[(i + 1) % angles.length] - angle + 2 * Math.PI) % (2 * Math.PI)) * 70);
-  assert.ok(gaps.some(gap => gap > 7), 'the hedgerow has gaps');
+  assert.ok(gaps.filter(gap => gap > 8).length >= 5, 'several long gaps break up the hedge');
+  assert.ok(hedge.length < 105, 'the hedge leaves much of the edge open');
+  const heights = coverFaces(hedge, false).vertices.filter((_, i) => i % 3 === 2);
+  assert.ok(Math.max(...heights) <= 1.65);
 });
 
 test('cover stays inside the map', () => {
@@ -143,11 +150,11 @@ test('roads and buildings clear the cover, and it comes back when they go', () =
   assert.ok(left.length < props.length);
   for (const { x, y } of left) {
     // A clear margin beside the kerb and round the plot.
-    assert.ok(distanceToLine(road, x, y) > 4 + 2.5, `cover at ${x}, ${y} is on the road`);
+    assert.ok(distanceToLine(road, x, y) > 4 + 6, `cover at ${x}, ${y} is on the road`);
     assert.ok(!inside(plot, x, y) && distanceToLine(plot, x, y, true) > 2.5, `cover at ${x}, ${y} is on the plot`);
   }
   // Cover grows close to the road, not only far from it.
-  assert.ok(left.some(({ x, y }) => distanceToLine(road, x, y) < 9));
+  assert.ok(left.some(({ x, y }) => distanceToLine(road, x, y) < 13));
 
   clearing.clearRoads(new Float32Array());
   clearing.clearBuildings([]);
@@ -164,4 +171,38 @@ test('the clearing finds a road that crosses into a block from far away', () => 
   assert.ok(clearing.taken(5, 105, 0));
   assert.ok(clearing.taken(12, 105, 3));
   assert.ok(!clearing.taken(15, 105, 3));
+});
+
+test('tall grass leaves room among the tufts in meadow and field', () => {
+  const plot = new Land(Float32Array.of(3, 0, 4, 0, 0, 510, 0, 510, 510, 0, 510),
+    Float32Array.of(-512, -512, 1, 512, 512, 1));
+  for (const [start, min, max] of [[-4, 1450, 1800], [0, 8500, 9800]]) {
+    let count = 0;
+    for (let x = start; x < start + 4; x++) {
+      for (let y = start; y < start + 4; y++) count += coverIn(plot, x, y).filter(p => p.kind === KINDS.tall).length;
+    }
+    assert.ok(count >= min && count <= max, `${count} tall clumps in 16 chunks`);
+  }
+});
+
+test('plants grow from their own centre and small plants cast no shadow', () => {
+  for (const kind of Object.values(KINDS)) {
+    const mesh = coverFaces([{ kind, x: 25, y: -7, size: 0.6, seed: 11, lush: false }], true);
+    const small = kind === KINDS.tuft || kind === KINDS.flowers;
+    const start = small ? -4.5 : kind === KINDS.tall ? -2.4 : 2.4;
+    for (let i = 0; i < mesh.vertices.length; i += 3) {
+      assert.deepEqual(mesh.windows.slice(i, i + 3), [25, -7, start]);
+    }
+  }
+});
+
+test('a hedge breaks for both verges of a street and the rim of a plot', () => {
+  const clearing = new Clearing();
+  const hedge = [-11, -10, -5, 5, 10, 11, 16, 20, 34, 35].map(x => ({ x, y: 0, kind: KINDS.hedge }));
+  clearing.clearRoads(Float32Array.of(2, 8, 7, 0, -50, 0, 50));
+  clearing.clearBuildings([[20, -5, 30, -5, 30, 5, 20, 5]]);
+  assert.deepEqual(standing(hedge, clearing).map(p => p.x), [-11, 11, 35]);
+  clearing.clearBuildings([]);
+  clearing.clearRoads(new Float32Array());
+  assert.deepEqual(standing(hedge, clearing), hedge);
 });

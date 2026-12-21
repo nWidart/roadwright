@@ -19,9 +19,9 @@ export { Land } from './land';
 export const CHUNK = 128;
 /** Plants grow at most one to a square this wide, m. */
 const SPOT = 2;
-/** How far a plant stays from a road or a plot, m, so that kerbs, parked
- *  cars and the edges of plots stay clear to see. */
-const VERGE = 3;
+/** Room beyond the kerb, m, for the sidewalk, its verge and the spread
+ *  of the plant. */
+const VERGE = 7;
 /** Zoom, in pixels a metre, from which the larger plants show, and from
  *  which the small ones join them. */
 const SHOW_FROM = 2.4;
@@ -50,14 +50,14 @@ export interface Prop {
 
 /** Grass in open meadow and in fertile fields: a colour at the foot of a
  *  blade and one at its tip. */
-const BLADES = [[0x80b452, 0xb2dc78], [0x76ad4c, 0xa6d46c], [0x88b957, 0xc0e082]];
-const LUSH = [[0x4f973a, 0x84c654], [0x5aa03f, 0x95cf5c], [0x4c9139, 0x7bbf50]];
+const BLADES = [[0x91bd65, 0xb4db84], [0x87b761, 0xacd67c], [0x96c16a, 0xc0df8e]];
+const LUSH = [[0x69a653, 0x96c971], [0x73ac56, 0xa0cf78], [0x65a155, 0x8bc46c]];
 const REEDS = [0x6f9a43, 0xa9c868];
 const CATTAIL = 0x9a7150;
 /** Soft colours, so that flowers never draw the eye from the town. */
-const FLOWERS = [0xfffbe3, 0xffe58f, 0xf6c3c9, 0xd9c8f5];
+const FLOWERS = [0xf3edcd, 0xf1db94, 0xe9bec1, 0xd6c6e4];
 /** Bushes a little paler than trees. */
-const SHRUBS = TREES.slice(0, 2).map(({ crown, light }) => ({ crown: mix(crown, GRASS, 0.3), light: mix(light, GRASS, 0.3) }));
+const SHRUBS = TREES.slice(0, 2).map(({ crown, light }) => ({ crown: mix(crown, GRASS, 0.45), light: mix(light, GRASS, 0.45) }));
 
 const smoothstep = (from: number, to: number, x: number) => {
   const t = Math.max(0, Math.min(1, (x - from) / (to - from)));
@@ -83,7 +83,10 @@ export function coverIn(land: Land, column: number, row: number): Prop[] {
       if (ground === BARE) continue;
       const roll = noise(seed + 2), size = noise(seed + 3), pick = noise(seed + 4);
       const lush = ground === FIELD;
-      const add = (kind: number) => props.push({ kind, x, y, size, seed, lush });
+      const add = (kind: number) => {
+        if (kind === KINDS.tall && noise(seed + 5) < 1 / 3) return;
+        props.push({ kind, x, y, size, seed, lush });
+      };
       if (ground === SHORE && field(x, y, 15, 301) > 0.4 && roll < 0.6) {
         add(KINDS.reeds);
         continue;
@@ -99,7 +102,7 @@ export function coverIn(land: Land, column: number, row: number): Prop[] {
       // Each patch of meadow has its own mix of plants.
       const patch = field(x, y, 44, 104);
       // Flowers bloom in drifts across the field, among tall grass.
-      if (lush) add(pick < 0.97 - 0.3 * smoothstep(0.5, 0.7, patch) ? (pick < 0.6 ? KINDS.tall : KINDS.tuft) : pick < 0.98 ? KINDS.flowers : KINDS.bush);
+      if (lush) add(pick < 0.97 - 0.26 * smoothstep(0.5, 0.7, patch) ? (pick < 0.6 ? KINDS.tall : KINDS.tuft) : pick < 0.98 ? KINDS.flowers : KINDS.bush);
       else if (pick < 0.5) add(KINDS.tuft);
       else if (patch < 0.42) add(KINDS.tall);
       else if (patch < 0.58) add(pick < 0.8 ? KINDS.flowers : KINDS.tuft);
@@ -116,7 +119,7 @@ export function coverIn(land: Land, column: number, row: number): Prop[] {
 
 /** The plants that roads and buildings leave standing. */
 export function standing(props: Prop[], clearing: Clearing): Prop[] {
-  return props.filter(({ x, y, kind }) => !clearing.taken(x, y, kind === KINDS.hedge ? VERGE + 1.5 : VERGE));
+  return props.filter(({ x, y, kind }) => !clearing.taken(x, y, VERGE, kind === KINDS.hedge ? 4.5 : 3.5));
 }
 
 /** A face with its own colour at each corner. */
@@ -127,6 +130,7 @@ function shaded(faces: Faces, points: Vertex[], colours: number[]) {
     faces.vertices.push(...point);
     faces.paint.push((colour >> 16) / 255, ((colour >> 8) & 255) / 255, (colour & 255) / 255);
     faces.windows.push(0, 0, 0);
+    faces.light.push(0, 0, 0);
     if (i >= 2) faces.indices.push(first, first + i - 1, first + i);
   });
 }
@@ -136,12 +140,12 @@ function shaded(faces: Faces, points: Vertex[], colours: number[]) {
 function blade(faces: Faces, x: number, y: number, angle: number, height: number, width: number, lean: number,
   [foot, tip]: number[]) {
   const [c, s] = [Math.cos(angle), Math.sin(angle)];
-  const shade = 0.1 + 0.1 * (c + s) / Math.SQRT2;
+  const shade = 0.055 + 0.055 * (c + s) / Math.SQRT2;
   shaded(faces, [
     [x - s * width / 2, y + c * width / 2, 0],
     [x + s * width / 2, y - c * width / 2, 0],
     [x + c * lean * height, y + s * lean * height, height],
-  ], [mix(foot, INK, shade + 0.06), mix(foot, INK, shade + 0.06), mix(tip, INK, shade * 0.5)]);
+  ], [mix(foot, INK, shade + 0.025), mix(foot, INK, shade + 0.025), mix(tip, INK, shade * 0.5)]);
 }
 
 /** A clump of blades round a point. */
@@ -178,7 +182,7 @@ function grow(faces: Faces, prop: Prop) {
     case KINDS.tuft:
       return clump(faces, prop, 4 + Math.floor(size * 2), 0.3, 0.85 + 0.4 * size, 0.4, 0.35, blades);
     case KINDS.tall:
-      return clump(faces, prop, 6 + Math.floor(size * 3), 0.55, (lush ? 1.7 : 1.45) + 0.7 * size, 0.6, 0.3, blades);
+      return clump(faces, prop, 5 + Math.floor(size * 3), 0.5, (lush ? 1.55 : 1.3) + 0.65 * size, 0.85, 0.32, blades);
     case KINDS.reeds: {
       clump(faces, prop, 6, 0.5, 2 + 0.7 * size, 0.24, 0.12, [REEDS]);
       for (let i = 0; i < 2; i++) {
@@ -193,16 +197,16 @@ function grow(faces: Faces, prop: Prop) {
     case KINDS.flowers: {
       const colour = FLOWERS[Math.floor(field(x, y, 23, 105) * 4 * 0.999) % FLOWERS.length];
       clump(faces, prop, 3, 0.3, 0.7, 0.3, 0.3, blades);
-      for (let i = 0; i < 4 + Math.floor(size * 2); i++) {
+      for (let i = 0; i < 3 + Math.floor(size * 2); i++) {
         const k = seed * 16 + i * 5 + 3;
         const angle = noise(k) * Math.PI * 2, reach = 0.55 * Math.sqrt(noise(k + 1));
         const [fx, fy, high] = [x + Math.cos(angle) * reach, y + Math.sin(angle) * reach, 0.75 + 0.45 * noise(k + 2)];
         blade(faces, fx, fy, angle, high, 0.16, 0.05, blades[0]);
-        // Five petals round a raised middle, darker away from the light.
+        // Four petals round a raised middle, darker away from the light.
         const centre: Vertex = [fx, fy, high + 0.08];
         const turn = noise(k + 3) * Math.PI;
-        for (let n = 0; n < 5; n++) {
-          const [a, b] = [turn + (n - 0.33) * Math.PI * 0.4, turn + (n + 0.33) * Math.PI * 0.4];
+        for (let n = 0; n < 4; n++) {
+          const [a, b] = [turn + (n - 0.33) * Math.PI * 0.5, turn + (n + 0.33) * Math.PI * 0.5];
           const shade = 0.06 + 0.1 * (Math.cos(a) + Math.sin(a)) / Math.SQRT2;
           faces.face(mix(colour, INK, shade), [centre,
             [fx + 0.36 * Math.cos(a), fy + 0.36 * Math.sin(a), high - 0.04],
@@ -217,8 +221,8 @@ function grow(faces: Faces, prop: Prop) {
       return shrub(faces, x, y, r, r * 1.15, seed, crown, light);
     }
     case KINDS.hedge: {
-      const r = 1.35 + 0.5 * size;
-      return shrub(faces, x, y, r, 1.8 + 0.7 * size, seed, HEDGE, TREES[1].light);
+      const r = 1.2 + 0.55 * size;
+      return shrub(faces, x, y, r, 1 + 0.65 * size, seed, mix(HEDGE, GRASS, 0.45), mix(TREES[1].light, GRASS, 0.35));
     }
     case KINDS.rock: {
       const r = 0.7 + 0.9 * size;
@@ -241,7 +245,18 @@ function grow(faces: Faces, prop: Prop) {
 export function coverFaces(props: Prop[], close: boolean): Faces {
   const faces = new Faces();
   for (const prop of props) {
-    if (close || !SMALL.has(prop.kind)) grow(faces, prop);
+    const small = SMALL.has(prop.kind);
+    if (small && !close) continue;
+    const start = faces.windows.length;
+    grow(faces, prop);
+    // Plants have no windows. Use that space for the centre and the zoom
+    // where they start to grow. A negative zoom skips the cast shadow.
+    const from = small ? -CLOSE_FROM : prop.kind === KINDS.tall ? -SHOW_FROM : SHOW_FROM;
+    for (let i = start; i < faces.windows.length; i += 3) {
+      faces.windows[i] = prop.x;
+      faces.windows[i + 1] = prop.y;
+      faces.windows[i + 2] = from;
+    }
   }
   return faces;
 }
@@ -298,12 +313,12 @@ export class Cover extends Container {
     wanted.sort(([a, b], [c, d]) => Math.hypot(a - middleX, b - middleY) - Math.hypot(c - middleX, d - middleY));
     for (const chunk of this.chunks.values()) chunk.solids.visible = false;
     const start = performance.now();
-    for (const [column, row] of wanted) {
+    for (const [column, row] of wanted.slice(0, KEEP)) {
       const key = (column + 32768) * 65536 + row + 32768;
       let chunk = this.chunks.get(key);
       const fresh = chunk && chunk.revision === this.clearing.revision && chunk.close === close;
       if (!fresh && performance.now() - start < BUDGET) chunk = this.build(key, column, row, close, chunk);
-      if (!chunk) continue;
+      if (!chunk || chunk.revision !== this.clearing.revision) continue;
       chunk.seen = this.frame;
       chunk.solids.visible = true;
     }
@@ -319,7 +334,7 @@ export class Cover extends Container {
       chunk.revision = this.clearing.revision;
       return chunk;
     }
-    const solids = chunk?.solids ?? this.addChild(new Solids());
+    const solids = chunk?.solids ?? this.addChild(new Solids('cover'));
     solids.replace(coverFaces(left, close));
     const built = { solids, props, standing: left, revision: this.clearing.revision, close, seen: this.frame };
     this.chunks.set(key, built);

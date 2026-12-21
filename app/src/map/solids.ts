@@ -48,6 +48,14 @@ const vertex = `
       p = aPose.xy + mat2(aPose.z, aPose.w, -aPose.w, aPose.z) * p;
       if (aPaint.r > 0.6 && aPaint.g > 0.6 && aPaint.b > 0.6) paint *= aTint;
     #endif
+    #ifdef COVER
+      // Grow each plant from its base over one pixel per metre of zoom.
+      float start = abs(aWindows.z);
+      float growth = smoothstep(start, start + 1.0, zoom);
+      if (uShadow > 0.0 && aWindows.z < 0.0) growth = 0.0;
+      p = mix(aWindows.xy, p, growth);
+      z *= growth;
+    #endif
     p += uShadow * z * vec2(0.61, 0.35);
     vec3 screen = m * vec3(p, 1.0);
     screen.y -= (1.0 - uShadow) * z * sqrt(max(0.0, zoom * zoom - down * down));
@@ -64,7 +72,11 @@ const vertex = `
       depth -= 0.5;
     #endif
     gl_Position = vec4((uProjectionMatrix * screen).xy, depth, 1.0);
-    windows = aWindows;
+    #ifdef COVER
+      windows = vec3(0.);
+    #else
+      windows = aWindows;
+    #endif
   }
 `;
 
@@ -149,7 +161,7 @@ export class Solids extends Container {
   protected geometry?: Geometry;
   private ground?: Geometry;
   private shaders: Shader[];
-  constructor(kind: 'static' | 'vehicle' | 'ghost' | 'asphalt' | 'deck' = 'static') {
+  constructor(kind: 'static' | 'vehicle' | 'ghost' | 'asphalt' | 'deck' | 'cover' = 'static') {
     super();
     const flags = kind === 'static' ? '' : '#define ' + kind.toUpperCase() + '\n';
     const glProgram = GlProgram.from({ vertex: flags + vertex, fragment: flags + fragment });

@@ -5,6 +5,7 @@
 import { Container, Graphics } from 'pixi.js';
 import { element } from '../dom';
 import type { Sim } from '../pkg/sim_wasm.js';
+import { GRASS_REACH } from '../map/grass';
 import { INK } from '../theme';
 import type { Site } from './land';
 import { tileBorder } from './tile-border';
@@ -107,6 +108,11 @@ export class TileLayer {
     }
 
     const half = info.size / 2;
+    // Carry the shade of the locked tiles out to the edge of the grass.
+    const reach = (info.radius + 0.5) * info.size;
+    const shade = { color: INK, alpha: 0.34 };
+    this.shade.rect(-GRASS_REACH, -GRASS_REACH, 2 * GRASS_REACH, 2 * GRASS_REACH)
+      .fill(shade).rect(info.originX - reach, info.originY - reach, 2 * reach, 2 * reach).cut();
     for (let ty = -info.radius; ty <= info.radius; ty++) {
       for (let tx = -info.radius; tx <= info.radius; tx++) {
         const minX = info.originX + tx * info.size - half;
@@ -122,7 +128,7 @@ export class TileLayer {
           if (edges.length) this.border.stroke({ width: 3.5, color: 0xffffff, alpha: 0.72 });
         } else {
           const isAdj = unlockableSet.has(id);
-          const alpha = this.open && isAdj ? 0.16 : 0.34;
+          const alpha = this.open && isAdj ? 0.16 : shade.alpha;
           this.shade.rect(minX, minY, info.size, info.size).fill({ color: INK, alpha });
           if (this.open && isAdj) {
             this.border

@@ -106,7 +106,7 @@ function rounded(lot: Lot, d: number, w: number, r: number): number[] {
 }
 
 /** The mown ground of a plot, `margin` metres beyond it. In the tilted
- *  view `edges`, under the lots, eases it into the meadow: two paler rims
+ *  view `edges`, under the lots, eases it into the meadow: two grassy rims
  *  fade its edge and tufts of long grass break the straight line along the
  *  sides and back. The road covers the front edge. */
 export function lotGround(lot: Lot, gardens: Fills, edges: Fills | undefined, colour: number, seed: number,
@@ -115,9 +115,10 @@ export function lotGround(lot: Lot, gardens: Fills, edges: Fills | undefined, co
   const [d, w] = [deep + margin, wide + margin];
   gardens.add(colour, lot.part(0, 0, d, w));
   if (!edges) return;
-  edges.add(colour, rounded(lot, d + 1.3, w + 1.3, 2.4), 0.22);
-  edges.add(colour, rounded(lot, d + 0.65, w + 0.65, 1.7), 0.4);
-  const tuft = mix(colour, GRASS, 0.55);
+  const rim = mix(colour, ROUGH, 0.72);
+  edges.add(rim, rounded(lot, d + 1.3, w + 1.3, 2.4), 0.18);
+  edges.add(rim, rounded(lot, d + 0.65, w + 0.65, 1.7), 0.32);
+  const tuft = mix(colour, GRASS, 0.8);
   // Walk the back and both sides, a clump every few metres.
   const sides: [number, number, number, number][] = [
     [-d, -w, -d, w], [-d, w, d - 2, w], [-d, -w, d - 2, -w],
