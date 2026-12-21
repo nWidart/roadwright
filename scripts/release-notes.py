@@ -44,6 +44,13 @@ def affects(path, platform):
     }
 
 
+def scope_matches(scope, platform):
+    scope = (scope or "").lower()
+    if scope == "native":
+        return platform != "web"
+    return scope not in PLATFORMS or scope == platform
+
+
 def included(commit, paths, platform):
     overrides = re.findall(r"^Release-Platforms:(.*)$", commit["raw_message"], re.M | re.I)
     if overrides:
@@ -51,6 +58,11 @@ def included(commit, paths, platform):
         if len(overrides) != 1 or not (selected <= PLATFORMS or selected == {"none"}):
             raise SystemExit(f"Invalid Release-Platforms in {commit['id']}")
         return platform in selected
+    # Before release trailers, #111 used the traffic scope for iOS and web UI.
+    if commit["id"] == "56f2616c5a8705251407c176d1a1cfc799f40b76":
+        return platform in {"ios", "web"}
+    if not scope_matches(commit["scope"], platform):
+        return False
     if commit["scope"] in {"site", "tools"}:
         return False
     return commit["group"] in PLAYER_GROUPS and any(
@@ -137,11 +149,8 @@ def player_notes(platform, commits):
     for commit in reversed(commits):
         if commit["group"] not in PLAYER_GROUPS:
             continue
-        # A platform feature can touch shared code without shipping its UI elsewhere.
-        scope = commit["scope"]
-        if scope in PLATFORMS and scope != platform:
-            continue
-        if scope == "native" and platform == "web":
+        # A trailer can add a technical entry with another platform's scope.
+        if not scope_matches(commit["scope"], platform):
             continue
         message = re.sub(r" \(#[0-9]+\)$", "", commit["message"])
         line = "- " + message[:1].upper() + message[1:]
