@@ -6,11 +6,10 @@ bash ios/release/test.sh
 
 build() {
   local configuration=$1 platform=$2 sdk=$3
-  shift 3
   echo "Building Roadwright for $platform ($configuration)"
   xcodebuild -quiet -project ios/Roadwright.xcodeproj -scheme Roadwright \
     -configuration "$configuration" -destination "generic/platform=$platform" \
-    -derivedDataPath target/ios-build CODE_SIGNING_ALLOWED=NO "$@" build
+    -derivedDataPath target/ios-build CODE_SIGNING_ALLOWED=NO build
 
   # A resource removed from the Xcode target won't cause a compile error.
   local app="target/ios-build/Build/Products/$configuration-$sdk/Roadwright.app"
@@ -26,6 +25,5 @@ build() {
   done
 }
 
-# Compile the development camera here while keeping the device build unchanged.
-build Debug "iOS Simulator" iphonesimulator SWIFT_ACTIVE_COMPILATION_CONDITIONS=ORBIT_EXPLORATION
+build Debug "iOS Simulator" iphonesimulator
 build Release iOS iphoneos

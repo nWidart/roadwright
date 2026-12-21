@@ -1,4 +1,4 @@
-#if ORBIT_EXPLORATION && canImport(UIKit)
+#if canImport(UIKit)
 import SwiftUI
 
 // The same Metal view stays mounted when the player switches tools.

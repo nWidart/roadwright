@@ -63,10 +63,10 @@ struct PlayView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            #if ORBIT_EXPLORATION
-            OrbitScreen(session: session, cloud: session.cloud)
-            #else
+            #if ZOOM_BENCHMARK
             TownSurface(session: session).ignoresSafeArea()
+            #else
+            OrbitScreen(session: session, cloud: session.cloud)
             #endif
             VStack(spacing: 6) {
                 if session.loading {

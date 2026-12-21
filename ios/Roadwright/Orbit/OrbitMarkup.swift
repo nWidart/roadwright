@@ -1,4 +1,4 @@
-#if ORBIT_EXPLORATION && canImport(UIKit)
+#if canImport(UIKit)
 import MetalKit
 import UIKit
 

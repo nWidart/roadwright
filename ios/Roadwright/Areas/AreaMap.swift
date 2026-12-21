@@ -88,7 +88,6 @@ final class AreaPlanner: ObservableObject {
     private var borders: [AreaBorder] = []
     private var markets: [CGPoint] = []
 
-    #if ORBIT_EXPLORATION
     let controls: OrbitControls
     @Published var orbitEnabled: Bool
 
@@ -103,13 +102,10 @@ final class AreaPlanner: ObservableObject {
             camera = newValue.camera
         }
     }
-    #endif
 
     init(report: AreaReport, session: Session) {
-        #if ORBIT_EXPLORATION
         controls = OrbitControls(owner: session.cloud.user?.id)
         orbitEnabled = controls.choice.enabled && session.map?.snapshot.orbit != nil
-        #endif
         self.report = report
         refresh(report, select: nil)
     }
@@ -133,13 +129,11 @@ final class AreaPlanner: ObservableObject {
             for road in map?.roads ?? [] { rect = rect.union(road.path.boundingBoxOfPath) }
             if let draft { rect = rect.union(AreaBorder(draft.area).fill.boundingBoxOfPath) }
         }
-        #if ORBIT_EXPLORATION
         if rect.isNull, let map { rect = map.openingFrame }
         if orbitEnabled, !rect.isNull {
             orbitCamera.fitAreas(rect, in: size)
             return
         }
-        #endif
         guard !rect.isNull else { camera = nil; return }
         let zoom = min(size.width / (rect.width + 140), size.height / (rect.height + 140))
         camera = Camera(x: rect.midX, y: rect.midY, zoom: min(2, max(0.03, zoom)))
@@ -149,13 +143,11 @@ final class AreaPlanner: ObservableObject {
         draw(in: ctx, bounds: bounds, ground: c.areaTransform(in: bounds), zoom: c.zoom)
     }
 
-    #if ORBIT_EXPLORATION
     func draw(in ctx: CGContext, bounds: CGRect, camera: OrbitCamera) {
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
         draw(in: ctx, bounds: bounds, ground: OrbitHighway.ground(camera: camera, center: center),
              zoom: camera.camera.zoom)
     }
-    #endif
 
     private func draw(in ctx: CGContext, bounds: CGRect, ground: CGAffineTransform, zoom: CGFloat) {
         ctx.saveGState()

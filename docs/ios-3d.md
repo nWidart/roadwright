@@ -196,15 +196,12 @@ recovery if Metal cannot start. Only the active renderer draws.
 
 ## Delivery and acceptance
 
-Write the failing test for each rule first. Keep unfinished 3D behind a
-development flag. Each step should leave the existing 2D game playable.
-
-**Internal build.** The [simulator build](../ios/README.md#try-the-3d-camera-and-editing-tools)
-keeps exploration, editing, inspection and map layers in the chosen view.
+**TestFlight build.** The [3D camera](../ios/README.md#try-the-3d-camera-and-editing-tools)
+is part of the regular app. Players start in 3D and can switch to 2D.
 The same camera projects the vehicle bodies, inspection rings and letter
 pins. Road and lane samples carry their own levels through crossings.
-Detailed building art, physical device measurements and the release checks
-below remain open. The regular build still uses the overhead map.
+The checklist below describes the original acceptance plan. Physical
+device measurements and the full accessibility matrix remain open.
 
 1. **Explore a real town.** Port the projection with web reference cases.
    Test round trips at all three levels, zoom limits, 359° through north
