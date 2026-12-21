@@ -156,6 +156,7 @@ pub fn load(bytes: &[u8]) -> Result<(World, Town), LoadError> {
     check(town.exposure_makes_sense(&world))?;
     check(town.shifts_make_sense())?;
     town.staff_tick = world.tick();
+    town.restore_loads(&world);
     if version < 19 {
         town.start_bus_history(world.tick());
     }

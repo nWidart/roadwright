@@ -96,6 +96,21 @@ export function setupInspector(
   /** Refresh the selected route with the inspector and after road edits. */
   let freightWay = false;
   let usualWay: Float32Array | null = null;
+  const routeButton = find<HTMLButtonElement>('#freight-route');
+  function routeOnly(on: boolean) {
+    inspectorText.hidden = on;
+    setText(routeButton, on ? 'Show letter' : 'Show freight route');
+  }
+  routeButton.onclick = () => {
+    if (!freightWay || !usualWay) return;
+    routeOnly(!inspectorText.hidden);
+    if (!inspectorText.hidden) return;
+    setFollowing(false);
+    const points: [number, number][] = [];
+    for (let i = 0; i < usualWay.length; i += 2) points.push([usualWay[i], usualWay[i + 1]]);
+    const left = inspector.getBoundingClientRect().left;
+    view.showStreet(points, left > innerWidth / 2 ? left : innerWidth);
+  };
 
   /** Shows what the inspector is looking at, or puts it away. */
   function showInspector() {
@@ -119,6 +134,8 @@ export function setupInspector(
     const advice = letter ? sim.letter_help() : '';
     const freight = advice && sim.generated_play() ? sim.inspect_noise_route() : null;
     freightWay = !!freight?.length;
+    routeButton.hidden = !freightWay;
+    if (!freightWay && inspectorText.hidden) routeOnly(false);
     usualWay = freightWay ? freight : inspecting && !advice ? sim.inspect_usual_way() : null;
     const label = freightWay ? 'observed freight route' : 'usual way to work';
     if (inspectorWay.lastChild && inspectorWay.lastChild.textContent !== label) inspectorWay.lastChild.textContent = label;
@@ -176,6 +193,7 @@ export function setupInspector(
     if (activeTool() !== 'look') look();
     cameFrom = null;
     setFollowing(false);
+    routeOnly(false);
     inspecting = letters.pick(place);
     showInspector();
     const letter = letters.picked;

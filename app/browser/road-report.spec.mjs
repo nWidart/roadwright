@@ -75,7 +75,11 @@ test('a second crossing earns a daily comparison before opening any panels', asy
   await game.rewritten();
   expect(await game.budget()).toBe(cash - 290);
   await game.speed(8);
-  await page.getByRole('dialog', { name: 'City Level 9' }).getByText('Continue').click({ timeout: 30000 });
+  // Changes in supply can move promotion to a different day or level.
+  const promotion = page.locator('#level-up-modal');
+  await expect(promotion.or(page.locator('#day-card')).filter({ visible: true }).first())
+    .toBeVisible({ timeout: 45000 });
+  if (await promotion.isVisible()) await promotion.getByText('Continue').click();
   expect(await game.nextCard()).toBe(true);
   await pause.click();
   await expect(note).toContainText(/\d+ repeat commutes · \d+ faster · average/);

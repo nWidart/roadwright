@@ -331,6 +331,15 @@ impl Town {
             .edited
             .is_some_and(|at| tick.saturating_sub(at) <= ticks(3. * DAY))
     }
+    /// The ledger survives a reload. Each completed delivery pays the same
+    /// amount, including deliveries to buildings that have since been removed.
+    pub(crate) fn restore_loads(&mut self, world: &World) {
+        let accounts = &world.budget().accounts;
+        let payment = crate::budget::FOR_EACH_LOAD as u32;
+        self.feedback.loads = accounts.today.deliveries / payment;
+        self.feedback.delivered = accounts.last.map_or(0, |day| day.deliveries / payment);
+    }
+
     pub fn last_loads(&self) -> u32 {
         self.feedback.delivered
     }
