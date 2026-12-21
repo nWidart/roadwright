@@ -21,7 +21,7 @@ export function setupDeck(
 
   const deckTray = find('#deck-tray');
   const touch = matchMedia('(pointer: coarse)');
-  const PLACEMENT_HINTS = ['Any dry land', 'Striped green soil', 'Near mountain', 'Near water'];
+  const PLACEMENT_HINTS = ['Any dry land', 'Green farmland', 'Near mountain', 'Near water'];
   let shownModel = -1;
   let lastDeckLayoutKey = '';
 

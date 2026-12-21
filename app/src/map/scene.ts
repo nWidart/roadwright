@@ -20,6 +20,8 @@ import { paintArrows, raisedArrows, readSigns, type LaneSign } from './lanes';
 import { RingLayer } from './lost-time';
 import { meadow } from './grass';
 import { Trees, drawGround, drawTerrain } from './scenery';
+import { Clearing } from './clearing';
+import { Cover, Land } from './cover';
 import { play } from '../sound';
 import { CanvasTrafficOverlay, TrafficOverlay } from './traffic';
 import { Environment } from './environment';
@@ -84,9 +86,15 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   const ghost = relief ? new Ghost() : null;
   /** Traffic lights and signs. */
   const controlLayer = new Graphics();
+  // The country never changes. Roads and buildings clear room in it.
+  const treeSpots = sim.trees();
+  const terrain = sim.terrain();
+  const clearing = new Clearing();
+  // Plants on the ground near the camera. Phones and the canvas leave them out.
+  const cover = relief && !light ? new Cover(new Land(terrain, treeSpots), clearing) : undefined;
   map.addChild(
     ground,
-    meadow(),
+    meadow(!!relief),
     water,
     mountains,
     ...(roadside ? [roadside.ground] : []),
@@ -107,6 +115,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
     cars.layer,
     buildingLayer,
     overheadLayer,
+    ...(cover ? [cover] : []),
     ...(relief ? [relief.town, relief.forest, relief.peaks] : []),
     environment.layer,
     moodLayer,
@@ -126,15 +135,14 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   const guides = map.addChild(new Graphics());
 
   // The country never changes: drawn once.
-  const treeSpots = sim.trees();
-  drawGround(ground, treeSpots);
-  const terrain = sim.terrain();
+  if (!relief) drawGround(ground, treeSpots);
   const surface = drawTerrain(water, mountains, terrain, relief?.peaks);
-  if (surface) map.addChildAt(surface.mesh, map.getChildIndex(water) + 1);
+  if (surface?.water) map.addChildAt(surface.water.mesh, map.getChildIndex(water) + 1);
+  if (surface?.fields) map.addChildAt(surface.fields, map.getChildIndex(water));
   // On phones, reuse the overhead crowns in both views. This saves a
   // second mesh for each tree while keeping the solid town.
   const forest = light ? undefined : relief?.forest;
-  const trees = new Trees(treeLayer, treeSpots, forest);
+  const trees = new Trees(treeLayer, treeSpots, clearing, forest);
   // Raised roads, over everything on the ground, with the overlays of their
   // lanes on them.
   const decks = new Decks(sim.highest_level());
@@ -222,7 +230,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
     drawnRoads = sim.road_changes();
     const roads = sim.roads();
     [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
-    trees.clearRoads(roads);
+    clearing.clearRoads(roads);
     trees.draw();
     const lanes = sim.lanes();
     traffic.setLanes(lanes);
@@ -329,6 +337,8 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
       overheadLayer.visible = !relief.town.visible;
       lotEdges.visible = tilted;
       relief.forest.visible = relief.peaks.visible = tilted;
+      // Overlays read best on bare ground.
+      cover?.show(tilted && overlay === 'none', map.scale.x, app.screen);
       treeLayer.visible = !forest || !tilted;
     }
     roadTargets.place(sim, map, view, lifted ? levelHeight : 0);
@@ -354,7 +364,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
       return { left: x - w, right: x + w, top: y - h, bottom: y + h };
     });
     drawClosed(all, closed);
-    trees.clearBuildings(all.map(({ plot }) => plot));
+    clearing.clearBuildings(all.map(({ plot }) => plot));
     trees.draw();
     if (moodLayer.visible || overlay === 'air' || overlay === 'noise' || demand.layer.visible) drawOverlay();
     hearHomes();
@@ -546,7 +556,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
     get strips() { return strips; },
     get raised() { return raised; },
     get elevation() { return lifted ? levelHeight : 0; },
-    advanceWater: surface?.advance,
+    advanceWater: surface?.water?.advance,
     drawRoads, drawTown, drawBuildingsIfChanged, ghost, pickRoad, pickPlot, lookAt, showOverlay, showDirections, refreshOverlays,
     get plotBounds() { return plotBounds; },
     get overlay() { return overlay; },

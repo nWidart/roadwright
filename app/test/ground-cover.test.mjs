@@ -1,0 +1,167 @@
+// Run with node --test app/test/ground-cover.test.mjs.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { runnerImport } from 'vite';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const { module: cover } = await runnerImport('./src/map/cover.ts', { root, configFile: false });
+const { module: { Clearing } } = await runnerImport('./src/map/clearing.ts', { root, configFile: false });
+const { CHUNK, Land, coverIn, coverFaces, standing, KINDS } = cover;
+
+/** Width of the beach round water, m, as the map draws it. */
+const BEACH = 9;
+
+function circle(x, y, radius, count = 32) {
+  return Array.from({ length: count }, (_, i) => {
+    const angle = i * Math.PI * 2 / count;
+    return [x + radius * Math.cos(angle), y + radius * Math.sin(angle)];
+  }).flat();
+}
+
+// A lake, a mountain, a river and a fertile field, as the simulation lays them out.
+const shapes = [
+  [0, 0, circle(60, 60, 30)],
+  [1, 0, circle(300, 60, 40)],
+  [2, 12, [-200, 200, 0, 220, 200, 200, 400, 230]],
+  [3, 0, circle(120, 380, 70)],
+];
+const terrain = Float32Array.from(shapes.flatMap(([kind, width, points]) => [kind, width, points.length / 2, ...points]));
+// Trees mark out how far the map reaches.
+const trees = Float32Array.of(-256, -256, 3, 512, 512, 3);
+const land = new Land(terrain, trees);
+
+function allCover(from = -2, to = 3) {
+  const props = [];
+  for (let column = from; column <= to; column++)
+    for (let row = from; row <= to; row++) props.push(...coverIn(land, column, row));
+  return props;
+}
+
+function inside(points, x, y) {
+  let found = false;
+  for (let i = 0, j = points.length - 2; i < points.length; j = i, i += 2) {
+    const [ax, ay, bx, by] = [points[i], points[i + 1], points[j], points[j + 1]];
+    if ((ay > y) !== (by > y) && x < ax + (bx - ax) * (y - ay) / (by - ay)) found = !found;
+  }
+  return found;
+}
+
+function distanceToLine(points, x, y, closed = false) {
+  let best = Infinity;
+  const count = points.length / 2;
+  for (let i = 0; i < (closed ? count : count - 1); i++) {
+    const j = (i + 1) % count;
+    const [ax, ay, bx, by] = [points[2 * i], points[2 * i + 1], points[2 * j], points[2 * j + 1]];
+    const [dx, dy] = [bx - ax, by - ay];
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
+    best = Math.min(best, Math.hypot(ax + dx * t - x, ay + dy * t - y));
+  }
+  return best;
+}
+
+test('the same ground always grows the same cover', () => {
+  const first = coverIn(land, 0, 0);
+  assert.ok(first.length > 50);
+  assert.deepEqual(coverIn(new Land(terrain, trees), 0, 0), first);
+  assert.notDeepEqual(coverIn(land, 1, 0), first);
+  assert.deepEqual(coverFaces(first, true), coverFaces(coverIn(land, 0, 0), true));
+  for (const prop of first) {
+    assert.ok(prop.x >= 0 && prop.x < CHUNK && prop.y >= 0 && prop.y < CHUNK, 'each chunk grows its own ground');
+  }
+  // Close up, the small tufts and flowers join the larger plants.
+  const near = coverFaces(first, true), far = coverFaces(first, false);
+  assert.ok(far.indices.length > 0 && far.indices.length < near.indices.length);
+  assert.ok(near.vertices.every(Number.isFinite));
+});
+
+test('cover keeps off water, beaches and mountains, with reeds along the banks', () => {
+  const props = allCover();
+  const [lake, mountain, river] = shapes.map(([, , points]) => points);
+  for (const { x, y, kind } of props) {
+    assert.ok(!inside(lake, x, y) && distanceToLine(lake, x, y, true) > BEACH, `${kind} at ${x}, ${y} is in the lake`);
+    assert.ok(distanceToLine(river, x, y) > 6 + BEACH, `${kind} at ${x}, ${y} is in the river`);
+    assert.ok(!inside(mountain, x, y), `${kind} at ${x}, ${y} is on the mountain`);
+  }
+  const reeds = props.filter(({ kind }) => kind === KINDS.reeds);
+  assert.ok(reeds.length > 10);
+  for (const { x, y } of reeds) {
+    const bank = Math.min(distanceToLine(lake, x, y, true), distanceToLine(river, x, y) - 6);
+    assert.ok(bank < BEACH + 6, `reeds at ${x}, ${y} are far from water`);
+  }
+});
+
+test('cover grows in clusters with open ground between', () => {
+  // Count plants in 8 m squares of open meadow, away from the river and the field.
+  const counts = new Map();
+  for (const { x, y } of allCover(-2, -1)) {
+    const key = `${Math.floor(x / 8)},${Math.floor(y / 8)}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const squares = (2 * CHUNK / 8) ** 2;
+  const empty = 1 - counts.size / squares;
+  assert.ok(empty > 0.25 && empty < 0.9, `${Math.round(empty * 100)}% of the meadow is open`);
+  assert.ok([...counts.values()].some(count => count >= 4), 'some squares hold a thick clump');
+});
+
+test('fertile land grows thicker cover and a broken hedgerow along its edge', () => {
+  const field = shapes[3][2];
+  const props = allCover();
+  const area = (from, to) => props.filter(({ x, y }) => x > from[0] && x < to[0] && y > from[1] && y < to[1]);
+  // Two squares of the same size, one in the field and one in open meadow.
+  const lush = area([90, 350], [150, 410]).filter(({ kind }) => kind !== KINDS.hedge);
+  const plain = area([-230, -230], [-170, -170]);
+  assert.ok(lush.length > 1.5 * plain.length, `${lush.length} plants in the field, ${plain.length} outside`);
+  assert.ok(lush.some(({ kind }) => kind === KINDS.tall) && lush.some(({ kind }) => kind === KINDS.flowers));
+
+  const hedge = props.filter(({ kind }) => kind === KINDS.hedge);
+  assert.ok(hedge.length > 40);
+  for (const { x, y } of hedge) assert.ok(distanceToLine(field, x, y, true) < 2.5);
+  // Gaps of open ground break the hedgerow.
+  const angles = hedge.map(({ x, y }) => Math.atan2(y - 380, x - 120)).sort((a, b) => a - b);
+  const gaps = angles.map((angle, i) => ((angles[(i + 1) % angles.length] - angle + 2 * Math.PI) % (2 * Math.PI)) * 70);
+  assert.ok(gaps.some(gap => gap > 7), 'the hedgerow has gaps');
+});
+
+test('cover stays inside the map', () => {
+  for (const { x, y } of allCover(-4, 5)) {
+    assert.ok(x >= -256 && x <= 512 && y >= -256 && y <= 512, `${x}, ${y} is off the map`);
+  }
+});
+
+test('roads and buildings clear the cover, and it comes back when they go', () => {
+  const props = allCover(-2, -1);
+  const clearing = new Clearing();
+  assert.deepEqual(standing(props, clearing), props);
+
+  // A road 8 m wide across the meadow, and a plot beside it.
+  const road = [-250, -150, -10, -140];
+  clearing.clearRoads(Float32Array.of(2, 8, 8, ...road));
+  const plot = [-200, -120, -170, -120, -170, -90, -200, -90];
+  clearing.clearBuildings([plot]);
+  const left = standing(props, clearing);
+  assert.ok(left.length < props.length);
+  for (const { x, y } of left) {
+    // A clear margin beside the kerb and round the plot.
+    assert.ok(distanceToLine(road, x, y) > 4 + 2.5, `cover at ${x}, ${y} is on the road`);
+    assert.ok(!inside(plot, x, y) && distanceToLine(plot, x, y, true) > 2.5, `cover at ${x}, ${y} is on the plot`);
+  }
+  // Cover grows close to the road, not only far from it.
+  assert.ok(left.some(({ x, y }) => distanceToLine(road, x, y) < 9));
+
+  clearing.clearRoads(new Float32Array());
+  clearing.clearBuildings([]);
+  assert.deepEqual(standing(props, clearing), props);
+});
+
+test('the clearing finds a road that crosses into a block from far away', () => {
+  const clearing = new Clearing();
+  clearing.clearRoads(Float32Array.of(2, 8, 30, -1000, 0, 1000, 0));
+  assert.ok(clearing.taken(0, 16, 2));
+  assert.ok(clearing.taken(-640, -16, 2));
+  assert.ok(!clearing.taken(0, 18, 2));
+  clearing.clearBuildings([[0, 100, 10, 100, 10, 110, 0, 110]]);
+  assert.ok(clearing.taken(5, 105, 0));
+  assert.ok(clearing.taken(12, 105, 3));
+  assert.ok(!clearing.taken(15, 105, 3));
+});

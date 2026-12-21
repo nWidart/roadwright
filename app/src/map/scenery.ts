@@ -4,10 +4,13 @@ import type { Graphics } from 'pixi.js';
 import { ring } from './architecture';
 import { Faces, type Solids, type Vertex } from './solids';
 import { waterSurface } from './water';
-import { eachLine, noise, polyline, walk, type Points } from './draw';
+import { fieldSurface } from './fields';
+import { BEACH, FERTILE_ZONE, LAKE, MOUNTAIN, RIVER, hedgerows, shapesIn } from './land';
+import type { Clearing } from './clearing';
+import { noise, polyline, type Points } from './draw';
 import {
   FERTILE,
-  FERTILE_EDGE,
+  HEDGE,
   INK,
   MEADOW,
   mix,
@@ -20,14 +23,6 @@ import {
   WATER_EDGE,
 } from '../theme';
 
-/** Kinds of shape the simulation gives for the terrain. */
-const LAKE = 0;
-const MOUNTAIN = 1;
-const RIVER = 2;
-const FERTILE_ZONE = 3;
-
-/** Width of the beach round water, m. */
-const BEACH = 9;
 /** How far the shadow of a mountain falls, m. */
 const MOUNTAIN_SHADOW = 12;
 /** Each level of a mountain above its foot: its size as a share of the
@@ -37,30 +32,8 @@ const LEVELS = [
   { size: 0.45, lean: 0.09 },
   { size: 0.23, lean: 0.12 },
 ];
-/** Side of the squares that the room taken by roads and buildings is kept
- *  in, m, and how many squares round each place are taken. */
-const CLEARING = 4;
-const CLEARED = 2;
-/** Group tree squares so road edits can skip open ground. */
-const BLOCK = 16;
-const blockKey = (column: number, row: number) => column * 32768 + row;
-
-interface Shape {
-  kind: number;
-  /** Width of a river, m. */
-  width: number;
-  points: number[];
-}
-
-function shapesIn(terrain: Float32Array): Shape[] {
-  const shapes: Shape[] = [];
-  for (let at = 0; at < terrain.length; ) {
-    const [kind, width, count] = [terrain[at], terrain[at + 1], terrain[at + 2]];
-    shapes.push({ kind, width, points: Array.from(terrain.subarray(at + 3, at + 3 + 2 * count)) });
-    at += 3 + 2 * count;
-  }
-  return shapes;
-}
+/** How far the crown of a tree stays from a road or a plot, m. */
+const TREE_ROOM = 3;
 
 /** The middle of an outline, and its size: how far its points are from the
  *  middle on average. */
@@ -124,26 +97,19 @@ export function drawTerrain(water: Graphics, mountains: Graphics, terrain: Float
   const rivers = shapes.filter((shape) => shape.kind === RIVER);
   const meadows = shapes.filter((shape) => shape.kind === FERTILE_ZONE);
 
-  // Vivid green fertile ground patches (drawn beneath water/beaches so rivers
-  // cut cleanly through farmland).
-  for (const meadow of meadows) {
-    water.poly(meadow.points);
-    water.fill({ color: FERTILE, alpha: 0.72 }).stroke({ width: 2.2, color: FERTILE_EDGE, alpha: 0.55, join: 'round' });
-    // Furrows stop at the edge, even where the field curves back on itself.
-    const { points } = meadow;
-    const heights = points.filter((_, i) => i % 2);
-    const bottom = Math.max(...heights);
-    for (let y = Math.min(...heights) + 5; y < bottom; y += 10) {
-      const cuts: number[] = [];
-      for (let i = 0, j = points.length - 2; i < points.length; j = i, i += 2) {
-        const a = points[i + 1], b = points[j + 1];
-        if ((a > y) !== (b > y)) cuts.push(points[i] + (points[j] - points[i]) * (y - a) / (b - a));
-      }
-      cuts.sort((a, b) => a - b);
-      for (let i = 1; i < cuts.length; i += 2) water.moveTo(cuts[i - 1], y).lineTo(cuts[i], y);
+  // Fertile fields lie under the water and its beach, so that rivers cut
+  // cleanly through them. The graphics card draws their ground with a soft
+  // edge; the canvas fades the edge with a wider, paler coat.
+  if (!peaks) {
+    for (const meadow of meadows) {
+      const [x, y, size] = middleOf(meadow.points);
+      water.poly(scaled(meadow.points, x, y, 1 + 4 / size));
     }
-    water.stroke({ color: FERTILE_EDGE, width: 2, alpha: 0.48 });
+    if (meadows.length) water.fill({ color: FERTILE, alpha: 0.35 });
+    for (const meadow of meadows) water.poly(meadow.points);
+    if (meadows.length) water.fill({ color: FERTILE, alpha: 0.8 });
   }
+  drawHedgerows(water, meadows.map(({ points }) => points));
 
   // Three coats, each over all the water at once, so that a river runs into
   // a lake with no line between them: beach, bank, water.
@@ -188,7 +154,21 @@ export function drawTerrain(water: Graphics, mountains: Graphics, terrain: Float
     drawPeak(mountains, faces, hill.points, x, y, size);
   }
   peaks?.replace(faces);
-  if (peaks) return waterSurface(rivers, lakes);
+  if (peaks) return { water: waterSurface(rivers, lakes), fields: fieldSurface(meadows.map(({ points }) => points)) };
+}
+
+/** The hedgerows round the fields, seen from above: round bushes with
+ *  gaps between. In the tilted view the solid hedges stand on them, and
+ *  roads and buildings drawn over the ground hide those in their way. */
+function drawHedgerows(layer: Graphics, fields: number[][]) {
+  const plants = hedgerows(fields);
+  if (!plants.length) return;
+  for (const { x, y } of plants) layer.circle(x + 0.7, y + 0.7, 2.1);
+  layer.fill({ color: 0x000000, alpha: SHADE });
+  for (const { x, y, seed } of plants) layer.circle(x, y, 1.75 + 0.4 * noise(seed + 3));
+  layer.fill({ color: HEDGE });
+  for (const { x, y } of plants) layer.circle(x - 0.55, y - 0.55, 0.9);
+  layer.fill({ color: TREES[1].light });
 }
 
 /** Join the same ridges in both views. The uneven snow line follows the
@@ -265,9 +245,6 @@ function drawTree(faces: Faces, at: number, x: number, y: number, r: number) {
 
 /** The trees, less those that a road or a building has taken the place of. */
 export class Trees {
-  private blocks = new Map<number, { column: number; row: number; square: number }[]>();
-  private byRoads = new Set<number>();
-  private byBuildings = new Set<number>();
   /** The trees that were standing when they were last drawn. */
   private drawn: number[] | null = null;
 
@@ -275,65 +252,16 @@ export class Trees {
     private layer: Graphics,
     /** x, y and the radius of the crown of each tree. */
     private trees: Float32Array,
+    private clearing: Clearing,
     private forest?: Solids,
-  ) {
-    for (let at = 0; at < trees.length; at += 3) {
-      const column = Math.floor(trees[at] / CLEARING), row = Math.floor(trees[at + 1] / CLEARING);
-      const key = blockKey(Math.floor(column / BLOCK), Math.floor(row / BLOCK));
-      const block = this.blocks.get(key) ?? [];
-      block.push({ column, row, square: squareAt(trees[at], trees[at + 1]) });
-      this.blocks.set(key, block);
-    }
-  }
-
-  /** Takes the room that roads need. `roads` is as the simulation lays
-   *  them out: for each, the number of points, a speed, the width, then
-   *  the points. */
-  clearRoads(roads: Float32Array) {
-    this.byRoads.clear();
-    eachLine(roads, 2, (from, to, at) => {
-      // Out to beyond the kerb of the road.
-      const squares = Math.max(CLEARED, Math.ceil(roads[at + 2] / 2 / CLEARING) + 1);
-      walk(roads, 0, CLEARING, (x, y) => {
-        const column = Math.floor(x / CLEARING), row = Math.floor(y / CLEARING);
-        for (let i = Math.floor((column - squares) / BLOCK); i <= Math.floor((column + squares) / BLOCK); i++) {
-          for (let j = Math.floor((row - squares) / BLOCK); j <= Math.floor((row + squares) / BLOCK); j++) {
-            const block = this.blocks.get(blockKey(i, j));
-            if (!block) continue;
-            for (const tree of block) {
-              if (Math.abs(tree.column - column) <= squares && Math.abs(tree.row - row) <= squares)
-                this.byRoads.add(tree.square);
-            }
-          }
-        }
-      }, from, to);
-    });
-  }
-
-  /** Takes the room that buildings need: the corners of the ground that
-   *  each stands on, four to a building. */
-  clearBuildings(plots: number[][]) {
-    this.byBuildings.clear();
-    for (const [x1, y1, x2, y2, x3, y3] of plots) {
-      // Places all over the plot, no further apart than a square is wide.
-      const [across, down] = [Math.hypot(x2 - x1, y2 - y1), Math.hypot(x3 - x2, y3 - y2)];
-      const [columns, rows] = [Math.ceil(across / CLEARING), Math.ceil(down / CLEARING)];
-      for (let column = 0; column <= columns; column++) {
-        for (let row = 0; row <= rows; row++) {
-          const [alongX, alongY] = [((x2 - x1) * column) / columns, ((y2 - y1) * column) / columns];
-          const [backX, backY] = [((x3 - x2) * row) / rows, ((y3 - y2) * row) / rows];
-          clear(this.byBuildings, x1 + alongX + backX, y1 + alongY + backY, 1);
-        }
-      }
-    }
-  }
+  ) {}
 
   draw() {
     const { layer, trees } = this;
     const standing: number[] = [];
     for (let at = 0; at < trees.length; at += 3) {
-      const square = squareAt(trees[at], trees[at + 1]);
-      if (!this.byRoads.has(square) && !this.byBuildings.has(square)) standing.push(at);
+      // A crown stays a few metres back from the kerb and the plot.
+      if (!this.clearing.taken(trees[at], trees[at + 1], trees[at + 2] + TREE_ROOM)) standing.push(at);
     }
     // Most changes to the town fell no trees.
     const drawn = this.drawn;
@@ -395,19 +323,5 @@ export class Trees {
       layer.circle(x - r * 0.12, y - r * 0.5, r * 0.11);
     }
     if (standing.length) layer.fill({ color: 0xfffbc1, alpha: 0.42 });
-  }
-}
-
-function squareAt(x: number, y: number): number {
-  // Squares are numbered so that those of a map a hundred kilometres across
-  // all differ.
-  return (Math.floor(x / CLEARING) + 16384) * 32768 + Math.floor(y / CLEARING) + 16384;
-}
-
-function clear(taken: Set<number>, x: number, y: number, squares = CLEARED) {
-  for (let column = -squares; column <= squares; column++) {
-    for (let row = -squares; row <= squares; row++) {
-      taken.add(squareAt(x + column * CLEARING, y + row * CLEARING));
-    }
   }
 }

@@ -1,5 +1,6 @@
-import { Texture, TilingSprite } from 'pixi.js';
+import { Container, Geometry, GlProgram, Mesh, Shader, Texture, TilingSprite } from 'pixi.js';
 import { noise } from './draw';
+import { softNoiseShader } from './noise';
 
 // Paint the small marks once. Mipmaps blend them into the grass at town scale.
 const SIDE = 256;
@@ -70,10 +71,69 @@ function meadowTexture() {
 
 let texture: Texture | undefined;
 
-export function meadow() {
+/** Half the side of the ground, m: beyond the outermost tiles of any map. */
+const REACH = 32768;
+
+const vertex = `
+  in vec2 aPosition;
+  uniform mat3 uProjectionMatrix;
+  uniform mat3 uWorldTransformMatrix;
+  uniform mat3 uTransformMatrix;
+  out highp vec2 world;
+  out float zoom;
+  void main() {
+    mat3 m = uWorldTransformMatrix * uTransformMatrix;
+    zoom = length(vec2(m[0].x, m[1].x));
+    world = aPosition;
+    gl_Position = vec4((uProjectionMatrix * m * vec3(aPosition, 1.)).xy, 0., 1.);
+  }
+`;
+
+// Broad, soft patches of lighter, darker and drier grass, then finer grain
+// that fades in only once it is large enough on screen not to shimmer.
+// All of it is fixed to the ground, so it keeps still as the camera moves.
+const fragment = `
+  precision highp float;
+  in highp vec2 world;
+  in float zoom;
+  ${softNoiseShader}
+
+  void main() {
+    vec2 p = world;
+    float broad = 0.62 * soft(p / 160.) + 0.38 * soft(p / 47. + 31.);
+    vec3 rough = vec3(0.6, 0.8, 0.41);
+    vec3 meadow = vec3(0.72, 0.88, 0.5);
+    vec3 colour = mix(rough, meadow, smoothstep(0.28, 0.74, broad));
+    float dry = smoothstep(0.58, 0.82, soft(p / 83. + 57.));
+    colour = mix(colour, vec3(0.80, 0.85, 0.52), 0.2 * dry);
+    float mid = smoothstep(0.5, 1.6, zoom);
+    if (mid > 0.) colour *= 1. + mid * 0.08 * (soft(p / 7.5 + 3.) - 0.5);
+    float fine = smoothstep(2.5, 6., zoom);
+    if (fine > 0.) colour *= 1. + fine * 0.1 * (soft(p * vec2(1.1, 0.8) + 9.) - 0.5);
+    float grain = smoothstep(8., 18., zoom);
+    if (grain > 0.) colour *= 1. + grain * 0.1 * (soft(p * 3.7) - 0.5);
+    gl_FragColor = vec4(colour, 1.);
+  }
+`;
+
+/** The grass under the whole map. With `shaded`, soft patches and grain
+ *  drawn by the graphics card under the painted marks; without, only the
+ *  marks, over the patches that the canvas draws itself. */
+export function meadow(shaded: boolean) {
   // Cover even the outermost tiles, including maps with no trees.
   const grass = new TilingSprite({ texture: texture ??= meadowTexture(), width: 8192, height: 8192 });
   grass.position.set(-4096);
   grass.tileScale.set(1 / SCALE);
-  return grass;
+  if (!shaded) return grass;
+  grass.width = grass.height = 2 * REACH;
+  grass.position.set(-REACH);
+  grass.alpha = 0.75;
+  const geometry = new Geometry({
+    attributes: { aPosition: { buffer: new Float32Array([-REACH, -REACH, REACH, -REACH, REACH, REACH, -REACH, REACH]), format: 'float32x2' } },
+    indexBuffer: new Uint32Array([0, 1, 2, 0, 2, 3]),
+  });
+  const shader = new Shader({ glProgram: GlProgram.from({ vertex, fragment }) });
+  const ground = new Container({ eventMode: 'none' });
+  ground.addChild(new Mesh({ geometry, shader, eventMode: 'none' }), grass);
+  return ground;
 }

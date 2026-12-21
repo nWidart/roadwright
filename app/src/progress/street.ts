@@ -1,6 +1,6 @@
 import { Sim } from '../pkg/sim_wasm.js';
 
-// Try a street beside the closest striped field. Use the same placement,
+// Try a street beside the closest fertile field. Use the same placement,
 // terrain and budget checks as the player without touching their undo stack.
 export function suggestStreet(sim: Sim) {
   if (!sim.generated_play() || sim.city_level() !== 1 || sim.lanes().length) return;

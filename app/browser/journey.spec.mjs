@@ -78,7 +78,7 @@ test('the text hint alone leads to a first street without opening the preview', 
   await page.addInitScript(() => localStorage.setItem('roadwright-muted', '1'));
   await page.goto('/?seed=' + seed);
   const card = page.locator('#mission-card');
-  await card.getByRole('button', { name: 'Draw a two-way street near striped soil' }).press('Enter');
+  await card.getByRole('button', { name: 'Draw a two-way street near farmland' }).press('Enter');
   await expect(card.getByText('Preview a street')).toBeVisible();
   await page.mouse.click(660, 350);
   await page.mouse.click(840, 440);
@@ -96,7 +96,7 @@ test('seed 2 keeps the street hint when the proposed layout cannot fit', async (
   const cash = await budget.textContent();
   await preview.click();
   await expect(card.getByText('No preview here.', { exact: false })).toBeVisible();
-  await expect(card.getByText('Draw a two-way street near striped soil')).toBeInViewport();
+  await expect(card.getByText('Draw a two-way street near farmland')).toBeInViewport();
   await expect(budget).toHaveText(cash);
   if (process.env.ROADWRIGHT_SHOTS) await page.screenshot({ path: info.outputPath('fallback.png') });
 });

@@ -9,9 +9,8 @@ export const GRASS = 0xa8d672;
 /** Lighter and darker patches on the grass. */
 export const MEADOW = 0xb9e283;
 export const ROUGH = 0x98cb69;
-/** Vivid green fertile soil where Farms must be placed. */
+/** Lush green fertile soil where Farms must be placed. */
 export const FERTILE = 0x73c44b;
-export const FERTILE_EDGE = 0x56a335;
 
 export const SAND = 0xf3e3a6;
 export const WATER = 0x74c7ec;

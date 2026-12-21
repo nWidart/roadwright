@@ -202,7 +202,7 @@ test('restoring seed zero opens a separate generated town without replacing the 
   await page.getByRole('button', { name: 'Restore copy' }).click();
   await page.getByRole('button', { name: 'Open Zero' }).click();
   await expect(page.locator('#map-link')).toHaveText('Map 0');
-  await expect(page.locator('#mission-card')).toContainText('Draw a two-way street near striped soil');
+  await expect(page.locator('#mission-card')).toContainText('Draw a two-way street near farmland');
   expect(await storage.read()).toEqual(original);
   expect(unexpected).toEqual([]);
 });

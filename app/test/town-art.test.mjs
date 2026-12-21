@@ -125,6 +125,7 @@ test('the white hulls stay visible when a mall is drawn before the harbour', () 
 
 test('firs have a distinct outline that returns after a road is removed', async () => {
   const { module: { Trees } } = await runnerImport('./src/map/scenery.ts', { root, configFile: false });
+  const { module: { Clearing } } = await runnerImport('./src/map/clearing.ts', { root, configFile: false });
   const layer = {
     shapes: [],
     clear() { this.shapes = []; },
@@ -133,32 +134,38 @@ test('firs have a distinct outline that returns after a road is removed', async 
     fill() {},
   };
   const spots = Array.from({ length: 20 }, (_, i) => [i * 20, 0, 3]).flat();
-  const trees = new Trees(layer, new Float32Array(spots));
+  const clearing = new Clearing();
+  const trees = new Trees(layer, new Float32Array(spots), clearing);
   trees.draw();
   const original = layer.shapes;
   assert.ok(original.some(shape => shape.length === 24));
-  trees.clearRoads(new Float32Array([2, 8, 6, 0, 0, 400, 0]));
+  clearing.clearRoads(new Float32Array([2, 8, 6, 0, 0, 400, 0]));
   trees.draw();
   assert.equal(layer.shapes.length, 0);
-  trees.clearRoads(new Float32Array());
+  clearing.clearRoads(new Float32Array());
   trees.draw();
   assert.deepEqual(layer.shapes, original);
 });
 
-test('road clearance keeps only trees outside the sampled squares, including across zero', async () => {
+test('trees keep their crowns a few metres back from roads and plots, including across zero', async () => {
   const { module: { Trees } } = await runnerImport('./src/map/scenery.ts', { root, configFile: false });
+  const { module: { Clearing } } = await runnerImport('./src/map/clearing.ts', { root, configFile: false });
   const layer = { clear() {}, poly() {}, circle() {}, fill() {} };
   const spots = [];
   for (let x = -104; x < 105; x += 8)
-    for (let y = -40; y <= 40; y += 4) spots.push(x, y, 3);
-  const trees = new Trees(layer, new Float32Array(spots));
+    for (let y = -40; y <= 40; y += 4) spots.push(x, y, 2 + (x & 3));
+  const clearing = new Clearing();
+  const trees = new Trees(layer, new Float32Array(spots), clearing);
   for (const width of [6, 32, 6]) {
-    const radius = Math.max(2, Math.ceil(width / 8) + 1);
-    trees.clearRoads(Float32Array.of(2, 8, width, -64, 0, 64, 0));
+    clearing.clearRoads(Float32Array.of(2, 8, width, -64, 0, 64, 0));
+    clearing.clearBuildings([[70, 20, 90, 20, 90, 40, 70, 40]]);
     trees.draw();
     const expected = [];
     for (let i = 0; i < spots.length; i += 3) {
-      if (Math.abs(spots[i]) > 64 + 4 * radius || Math.abs(spots[i + 1]) > 4 * radius) expected.push(i);
+      const [x, y, r] = spots.slice(i, i + 3);
+      const road = Math.hypot(Math.max(0, Math.abs(x) - 64), y) - width / 2;
+      const plot = Math.hypot(Math.max(0, 70 - x, x - 90), Math.max(0, 20 - y, y - 40));
+      if (road > r + 3 && plot > r + 3) expected.push(i);
     }
     assert.deepEqual(trees.drawn, expected);
   }

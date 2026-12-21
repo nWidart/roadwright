@@ -158,7 +158,7 @@ export function setupCity(
     if (!home) return tip('Place a home beside the street.', () => selectDeckBuilding(0));
     if (!all.some(b => catalogue[b.model].kind !== 0)) return tip('Add a shop so residents can work and visit.', () => selectDeckBuilding(3));
     if (all.some(b => b.model === 3) && !all.some(b => b.model === 9)) {
-      return tip('Place a farm on striped soil. Trucks need a route to the shops.', () => selectDeckBuilding(9));
+      return tip('Place a farm on green farmland. Trucks need a route to the shops.', () => selectDeckBuilding(9));
     }
     if (missionCard.needsBlocks) {
       if (sim.block_commuter()) return tip('Let the clock run. Follow a worker across the junction.', showCommute);
