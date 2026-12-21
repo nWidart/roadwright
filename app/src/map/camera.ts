@@ -231,10 +231,13 @@ export function setupCamera(
 
   /** Include bends and both directions, with room for the line manager. */
   function showBusLine(points: [number, number][]) {
-    const middle = viewMiddle(PIN_REACH);
     const panel = find('#bus-panel');
     const card = panel.hidden ? find('#overlay-panel') : panel;
-    const right = desktop.matches ? card.getBoundingClientRect().left : app.screen.width;
+    showStreet(points, desktop.matches ? card.getBoundingClientRect().left : app.screen.width);
+  }
+
+  function showStreet(points: [number, number][], right = app.screen.width) {
+    const middle = viewMiddle(PIN_REACH);
     const left = desktop.matches ? Math.min(find('#mission-card').getBoundingClientRect().right, right / 2) : 0;
     let x1 = Infinity, x2 = -Infinity, y1 = Infinity, y2 = -Infinity;
     for (const point of points) {
@@ -306,7 +309,7 @@ export function setupCamera(
 
   return {
     viewport, groundBounds, zoom: () => map.scale.x, camera, restoreCamera, moveCamera, panCamera, centreOn, toMap,
-    showTiles, showBusLine, showBlockedTrip, followPoint, orbit, rememberView, turn, rotate,
+    showTiles, showBusLine, showStreet, showBlockedTrip, followPoint, orbit, rememberView, turn, rotate,
     canOrbit: supports3D,
     get projection() { return projection; },
   };

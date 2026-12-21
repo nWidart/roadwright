@@ -3,6 +3,7 @@
 //! Everything here is worked out on demand from the live buildings, roads,
 //! traffic delays and pollution fields so no per-junction or per-building
 //! cache can ever go stale across road edits.
+mod journey;
 
 use std::collections::{HashMap, HashSet};
 
@@ -82,6 +83,28 @@ pub struct Challenge {
     pub focus: Option<[f32; 2]>,
 }
 
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct Journey {
+    pub worker: String,
+    pub name: &'static str,
+    pub state: &'static str,
+    pub shift: String,
+    pub home: [f32; 2],
+    pub job: [f32; 2],
+    pub workplace: &'static str,
+    pub junction: Option<[f32; 2]>,
+}
+
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct ShopOrder {
+    pub shop: &'static str,
+    pub at: [f32; 2],
+    pub incoming: bool,
+    pub supplied: bool,
+}
+
 /// Live snapshot of the active City Level mission card.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MissionStatus {
@@ -93,6 +116,8 @@ pub struct MissionStatus {
     pub all_new_active: bool,
     /// Includes buildings that lost access after completing a trip.
     pub route_blocked: bool,
+    pub journey: Option<Journey>,
+    pub shops: Vec<ShopOrder>,
     pub inactive_building: Option<Vec2>,
     pub challenge: Option<Challenge>,
     pub measured: bool,
@@ -212,6 +237,14 @@ impl Town {
         (home.door.segment != job.door.segment).then_some(work)
     }
 
+    fn arrived_across_blocks(&self, world: &World, person: &Person) -> bool {
+        self.job_across_blocks(person).is_some()
+            && person.commute_measured()
+            && person.usual_way_to_work().is_some_and(|route| {
+                route.len() > 1 && route.iter().all(|&e| world.graph().edge_is_live(e))
+            })
+    }
+
     /// A transport goal for each of the first four levels. Use trip
     /// records already in the save, so older towns can keep playing.
     fn challenge(&self, world: &World, buildings: &[(Entity, Building)]) -> Option<Challenge> {
@@ -223,20 +256,11 @@ impl Town {
         let mut focus = None;
         let (goal, done, tally) = match self.level {
             1 => {
-                let crossed = self.entities.query::<&Person>().iter().any(|person| {
-                    let Some(work) = self.job_across_blocks(person) else {
-                        return false;
-                    };
-                    person.commute_measured()
-                        && person
-                            .mind
-                            .habits
-                            .get(&(person.home, work))
-                            .is_some_and(|route| {
-                                route.len() > 1
-                                    && route.iter().all(|&e| world.graph().edge_is_live(e))
-                            })
-                });
+                let crossed = self
+                    .entities
+                    .query::<&Person>()
+                    .iter()
+                    .any(|person| self.arrived_across_blocks(world, person));
                 ("Drive to work across two blocks", crossed, String::new())
             }
             2 => {
@@ -313,8 +337,35 @@ impl Town {
         let all_new_active = total > 0 && completed == total;
         let flow = self.measured_flow(world);
         let mut waiting = Vec::new();
+        let survey = self.survey(world, &buildings);
+        // Only the web card needs these details. The simulation also checks
+        // the gates on every step while a level is ready to advance.
+        let guide = effects.is_some() && self.generated_play();
+        let journey = if guide && self.level <= 2 {
+            self.first_journey(world, &survey)
+        } else {
+            None
+        };
+        let mut shops = Vec::new();
+        if guide && self.level == 3 {
+            for (id, b) in &buildings {
+                if b.placed_at_level == self.level && b.kind == Kind::Commercial {
+                    shops.push(ShopOrder {
+                        shop: b.model.spec().name,
+                        at: b.pos.to_array(),
+                        incoming: b
+                            .model
+                            .spec()
+                            .inputs
+                            .iter()
+                            .any(|&item| survey.incoming.contains(&(*id, item))),
+                        supplied: self.shop_supplied(*id, b, world.tick()),
+                    });
+                }
+            }
+        }
         let (satisfaction, penalties, route_blocked) =
-            self.evaluate_satisfaction(world, &buildings, &mut waiting, effects);
+            self.evaluate_satisfaction(world, &survey, &buildings, &mut waiting, effects);
         let inactive_building = waiting.first().map(|row| row.2);
 
         MissionStatus {
@@ -326,6 +377,8 @@ impl Town {
             all_new_active,
             inactive_building,
             route_blocked,
+            journey,
+            shops,
             completed,
             total,
             waiting,
@@ -401,6 +454,7 @@ impl Town {
     fn evaluate_satisfaction(
         &self,
         world: &World,
+        survey: &Survey,
         buildings: &[(Entity, Building)],
         waiting: &mut Vec<(&'static str, u32, Vec2)>,
         mut effects: Option<&mut Vec<f32>>,
@@ -408,7 +462,6 @@ impl Town {
         if buildings.is_empty() {
             return (1.0, Vec::new(), false);
         }
-        let survey = self.survey(world, buildings);
 
         // Track cumulative city-wide penalty share and worst building per kind.
         let mut totals: HashMap<PenaltyKind, (f32, f32, Option<Vec2>)> = HashMap::new();
@@ -432,7 +485,7 @@ impl Town {
         let mut needs = Vec::new();
         for (id, b) in buildings {
             needs.clear();
-            self.needs_in(&survey, world, *id, b, &mut needs);
+            self.needs_in(survey, world, *id, b, &mut needs);
             if let Some(plots) = &mut effects {
                 plots.extend(plot_effects(&needs));
             }

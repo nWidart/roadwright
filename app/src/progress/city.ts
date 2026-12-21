@@ -1,3 +1,5 @@
+import { Graphics } from 'pixi.js';
+import { suggestStreet } from './street';
 import { choices, choose } from '../tools/choices';
 import { binding } from '../settings';
 import { announce, find } from '../dom';
@@ -75,7 +77,7 @@ export function setupCity(
   }
 
   function showCommute() {
-    const worker = sim.block_commuter();
+    const worker = sim.generated_play() ? missionCard.journey?.worker : sim.block_commuter();
     if (!worker) return showAccess();
     setTool('look');
     openResident(worker);
@@ -95,8 +97,37 @@ export function setupCity(
     }
   }
 
+  let sketch: Graphics | undefined;
+  let sketchEdit = -1;
+  function previewStreet() {
+    if (sketch) {
+      sketch.destroy();
+      sketch = undefined;
+      return '';
+    }
+    const street = suggestStreet(sim);
+    if (!street) {
+      announce('No preview here. Try a two-way road near striped soil.');
+      return '';
+    }
+    const { x, y, cost } = street;
+    useUnlock('Street');
+    sketch = map.addChildAt(new Graphics(), map.getChildIndex(preview));
+    sketchEdit = sim.edit_revision();
+    for (let at = -175; at < 175; at += 20) {
+      sketch.moveTo(x + at, y).lineTo(x + Math.min(at + 12, 175), y);
+    }
+    sketch.stroke({ width: 7, color: 0x174354, alpha: 0.8 });
+    for (const end of [x - 175, x + 175]) {
+      sketch.circle(end, y, 9).fill(0xffffff).stroke({ width: 3, color: 0x174354 });
+    }
+    town.view.showStreet([[x - 175, y], [x + 175, y]]);
+    return `350 m · $${cost} · Hide preview`;
+  }
+
   function guidePlayer(worstJunctions: Junction[]) {
     if (!sim.deck_enabled() || sim.city_level() !== 1 || inspection.inspecting || inspection.moving) return tip();
+    if (sim.generated_play()) return tip();
     const blocked = missionCard.blocked;
     if (currentScenario) {
       if (!missionCard.needsBlocks) return tip();
@@ -133,7 +164,11 @@ export function setupCity(
   }
 
   const missionCard = new MissionCard(sim, {
-    expand, reviewTraffic,
+    expand, reviewTraffic, previewStreet,
+    emptyMap: () => bounds().left === Infinity,
+    models: () => new Set(plots().map(b => b.model)),
+    road: () => useUnlock('Street'),
+    place: selectDeckBuilding,
     goTo: (x, y) => centreOn(x, y),
     building: openBuilding,
     showCommute,
@@ -173,6 +208,7 @@ export function setupCity(
   }
 
   function refresh(worstJunctions: Junction[]) {
+    if (sketch && sketchEdit !== sim.edit_revision()) previewStreet();
     missionCard.refresh();
     guidePlayer(worstJunctions);
     showProgress();

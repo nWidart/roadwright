@@ -72,8 +72,8 @@ pub use areas::AreaPlan;
 pub use gate::Gate;
 use logistics::Freight;
 pub use missions::{
-    Challenge, Delivery, LevelUp, MET, MissionStatus, Need, PenaltyKind, SatisfactionPenalty, Why,
-    plot_effects, satisfaction,
+    Challenge, Delivery, Journey, LevelUp, MET, MissionStatus, Need, PenaltyKind,
+    SatisfactionPenalty, ShopOrder, Why, plot_effects, satisfaction,
 };
 pub use neighbourhood::Influence;
 pub use report::{NeedLine, NeedState, PersonLine, Report};

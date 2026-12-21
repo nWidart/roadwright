@@ -38,6 +38,8 @@ pub(super) struct MissionCard {
     numbers: [f32; 16],
     badge: &'static str,
     worker: Option<String>,
+    journey: Option<town::Journey>,
+    shops: Vec<town::ShopOrder>,
     challenge: Option<town::Challenge>,
     waiting: Vec<(&'static str, u32, f32, f32)>,
     penalties: Vec<f32>,
@@ -240,6 +242,8 @@ impl Sim {
             badge: status.next_badge,
             penalties: mission_penalties(&status),
             worker: self.river_worker(&status),
+            journey: status.journey,
+            shops: status.shops,
             challenge: status.challenge,
             waiting: status
                 .waiting

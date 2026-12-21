@@ -6,10 +6,15 @@ import { find } from '../dom';
 import { renderPanel } from '../panel';
 import { readJunctions } from '../map/lost-time';
 import { penalty_label, type Sim } from '../pkg/sim_wasm.js';
-import type { MissionCard as MissionCardData } from '../panel-types';
+import type { Journey, MissionCard as MissionCardData } from '../panel-types';
 
 export interface MissionCallbacks {
   expand: () => void;
+  previewStreet: () => string;
+  emptyMap: () => boolean;
+  models: () => Set<number>;
+  road: () => void;
+  place: (model: number) => void;
   reviewTraffic: () => void;
   goTo: (x: number, y: number) => void;
   building: (x: number, y: number, people?: boolean) => void;
@@ -53,6 +58,10 @@ export class MissionCard {
   private level = 0;
   private badge = '';
   private crossing = '';
+  private next?: () => TemplateResult;
+  private preview = '';
+  private hideGuide = false;
+  journey: Journey | null = null;
   private ready = false;
   blocked: [number, number] | null = null;
   goals = 0;
@@ -75,6 +84,8 @@ export class MissionCard {
   private draw() {
     const toggle = () => {
       this.collapsed = !this.collapsed;
+      this.hideGuide = this.collapsed;
+      if (this.hideGuide && this.preview) this.preview = this.callbacks.previewStreet();
       this.draw();
     };
     renderPanel(this.root, html`
@@ -84,11 +95,76 @@ export class MissionCard {
         <button type="button" id="mission-toggle" class="ui-icon" aria-controls="mission-goals" aria-expanded=${!this.collapsed}
           aria-label=${this.collapsed ? 'Expand missions' : 'Collapse missions'} @click=${toggle}>${this.collapsed ? '+' : '−'}</button>
       </div>
+      ${this.next && !this.hideGuide ? html`<div class="m-next">${this.next()}</div>` : nothing}
       <div id="mission-goals" class="m-list" ?hidden=${this.collapsed}>
         ${this.rows}
         ${this.sim.tile_info()[0] ? html`<button @click=${this.callbacks.expand}>Map tiles</button>` : nothing}
       </div>
     `);
+  }
+
+  private guide(data: MissionCardData) {
+    const { journey, shops, challenge, waiting: [nextTrip] } = data;
+    const { building, road, place, goTo, followWorker, openUnplaced } = this.callbacks;
+    const action = (label: string, run: () => void) =>
+      html`<button class="ui-primary" @click=${run}>${label}</button>`;
+    const blocked = this.blocked;
+    const broken = journey && (journey.state === 'outbound' || journey.state === 'return');
+    const repair = broken ? journey.state === 'return' ? journey.job : journey.home : blocked;
+    if (repair) {
+      const direction = broken ? journey.state === 'return' ? ' home' : ' to work' : '';
+      return html`
+        ${broken ? html`<strong>${journey.name} · ${journey.workplace}</strong>` : nothing}
+        ${action(`No route${direction} · Check one-way arrows`, () => building(...repair))}
+      `;
+    }
+    const waiting = journey?.state === 'scheduled' || journey?.state === 'away';
+    const junction = journey?.junction;
+    const trip = journey && html`
+      <strong>${journey.name} · ${journey.workplace}</strong>
+      <span>${journey.state === 'arrived' ? 'Arrived at work across two blocks.'
+        : journey.state === 'driving' ? 'Driving to work. Only arrivals count.'
+        : journey.state === 'walking' ? 'Walking to work.'
+        : journey.state === 'riding' ? 'Taking the bus to work.'
+        : journey.state === 'gap' ? 'Waiting for a gap in traffic.'
+        : journey.state === 'away' ? `Route open. Usual shift at ${journey.shift}.`
+        : `Route open. Shift starts ${journey.shift}.`}</span>
+      ${!this.collapsed ? html`<div class="m-stops">
+        <button @click=${() => building(...journey.home, true)}>Home</button>
+        ${junction ? html`<button @click=${() => goTo(...junction)}>Junction</button>` : nothing}
+        <button @click=${() => building(...journey.job, true)}>Job</button>
+      </div>` : nothing}
+      <div class="m-stops">
+        ${action('Follow worker', () => followWorker(journey.worker))}
+        ${waiting ? html`<button @click=${() => find('input[name=speed][value="4"]').click()}>Run fast</button>` : nothing}
+      </div>`;
+    if (this.level === 1) {
+      if (this.callbacks.emptyMap()) return html`
+        ${action(this.preview ? 'Join the two circles with a street' : 'Draw a two-way street near striped soil', road)}
+        <button @click=${() => {
+          this.preview = this.callbacks.previewStreet();
+          this.draw();
+        }}>${this.preview || 'Preview a street'}</button>`;
+      const models = this.callbacks.models();
+      if (!models.has(0)) return action('Place a home beside the street', () => place(0));
+      if (!models.has(3)) return action('Add a shop for jobs and visits', () => place(3));
+      if (!models.has(9)) return html`${action('Place a farm on striped soil for shop deliveries', () => place(9))}${trip}`;
+      if (!journey && this.needsBlocks) {
+        if (!this.sim.first_resident()) return html`Let residents move in and find work.`;
+        return action('Add a side street between homes and jobs', road);
+      }
+    }
+    return html`
+      ${this.level === 2 ? html`<strong>On time · ${challenge?.tally === 'Pending' ? 'No shifts yesterday' : challenge?.tally}</strong>
+        ${journey ? 'Shift at a new home or job' : nothing}` : nothing}
+      ${trip}
+      ${this.level === 3 ? html`<strong>Shops supplied · ${challenge?.tally}</strong>
+        ${shops.map(({ shop, at, supplied, incoming }, i) => html`
+          <button @click=${() => building(...at)}>${shop} ${i + 1} · ${supplied ? 'Supplied' : 'Needs supplies'}${incoming ? ' · Delivery underway' : ''}</button>`)}` : nothing}
+      ${data.numbers[2] ? action(`Place ${data.numbers[2]} more`, openUnplaced)
+        : (!journey || journey.state === 'arrived') && nextTrip
+          ? action(nextTrip[0], () => building(nextTrip[2], nextTrip[3], true)) : nothing}
+    `;
   }
 
   refresh() {
@@ -105,11 +181,15 @@ export class MissionCard {
     const edit = this.sim.edit_revision();
     if (time === this.lastTime && edit === this.lastEdit) return;
     this.lastTime = time;
+    const edited = edit !== this.lastEdit;
+    if (edited) this.preview = '';
     this.lastEdit = edit;
     const card = this.sim.mission_card();
-    if (card === this.lastCard) return;
+    if (card === this.lastCard && (!edited || !this.sim.generated_play())) return;
     this.lastCard = card;
-    const { numbers: nums, badge, penalties, waiting, challenge, worker } = JSON.parse(card) as MissionCardData;
+    const data = JSON.parse(card) as MissionCardData;
+    const { numbers: nums, badge, penalties, waiting, challenge, worker } = data;
+    this.journey = data.journey;
     const [
       level,
       allPlacedFlag,
@@ -143,6 +223,8 @@ export class MissionCard {
     this.level = Math.round(level);
     const blocked = waiting.find(([reason]) => reason === 'No route');
     this.blocked = blocked ? [blocked[2], blocked[3]] : null;
+    const guided = level <= 3 && this.sim.generated_play();
+    this.next = guided ? () => this.guide(data) : undefined;
     this.ready = holdProgress > 0.01;
     this.badge = this.ready ? `Level up ${Math.round(holdProgress * 100)}%` : badge;
 
@@ -166,7 +248,7 @@ export class MissionCard {
     const primary = html`
       ${challenge ? row(challenge.done && !!measured, challenge.goal,
         measured || level === 1 ? challenge.tally : '', opening ? this.callbacks.showCommute : showGoal) : nothing}
-      ${opening && challenge && !challenge.done
+      ${opening && !guided && challenge && !challenge.done
         ? html`<div class="m-subrow">A worker must drive through a junction between home and work.</div>`
         : nothing}
     `;
@@ -181,13 +263,14 @@ export class MissionCard {
           <span class="m-sublabel">${count} · ${reason}</span>
           ${findButton(`Show ${reason}`, () => this.callbacks.building(x, y, /shift|gap|Trip underway/.test(reason)))}
         </div>`)}
-      ${river ? nothing : primary}
+      ${river || guided ? nothing : primary}
       ${row(flowOk, `${Math.round(targetFlow * 100)}% traffic flow`, measured ? pct(trafficFlow) : 'Pending',
         measured && !flowOk ? worstJunction : undefined, tone(flowOk))}
       ${measured && (!flowOk || (level === 4 && challenge && !challenge.done))
         ? html`<button class="ui-primary" @click=${this.callbacks.reviewTraffic}>Review traffic</button>` : nothing}
       ${row(satOk, `${Math.round(targetSat * 100)}% building satisfaction`,
         measured || penalties.length ? pct(satisfaction) : 'Pending', firstFocus, tone(satOk))}
+      ${guided ? html`<div class="m-subrow">Satisfaction measures building needs. Happiness reflects how residents feel.</div>` : nothing}
       ${repeat(losses, loss => loss.code, ({ impact, label, focus }) => html`
         <div class="m-subrow">
           <span class="m-subval">−${pct(impact)}</span><span class="m-sublabel">${label}</span>
@@ -195,7 +278,10 @@ export class MissionCard {
         </div>`)}
     `;
     this.crossing = river ? `${challenge.tally} arrived` : '';
-    this.rows = river ? html`
+    this.rows = guided ? html`
+      ${primary}
+      <details><summary>Other level goals</summary><div class="m-list">${requirements}</div></details>
+    ` : river ? html`
       ${primary}
       <div class="m-subrow">Each worker counts once across all days, even if late. Daily results count only on-time shifts.</div>
       ${worker ? html`<button class="ui-primary" @click=${() => this.callbacks.followWorker(worker)}>Follow worker</button>` : nothing}

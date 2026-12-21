@@ -105,3 +105,15 @@
   padding-block: 10px;
   font-weight: 600;
 }
+#mission-card .m-next {
+  display: grid;
+  gap: var(--space-1);
+  padding-block: var(--space-1);
+}
+#mission-card .m-stops {
+  display: flex;
+  gap: var(--space-1);
+  flex-wrap: wrap;
+}
+#mission-card .m-stops button { flex: auto; }
+#mission-card .m-next button { white-space: normal; }
