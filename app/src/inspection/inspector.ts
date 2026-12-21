@@ -11,6 +11,7 @@ import type { Point, PointerInput } from '../input/pointer';
 import type { Tool } from '../tools/choices';
 import { BuildingPanel, type Report } from './building-panel';
 import { Letters } from './letters';
+import { roadClearance } from './road-clearance';
 import { setupNotes } from './notes';
 
 /** How long the dashes of a usual way take to move on by one, ms. */
@@ -88,7 +89,7 @@ export function setupInspector(
     },
     showPreview,
   );
-  const notes = setupNotes(letters, input, activeTool, showPreview);
+  const notes = setupNotes(letters, input, activeTool, showPreview, roadClearance(sim, scene, view));
   inspectorClose.addEventListener('click', stopInspecting);
 
   /** The usual way to work of the writer of the letter picked, as it was when the inspector was last shown: when it was picked, when the

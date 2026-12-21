@@ -258,7 +258,7 @@ export function plannedRoad(faces: Faces, line: Points, heights: Points, level: 
   const path = sections(line, heights, level);
   if (path.some(p => p.z > 0)) deck(faces, path, width, colour);
   else {
-    ledge(faces, path, -width / 2, width / 2, 0, 0.06, colour);
+    ledge(faces, path, -width / 2, width / 2, 0, 0.06, colour, 'road');
     if (sidewalk) for (const sign of [-1, 1]) {
       const edge = sign * width / 2;
       ledge(faces, path, edge, edge + sign * pavement, 0, 0.22, 0xdcd6c7, 'slabs');

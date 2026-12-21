@@ -166,7 +166,7 @@ export function setupHighways(context: ToolContext, drawing: Drawing, layouts: L
     const lanes = sim.preview_slips();
     const heights = sim.preview_heights();
     const line = drawing.paintSingle(sim.preview_line(), heights, lane_width(), lanes, color, true);
-    drawing.drawMark(preview, pin[0] + level * dx, pin[1] + level * dy, 5, color, false);
+    drawing.drawMark(pin[0] + level * dx, pin[1] + level * dy, 5, color, false);
     if (line.length >= 4) {
       // At town scale the lane arrows shrink to a few pixels. Keep one
       // chevron legible midway along the ramp, always in traffic order.
@@ -182,7 +182,7 @@ export function setupHighways(context: ToolContext, drawing: Drawing, layouts: L
         });
       }
       const i = entering ? 0 : line.length - 2;
-      drawing.drawMark(preview, line[i], line[i + 1], 5, color, true);
+      drawing.drawMark(line[i], line[i + 1], 5, color, true);
     }
     drawing.drawRoom();
     const connected = sim.preview_marks()[entering ? 2 : 5];

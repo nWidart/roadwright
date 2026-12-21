@@ -321,3 +321,58 @@ for (const [name, camera, view] of [
     expect(problems).toEqual([]);
   });
 }
+
+for (const elevation of [0.44, 1.25]) {
+  test(`tilted street ruler and price at elevation ${elevation}`, { tag: '@town' }, async ({ page }) => {
+    const sim = new Sim();
+    sim.unlock_everything();
+    const zoom = 4;
+    const dy = 36 / (zoom * Math.sin(elevation));
+    street(sim, 315, 420, 425 + dy);
+    const problems = await openTown(page, sim, { x: 300, y: 425, zoom }, { angle: 0, elevation });
+    await page.keyboard.press('KeyR');
+    const { width, height } = page.viewportSize();
+    const x = width / 2, y = Math.floor(height / 2);
+    const shot = async name => {
+      if (process.env.ROADWRIGHT_VIDEO) await page.waitForTimeout(2500);
+      if (process.env.ROADWRIGHT_SHOTS) {
+        await page.screenshot({ path: process.env.ROADWRIGHT_OUTPUT + '/street-' + name + '-' + Math.round(100 * elevation) + '.png' });
+      }
+    };
+    await page.mouse.click(x - 400, y - 64);
+    await page.mouse.move(x, y, { steps: 24 });
+    const note = page.locator('#note');
+    await expect(note).toContainText(elevation === 0.44 ? '107 m' : '101 m');
+    await shot('preview');
+    // The ink outline of the start ring should span 16 pixels on both axes.
+    const ring = await page.screenshot({ clip: { x: x - 410, y: y - 74, width: 20, height: 20 } });
+    const [wide, high] = await page.evaluate(async data => {
+      const image = new Image();
+      image.src = 'data:image/png;base64,' + data;
+      await image.decode();
+      const ctx = new OffscreenCanvas(20, 20).getContext('2d');
+      ctx.drawImage(image, 0, 0);
+      const pixels = ctx.getImageData(0, 0, 20, 20).data;
+      const xs = new Set(), ys = new Set();
+      for (let i = 0; i < 400; i++) {
+        if (pixels[i * 4 + 1] > 105) continue;
+        xs.add(i % 20);
+        ys.add(Math.floor(i / 20));
+      }
+      return [xs.size, ys.size];
+    }, ring.toString('base64'));
+    expect(wide).toBeGreaterThanOrEqual(15);
+    expect(Math.abs(wide - high)).toBeLessThanOrEqual(1);
+    const box = await note.boundingBox();
+    expect(box.x + box.width < x + 36 || box.y + box.height < y + 22 || box.y > y + 50).toBe(true);
+    await page.mouse.move(x + 61, y + 36, { steps: 10 });
+    await expect(note).toContainText('Connected');
+    await shot('snap');
+    await page.mouse.click(x + 61, y + 36);
+    await expect(page.locator('#announce')).toHaveText('Road built');
+    await page.keyboard.press('Escape');
+    await page.mouse.move(x, y - 110);
+    await shot('built');
+    expect(problems).toEqual([]);
+  });
+}

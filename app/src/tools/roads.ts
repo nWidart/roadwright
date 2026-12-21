@@ -14,7 +14,7 @@ export function setupRoads(
   context: ToolContext, drawing: Drawing, roadSpeed: Toolbar['roadSpeed'],
   assisted: () => boolean, edits: ReturnType<typeof setupEditPreview>,
 ) {
-  const { sim, view: { toMap }, scene: { preview }, input, showPreview, showChips, reach, report } = context;
+  const { sim, view: { toMap }, input, showPreview, showChips, reach, report } = context;
   const { highlightRoad, drawMark, showRoad, showLayout, showAddLane, showGrid } = drawing;
   let reshapeFrom: [number, number, number] | null = null;
   const grid = new Grid();
@@ -109,12 +109,12 @@ export function setupRoads(
         const pick = sim.reshape_pick(x, y, reach());
         if (!pick.length) return showChips([sim.preview_note()], !sim.preview_prompt());
         for (const road of pick.subarray(3)) highlightRoad(sim.road_line(road), sim.road_width(road), BUILDABLE);
-        drawMark(preview, pick[0], pick[1], 5, BUILDABLE, true);
+        drawMark(pick[0], pick[1], 5, BUILDABLE, true);
         return showChips([pick[2] ? 'Move junction' : 'Bend road', 'Click or drag']);
       }
       const [a, b, radius] = reshapeFrom;
       sim.reshape_preview(a, b, x, y, radius);
-      drawMark(preview, a, b, 5, BUILDABLE, true);
+      drawMark(a, b, 5, BUILDABLE, true);
       return showLayout(sim.preview_note());
     }
     if (mode === 'buslane') {

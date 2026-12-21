@@ -107,6 +107,8 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
     preview,
   );
   if (ghost) map.addChild(ghost);
+  const planPaint = map.addChild(new Graphics());
+  const guides = map.addChild(new Graphics());
 
   // The country never changes: drawn once.
   const treeSpots = sim.trees();
@@ -128,6 +130,8 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   for (const { marks } of decks.levels.slice(1)) roadPlans.push(marks.addChild(new Graphics()));
   function clearPreview() {
     preview.clear();
+    planPaint.clear();
+    guides.clear();
     for (const layer of roadPlans) layer.clear();
     if (ghost) ghost.visible = false;
   }
@@ -183,11 +187,13 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   const levelHeight = sim.level_height();
   let lifted = false;
   let hasDecks = false;
+  let strips: Float32Array = new Float32Array();
+  let raised: Float32Array = new Float32Array();
 
   function paintRoads() {
     bridgeLayer.clear();
     const bridges = sim.bridges_for_view(lifted);
-    const strips = sim.pavement(lifted);
+    strips = sim.pavement(lifted);
     const junctions = sim.junctions_for_view(lifted);
     paint.draw(strips, junctions, sim.markings_for_view(lifted));
     relief?.asphalt.replace(asphalt(strips, junctions));
@@ -210,7 +216,8 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
       raised.traffic.setLanes(lanes, (lane) => laneLevels[lane] === raised.level);
       raised.congestion.setLanes(roads, (road) => roadLevels[road] === raised.level);
     }
-    const raised = sim.raised_pavement(), junctions = sim.raised_junctions();
+    raised = sim.raised_pavement();
+    const junctions = sim.raised_junctions();
     hasDecks = raised.length > 0;
     decks.draw(raised, junctions, lane_width());
     relief?.deck.replace(viaduct(raised, junctions, levelHeight, lane_width(),
@@ -503,7 +510,9 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   }
 
   return {
-    map, preview, roadPlans, clearPreview, selection, roadTargets, demand, shelters, controlLayer, cars, parking, decks, ringLayers, bounds, plots, terrain,
+    map, preview, guides, planPaint, roadPlans, clearPreview, selection, roadTargets, demand, shelters, controlLayer, cars, parking, decks, ringLayers, bounds, plots, terrain,
+    get strips() { return strips; },
+    get raised() { return raised; },
     get elevation() { return lifted ? levelHeight : 0; },
     advanceWater: surface?.advance,
     drawRoads, drawTown, drawBuildingsIfChanged, ghost, pickRoad, pickPlot, lookAt, showOverlay, showDirections, refreshOverlays,
