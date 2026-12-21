@@ -78,6 +78,8 @@ pub struct Challenge {
     pub goal: &'static str,
     pub done: bool,
     pub tally: String,
+    /// Where to look for the problem shown by this tally.
+    pub focus: Option<[f32; 2]>,
 }
 
 /// Live snapshot of the active City Level mission card.
@@ -209,6 +211,7 @@ impl Town {
         {
             return Some(scenario.challenge(self, world.tick()));
         }
+        let mut focus = None;
         let (goal, done, tally) = match self.level {
             1 => {
                 let crossed = self.entities.query::<&Person>().iter().any(|person| {
@@ -251,16 +254,23 @@ impl Town {
                 )
             }
             4 => {
-                let loss = world.worst_junctions(1).first().map_or(0.0, |row| row.1);
-                (
-                    "Worst junction under 120 s/min",
-                    loss < 120.0,
-                    format!("{loss:.0}"),
-                )
+                let worst = world.worst_junction();
+                // Count whole seconds so a passing 119.9 never reads as 120.
+                let loss = worst.map_or(0.0, |(_, loss)| loss.floor());
+                let done = loss < 120.0;
+                if !done {
+                    focus = worst.map(|(node, _)| world.graph().node(node).pos.to_array());
+                }
+                ("Worst junction under 120 s/min", done, loss.to_string())
             }
             _ => return None,
         };
-        Some(Challenge { goal, done, tally })
+        Some(Challenge {
+            goal,
+            done,
+            tally,
+            focus,
+        })
     }
 
     /// Evaluates the current City Level mission card on demand.

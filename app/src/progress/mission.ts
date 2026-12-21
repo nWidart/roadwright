@@ -161,9 +161,11 @@ export class MissionCard {
       if (worst) this.callbacks.goTo(worst.x, worst.y);
     };
     const tone = (ok: boolean) => !measured ? '' : ok ? 'ok' : 'warn';
+    const focus = measured && challenge?.focus;
+    const showGoal = focus ? () => this.callbacks.goTo(...focus) : undefined;
     const primary = html`
       ${challenge ? row(challenge.done && !!measured, challenge.goal,
-        measured || level === 1 ? challenge.tally : '', opening ? this.callbacks.showCommute : undefined) : nothing}
+        measured || level === 1 ? challenge.tally : '', opening ? this.callbacks.showCommute : showGoal) : nothing}
       ${opening && challenge && !challenge.done
         ? html`<div class="m-subrow">A worker must drive through a junction between home and work.</div>`
         : nothing}

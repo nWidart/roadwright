@@ -192,6 +192,7 @@ fn later_challenges_explain_the_live_tally_and_focus_the_delay() {
     m.challenge = Some(Challenge {
         goal: "Supply 3 in 4 shops",
         tally: "2/4".into(),
+        focus: None,
         done: false,
     });
     let supply = objective(&sim, &m, None);
@@ -202,6 +203,7 @@ fn later_challenges_explain_the_live_tally_and_focus_the_delay() {
     m.challenge = Some(Challenge {
         goal: "Worst junction under 120 s/min",
         tally: "140".into(),
+        focus: None,
         done: false,
     });
     let worst = JunctionDelay {
