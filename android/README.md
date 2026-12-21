@@ -404,8 +404,8 @@ show the old Rust library or the old art.
 
 ### Add a picture
 
-The pictures are tests in [app/src/test/kotlin](app/src/test/kotlin).
-Extend [Pictures](app/src/test/kotlin/Pictures.kt) and name each picture:
+The pictures are tests in [app/src/test/kotlin](app/src/test/kotlin/com/playroadwright).
+Extend [Pictures](app/src/test/kotlin/com/playroadwright/Pictures.kt) and name each picture:
 
 ```kotlin
 class StreetPictures : Pictures() {
@@ -490,7 +490,7 @@ the pictures. A picture that the base commit did not have shows as
   tests, run them too, with the `game` tests. Without the files of
   `scripts/android.sh` the pictures fail and say to run it. Without a
   network on the first run, Robolectric fails to download Android.
-- [PicturesTest](app/src/test/kotlin/PicturesTest.kt) checks what the
+- [PicturesTest](app/src/test/kotlin/com/playroadwright/PicturesTest.kt) checks what the
   pictures rely on, such as `settle()`. It takes no pictures.
 - Robolectric draws as SDK 36, the level the app targets. The tests fail
   if the two part.
@@ -511,13 +511,18 @@ the pictures. A picture that the base commit did not have shows as
 - [app](app) is the Android application: the map views, touch and the
   Compose screen over them.
 
+Keep Kotlin folders and package names in sync. Use the same lowercase
+feature name in both modules. For example, resident letters live in
+`com.playroadwright.game.letters` in the game and
+`com.playroadwright.letters` in the app.
+
 ### How to add a tool
 
 A tool has two halves, as on iOS.
 
 1. In `game`, write a class that implements
-   [Tool](game/src/main/kotlin/Tools/Tool.kt), as
-   [StreetTool](game/src/main/kotlin/Roads/StreetTool.kt) does.
+   [Tool](game/src/main/kotlin/com/playroadwright/game/tools/Tool.kt), as
+   [StreetTool](game/src/main/kotlin/com/playroadwright/game/roads/StreetTool.kt) does.
    - It gets every stroke of the finger, a cancel when a second finger
      lands, and Back. A tool that does not draw gets a tap on the map
      in `tap` instead. It holds what it shows as Compose state.
@@ -545,12 +550,12 @@ A tool has two halves, as on iOS.
      `session.toolChanged()` when `draws` or `stopsClock` change.
    - What should outlast the tool until Done goes in a
      `Session.Watcher` that forgets it in `closed`, as
-     [RoadMemory](game/src/main/kotlin/Roads/RoadMemory.kt) does.
+     [RoadMemory](game/src/main/kotlin/com/playroadwright/game/roads/RoadMemory.kt) does.
    - Open the tool with `session.open`. Test it in `game/src/test`
-     against the host library, as [ToolTest](game/src/test/kotlin/ToolTest.kt)
+     against the host library, as [ToolTest](game/src/test/kotlin/com/playroadwright/game/ToolTest.kt)
      does.
-2. In `app`, write a [ToolPartner](app/src/main/kotlin/ToolPartner.kt),
-   as [StreetPartner](app/src/main/kotlin/Roads/StreetPartner.kt) does.
+2. In `app`, write a [ToolPartner](app/src/main/kotlin/com/playroadwright/ToolPartner.kt),
+   as [StreetPartner](app/src/main/kotlin/com/playroadwright/roads/StreetPartner.kt) does.
    It draws the tool over the map and in the magnifier, and fills the
    tool bar. `Navigation` is the start of the bar, Back or Close and
    then Undo and Redo unless the tool shows its own there, as the iOS
@@ -559,15 +564,15 @@ A tool has two halves, as on iOS.
    `Feedback` replaces the line of words above the bar when the tool
    shows more.
 3. Make a `ToolEntry` with the partner and add it to the list in
-   [Tools.kt](app/src/main/kotlin/Tools.kt). Give it a `ToolButton` for
+   [Tools.kt](app/src/main/kotlin/com/playroadwright/Tools.kt). Give it a `ToolButton` for
    the play bar only if iOS has one, since the bar has room for four.
    A tool without a button opens from somewhere else with
    `session.open`, such as a tab of the road catalogue or the menu.
    Keep the tool's glyphs in its own folder, as
-   [RoadGlyphs](app/src/main/kotlin/Roads/RoadGlyphs.kt) does. A button
+   [RoadGlyphs](app/src/main/kotlin/com/playroadwright/roads/RoadGlyphs.kt) does. A button
    that opens a choice first can show a sheet through `Sheets` and the
-   shared [Catalogue](app/src/main/kotlin/Shared/Catalogue.kt), as the
-   [road catalogue](app/src/main/kotlin/Roads/RoadCatalogue.kt) does.
+   shared [Catalogue](app/src/main/kotlin/com/playroadwright/shared/Catalogue.kt), as the
+   [road catalogue](app/src/main/kotlin/com/playroadwright/roads/RoadCatalogue.kt) does.
 
 The rest follows from the tool. The scene view draws the partner over
 the map for as long as the tool is open, and the traffic goes on
@@ -582,39 +587,39 @@ the tool, then leaves the app.
 ### The map
 
 Rust hands over the map as long lists of numbers.
-[MapPaths](game/src/main/kotlin/MapPaths.kt) decodes them once per change
+[MapPaths](game/src/main/kotlin/com/playroadwright/game/MapPaths.kt) decodes them once per change
 into lines and bounds, off the main thread.
-[MapShapes](app/src/main/kotlin/Map/MapShapes.kt) turns the lines into
+[MapShapes](app/src/main/kotlin/com/playroadwright/map/MapShapes.kt) turns the lines into
 paths, also off the main thread, while the screen keeps the last map. Only
 the first map of a new map view is built on the main thread, so the town
-never opens on an empty screen. [MapArtwork](app/src/main/kotlin/Map/MapArtwork.kt)
+never opens on an empty screen. [MapArtwork](app/src/main/kotlin/com/playroadwright/map/MapArtwork.kt)
 paints the paths.
 
-Compose hosts one [MapView](app/src/main/kotlin/TownSurface.kt). It holds
+Compose hosts one [MapView](app/src/main/kotlin/com/playroadwright/TownSurface.kt). It holds
 two plain views and works out pans and pinches by hand, as iOS does. The
 camera counts in dp, which are the points of iOS, so a saved view looks
 the same on both phones.
 
-- [OverviewView](app/src/main/kotlin/Map/OverviewView.kt) draws what
+- [OverviewView](app/src/main/kotlin/com/playroadwright/map/OverviewView.kt) draws what
   stands still. Zoomed out, it shows a bitmap of the whole town, at most
   2560 pixels on a side, and up to two sharper bitmaps of where the camera
   has been. Each sharp one holds at most as many pixels as 2560 by 2560,
   in any shape. All are painted off the main thread. Android drops the
   sharp ones when it is short of memory or the app leaves the screen.
   From zoom 0.65 on, the view draws the map fresh, with lane markings.
-- [TrafficView](app/src/main/kotlin/TrafficView.kt) draws vehicles and
+- [TrafficView](app/src/main/kotlin/com/playroadwright/TrafficView.kt) draws vehicles and
   signal lamps over it. While traffic moves it draws every frame and
   blends each vehicle between two steps. It draws 60 frames a second at
   most when the phone saves power or runs hot.
 
-[LotArt](app/src/main/kotlin/Buildings/LotArt.kt) paints each building
+[LotArt](app/src/main/kotlin/com/playroadwright/buildings/LotArt.kt) paints each building
 model from `lots.json` into a bitmap and keeps it. The art shows the lot
 and one metre around it. The model loads it once. `PlayView` provides it
 as `LocalLots` to the map, the cards and the sheets, and a tool's
 partner draws buildings with the map's `MapArtwork`, which `draw` hands
 it.
 
-A [view model](app/src/main/kotlin/PlayModel.kt) holds the session, so
+A [view model](app/src/main/kotlin/com/playroadwright/PlayModel.kt) holds the session, so
 turning the phone does not load the town again.
 
 `game` compiles against JNA as a jar. `app` ships JNA as an AAR, which
@@ -644,10 +649,10 @@ a heart shows over the home for a while. Tap it to read the thanks and the
 payment. The town overview lists the letters too: the count with the next
 writer, and each thank-you with its payment. A tap shows it on the map.
 
-For developers: [Inspection](game/src/main/kotlin/Inspection/Inspector.kt)
+For developers: [Inspection](game/src/main/kotlin/com/playroadwright/game/inspection/Inspector.kt)
 asks the game what lies under a tap and keeps the card up to date as
 traffic steps. It follows the session through `Session.Watcher`.
-[Letters](game/src/main/kotlin/Letters/Letters.kt) keeps the open letters
+[Letters](game/src/main/kotlin/com/playroadwright/game/letters/Letters.kt) keeps the open letters
 and the thanks from each status. The app draws the card, the marks on the
 map and the pins. `InspectionCheck` and `LettersCheck` in `game/src/test`
 port the iOS checks, and `InspectionPictures` takes their pictures.
@@ -681,12 +686,12 @@ music and ambience from their files with `MediaPlayer`, which opens each
 file in the background. A file that fails to open waits five seconds
 and tries again. After three failures in a row it is not tried again
 until the app restarts. The rules are in
-[game/src/main/kotlin/Feedback](game/src/main/kotlin/Feedback): which
+[game/feedback](game/src/main/kotlin/com/playroadwright/game/feedback): which
 recordings a cue plays, at what pitch and gain, which song comes next and
-how loud each ambience is. [FeedbackCheck](game/src/test/kotlin/FeedbackCheck.kt)
+how loud each ambience is. [FeedbackCheck](game/src/test/kotlin/com/playroadwright/game/FeedbackCheck.kt)
 tests them with a speaker that only records what it is asked to play. The
 players, the vibrator and the settings screen are in
-[app/src/main/kotlin/Feedback](app/src/main/kotlin/Feedback).
+[app/feedback](app/src/main/kotlin/com/playroadwright/feedback).
 
 The game is silent on an emulator and under test, as iOS is on a
 simulator. To hear an emulator, or to keep a phone silent, start the app
@@ -732,15 +737,15 @@ to open the catalogue again.
   it, or Back to keep it.
 - **Undo** takes back the last building, as it does a street.
 
-For a developer: [BuildingTool](game/src/main/kotlin/Buildings/BuildingTool.kt)
-is the tool. [BuildingChoices](game/src/main/kotlin/Buildings/BuildingChoices.kt)
+For a developer: [BuildingTool](game/src/main/kotlin/com/playroadwright/game/buildings/BuildingTool.kt)
+is the tool. [BuildingChoices](game/src/main/kotlin/com/playroadwright/game/buildings/BuildingChoices.kt)
 holds the deck, which the session keeps and reads from Rust where iOS
 does: on a load, after every edit, Undo and Redo, and when a step changes
 the people or the level. The tool, the catalogue and the town's progress
 all read this one deck, so it is always the deck as it is. The
-[partner](app/src/main/kotlin/Buildings/BuildingPartner.kt) draws with the
+[partner](app/src/main/kotlin/com/playroadwright/buildings/BuildingPartner.kt) draws with the
 map's art, and the
-[catalogue](app/src/main/kotlin/Buildings/BuildingCatalogue.kt) with the
+[catalogue](app/src/main/kotlin/com/playroadwright/buildings/BuildingCatalogue.kt) with the
 art in `LocalLots`. The building cases of `Check` and `BuildingToolCheck`
 test the tool, and `BuildingPictures` takes its pictures.
 
@@ -787,18 +792,18 @@ For developers: the store and the sandbox are in `game`. `Source` names
 where the next town comes from: `AllTools`, `Sandbox` and `ExitSandbox`
 join the others. The session keeps `sandbox`, and every save path skips
 it. The worker keeps the town the sandbox replaced. The screens are in
-[app/src/main/kotlin/Towns](app/src/main/kotlin/Towns),
-[Settings](app/src/main/kotlin/Settings) and
-[PlayMenu](app/src/main/kotlin/Shared/PlayMenu.kt). Add a row to the menu
+[app/towns](app/src/main/kotlin/com/playroadwright/towns),
+[Settings](app/src/main/kotlin/com/playroadwright/settings) and
+[PlayMenu](app/src/main/kotlin/com/playroadwright/shared/PlayMenu.kt). Add a row to the menu
 with one `MenuRow` line, and a part of the settings sheet with one entry
-in `settingsSections`. [TownFiles](app/src/main/kotlin/Towns/TownFiles.kt)
+in `settingsSections`. [TownFiles](app/src/main/kotlin/com/playroadwright/towns/TownFiles.kt)
 holds the file picker and saver for as long as the activity shows, so a
 turn of the phone keeps their answer. The checks are
-[TownsCheck](game/src/test/kotlin/TownsCheck.kt) and
-[SandboxCheck](game/src/test/kotlin/SandboxCheck.kt), and the pictures
-[TownsPictures](app/src/test/kotlin/TownsPictures.kt).
-[BadFileCheck](game/src/test/kotlin/BadFileCheck.kt) and
-[BadFilePictures](app/src/test/kotlin/BadFilePictures.kt) open bad town
+[TownsCheck](game/src/test/kotlin/com/playroadwright/game/TownsCheck.kt) and
+[SandboxCheck](game/src/test/kotlin/com/playroadwright/game/SandboxCheck.kt), and the pictures
+[TownsPictures](app/src/test/kotlin/com/playroadwright/TownsPictures.kt).
+[BadFileCheck](game/src/test/kotlin/com/playroadwright/game/BadFileCheck.kt) and
+[BadFilePictures](app/src/test/kotlin/com/playroadwright/BadFilePictures.kt) open bad town
 files from every way in: Import, a file sent from another app, Upload
 file, Download & Play and the last town at launch. Each one shows its
 message and leaves the open town, Towns and the cloud as they were.
@@ -832,7 +837,7 @@ does, writes a summary of what the app reads, plays 150 ticks, saves and
 writes the slot's file, which is what the share button exports. The iOS
 hop is [ios/Interop](../ios/Interop/main.swift), built with the app's own
 town code. The Android hop is
-[InteropCheck](game/src/test/kotlin/InteropCheck.kt), which only runs
+[InteropCheck](game/src/test/kotlin/com/playroadwright/game/InteropCheck.kt), which only runs
 when the script names a folder. After each hop
 [scripts/interop.mjs](../scripts/interop.mjs) checks with the web game's
 own reader that:
@@ -894,12 +899,12 @@ When the piece is a ramp, it asks to remove the ramp and its auxiliary
 lane together.
 
 For developers: the street tool is
-[StreetTool](game/src/main/kotlin/Roads/StreetTool.kt) and the bulldozer
-[RoadRemovalTool](game/src/main/kotlin/Roads/RoadRemoval.kt), each with a
-partner in [app/src/main/kotlin/Roads](app/src/main/kotlin/Roads). The
+[StreetTool](game/src/main/kotlin/com/playroadwright/game/roads/StreetTool.kt) and the bulldozer
+[RoadRemovalTool](game/src/main/kotlin/com/playroadwright/game/roads/RoadRemoval.kt), each with a
+partner in [app/roads](app/src/main/kotlin/com/playroadwright/roads). The
 road options are plain data in
-[RoadOptions](game/src/main/kotlin/Roads/RoadOptions.kt), which the sheet
-changes. [RoadMemory](game/src/main/kotlin/Roads/RoadMemory.kt) keeps
+[RoadOptions](game/src/main/kotlin/com/playroadwright/game/roads/RoadOptions.kt), which the sheet
+changes. [RoadMemory](game/src/main/kotlin/com/playroadwright/game/roads/RoadMemory.kt) keeps
 them, the catalogue's tab and its divided highway choice for the
 session, as the iOS session and views do. It watches the session, whose
 `Watcher.closed` tells it when Done closes a tool. Each street built notes its
@@ -931,13 +936,13 @@ recent days and the forecast. Map tiles shows the town's land. With a
 token, tap a + next to the town, then **Unlock**. From level 2, a town
 with people is told there is room for a second town.
 
-[Progress](game/src/main/kotlin/Progression/Progress.kt) follows the town
+[Progress](game/src/main/kotlin/com/playroadwright/game/progression/Progress.kt) follows the town
 through `Session.Watcher`. It reads the reward, the day report and the
 buildings while the town steps, before the new status shows, so a level
 reward or midnight is never missed between two frames, nor when a load
 that began during a step fails. The
-screens live in [Progression](app/src/main/kotlin/Progression),
-[Accounts](app/src/main/kotlin/Accounts) and [Land](app/src/main/kotlin/Land).
+screens live in [Progression](app/src/main/kotlin/com/playroadwright/progression),
+[Accounts](app/src/main/kotlin/com/playroadwright/accounts) and [Land](app/src/main/kotlin/com/playroadwright/land).
 The checks are ports of the iOS ones: `ProgressionCheck`, `DailyCheck` and
 `AccountsCheck`.
 
@@ -968,15 +973,15 @@ land to unlock, **Map tiles** leaves the planner for the map tiles. The
 names of the towns show on the play map. The planner has its own view, so
 the play map stays where it was.
 
-For developers: [AreaPlanner](game/src/main/kotlin/Areas/AreaPlanner.kt)
+For developers: [AreaPlanner](game/src/main/kotlin/com/playroadwright/game/areas/AreaPlanner.kt)
 is a tool with no button that keeps the clock still and draws nothing on
 the play map. It reads Rust's area report and saves a plan with
 `Session.commit`, so the play bar's Undo takes it back.
-[AreaDraft](game/src/main/kotlin/Areas/AreaDraft.kt) paints one area and
-[AreaReport](game/src/main/kotlin/Areas/AreaReport.kt) reads the totals.
+[AreaDraft](game/src/main/kotlin/com/playroadwright/game/areas/AreaDraft.kt) paints one area and
+[AreaReport](game/src/main/kotlin/com/playroadwright/game/areas/AreaReport.kt) reads the totals.
 The app shows the planner with `AreaCover` over the play screen, which a
 screen reader then skips, and draws its own map in
-[AreaMap](app/src/main/kotlin/Areas/AreaMap.kt). `AreaCheck` ports the iOS
+[AreaMap](app/src/main/kotlin/com/playroadwright/areas/AreaMap.kt). `AreaCheck` ports the iOS
 check and writes the plan that the round trip gives the web game.
 `AreaPlannerCheck` tests the planner, and `AreaPictures` takes its
 pictures.
@@ -1013,15 +1018,15 @@ offers **Roundabout slips**. The preview takes the place of the panel:
 check it, then tap **Build**. **New layouts** in the bar opens the road
 catalogue on its Layouts tab.
 
-For developers: [JunctionTool](game/src/main/kotlin/Junctions/JunctionTool.kt)
+For developers: [JunctionTool](game/src/main/kotlin/com/playroadwright/game/junctions/JunctionTool.kt)
 is the tool. It picks a junction, holds its panel and sends each edit
 through `Session.commit`, so Undo and Redo reach it.
-[JunctionSelection](game/src/main/kotlin/Junctions/JunctionSelection.kt)
+[JunctionSelection](game/src/main/kotlin/com/playroadwright/game/junctions/JunctionSelection.kt)
 holds what the panel reads from a `JunctionView`. `session.junctions()`
 opens the tool, and `session.junctions(panel)` opens it on a junction;
 **Edit junctions** on the road catalogue's Layouts tab calls the first. The
-[partner](app/src/main/kotlin/Junctions/JunctionPartner.kt) rings the
-junctions and keeps the [panel](app/src/main/kotlin/Junctions/JunctionPanel.kt)
+[partner](app/src/main/kotlin/com/playroadwright/junctions/JunctionPartner.kt) rings the
+junctions and keeps the [panel](app/src/main/kotlin/com/playroadwright/junctions/JunctionPanel.kt)
 in the sheet while one is picked. `JunctionCheck` ports the junction
 cases of the iOS `Check`, and `JunctionPictures` takes the pictures.
 
@@ -1056,16 +1061,16 @@ on a chart, or slide the time control, to read all six at one time. Back or
 **Done** closes the page. Layers, filters and readings stay out of saves.
 
 For developers: the layers and the survey are plain Kotlin in
-[game/src/main/kotlin/Overlays](game/src/main/kotlin/Overlays), and the
+[game/overlays](game/src/main/kotlin/com/playroadwright/game/overlays), and the
 statistics windows in
-[game/src/main/kotlin/Statistics](game/src/main/kotlin/Statistics).
-[MapLayers](game/src/main/kotlin/Overlays/MapLayers.kt) follows the town
+[game/statistics](game/src/main/kotlin/com/playroadwright/game/statistics).
+[MapLayers](game/src/main/kotlin/com/playroadwright/game/overlays/MapLayers.kt) follows the town
 through `Session.Watcher`: it reads the shown layer while the town steps,
 and again after an edit, an undo or a load.
-[OverlayView](app/src/main/kotlin/Overlays/OverlayView.kt) draws it between
+[OverlayView](app/src/main/kotlin/com/playroadwright/overlays/OverlayView.kt) draws it between
 the map and the traffic, and the lens draws it too. The key, the picker and
-the statistics live in [app/src/main/kotlin/Overlays](app/src/main/kotlin/Overlays)
-and [app/src/main/kotlin/Statistics](app/src/main/kotlin/Statistics). The
+the statistics live in [app/overlays](app/src/main/kotlin/com/playroadwright/overlays)
+and [app/statistics](app/src/main/kotlin/com/playroadwright/statistics). The
 checks `OverlayCheck` and `SurveyCheck` are ports of the iOS ones and write
 the layers and the survey for the round trip. `OverlayDrawingCheck` checks
 the pixels the layer paints, and `LayerPictures` takes the pictures.
@@ -1102,15 +1107,15 @@ the daily cost follows the scheduled hours.
 System Back closes the manager first. Then it asks to discard a draft,
 ends placing a stop, or closes the tool.
 
-For developers: [BusTool](game/src/main/kotlin/Transit/BusTool.kt) is the
-tool. It keeps [Transit](game/src/main/kotlin/Transit/Transit.kt), what
+For developers: [BusTool](game/src/main/kotlin/com/playroadwright/game/transit/BusTool.kt) is the
+tool. It keeps [Transit](game/src/main/kotlin/com/playroadwright/game/transit/Transit.kt), what
 Rust says about lines and stops, and the draft, as the iOS session does.
 Every request goes through `session.change`, since a tap may place a
 stop. Bus edits are ones Rust's Undo cannot take back. Undo and Redo of
 roads start the manager again. The tool follows the town through
 `Tool.stepping`, so an open page stays current. The
-[partner](app/src/main/kotlin/Transit/BusPartner.kt) draws the lines and
-fills the bar, and shows the [manager](app/src/main/kotlin/Transit/BusManager.kt)
+[partner](app/src/main/kotlin/com/playroadwright/transit/BusPartner.kt) draws the lines and
+fills the bar, and shows the [manager](app/src/main/kotlin/com/playroadwright/transit/BusManager.kt)
 in the shared sheet while the tool has a page. `TransitCheck` ports the
 iOS check, and the round trip checks the timetable and the saved line
 against the web game. `TransitPictures` takes the pictures. The bus
@@ -1151,18 +1156,18 @@ for **Apply** or **Remove**. **Remove road** selects the road for the
 bulldozer. If the road changed under the card, select it again.
 
 For developers: the tools live in
-[game/src/main/kotlin/Roads/Advanced](game/src/main/kotlin/Roads/Advanced).
-[RoadEditTool](game/src/main/kotlin/Roads/Advanced/RoadEditTool.kt) runs
+[game/roads/advanced](game/src/main/kotlin/com/playroadwright/game/roads/advanced).
+[RoadEditTool](game/src/main/kotlin/com/playroadwright/game/roads/advanced/RoadEditTool.kt) runs
 upgrade, reshape, grid, the lane modes and the brushes through
-`changeRoad`. [ParallelTool](game/src/main/kotlin/Roads/Advanced/ParallelTool.kt)
+`changeRoad`. [ParallelTool](game/src/main/kotlin/com/playroadwright/game/roads/advanced/ParallelTool.kt)
 previews and builds a parallel road, and
-[TrafficTool](game/src/main/kotlin/Roads/Advanced/TrafficTool.kt) clears
+[TrafficTool](game/src/main/kotlin/com/playroadwright/game/roads/advanced/TrafficTool.kt) clears
 vehicles. A tool previews a change, then commits it in the same queued
 action, so Undo takes back the whole edit. The partners, the Tools tab
 and the road card actions are in
-[app/src/main/kotlin/Roads/Advanced](app/src/main/kotlin/Roads/Advanced).
+[app/roads/advanced](app/src/main/kotlin/com/playroadwright/roads/advanced).
 To add a card to the Tools tab, add one line to `roadToolCards` in
-[RoadTools](app/src/main/kotlin/Roads/Advanced/RoadTools.kt). The checks
+[RoadTools](app/src/main/kotlin/com/playroadwright/roads/advanced/RoadTools.kt). The checks
 are `RoadEditCheck`, `AdvancedRoadCheck` and the parallel half of
 `ParallelAndTurnCheck`, ported from iOS. `AdvancedRoadCheck` writes the
 grid and lane towns that the web game checks in the round trip. The
@@ -1195,10 +1200,10 @@ whole layout, and **Undo** removes it in one step. Tap the layout name in
 the bar to switch cards.
 
 For developers: the tools live in
-[Roads/Highways](game/src/main/kotlin/Roads/Highways) (`RampTool` and
-`RoundaboutSlipsTool`) and [Layouts](game/src/main/kotlin/Layouts)
+[roads/highways](game/src/main/kotlin/com/playroadwright/game/roads/highways) (`RampTool` and
+`RoundaboutSlipsTool`) and [Layouts](game/src/main/kotlin/com/playroadwright/game/layouts)
 (`LayoutTool`), with their partners, cards and map drawing in the same
-folders under [app/src/main/kotlin](app/src/main/kotlin). The checks
+folders under [app/src/main/kotlin](app/src/main/kotlin/com/playroadwright). The checks
 `HighwayCheck`, `LayoutCheck` and `TurnLanesCheck` are ports of the iOS
 ones; `RoundaboutSlipsCheck` covers the slip roads. `HighwayPictures`
 draws the tools, the Layouts tab and the junction panel's Layouts tab.
@@ -1235,15 +1240,15 @@ While a cut or a paste is under way, the whole bar waits, Back too.
 Opening another town empties the clipboard. Two fingers pan and zoom the
 map.
 
-For developers: [ClipboardTool](game/src/main/kotlin/Roads/Clipboard/ClipboardTool.kt)
+For developers: [ClipboardTool](game/src/main/kotlin/com/playroadwright/game/roads/clipboard/ClipboardTool.kt)
 is the tool. Rust holds the copy and the one preview it may confirm.
 `ClipboardMemory` keeps the filters and what was copied while the player
 moves between tools, and forgets them when another town opens. Open the
 tool with `session.openClipboard()`, as the Tools tab's
 `copyAreaToolCard` does. The
-[partner](app/src/main/kotlin/Roads/Clipboard/ClipboardPartner.kt) draws
+[partner](app/src/main/kotlin/com/playroadwright/roads/clipboard/ClipboardPartner.kt) draws
 the box and the preview, and
-[ClipboardControls](app/src/main/kotlin/Roads/Clipboard/ClipboardControls.kt)
+[ClipboardControls](app/src/main/kotlin/com/playroadwright/roads/clipboard/ClipboardControls.kt)
 the filters and the bar. `ClipboardCheck` ports the iOS check and writes
 the two pastes that the web game checks in the round trip.
 `ClipboardPictures` takes the pictures.
@@ -1274,7 +1279,7 @@ now. The latest three versions of each town stay in the cloud. **Stop
 backup** and **Sign out** leave the cloud history as it is, and every
 town stays on the phone.
 
-For developers: [game/src/main/kotlin/Cloud](game/src/main/kotlin/Cloud)
+For developers: [game/cloud](game/src/main/kotlin/com/playroadwright/game/cloud)
 holds the port of the iOS cloud. `Supabase` makes the calls with
 `HttpURLConnection` through one `send` function, which the checks
 replace with a fake server. It uses the web project's public Supabase
@@ -1284,7 +1289,7 @@ account, the history and the one job that may talk to the server. The
 session tells it about every save. `CloudCheck`, `CloudServerCheck` and
 the `checkCopySync` case of `SandboxCheck` port the iOS checks.
 
-[app/src/main/kotlin/Cloud](app/src/main/kotlin/Cloud) opens Google's
+[app/cloud](app/src/main/kotlin/com/playroadwright/cloud) opens Google's
 page in a Custom Tab, with no library. Supabase sends the browser back
 to `com.playroadwright.dev://auth/callback` for local builds or
 `com.playroadwright.android://auth/callback` for the store bundle. The one-use verifier waits in the activity's saved state, so

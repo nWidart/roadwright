@@ -14,7 +14,7 @@ tool. Android needs a new client, not new rules.
 | Part | State | What Android does with it |
 | --- | --- | --- |
 | [sim](../sim) and [wasm](../wasm) | The rules, the editor, undo and map data | Links them unchanged |
-| [native](../native) | 59 methods on `Game`, 55 records and enums, all through UniFFI | Uses the generated Kotlin. [BridgeTest.kt](../android/game/src/test/kotlin/BridgeTest.kt) already runs on the host |
+| [native](../native) | 59 methods on `Game`, 55 records and enums, all through UniFFI | Uses the generated Kotlin. [BridgeTest.kt](../android/game/src/test/kotlin/com/playroadwright/game/BridgeTest.kt) already runs on the host |
 | [ios/Roadwright](../ios/Roadwright) | About 15,000 lines of Swift in 20 feature folders | Ports it folder by folder |
 | `ios/*Check.swift` | About 4,000 lines of host checks that need no phone | Ports them to JUnit, one file for one file |
 | [roundtrip.mjs](../ios/roundtrip.mjs) | Proves Swift and the web game agree on saves, layers and surveys | Runs the same script against Kotlin output |
