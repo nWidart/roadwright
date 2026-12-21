@@ -93,7 +93,7 @@ export function coverIn(land: Land, column: number, row: number): Prop[] {
       const thick = lush ? 0.1 + 0.42 * smoothstep(0.32, 0.6, clump) : 0.6 * smoothstep(0.48, 0.7, clump);
       if (roll >= thick) {
         // A few stones lie about in some parts of the meadow.
-        if (!lush && roll > 1 - 0.012 * smoothstep(0.62, 0.85, field(x, y, 70, 103))) add(KINDS.rock);
+        if (!lush && roll > 1 - 0.006 * smoothstep(0.62, 0.85, field(x, y, 70, 103))) add(KINDS.rock);
         continue;
       }
       // Each patch of meadow has its own mix of plants.
