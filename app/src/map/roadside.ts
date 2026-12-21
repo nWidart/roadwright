@@ -600,7 +600,7 @@ const LAMP_REACH = 16;
 
 // A pale pole, and a low one: seen from a low camera, a tall dark pole
 // reads as a bar painted across the road behind it.
-const POLE = 0x8990a3;
+const POLE = 0xc3c8d2;
 const LANTERN = 0xfff0b3;
 const MARKER = 0xf7f5ee;
 
