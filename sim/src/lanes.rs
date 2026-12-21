@@ -47,7 +47,10 @@
 //!
 //! Every road in is joined to every road out by at least one lane, so that a
 //! route through the node can always be driven, except a road out that
-//! would turn the driver round.
+//! would turn the driver round. Where that leaves out a turn that drivers
+//! could expect, as between two roads that leave a junction within 30
+//! degrees of each other, `cut_off` says so, and the road tool tells the
+//! player when a road they draw would do it.
 //!
 //! The player can say otherwise, lane by lane, with the arrows painted on a
 //! lane before a junction: left, ahead, right, or any of them together. A
@@ -594,6 +597,65 @@ pub fn turns_round(graph: &Graph, entry: EdgeId, exit: EdgeId) -> bool {
     }
 }
 
+/// Two roads at a junction that the rule leaves with no turn from the one
+/// onto the other, because the road onto heads back the way the driver came
+/// (see `turns_round`), though drivers could expect one: that is a road
+/// that leaves another at a shallow angle, so that the two make a Y, and
+/// the road beyond joins them. Not the ways onto and off slip roads, along
+/// divided roads and across crossovers, where nobody expects a turn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CutOff {
+    /// The road that drivers come in by, and the road they cannot turn onto.
+    pub from: SegmentId,
+    pub to: SegmentId,
+    /// The lanes by the kerb of the two, which the player can join by hand.
+    pub entry: EdgeId,
+    pub exit: EdgeId,
+    /// The angle between the two roads where they meet, degrees.
+    pub degrees: f32,
+}
+
+/// The turns at `node` that the rule leaves out and that drivers could
+/// expect (see `CutOff`). None where the player chose the connections:
+/// those stand, and so does every turn they left out.
+pub fn cut_off(graph: &Graph, node: NodeId) -> Vec<CutOff> {
+    if graph.connections_set(node).is_some() {
+        return Vec::new();
+    }
+    let kerb = |lanes: &[EdgeId]| -> Vec<EdgeId> {
+        let kerb = lanes.iter().copied();
+        kerb.filter(|&lane| graph.edge(lane).lane == 0).collect()
+    };
+    let one_way = |road: SegmentId| graph.segment(road).backward.is_empty();
+    let slip = |road: SegmentId| is_slip(graph, node, road, graph.carries_on(node, road));
+    let mut cut = Vec::new();
+    for entry in kerb(graph.in_edges(node)) {
+        for exit in kerb(graph.out_edges(node)) {
+            let (from, to) = (graph.edge(entry).segment, graph.edge(exit).segment);
+            if from == to
+                || graph.leads_to(entry, exit)
+                || !turns_round(graph, entry, exit)
+                || graph.area_of(entry) == Area::Motorway
+                || (one_way(from) && one_way(to))
+                || slip(from)
+                || slip(to)
+            {
+                continue;
+            }
+            let direction = |road: SegmentId| graph.segment(road).direction_from(node);
+            let degrees = direction(from).angle_to(direction(to)).abs().to_degrees();
+            cut.push(CutOff {
+                from,
+                to,
+                entry,
+                exit,
+                degrees,
+            });
+        }
+    }
+    cut
+}
+
 /// Whether `node` lies along the lane beside a slip road, or where that lane
 /// starts or ends: along one of its roads, the road runs on with the same
 /// lanes each way up to a slip road, and has a lane more there by the kerb
@@ -761,6 +823,9 @@ fn line_up(lanes_in: &[(f32, EdgeId)], lanes_out: &[(f32, EdgeId)]) -> Vec<(Edge
         .map(|(a, b)| if more_in { (b.1, a.1) } else { (a.1, b.1) })
         .collect()
 }
+
+#[cfg(test)]
+mod cut_off_tests;
 
 #[cfg(test)]
 mod tests {

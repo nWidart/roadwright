@@ -264,3 +264,32 @@ fn a_lane_comes_off_a_road_at_a_junction_whose_lights_came_down_again() {
     let allowed = sim.remove_kerb_lane(tap.x, tap.y, 2.0, false);
     assert!(allowed.is_ok(), "{allowed:?}");
 }
+
+#[test]
+fn a_turn_the_rule_leaves_out_is_listed_and_the_player_can_join_it() {
+    // A street west to east through the origin, and a road that leaves it
+    // 25 degrees from its west half.
+    let mut graph = sim::graph::Graph::new();
+    let middle = graph.add_node(0.0, 0.0);
+    let angle = 25.0f32.to_radians();
+    for (x, y) in [
+        (-200.0, 0.0),
+        (200.0, 0.0),
+        (-200.0 * angle.cos(), -200.0 * angle.sin()),
+    ] {
+        let end = graph.add_node(x, y);
+        graph.add_road(end, middle, 10.0);
+    }
+    let mut sim = Sim::with(World::new(graph), Town::new());
+    let node = middle.0;
+    let cut = sim.junction_cut_off(node);
+    // Two turns, each as the lane in, the lane out and the angle.
+    assert_eq!(cut.len(), 6, "{cut:?}");
+    assert!((cut[2] - 25.0).abs() < 1.0);
+    // Joining the lanes by hand allows the turn, and what is chosen stands.
+    let (entry, exit) = (cut[0] as u32, cut[1] as u32);
+    assert!(sim.junction_connect(entry, exit, true));
+    assert_eq!(sim.junction_cut_off(node), Vec::<f32>::new());
+    assert!(!sim.junction_is_default(node));
+    assert!(sim.junction_cut_off(u32::MAX).is_empty());
+}

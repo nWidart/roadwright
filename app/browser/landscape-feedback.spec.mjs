@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { test, expect } from '@playwright/test';
+import { Sim, speed } from '../test/hamlet.mjs';
 import { marketTown, marketSave } from './market-town.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
@@ -90,4 +91,33 @@ test('Build stays open without silently choosing the next stack', { tag: '@lands
   await expect(page.locator('#build-badge')).toHaveText('8');
   await page.locator('.deck-card').first().click();
   await expect(page.locator('.deck-card[aria-pressed=true]')).toHaveCount(1);
+});
+
+test('A sharp junction explains the missing turn and lets the player connect it', { tag: '@landscape' }, async ({ page }) => {
+  const town = Sim.generated(3733755443);
+  town.set_generated_play(true);
+  town.set_road_lanes(1, 1);
+  for (const [x, y, a, b] of [[-90, 0, 180, 0], [-60, -49, 45, 0]]) {
+    town.road_click(x, y, 4, false, true, speed);
+    expect(town.road_click(a, b, 4, false, true, speed)).toBeTruthy();
+    town.road_stop();
+  }
+  const [entry, exit] = town.junction_cut_off(town.junction_at(45, 0, 4));
+  await page.addInitScript(value => {
+    localStorage.setItem('roadwright-muted', '1');
+    localStorage.setItem('roadwright.town', value);
+  }, marketSave(town));
+  town.free();
+  await page.goto('/?play');
+  await page.locator('button[data-tool="junction"]').click();
+  await page.mouse.click(720, 450);
+  const panel = page.locator('#junction-panel');
+  await expect(panel.locator('.state')).toContainText('No automatic turn at 25°');
+  await panel.locator(`[data-key="dot-${entry}"]`).click();
+  const way = panel.locator(`[data-key="exit-${exit}"]`);
+  await expect(way).toHaveAttribute('aria-checked', 'false');
+  await shot(page, 'landscape-turn');
+  await way.locator('.ring').click();
+  await expect(way).toHaveAttribute('aria-checked', 'true');
+  await expect(panel.locator('.state')).toContainText('Changed by you');
 });

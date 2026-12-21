@@ -86,6 +86,7 @@ use crate::terrain::LONGEST_BRIDGE;
 mod bends;
 mod build;
 mod clearance;
+mod cut_off;
 mod grid;
 mod highway;
 mod layouts;
@@ -602,6 +603,10 @@ pub struct Plan {
     /// nearly head-on, but too steeply to cross over (see
     /// `NEAR_CROSSOVER`), and the angle there in degrees.
     pub near_crossover: Option<(Vec2, f32)>,
+    /// Where the road leaves cars with no turn between it and a road it
+    /// meets or crosses at a shallow angle, and the angle there in degrees.
+    /// See `lanes::cut_off`. The player can still join the lanes by hand.
+    pub cut_off: Option<(Vec2, f32)>,
     pub problem: Option<Problem>,
 }
 
@@ -647,6 +652,11 @@ impl Plan {
             summary += &format!(
                 " · crosses at {degrees:.0}°: cross at less than {:.0}° to make a crossover",
                 junction::CROSSOVER
+            );
+        }
+        if let Some((_, degrees)) = self.cut_off {
+            summary += &format!(
+                " · cars cannot turn between the roads at {degrees:.0}°: widen the angle, or join the lanes by hand"
             );
         }
         summary
@@ -995,6 +1005,7 @@ fn finish_with(
         links: Vec::new(),
         slips,
         near_crossover: None,
+        cut_off: None,
         problem: None,
     };
     if lanes.backward == 0 {
@@ -1038,8 +1049,11 @@ fn check_joins(graph: &Graph, plan: &mut Plan, lanes: Lanes, speed: f32) {
         .iter()
         .map(|slip| (slip.leaving, slip.heading(graph), true));
     let ends: Vec<(bool, Vec2, bool)> = forks.into_iter().flatten().chain(slips).collect();
+    plan.cut_off = None;
     if plan.problem.is_some()
-        || (ends.is_empty() && !motorway::needs_check(graph, plan, speed, lanes))
+        || (ends.is_empty()
+            && !motorway::needs_check(graph, plan, speed, lanes)
+            && !cut_off::meets_shallow(graph, plan))
     {
         return;
     }
@@ -1048,6 +1062,7 @@ fn check_joins(graph: &Graph, plan: &mut Plan, lanes: Lanes, speed: f32) {
         return;
     };
     let pieces = &edit.added_segments[built.pieces..];
+    plan.cut_off = cut_off::warning(graph, &trial, pieces);
     let new = |lane| pieces.contains(&trial.edge(lane).segment);
     let mut links = Vec::new();
     // The ways through that run with the traffic there: from the road it
