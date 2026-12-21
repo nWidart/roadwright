@@ -120,7 +120,7 @@ extension Stroke {
     }
 }
 
-#if ORBIT_EXPLORATION && canImport(UIKit)
+#if canImport(UIKit)
 import UIKit
 
 extension OrbitRoadChanges {

@@ -21,12 +21,9 @@ struct LandTile: Hashable {
 struct LandGrid: View {
     let map: MapPaths
     @Binding var selection: LandTile?
-    #if ORBIT_EXPLORATION
     let projection: OrbitAreaGrid?
-    #endif
 
     var body: some View {
-        #if ORBIT_EXPLORATION
         if let projection {
             GeometryReader { geo in
                 // Project the whole grid so the terrain and button hit regions stay together.
@@ -37,9 +34,6 @@ struct LandGrid: View {
         } else {
             grid
         }
-        #else
-        grid
-        #endif
     }
 
     private var grid: some View {
@@ -84,11 +78,9 @@ struct LandGrid: View {
                         Image(systemName: "lock.fill").font(.caption).opacity(0.65)
                     }
                 }
-                #if ORBIT_EXPLORATION
                 // Keep the glyphs upright and circular after the grid tilts.
                 .scaleEffect(x: 1, y: 1 / (projection?.squash ?? 1))
                 .rotationEffect(.radians(-(projection?.angle ?? 0)))
-                #endif
             }
             .contentShape(Rectangle())
         }

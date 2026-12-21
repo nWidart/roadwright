@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the internal exploration view in a separate, silent simulator app.
+# Build a separate, silent simulator app for testing the 3D camera.
 # Run scripts/ios.sh first. Only the copy inside the test app changes.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -11,7 +11,7 @@ out="$PWD/target/orbit-build"
 id="local.orbit.$(uuidgen)"
 xcodebuild -quiet -project ios/Roadwright.xcodeproj -scheme Roadwright -configuration Release \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$out" -jobs 2 \
-  SWIFT_ACTIVE_COMPILATION_CONDITIONS=ORBIT_EXPLORATION PRODUCT_BUNDLE_IDENTIFIER="$id" \
+  PRODUCT_BUNDLE_IDENTIFIER="$id" \
   CODE_SIGNING_ALLOWED=NO build
 app="$out/Build/Products/Release-iphonesimulator/Roadwright.app"
 test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = "$id"

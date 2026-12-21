@@ -13,12 +13,13 @@ else
   python3 -B ios/Benchmark/test_presentations.py
   out=target/mobile
   profile=debug
-  program=(-D ORBIT_EXPLORATION ios/Roadwright/Orbit/*.swift ios/Roadwright/TrafficView.swift ios/Roadwright/Shared/HistoryButtons.swift ios/*Check.swift -o "$out/roundtrip")
+  program=(ios/*Check.swift -o "$out/roundtrip")
   npm --prefix app run wasm
   cargo build -p roadwright-native --features bindings
 fi
 target/debug/bindings generate -n -l swift -o "$out" "target/$profile/libroadwright_native.dylib"
 swiftc -Xcc "-fmodule-map-file=$out/roadwright_nativeFFI.modulemap" "$out/roadwright_native.swift" \
+  ios/Roadwright/Orbit/*.swift ios/Roadwright/TrafficView.swift ios/Roadwright/Shared/HistoryButtons.swift \
   ios/Roadwright/{Map/MapImageRegion,MapPaths,Playback,VehiclePose,Session,Overlays/TrafficOverlay,Towns/TownStore,Towns/StartMap}.swift \
   ios/Roadwright/Roads/Clipboard/ClipboardTool.swift \
   ios/Roadwright/{Buildings/BuildingTool,Junctions/JunctionSelection,Roads/RoadTool,Roads/RoadPins,Layouts/LayoutTool}.swift \

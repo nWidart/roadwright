@@ -42,7 +42,6 @@ private struct AreaEditor: View {
     @Environment(\.scenePhase) private var phase
 
     @ViewBuilder private var surface: some View {
-        #if ORBIT_EXPLORATION
         if planner.orbitEnabled {
             OrbitSurface(session: session, controls: planner.controls, planner: planner)
                 // Menu selections, Undo and Fit also change a paused Metal view.
@@ -58,9 +57,6 @@ private struct AreaEditor: View {
         } else {
             AreaMap(session: session, planner: planner)
         }
-        #else
-        AreaMap(session: session, planner: planner)
-        #endif
     }
 
     var body: some View {
@@ -127,7 +123,6 @@ private struct AreaEditor: View {
                 }
             }
             Spacer(minLength: 0)
-            #if ORBIT_EXPLORATION
             if !planner.controls.failed, session.map?.snapshot.orbit != nil {
                 Button {
                     planner.controls.view?.finishNavigation()
@@ -138,7 +133,6 @@ private struct AreaEditor: View {
                 }
                 .accessibilityLabel(planner.orbitEnabled ? "Switch planner to 2D" : "Switch planner to 3D")
             }
-            #endif
             Button { planner.fit(size, map: session.map) } label: {
                 Image(systemName: "scope").frame(width: 44, height: 44).background(paper, in: Circle())
             }
