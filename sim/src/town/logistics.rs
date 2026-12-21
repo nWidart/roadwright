@@ -509,6 +509,8 @@ mod tests {
     use super::*;
     use crate::town::tests::{put, street};
 
+    mod supply_control;
+
     /// A street with a farm on its south side and two shops on its
     /// north side, the farm with `workers`.
     fn farm_and_shops(workers: u32) -> (World, Town, Entity, [Entity; 2]) {
