@@ -75,7 +75,7 @@ function paint(layer: Graphics, road: RoadPlan, line: number[], lane: number) {
 /** Draw lower roads first. Keep each level's outlines below all its surfaces
  *  so a grid or a junction reads as one continuous piece of pavement. */
 export function drawRoadPlans(layers: Graphics[], roads: RoadPlan[], lane: number, pixel: number,
-  lift?: [number, number]) {
+  lift?: [number, number], markings?: Graphics) {
   const highest = layers.length - 1;
   const lines = roads.map(road => {
     const line = surfaceLine(road);
@@ -132,6 +132,6 @@ export function drawRoadPlans(layers: Graphics[], roads: RoadPlan[], lane: numbe
       polyline(layer, points);
       layer.stroke({ width: road.width, color, join: 'round' });
     }
-    for (const { road, path } of spans) paint(layer, road, path.filter((_, i) => i % 3 !== 2), lane);
+    for (const { road, path } of spans) paint(markings ?? layer, road, path.filter((_, i) => i % 3 !== 2), lane);
   });
 }

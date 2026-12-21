@@ -77,7 +77,7 @@ private actor Worker {
             }
             next = try store.add(data, owner: owner)
         }
-        #if ORBIT_EXPLORATION
+        #if !ZOOM_BENCHMARK
         next.game.enableOrbit()
         #endif
         town = next
@@ -970,11 +970,7 @@ final class Session: ObservableObject {
                     }
                     edit = layout
                 } else {
-                    #if ORBIT_EXPLORATION
                     edit = stroke.orbitEdit(mode, pin: roadPin)
-                    #else
-                    edit = stroke.roadEdit(mode, pin: roadPin)
-                    #endif
                 }
                 if mode.confirms {
                     let reach = roadPin?.reach ?? stroke.reach
@@ -1501,17 +1497,8 @@ extension Session {
         guard !loading, bar == .play, let road = inspector.detail?.frame.road,
               let point = inspector.pickedPoint else { return }
         var stroke = Stroke(point, zoom: camera?.zoom ?? 1)
-        #if ORBIT_EXPLORATION
         if map?.snapshot.orbit != nil { stroke.orbitRoad = road.road }
-        #endif
         let reach = stroke.reach
-        func preview(_ mode: RoadMode) -> RoadEdit {
-            #if ORBIT_EXPLORATION
-            return stroke.orbitEdit(mode, pin: nil)
-            #else
-            return stroke.roadEdit(mode, pin: nil)
-            #endif
-        }
         let edit: RoadEdit?
         switch action {
         case .remove:
@@ -1520,13 +1507,13 @@ extension Session {
         case .upgrade(let choice):
             guard let status, choice.level <= status.level else { return }
             street(choice, mode: .upgrade)
-            edit = preview(.upgrade)
+            edit = stroke.orbitEdit(.upgrade, pin: nil)
         case .removeLane:
             street(mode: .removeLane)
-            edit = preview(.removeLane)
+            edit = stroke.orbitEdit(.removeLane, pin: nil)
         case .addLane, .reshape:
             street(mode: action == .addLane ? .addLane : .reshape)
-            edit = preview(roadMode)
+            edit = stroke.orbitEdit(roadMode, pin: nil)
         }
         let request = generation
         enqueue { [self] in

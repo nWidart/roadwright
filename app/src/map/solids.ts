@@ -25,7 +25,7 @@ const vertex = `
   out vec3 paint;
   out vec3 windows;
   out float zoom;
-  #if defined(ASPHALT) || defined(DECK)
+  #if defined(ASPHALT) || defined(DECK) || defined(GHOST)
     out highp vec2 world;
   #endif
   void main() {
@@ -35,7 +35,7 @@ const vertex = `
     vec2 p = aPosition.xy;
     float z = aPosition.z;
     paint = aPaint;
-    #if defined(ASPHALT) || defined(DECK)
+    #if defined(ASPHALT) || defined(DECK) || defined(GHOST)
       world = p;
     #endif
     #ifdef VEHICLE
@@ -68,7 +68,7 @@ const fragment = `
   in vec3 paint;
   in vec3 windows;
   in float zoom;
-  #if defined(ASPHALT) || defined(DECK)
+  #if defined(ASPHALT) || defined(DECK) || defined(GHOST)
     in highp vec2 world;
     ${asphaltShader}
   #endif
@@ -82,11 +82,10 @@ const fragment = `
       gl_FragColor = asphalt(world, windows, paint, zoom);
       return;
     #endif
-    #ifdef DECK
+    #if defined(DECK) || defined(GHOST)
       if (windows.z <= -2.) {
         vec4 coat = asphalt(world, windows, paint, zoom);
-        gl_FragColor = vec4(coat.rgb + paint * (1. - coat.a), 1.);
-        return;
+        colour = coat.rgb + paint * (1. - coat.a);
       }
     #endif
     if (windows.z > -1.5 && windows.z < -0.5) {

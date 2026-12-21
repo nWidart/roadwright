@@ -56,7 +56,7 @@ export function walk(
   points: Points,
   start: number,
   every: number,
-  visit: (x: number, y: number, alongX: number, alongY: number, distance: number) => void,
+  visit: (x: number, y: number, alongX: number, alongY: number, distance: number, segment: number, fraction: number) => void,
   from = 0,
   to = points.length,
 ) {
@@ -69,7 +69,7 @@ export function walk(
     if (length === 0) continue;
     for (; next <= done + length; next += every) {
       const along = next - done;
-      visit(x + (stepX * along) / length, y + (stepY * along) / length, stepX / length, stepY / length, next);
+      visit(x + (stepX * along) / length, y + (stepY * along) / length, stepX / length, stepY / length, next, at / 2, along / length);
     }
     done += length;
   }

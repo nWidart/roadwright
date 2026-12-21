@@ -1,4 +1,3 @@
-#if ORBIT_EXPLORATION
 import CoreGraphics
 import Foundation
 
@@ -26,4 +25,3 @@ struct OrbitAreaGrid {
         return OrbitHighway.ground(camera: view, center: CGPoint(x: half, y: half * squash))
     }
 }
-#endif

@@ -5,6 +5,7 @@ func checkOrbitEditing(input: Data, directory: URL) async throws {
     let session = Session(store: TownStore(directory: directory))
     session.load(.restore(input))
     await session.waitForInput()
+    precondition(session.map?.snapshot.orbit != nil, "A restored town must support 3D without special build settings")
     let center = CGPoint(x: 201, y: 437)
     var camera = OrbitCamera(camera: Camera(x: 250, y: 400, zoom: 1.05))
     let original = session.map!.snapshot.roads

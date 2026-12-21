@@ -1,4 +1,3 @@
-import type { Graphics } from 'pixi.js';
 import type { TownMap } from '../map/scene';
 import { plannedRoad } from '../map/streets';
 import { Faces } from '../map/solids';
@@ -39,7 +38,7 @@ export function roadPreview(
   showChips: (chips: string[], refused?: boolean, level?: number, clearance?: number | DOMRect) => void,
   useRoadCursor: (free: boolean) => boolean,
 ) {
-  const { sim, view, scene: { map, preview } } = town;
+  const { sim, view, scene: { map, preview, guides } } = town;
   const ghostLayer = () => town.scene.elevation ? town.scene.ghost : null;
 
   function paintPlans(roads: RoadPlan[], paste = false) {
@@ -57,7 +56,7 @@ export function roadPreview(
         road.color === REFUSED ? REFUSED : roadColour(road.speed));
     }
     const lift = view.projection.ground(0, -elevation * view.projection.rise);
-    drawRoadPlans(roadPlans.map(() => preview), roads, lane_width(), pixel, lift);
+    drawRoadPlans(roadPlans.map(() => preview), roads, lane_width(), pixel, lift, paste ? undefined : town.scene.planPaint);
     ghost.show(faces, roads[0]?.color ?? (sim.preview_buildable() ? PLAN : REFUSED), paste ? 0.48 : 0.13);
   }
 
@@ -110,18 +109,26 @@ export function roadPreview(
     preview.stroke({ width, color, alpha, cap: 'butt', join: 'round' });
   }
 
-  /** A ring or a dot at a place on the map, outlined so that it shows on any
-   *  ground. Sizes are in pixels. */
-  function drawMark(layer: Graphics, x: number, y: number, radius: number, color: number, filled: boolean) {
-    const pixel = 1 / map.scale.x;
-    layer.circle(x, y, radius * pixel);
-    if (filled) {
-      layer.fill({ color }).stroke({ width: 2.5 * pixel, color: INK });
-    } else {
-      layer.stroke({ width: 6 * pixel, color: INK });
-      layer.circle(x, y, radius * pixel);
-      layer.stroke({ width: 3 * pixel, color });
-    }
+  // Keep the map's translation, but draw handles in screen pixels above the ghost.
+  function screen(x: number, y: number) {
+    const { projection } = view;
+    const zoom = map.scale.x;
+    guides.rotation = -projection.angle;
+    guides.scale.set(1 / zoom, 1 / (zoom * projection.squash));
+    return projection.project(x * zoom, y * zoom);
+  }
+
+  function screenTick(x: number, y: number, pixels: number) {
+    const [u, v] = view.projection.project(-y, x);
+    const scale = pixels / Math.hypot(u, v);
+    return [u * scale, v * scale];
+  }
+
+  function drawMark(x: number, y: number, radius: number, color: number, filled: boolean) {
+    const [u, v] = screen(x, y);
+    guides.circle(u, v, radius);
+    if (filled) guides.fill({ color }).stroke({ width: 2.5, color: INK });
+    else guides.stroke({ width: 6, color: INK }).circle(u, v, radius).stroke({ width: 3, color });
   }
 
   /** The mark of the ruler that the road being drawn last reached. */
@@ -144,7 +151,7 @@ export function roadPreview(
       // A deck already shows a pass. Reserve dots for actual connections.
       if (selected[at / 3] || marks[at + 2] === 5) continue;
       const { color: ring, radius, filled } = MARKS[marks[at + 2]];
-      drawMark(preview, marks[at], marks[at + 1], radius, ring, filled);
+      drawMark(marks[at], marks[at + 1], radius, ring, filled);
     }
   }
 
@@ -199,18 +206,14 @@ export function roadPreview(
 
   /** A bar with a tick at each kerb, as wide as the lane or road. */
   function drawSelector(anchorX: number, anchorY: number, outX: number, outY: number, width: number, color: number) {
-    const pixel = 1 / map.scale.x;
-    const [endX, endY] = [anchorX + outX * width, anchorY + outY * width];
-    const tick = Math.max(1.2, 4 * pixel);
-    const [tickX, tickY] = [-outY * tick, outX * tick];
-    preview
-      .moveTo(anchorX, anchorY)
-      .lineTo(endX, endY)
-      .moveTo(anchorX - tickX, anchorY - tickY)
-      .lineTo(anchorX + tickX, anchorY + tickY)
-      .moveTo(endX - tickX, endY - tickY)
-      .lineTo(endX + tickX, endY + tickY)
-      .stroke({ width: Math.max(0.6, 2.5 * pixel), color, cap: 'round' });
+    const [a, b] = screen(anchorX, anchorY);
+    const [c, d] = screen(anchorX + outX * width, anchorY + outY * width);
+    const [dx, dy] = screenTick(outX, outY, 5);
+    const bar = () => guides.moveTo(a, b).lineTo(c, d)
+      .moveTo(a - dx, b - dy).lineTo(a + dx, b + dy)
+      .moveTo(c - dx, d - dy).lineTo(c + dx, d + dy);
+    bar().stroke({ width: 5, color: INK, cap: 'round' });
+    bar().stroke({ width: 2.5, color, cap: 'round' });
   }
 
   function drawSlipEnds(marks: Float32Array, slips: Float32Array, color: number) {
@@ -289,7 +292,7 @@ export function roadPreview(
     const { origin: gridOrigin, axis: gridAxisEnd } = grid;
     const pixel = 1 / map.scale.x;
     if (!gridOrigin) {
-      drawMark(preview, x, y, 5, BUILDABLE, true);
+      drawMark(x, y, 5, BUILDABLE, true);
       return showChips(['Start the grid here']);
     }
     if (!gridAxisEnd) {
@@ -417,6 +420,21 @@ export function roadPreview(
     return line.map((value, i) => value + heights[i >> 1] * (i % 2 ? dy : dx));
   }
 
+  // Measure on the ground, then lift each tick to the ramp and give it
+  // a fixed screen length along the projected road normal.
+  function drawRuler(line: Float32Array, heights: Float32Array, width: number, flipped: boolean) {
+    const rise = town.scene.elevation * view.projection.rise * map.scale.x;
+    const levels = flipped ? heights.slice().reverse() : heights;
+    walk(flipped ? backwards(line) : line, RULER, RULER, (x, y, dx, dy, distance, i, t) => {
+      const long = Math.round(distance / RULER) % RULER_LONG === 0;
+      const [u, v] = screen(x - dy * width / 2, y + dx * width / 2);
+      const top = v - rise * ((levels[i] ?? 0) * (1 - t) + (levels[i + 1] ?? 0) * t);
+      const [nx, ny] = screenTick(dx, dy, long ? 10 : 5);
+      guides.moveTo(u, top).lineTo(u + nx, top + ny);
+    });
+    guides.stroke({ width: 1.5, color: INK, alpha: 0.85, cap: 'round' });
+  }
+
   function showRoad(flipped: boolean, pointerX: number, aiming: boolean, bending = false) {
     const pixel = 1 / map.scale.x;
     const lines = sim.preview_lines();
@@ -440,17 +458,7 @@ export function roadPreview(
     if (line.length > 0) {
       endsLine = paintSingle(line, heights, width, slips, color, !!slipPath.length);
       busClearance = paintBusLanes();
-      // A ruler along one side: a mark every ten metres, longer every fifty.
-      // It counts from where the road was started: the far end of the line
-      // of a road drawn from its end.
-      const edge = width / 2;
-      walk(flipped ? backwards(line) : line, RULER, RULER, (markX, markY, alongX, alongY, distance) => {
-        const long = Math.round(distance / RULER) % RULER_LONG === 0;
-        const end = edge + Math.max(long ? 3 : 1.4, (long ? 9 : 5) * pixel);
-        preview.moveTo(markX - alongY * edge, markY + alongX * edge);
-        preview.lineTo(markX - alongY * end, markY + alongX * end);
-      });
-      preview.stroke({ width: Math.max(0.18, 1.25 * pixel), color: INK, alpha: 0.5 });
+      drawRuler(line, heights, width, flipped);
       drawRoom();
     }
     // A single lane already follows its turns. At wider forks show each
@@ -472,9 +480,9 @@ export function roadPreview(
     if (guide.length > 0) dashedLine(guide, 7, 7, 2);
     // Faint lines carrying on from the roads that the end lines up with,
     // a little way past it.
-    const guides = sim.preview_guides();
-    for (let at = 0; at < guides.length; at += 4) {
-      const [fromX, fromY, toX, toY] = guides.slice(at, at + 4);
+    const alignments = sim.preview_guides();
+    for (let at = 0; at < alignments.length; at += 4) {
+      const [fromX, fromY, toX, toY] = alignments.slice(at, at + 4);
       const run = GUIDE_RUN_ON * pixel;
       const length = Math.hypot(toX - fromX, toY - fromY);
       const line = [fromX, fromY, toX + ((toX - fromX) / length) * run, toY + ((toY - fromY) / length) * run];
@@ -495,7 +503,7 @@ export function roadPreview(
         marks[3 * i + 1] += dy * levels[i];
       }
     }
-    const free = starting && marks[2] === 0 && guides.length === 0;
+    const free = starting && marks[2] === 0 && alignments.length === 0;
     if (!useRoadCursor(free)) drawRoadEnds(endsLine, marks, slips, flipped, width, color);
     if (starting) {
       const wet = marks[2] === 0 && sim.ground_at(startX, startY) !== 0;
@@ -503,7 +511,7 @@ export function roadPreview(
       const raised = startLevel > 0 ? [LEVEL_ITEMS[startLevel].name] : [];
       // Use the same anchor as the click. A guide can move an open point
       // without connecting it to the road that supplied the guide.
-      const aligned = guides.length > 0 && marks[2] === 0;
+      const aligned = alignments.length > 0 && marks[2] === 0;
       if (aiming && (marks.length === 3 || marks.length === 6)) {
         showChips([]);
         const point = map.toGlobal(marks.length === 6
@@ -536,7 +544,7 @@ export function roadPreview(
     else {
       const gap = sim.parallel_gap();
       if (gap) levels.push(`Parallel · ${gap} m apart`);
-      else if (guides.length || guide.length) levels.push('Aligned');
+      else if (alignments.length || guide.length) levels.push('Aligned');
     }
     showChips(priced(sim, [...levels, ...said.split(' · ')], sim.preview_cost()), false, level, space);
   }

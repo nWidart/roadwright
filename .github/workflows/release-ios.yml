@@ -43,7 +43,7 @@ jobs:
   upload:
     needs: notes
     if: ${{ !inputs.dry_run }}
-    runs-on: macos-26
+    runs-on: xcode-27
     environment: ios-testflight
     timeout-minutes: 90
     steps:
