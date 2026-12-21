@@ -4,6 +4,7 @@
 //! traffic delays and pollution fields so no per-junction or per-building
 //! cache can ever go stale across road edits.
 mod journey;
+mod shifts;
 
 use std::collections::{HashMap, HashSet};
 
@@ -117,6 +118,7 @@ pub struct MissionStatus {
     pub all_new_active: bool,
     /// Includes buildings that lost access after completing a trip.
     pub route_blocked: bool,
+    pub shift_hint: Option<(String, [f32; 2])>,
     pub journey: Option<Journey>,
     pub shops: Vec<ShopOrder>,
     pub inactive_building: Option<Vec2>,
@@ -340,7 +342,9 @@ impl Town {
         let all_new_active = total > 0 && completed == total;
         let flow = self.measured_flow(world);
         let mut waiting = Vec::new();
-        let survey = self.survey(world, &buildings);
+        let mut shifts = shifts::Shifts::default();
+        let show_shifts = effects.is_some() && self.generated_play() && self.level >= 5;
+        let survey = self.survey(world, &buildings, show_shifts.then_some(&mut shifts));
         // Only the web card needs these details. The simulation also checks
         // the gates on every step while a level is ready to advance.
         let guide = effects.is_some() && self.generated_play();
@@ -380,6 +384,7 @@ impl Town {
             all_new_active,
             inactive_building,
             route_blocked,
+            shift_hint: shifts.hint(self),
             journey,
             shops,
             completed,
@@ -564,7 +569,7 @@ impl Town {
         };
         buildings.push((id, b));
         let survey = if moving.is_some() {
-            let mut survey = self.survey(world, &buildings);
+            let mut survey = self.survey(world, &buildings, None);
             survey.home_commute.remove(&id);
             survey.work_commute.remove(&id);
             survey
@@ -607,7 +612,7 @@ impl Town {
         found: &Building,
     ) -> (Vec<Need>, Survey) {
         let buildings = self.standing_buildings();
-        let survey = self.survey(world, &buildings);
+        let survey = self.survey(world, &buildings, None);
         let mut needs = Vec::new();
         self.needs_in(&survey, world, building, found, &mut needs);
         (needs, survey)
@@ -625,7 +630,7 @@ impl Town {
     /// satisfaction lost to noise and air pollution. -1 means no such need.
     pub fn building_effects(&self, world: &World) -> Vec<f32> {
         let buildings = self.standing_buildings();
-        let survey = self.survey(world, &buildings);
+        let survey = self.survey(world, &buildings, None);
         let mut effects = Vec::with_capacity(buildings.len() * 3);
         let mut needs = Vec::new();
         for (id, b) in buildings {
@@ -668,7 +673,12 @@ impl Town {
         survey
     }
 
-    fn survey(&self, world: &World, buildings: &[(Entity, Building)]) -> Survey {
+    fn survey(
+        &self,
+        world: &World,
+        buildings: &[(Entity, Building)],
+        mut shifts: Option<&mut shifts::Shifts>,
+    ) -> Survey {
         let mut survey = Self::survey_sites(world, buildings);
         for trip in self.freight.active.values() {
             survey.freight.extend([trip.from, trip.to]);
@@ -678,6 +688,9 @@ impl Town {
         // summed with their count, by home and by workplace.
         for person in self.entities.query::<&Person>().iter() {
             if let Some(work) = person.work {
+                if let Some(tally) = shifts.as_deref_mut() {
+                    tally.record(person, world.tick());
+                }
                 survey.assigned.entry(person.home).or_default().push(work);
                 survey.assigned.entry(work).or_default().push(person.home);
             }

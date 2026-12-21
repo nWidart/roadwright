@@ -38,6 +38,7 @@ pub(super) struct MissionCard {
     numbers: [f32; 16],
     badge: &'static str,
     worker: Option<String>,
+    shift_hint: Option<(String, [f32; 2])>,
     journey: Option<town::Journey>,
     shops: Vec<town::ShopOrder>,
     challenge: Option<town::Challenge>,
@@ -201,6 +202,11 @@ impl Sim {
     }
 
     #[cfg(feature = "replay")]
+    pub fn progression_sample(&self) -> String {
+        self.town.progression_sample(&self.world)
+    }
+
+    #[cfg(feature = "replay")]
     pub fn take_replay_counts(&mut self) -> String {
         serde_json::to_string(&std::mem::take(&mut self.town.replay)).unwrap()
     }
@@ -275,6 +281,7 @@ impl Sim {
             badge: status.next_badge,
             penalties: mission_penalties(&status),
             worker: self.river_worker(&status),
+            shift_hint: status.shift_hint,
             journey: status.journey,
             shops: status.shops,
             challenge: status.challenge,

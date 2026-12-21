@@ -254,6 +254,7 @@ export class MissionCard {
         : nothing}
     `;
     const river = level === 1 && this.sim.scenario_name() === 'river' && challenge && !challenge.done;
+    const hint = data.shift_hint;
     const requirements = html`
       ${row(allPlaced, allPlaced ? 'All buildings placed' : `Place ${Math.round(unplacedCount)} more buildings`,
         '', allPlaced ? undefined : () => this.callbacks.openUnplaced())}
@@ -267,6 +268,10 @@ export class MissionCard {
       ${river || guided ? nothing : primary}
       ${row(flowOk, `${Math.round(targetFlow * 100)}% traffic flow`, measured ? pct(trafficFlow) : 'Pending',
         measured && !flowOk ? worstJunction : undefined, tone(flowOk))}
+      ${hint ? html`<div class="m-subrow">
+        <span class="m-sublabel">${hint[0]}</span>
+        ${findButton('Show workplace and workers', () => this.callbacks.building(...hint[1], true))}
+      </div>` : nothing}
       ${measured && (!flowOk || (level === 4 && challenge && !challenge.done))
         ? html`<button class="ui-primary" @click=${this.callbacks.reviewTraffic}>Review traffic</button>` : nothing}
       ${row(satOk, `${Math.round(targetSat * 100)}% building satisfaction`,

@@ -122,7 +122,7 @@ export type Journey = { worker: string, name: string, state: string, shift: stri
 
 export type ShopOrder = { shop: string, at: [number, number], incoming: boolean, supplied: boolean, };
 
-export type MissionCard = { numbers: [number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number], badge: string, worker: string | null, journey: Journey | null, shops: Array<ShopOrder>, challenge: Challenge | null, waiting: Array<[string, number, number, number]>, penalties: Array<number>, };
+export type MissionCard = { numbers: [number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number], badge: string, worker: string | null, shift_hint: [string, [number, number]] | null, journey: Journey | null, shops: Array<ShopOrder>, challenge: Challenge | null, waiting: Array<[string, number, number, number]>, penalties: Array<number>, };
 
 export type Stage = "green" | "amber" | "red";
 
