@@ -39,13 +39,16 @@ class Surface {
         data[i * 4 + 3] = 0;
         continue;
       }
-      // Air goes from amber to red, noise from lilac to violet.
+      // Bring out weak sources on grass. Keep the edge transparent and
+      // reserve the darkest colours for overlapping or intense sources.
       const warm = air / total;
       const level = Math.min(1, air / AIR_CAP + noise / NOISE_CAP);
-      data[i * 4] = 195 - 81 * level + warm * (60 + 81 * level);
-      data[i * 4 + 1] = (133 + 54 * warm) * (1 - level) + 22;
-      data[i * 4 + 2] = 255 - warm * 215;
-      data[i * 4 + 3] = 176 * Math.sqrt(level);
+      const shade = Math.sqrt(level);
+      const cool = 1 - warm;
+      data[i * 4] = warm * 255 + cool * (177 - 103 * shade);
+      data[i * 4 + 1] = warm * (197 - 167 * shade) + cool * (100 - 87 * shade);
+      data[i * 4 + 2] = warm * 20 + cool * (255 - 50 * shade);
+      data[i * 4 + 3] = 200 * Math.sqrt(level / (0.14 + 0.86 * level));
     }
     this.canvas.getContext('2d')!.putImageData(this.pixels, 0, 0);
     this.texture.source.update();

@@ -50,10 +50,10 @@
 }
 #overlay-key[data-field]:not([data-filtered]) #overlay-share span { display: none; }
 #overlay-key[data-field="air"]:not([data-filtered]) #overlay-share {
-  background: linear-gradient(to right, var(--paper), #ffd12b, #ff1628);
+  background: linear-gradient(to right, var(--paper), #ff9014 10%, #ff1e14);
 }
 #overlay-key[data-field="noise"]:not([data-filtered]) #overlay-share {
-  background: linear-gradient(to right, var(--paper), #c385ff, #7216ff);
+  background: linear-gradient(to right, var(--paper), #9049ef 10%, #4a0dcd);
 }
 #overlay-key[data-field]:not([data-filtered]) #overlay-bands::before {
   content: 'Filter plots by penalty';

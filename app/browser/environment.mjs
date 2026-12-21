@@ -99,6 +99,11 @@ async function check(touch) {
   const noise = await pixel(80, 16);
   assert.ok(noise[2] > noise[0] && noise[3] > 0);
   if (synthetic) assert.ok(noise[3] > (await pixel(-70, 0))[3]);
+  else {
+    // A small shop should be visible on grass even without passing traffic.
+    assert.ok(noise[3] >= 115, `Small shop noise is too faint (alpha ${noise[3]})`);
+    assert.equal((await pixel(-35, 16))[3], 0);
+  }
   await page.locator('#overlay-bands button').first().click();
   await frames();
   assert.equal(await visible(), false);
@@ -112,7 +117,9 @@ async function check(touch) {
   await shot('air');
   if (synthetic) {
     const air = await pixel(80, 16);
-    assert.ok(air[0] > air[2] && air[3] > (await pixel(5, 16))[3]);
+    const edge = await pixel(5, 16);
+    assert.ok(air[0] > air[2] && air[3] > edge[3]);
+    assert.ok(edge[3] >= 110, `Low air pollution is too faint (alpha ${edge[3]})`);
   }
   await choose('none');
   assert.equal(await visible(), false);
