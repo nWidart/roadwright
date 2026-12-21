@@ -598,7 +598,9 @@ function drop(solids: Solids) {
  *  height rises up the screen in the tilted view, m. */
 const LAMP_REACH = 16;
 
-const POLE = 0x4a5168;
+// A pale pole, and a low one: seen from a low camera, a tall dark pole
+// reads as a bar painted across the road behind it.
+const POLE = 0x8990a3;
 const LANTERN = 0xfff0b3;
 const MARKER = 0xf7f5ee;
 
@@ -607,15 +609,15 @@ export function lampFaces(lamps: Spot[], markers: Spot[] = []) {
   const faces = new Faces();
   for (const { x, y, ax, ay } of lamps) {
     faces.block(ring(x, y, 0.28, 0, 4), 0.45, POLE);
-    faces.block(ring(x, y, LAMP_WIDTH / 2, 0.45, 4), 5.1, POLE);
+    faces.block(ring(x, y, LAMP_WIDTH / 2, 0.45, 4), 3.8, POLE);
     // An arm out over the road with the lantern under its end.
     const [ex, ey] = [x + ax * 1.3, y + ay * 1.3];
     const [sx, sy] = [-ay * 0.08, ax * 0.08];
-    faces.block([[x + sx, y + sy, 5.3], [ex + sx, ey + sy, 5.3], [ex - sx, ey - sy, 5.3], [x - sx, y - sy, 5.3]], 0.14, POLE);
+    faces.block([[x + sx, y + sy, 4], [ex + sx, ey + sy, 4], [ex - sx, ey - sy, 4], [x - sx, y - sy, 4]], 0.14, POLE);
     const [hx, hy] = [-ay * 0.24, ax * 0.24];
     const [lx, ly] = [ax * 0.36, ay * 0.36];
-    faces.block([[ex - lx + hx, ey - ly + hy, 5.05], [ex + lx + hx, ey + ly + hy, 5.05],
-      [ex + lx - hx, ey + ly - hy, 5.05], [ex - lx - hx, ey - ly - hy, 5.05]], 0.28, mix(POLE, INK, 0.2), LANTERN);
+    faces.block([[ex - lx + hx, ey - ly + hy, 3.75], [ex + lx + hx, ey + ly + hy, 3.75],
+      [ex + lx - hx, ey + ly - hy, 3.75], [ex - lx - hx, ey - ly - hy, 3.75]], 0.28, mix(POLE, INK, 0.2), LANTERN);
   }
   for (const { x, y } of markers) {
     faces.block(ring(x, y, 0.16, 0, 4), 0.85, MARKER);

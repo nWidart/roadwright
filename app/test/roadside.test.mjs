@@ -194,6 +194,15 @@ test('marker posts keep off a road that runs beside', () => {
   assert.equal(beside.filter(s => s.y < 0).length, alone.filter(s => s.y < 0).length, 'the far side keeps its posts');
 });
 
+test('a lamp stays low, so that its pole does not bar the road it stands by', () => {
+  // Seen from a low camera, a pole as tall as a street is wide reaches
+  // right across the street behind it.
+  const { vertices } = lampFaces(lampSpots(walks, pavement, () => false));
+  let top = 0;
+  for (let i = 2; i < vertices.length; i += 3) top = Math.max(top, vertices[i]);
+  assert.ok(top > 3.5 && top <= 4.5, `a lamp is ${top} m tall`);
+});
+
 test('lamp and marker post geometry is whole', () => {
   valid(lampFaces(lampSpots(walks, pavement, () => false), markerSpots(Float32Array.from(strip(90 / 3.6, 7, [0, 0, 400, 0])), () => false)), 3);
   const markers = markerSpots(Float32Array.from(strip(90 / 3.6, 7, [0, 0, 400, 0])), () => false);
