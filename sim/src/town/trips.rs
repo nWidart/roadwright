@@ -350,6 +350,7 @@ impl Town {
                 self.replay.first_work.get_or_insert(tick);
             }
         }
+        self.record_commute(id, trip, tick);
         self.trip_ended(id, tick, true);
         // Mark both origin and destination as having completed a live trip.
         for bldg_id in [trip.0, trip.1] {
@@ -357,7 +358,7 @@ impl Town {
                 bldg.has_trip = true;
             }
         }
-        self.arrive_at(graph, id, trip.1, tick);
+        self.settle_at(graph, id, trip.1, tick, true);
     }
 
     /// Adds a finished drive to the town's measure of its commutes, from the
@@ -373,6 +374,17 @@ impl Town {
     /// Puts a person in a building and settles when they next do something.
     /// If the building is gone they are at home instead.
     pub(super) fn arrive_at(&mut self, graph: &Graph, id: Entity, building: Entity, tick: u64) {
+        self.settle_at(graph, id, building, tick, false);
+    }
+
+    fn settle_at(
+        &mut self,
+        graph: &Graph,
+        id: Entity,
+        building: Entity,
+        tick: u64,
+        completed: bool,
+    ) {
         let home = self
             .entities
             .get::<&Person>(id)
@@ -395,7 +407,10 @@ impl Town {
             == Some(building);
         let is_shopping = kind == Kind::Commercial && !is_work;
         // Shoppers enjoy commercial visits while there is room.
-        let room = is_shopping && self.visitors(building) < shoppers;
+        // Returning to the shop after an interrupted walk is not a second admission.
+        let room = is_shopping
+            && (completed || !self.generated_play())
+            && self.visitors(building) < shoppers;
         if room {
             #[cfg(feature = "replay")]
             {

@@ -4,6 +4,7 @@ mod buildings;
 mod commutes;
 mod growth;
 mod happiness;
+mod job_trial;
 mod jobs;
 mod outings;
 mod roads;

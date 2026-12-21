@@ -186,3 +186,77 @@ impl<'a> Region<'a> {
         json!(self.rows)
     }
 }
+
+impl Town {
+    pub fn planning_report(&self, world: &World) -> Value {
+        let mut report = self.area_report(world.tick());
+        if self.generated_play() && !report["plan"].is_null() {
+            let opportunity = self.opportunity(world);
+            report["plan"] = json!(opportunity.as_ref().map(|(text, _)| text));
+            report["focus"] = json!(opportunity.map(|(_, pos)| pos.to_array()));
+        }
+        report
+    }
+
+    // Only look outside an existing town. Try a short list when the planner opens.
+    fn opportunity(&self, world: &World) -> Option<(String, Vec2)> {
+        let mut sites = Vec::new();
+        for (id, b) in self.entities.query::<(Entity, &Building)>().iter() {
+            if !b.model.has_jobs() || self.area_at(b.pos).is_some() {
+                continue;
+            }
+            let market = (1..=3).find(|&m| self.market_open(id, b, m, world.tick()));
+            if market.is_some() || b.taken < b.places {
+                sites.push((market.is_none(), id, market));
+            }
+        }
+        sites.sort_unstable();
+        for (_, site, market) in sites.into_iter().take(6) {
+            let b = self.building(site)?;
+            let mut homes: Vec<_> = self
+                .entities
+                .query::<(Entity, &Person)>()
+                .iter()
+                .filter_map(|(id, p)| {
+                    let home = self.building(p.home)?;
+                    Some((home.pos.distance_squared(b.pos).to_bits(), p.home, id))
+                })
+                .collect();
+            homes.sort_unstable();
+            homes.dedup_by_key(|row| row.1);
+            for (_, home, id) in homes.into_iter().take(4) {
+                let p = self.entities.get::<&Person>(id).ok()?;
+                let travel = |from, to| self.outing_travel(world, &p, from, to);
+                let (Some(out), Some(back)) = (travel(home, site), travel(site, home)) else {
+                    continue;
+                };
+                let trip = out + back;
+                let reason = if let Some(m) = market {
+                    if trip + outing(b.model).2 > 12. * HOUR {
+                        continue;
+                    }
+                    let name = ["Food market", "Craft market", "Tool market"][m as usize - 1];
+                    format!("This staffed shop has fresh supplies for a {name}.")
+                } else {
+                    if trip + WORKDAY > DAY {
+                        continue;
+                    }
+                    let count = b.places - b.taken;
+                    let jobs = if count == 1 { "job" } else { "jobs" };
+                    format!(
+                        "{} · {count} vacant {jobs}. Consider homes nearby.",
+                        b.model.spec().name
+                    )
+                };
+                return Some((
+                    format!(
+                        "{reason} About {:.0} game minutes there and back from a nearby home. Naming a town is optional.",
+                        trip / MINUTE
+                    ),
+                    b.pos,
+                ));
+            }
+        }
+        None
+    }
+}

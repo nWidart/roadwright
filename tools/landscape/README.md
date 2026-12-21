@@ -118,3 +118,36 @@ queue of at least two slow vehicles on a turn seen in two or more samples
 of the calendar day. A continuous queue qualifies. A turn that has gone
 keeps its former location. Each row at 06:00 includes the previous calendar
 day's peak and loads, while repeat trips can include arrivals since midnight.
+
+## Regional opportunities and job trial
+
+After building the regular web bindings, run `node tools/landscape/regions.mjs`.
+The two generated towns use normal budgets and batches. At Level 3, reload
+the same save twice and paint just the supplied shop's cell. All homes stay
+outside. Compare ordinary shopping with a Food market for three 06:00 windows.
+Work arrivals count completed trips from home during this session. Visits
+count admissions from those homes for any shopping purpose. Neither measure
+counts assignments. Missed shifts refer to the last completed calendar day.
+
+Initial results with 58 jobs in each town were as follows.
+
+| Seed | Shop | Incoming assignments each morning | Work arrivals each day | Admitted shoppers by day | Missed shifts by day |
+| --- | --- | --- | --- | --- | --- |
+| 3733755443 | Ordinary | 3 | 3 | 26, 26, 25 | 0, 2, 2 |
+| 3733755443 | Food | 3 | 3 | 25, 30, 28 | 0, 2, 1 |
+| 2 | Ordinary | 3 | 3 | 9, 9, 9 | 2, 2, 3 |
+| 2 | Food | 3 | 3 | 10, 10, 9 | 2, 2, 2 |
+
+No workplace stood empty and the home and job pairs stayed the same in
+these windows. These small samples include ordinary visits. A market does
+not guarantee more visitors every day. The separate Rust two-bank test
+follows one shopper from work through admission to their return home.
+
+Before changing job matching, nine morning samples on each seed found
+zero vacancies at all 18 checks, with 13 to 144 jobs. These snapshots
+cannot exclude short openings between checks. Keep regular hiring unchanged.
+Run `cargo test -p sim --lib job_trial` for the separate experiment with
+a deliberately available job and two missed shifts on generated land.
+One worker moved to a shorter round trip and one stayed at the shop.
+The trial uses current service estimates and requires a fallback both ways.
+It does not predict service at the next shift. It never runs in normal play.

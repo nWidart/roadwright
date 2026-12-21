@@ -74,6 +74,8 @@ pub struct Passes {
 
 #[derive(Default, Clone)]
 pub(super) struct Feedback {
+    // Keep the endpoints as they were when the worker arrived, even after a job change.
+    pub(super) arrivals: std::collections::VecDeque<(u64, glam::Vec2, glam::Vec2)>,
     latest: BTreeMap<Entity, Observation>,
     baseline: BTreeMap<Entity, Observation>,
     after: BTreeMap<Entity, Observation>,

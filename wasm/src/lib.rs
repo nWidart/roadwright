@@ -407,7 +407,7 @@ impl Sim {
     }
 
     pub fn area_report(&self) -> String {
-        self.town.area_report(self.world.tick()).to_string()
+        self.town.planning_report(&self.world).to_string()
     }
     pub fn set_areas(&mut self, data: &str) -> String {
         match self.town.set_areas(data) {

@@ -104,12 +104,22 @@ fn counts_shoppers_at_arrival_and_preserves_geography_across_saves() {
 #[test]
 fn a_fast_link_makes_the_other_market_worth_the_trip_without_moving_jobs() {
     // Each neighbourhood has local work and shopping. Only the east specialises in food.
-    for (speed, expected) in [(0., false), (8., false), (30., true)] {
+    for (speed, generated, expected) in [
+        (0., true, false),
+        (8., true, false),
+        (-30., true, false),
+        (30., true, true),
+        (30., false, true),
+    ] {
         let mut graph = Graph::new();
         let [a, b, c, d] = [0., 160., 960., 1120.].map(|x| graph.add_node(x, 0.));
         graph.add_road(a, b, 10.);
         graph.add_road(c, d, 10.);
         let fast = (speed > 0.).then(|| graph.add_road(b, c, speed).0);
+        if speed < 0. {
+            let curve = crate::curve::Bezier::straight(graph.node(b).pos, graph.node(c).pos);
+            graph.add_segment(b, c, curve, -speed, false);
+        }
         let mut town = Town::new();
 
         let home = put(&mut town, &graph, 110., -12., Model::SmallResidential);
@@ -120,6 +130,7 @@ fn a_fast_link_makes_the_other_market_worth_the_trip_without_moving_jobs() {
         put(&mut town, &graph, 1050., 12., Model::SmallOffice);
         town.deck_enabled = true;
         town.level = 2;
+        town.set_generated_play(generated);
         town.move_in(&graph, home, 0);
         let id = town.residents(home)[0];
         let p = town.entities.query_one_mut::<&mut Person>(id).unwrap();
@@ -138,6 +149,9 @@ fn a_fast_link_makes_the_other_market_worth_the_trip_without_moving_jobs() {
         let mut world = World::new(graph);
         let mut areas: Value = serde_json::from_str(&two()).unwrap();
         areas[1]["cells"] = json!([[40, 0], [40, -1]]);
+        if generated {
+            areas = json!([areas[1]]);
+        }
         town.set_areas(&areas.to_string()).unwrap();
         town.wake(&mut world, id, 0, &mut crate::world::plan::Plan::Local);
         let p = town.entities.get::<&Person>(id).unwrap();
@@ -145,6 +159,27 @@ fn a_fast_link_makes_the_other_market_worth_the_trip_without_moving_jobs() {
         if expected {
             assert!(matches!(p.place, Place::Driving(Drive { to, .. }) if to == away));
             assert!(p.mind.habits[&(work, away)].contains(&fast.unwrap()));
+            drop(p);
+            let mut admitted = false;
+            let mut returned = false;
+            for _ in 0..ticks(DAY) {
+                town.step(&mut world);
+                let person = town.entities.get::<&Person>(id).unwrap();
+                if matches!(person.place,Place::At(at) if at == away) {
+                    admitted = true;
+                    assert!(
+                        town.visits
+                            .iter()
+                            .any(|(_, from, to)| *from == town.building(home).unwrap().pos
+                                && *to == town.building(away).unwrap().pos)
+                    );
+                }
+                if admitted && person.at_home() {
+                    returned = true;
+                    break;
+                }
+            }
+            assert!(admitted && returned);
         } else {
             assert!(
                 matches!(p.place, Place::Walking { to, .. } if to == local),
@@ -235,4 +270,96 @@ fn settlement_plan_needs_people_and_jobs_and_stops_at_two_towns() {
             .unwrap()
             .contains("Food market")
     );
+}
+
+#[test]
+fn unnamed_home_can_visit_only_an_open_market_and_arrivals_are_separate() {
+    let world = World::new(street());
+    let mut town = Town::new();
+    let home = put(&mut town, world.graph(), 40., 12., Model::SmallResidential);
+    let shop = put(&mut town, world.graph(), 250., -12., Model::SmallCommercial);
+    let work = put(&mut town, world.graph(), 190., 12., Model::SmallOffice);
+    town.move_in(world.graph(), home, 0);
+    let id = town.residents(home)[0];
+    let areas: Value = serde_json::from_str(&two()).unwrap();
+    town.set_areas(&json!([areas[1]]).to_string()).unwrap();
+    town.entities.get::<&mut Building>(shop).unwrap().taken = 1;
+    town.freight
+        .inbound
+        .insert(Order(shop, None), DeliveryHealth::default());
+    assert_eq!(town.market_trip(&world, id, home, 1), None);
+    town.deck_enabled = true;
+    town.set_generated_play(true);
+    assert_eq!(town.market_trip(&world, id, home, 1), Some(shop));
+    assert_eq!(town.area_report(0)["visits"], json!([]));
+    town.finish_trip(world.graph(), id, (home, shop), 0);
+    // An interrupted return can put the shopper back at the door.
+    town.arrive_at(world.graph(), id, shop, 0);
+    assert_eq!(town.area_report(0)["visits"].as_array().unwrap().len(), 1);
+    town.entities.get::<&mut Person>(id).unwrap().work = Some(work);
+    assert_eq!(town.area_report(0)["commutes"].as_array().unwrap().len(), 1);
+    assert_eq!(town.area_report(0)["arrivals"], json!([]));
+    town.finish_trip(world.graph(), id, (home, work), 0);
+    town.finish_trip(world.graph(), id, (work, home), 0);
+    assert_eq!(town.area_report(0)["arrivals"].as_array().unwrap().len(), 1);
+    assert_eq!(town.area_report(ticks(DAY))["arrivals"], json!([]));
+    town.freight.inbound.clear();
+    assert_eq!(town.market_trip(&world, id, home, 1), None);
+}
+
+#[test]
+fn generated_plan_points_to_a_real_round_trip_or_stays_quiet() {
+    let world = World::new(street());
+    let mut town = Town::new();
+    let home = put(&mut town, world.graph(), 40., 12., Model::SmallResidential);
+    let shop = put(&mut town, world.graph(), 250., -12., Model::SmallCommercial);
+    town.move_in(world.graph(), home, 0);
+    town.deck_enabled = true;
+    town.set_generated_play(true);
+    let report = town.planning_report(&world);
+    assert_eq!(
+        report["focus"],
+        json!(town.building(shop).unwrap().pos.to_array())
+    );
+    assert!(report["plan"].as_str().unwrap().contains("vacan"));
+    let jobs = town.building(shop).unwrap().places;
+    town.entities.get::<&mut Building>(shop).unwrap().taken = jobs;
+    assert!(town.planning_report(&world)["plan"].is_null());
+    town.freight
+        .inbound
+        .insert(Order(shop, None), DeliveryHealth::default());
+    assert!(
+        town.planning_report(&world)["plan"]
+            .as_str()
+            .unwrap()
+            .contains("Food market")
+    );
+    town.set_areas(&two()).unwrap();
+    assert!(town.planning_report(&world)["plan"].is_null());
+}
+
+#[test]
+fn full_shop_rejects_an_arrival_even_if_it_had_room_at_departure() {
+    let world = World::new(street());
+    let mut town = Town::new();
+    let home = put(&mut town, world.graph(), 40., 12., Model::SmallResidential);
+    let shop = put(&mut town, world.graph(), 250., -12., Model::SmallCommercial);
+    town.set_areas(&two()).unwrap();
+    town.entities.get::<&mut Building>(shop).unwrap().taken = 1;
+    town.freight
+        .inbound
+        .insert(Order(shop, None), DeliveryHealth::default());
+    town.deck_enabled = true;
+    town.set_generated_play(true);
+    town.move_in(world.graph(), home, 0);
+    let id = town.residents(home)[0];
+    assert_eq!(town.market_trip(&world, id, home, 1), Some(shop));
+    for _ in 0..Model::SmallCommercial.spec().shoppers {
+        let mut guest = (*town.entities.get::<&Person>(id).unwrap()).clone();
+        guest.place = Place::At(shop);
+        town.entities.spawn((guest,));
+    }
+    assert_eq!(town.market_trip(&world, id, home, 1), None);
+    town.finish_trip(world.graph(), id, (home, shop), 0);
+    assert_eq!(town.area_report(0)["visits"], json!([]));
 }

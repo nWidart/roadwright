@@ -500,3 +500,10 @@ impl Town {
         }
     }
 }
+
+#[cfg(test)]
+impl Town {
+    pub(in crate::town) fn trial_ride(&self, world: &World, from: Vec2, to: Vec2) -> Option<f32> {
+        self.journey(world, from, to).map(|ride| ride.total)
+    }
+}
