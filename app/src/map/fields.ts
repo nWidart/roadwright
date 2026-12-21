@@ -62,8 +62,8 @@ const vertex = `
   }
 `;
 
-// Deep green clumps of lush grass, and specks of flowers close up. The edge wavers with the noise, so it reads as grown,
-// not cut.
+// Deep green clumps of lush grass, and specks of flowers close up. The
+// edge wavers with the noise, so it reads as grown, not cut.
 const fragment = `
   precision highp float;
   in highp vec2 world;
