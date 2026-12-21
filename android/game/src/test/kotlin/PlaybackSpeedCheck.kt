@@ -39,11 +39,7 @@ class PlaybackSpeedCheck {
 
         val store = store("Speeds")
         val town = store.add(river)
-        town.game.advance(99u)
-        store.save(town)
-        val session = session(store)
-        session.load(Source.Resume)
-        session.waitForInput()
+        val session = openBeforeAutosave(store, town)
         assertTrue(!session.playing && session.speed == Playback.Speed.NORMAL)
         // Tapping the speed while paused starts play. Each tap advances one speed.
         for (expected in listOf(Playback.Speed.FAST, Playback.Speed.FASTEST, Playback.Speed.NORMAL)) {
@@ -67,6 +63,8 @@ class PlaybackSpeedCheck {
                     deadline + 25.milliseconds
                 }
                 3 -> {
+                    // The autosave writes its file beside the next steps.
+                    session.waitForInput()
                     assertTrue(session.status?.tick == 100uL && session.saved)
                     assertEquals(100uL, store.resume()?.game?.advance(0u)?.tick)
                     assertEquals(firstFastest + 12_500.microseconds, deadline)

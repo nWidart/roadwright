@@ -66,8 +66,17 @@ class Session(
     var document by mutableStateOf<ByteArray?>(null)
     var loading by mutableStateOf(false)
         private set
-    var saved by mutableStateOf(true)
-        private set
+    // True once the town on screen is on the disk.
+    var saved: Boolean
+        get() = savedState
+        private set(value) {
+            savedState = value
+            changes += 1
+        }
+    private var savedState by mutableStateOf(true)
+    // Counts every change of `saved`, so an autosave that lands late can
+    // tell whether the town moved on since it was read.
+    private var changes = 0
     var speed by mutableStateOf(Playback.Speed.NORMAL)
         private set
     // A sandbox is open. Nothing is saved, copied or exported until the
@@ -185,6 +194,8 @@ class Session(
     val canRedo: Boolean get() = status?.canRedo == true && !loading && tool?.busy != true
 
     private val worker = Worker(store, example)
+    // Tests hold autosave writes here. See Worker.autosaveWrite.
+    internal var autosaveWrite by worker::autosaveWrite
     // One queued action. `done` ends when the action has run, or when the
     // session closed and it never will.
     private class Queued(val action: suspend () -> Unit) {
@@ -194,6 +205,13 @@ class Session(
     private val queue = Channel<Queued>(Channel.UNLIMITED) { it.done.complete() }
     private var last: Job? = null
     private var cameraAtSave: Camera? = null
+    // The last autosave, until its file is written and the session has
+    // taken note.
+    private var autosaving: Job? = null
+    // Each save takes the next number as it starts. The worker keeps the
+    // number of the newest one on the disk, so a failed autosave that
+    // reports late can tell whether any newer save has replaced it.
+    private var savesTaken = 0
     internal var cameraSave: Job? = null
         private set
 
@@ -221,8 +239,21 @@ class Session(
     }
 
     // Also waits for what the queued actions queue in turn, such as the
-    // save after an edit.
+    // save after an edit, and for the autosaves they started to reach the
+    // disk. While the town plays, the queue keeps filling, so this can
+    // wait for a step or two more, but not for a later autosave.
     suspend fun waitForInput() {
+        waitForQueue()
+        // The last autosave waits for every one before it, then notes in
+        // the queue that it landed.
+        autosaving?.join()
+        waitForQueue()
+    }
+
+    // The same, but an autosave may still be writing. The play loop waits
+    // only for this, so a step never waits for the disk. Public, as the app
+    // builds the step benchmark, which uses it, in a module of its own.
+    suspend fun waitForQueue() {
         while (true) {
             val job = last ?: return
             job.join()
@@ -405,25 +436,70 @@ class Session(
         }
     }
 
-    internal suspend fun persist() {
-        if (sandbox) return
+    // How a save began: its number, the view it took, the view of the save
+    // before it, and `changes` once it turned `saved` false.
+    private class Begun(val number: Int, val taken: Camera?, val previous: Camera?, val mark: Int)
+
+    // Begin a save of the town and its view, unless a sandbox is open:
+    // `saved` turns false and the save takes the next number. `write` hands
+    // the view and the number to the worker. If it fails, the view of the
+    // last save is back, so a later view save writes it again.
+    private suspend fun <T> begin(write: suspend (Camera?, Int) -> T): Pair<Begun, T>? {
+        if (sandbox) return null
         cameraSave?.cancel()
         cameraSave = null
         val previous = cameraAtSave
-        cameraAtSave = camera
+        val taken = camera
+        cameraAtSave = taken
         saved = false
-        try {
-            worker.save(cameraAtSave)
+        val begun = Begun(++savesTaken, taken, previous, changes)
+        val result = try {
+            write(taken, begun.number)
         } catch (failure: Exception) {
             cameraAtSave = previous
             throw failure
         }
+        return begun to result
+    }
+
+    internal suspend fun persist() {
+        begin { view, number -> worker.save(view, number) } ?: return
         // A gesture may have ended while the worker was writing.
         saved = cameraSave == null
-        // A backed-up town gets a new revision with every save.
+        revised()
+    }
+
+    // A backed-up town gets a new revision with every save.
+    private suspend fun revised() {
         if (slots.firstOrNull()?.backup != null) {
             slots = worker.slots()
             cloud?.schedule(this)
+        }
+    }
+
+    // Save as `persist` does while the town plays, but leave the file to be
+    // written on another thread, so the next step need not wait. Files still
+    // change in the order the session asked. `saved` turns true, and a
+    // backed-up town shows its new revision, only once the bytes are on the
+    // disk and only if nothing changed since. A failed write shows as the
+    // error, as with `persist`, unless a newer save is on the disk by then.
+    private suspend fun autosave() {
+        val people = status?.people ?: return
+        val (begun, write) = begin { view, number -> worker.autosave(view, people, number) } ?: return
+        val earlier = autosaving
+        autosaving = scope.launch {
+            val failure = write?.await()
+            earlier?.join()
+            enqueue {
+                // A newer save wrote the town, perhaps another town, since.
+                if (worker.written > begun.number) return@enqueue
+                if (failure != null) {
+                    if (cameraAtSave == begun.taken) cameraAtSave = begun.previous
+                    throw failure
+                }
+                if (changes == begun.mark) saved = cameraSave == null
+                revised()
+            }.join()
         }
     }
 
@@ -470,9 +546,9 @@ class Session(
                 val (frame, changed) = worker.tick(current.buildings, current.level, steps) ?: return@enqueue
                 stepped(current, frame, changed)
                 trafficDeadline = if (playing && playback == next) next.deadline else null
-                if (frame.tick % Playback.SAVE_INTERVAL == 0uL) persist()
+                if (frame.tick % Playback.SAVE_INTERVAL == 0uL) autosave()
             }
-            waitForInput()
+            waitForQueue()
         }
     }
 

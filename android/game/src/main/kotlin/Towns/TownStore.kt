@@ -136,31 +136,15 @@ class Town private constructor(
 
     fun copy(name: String? = this.name, camera: Camera? = this.camera) = Town(id, game, name, camera, seed)
 
-    fun export(): ByteArray {
-        // Keys in the order iOS sorts them. The bytes can still differ from
-        // iOS: Kotlin writes 250.0 where Swift writes 250.
-        val file = buildJsonObject {
-            put("boarding", JsonArray(game.boarding().map { JsonPrimitive(it.toLong()) }))
-            // Use an explicit null when the web game should fit the town to the
-            // screen. A camera that is nowhere goes the same way: no reader
-            // opens a file with one, and the town must still be saved.
-            put("camera", camera?.takeIf { it.placed }?.let {
-                buildJsonObject {
-                    put("x", it.x)
-                    put("y", it.y)
-                    put("zoom", it.zoom)
-                }
-            } ?: JsonNull)
-            put("designs", JsonArray(game.designs().map(::JsonPrimitive)))
-            put("game", Base64.getEncoder().encodeToString(game.save()))
-            put("map", seed?.let { JsonPrimitive(it.toLong()) } ?: JsonPrimitive("hamlet"))
-            name?.let { put("name", it) }
-            put("people", game.advance(0u).people.toLong())
-        }
-        val data = file.toString().encodeToByteArray()
-        if (data.size > TownStore.LIMIT) throw TownError(Reason.TOO_LARGE)
-        return data
-    }
+    fun export(): ByteArray = snapshot().encode()
+
+    // What the file of this town holds, read from the game. Only this
+    // reads the game: turning it into bytes can happen on another thread.
+    // A caller that already holds the town's status passes its `people`,
+    // so Rust need not build a whole status again.
+    internal fun snapshot(people: UInt = game.advance(0u).people) = TownSnapshot(
+        id, game.boarding(), camera, game.designs(), game.save(), seed, name, people,
+    )
 
     companion object {
         // Counted like the web game does, in UTF-16 units.
@@ -194,6 +178,45 @@ class Town private constructor(
                 ?: throw TownError(Reason.DAMAGED)
             return Town(id, game, file.name, file.camera, file.seed)
         }
+    }
+}
+
+// A town as its file will hold it, read from the game. `encode` makes
+// the bytes of the file and needs no game.
+internal class TownSnapshot(
+    val id: UUID,
+    private val boarding: List<UInt>,
+    private val camera: Camera?,
+    private val designs: List<Int>,
+    private val game: ByteArray,
+    private val seed: UInt?,
+    private val name: String?,
+    private val people: UInt,
+) {
+    fun encode(): ByteArray {
+        // Keys in the order iOS sorts them. The bytes can still differ from
+        // iOS: Kotlin writes 250.0 where Swift writes 250.
+        val file = buildJsonObject {
+            put("boarding", JsonArray(boarding.map { JsonPrimitive(it.toLong()) }))
+            // Use an explicit null when the web game should fit the town to the
+            // screen. A camera that is nowhere goes the same way: no reader
+            // opens a file with one, and the town must still be saved.
+            put("camera", camera?.takeIf { it.placed }?.let {
+                buildJsonObject {
+                    put("x", it.x)
+                    put("y", it.y)
+                    put("zoom", it.zoom)
+                }
+            } ?: JsonNull)
+            put("designs", JsonArray(designs.map(::JsonPrimitive)))
+            put("game", Base64.getEncoder().encodeToString(game))
+            put("map", seed?.let { JsonPrimitive(it.toLong()) } ?: JsonPrimitive("hamlet"))
+            name?.let { put("name", it) }
+            put("people", people.toLong())
+        }
+        val data = file.toString().encodeToByteArray()
+        if (data.size > TownStore.LIMIT) throw TownError(Reason.TOO_LARGE)
+        return data
     }
 }
 
@@ -354,13 +377,17 @@ class TownStore(val directory: File) {
         return updated
     }
 
-    fun save(town: Town, title: String? = null) {
+    fun save(town: Town, title: String? = null) = save(town.snapshot(), title)
+
+    // Save a town read earlier, as `save` does. It needs no game, so it
+    // can run on a thread of its own.
+    internal fun save(snapshot: TownSnapshot, title: String? = null) {
         val all = slots().toMutableList()
-        val i = all.indexOfFirst { it.id == town.id }
+        val i = all.indexOfFirst { it.id == snapshot.id }
         if (i < 0) throw TownError(Reason.DAMAGED)
         val slot = all[i]
         val prior = path(slot.file)
-        val data = town.export()
+        val data = snapshot.encode()
         if (slot.backup == null && title == null) {
             prior.replace(data)
             return

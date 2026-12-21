@@ -123,6 +123,20 @@ Leaving the app pauses the town and saves it. The next launch opens the
 same town with the same view, also with no network. A fresh launch starts
 at 2×.
 
+A playing town also saves itself every 100 steps. That step only reads
+the save from Rust. Another thread turns it into the town file and
+writes it, and the town plays on meanwhile. Saves still reach the disk
+in the order they were made, so everything else that reads or writes
+town files waits for a write still under way: any other save, such as
+the one after an edit, Undo, Redo or a moved view, and opening,
+renaming, copying, deleting, exporting, uploading or backing up a town.
+The town does one thing at a time, so steps behind such a call wait
+for the disk too, as does the step that starts the next autosave when
+the last write is slow. A panel that waits for the town to catch up,
+such as Road options, waits for the write as well. The save button
+shows its tick only once the file is written, and leaving the app
+waits for that write.
+
 The local release build is shrunk and signed with the debug key, so it
 runs on an emulator. See [Android releases](../docs/android-release.md)
 for the signed store bundle and Play testing tracks.
@@ -180,6 +194,13 @@ Where the Android port differs from iOS:
   Only a phone paints.
 - **Input.** Kotlin has no queued cancel yet. The second timing waits for
   whatever the queue holds instead, which is the step being worked on.
+  It cancels a touch, which does not wait for an autosave writing its
+  file. A panel that waits for the whole queue, such as Road options,
+  does wait for that write.
+- **Autosaves.** "Batch with autosave" times the steps that end in an
+  autosave and reading the save from Rust. The file is written on another
+  thread while the next steps run, so its time is not in the batch. Each
+  phase waits for that write before it checks the file.
 - **Reading the bridge.** The benchmark ends by measuring what the plan's
   [bridge problem](../docs/android-plan.md#the-one-known-bridge-problem)
   is about, for 100 steps of each town. "Whole call" is `Game.advance`:
