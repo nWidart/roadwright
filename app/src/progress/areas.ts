@@ -7,9 +7,9 @@ import './areas.css';
 
 const supply = [
   'Shoppers choose nearby shops for everyday visits.',
-  'Any staffed shop with a recent food delivery. Small shops also accept grain or fish.',
-  'A staffed medium or large shop with a recent delivery of copper goods.',
-  'A staffed large shop with a recent delivery of steel.',
+  'Any shop with an assigned worker and a recent food delivery. Small shops also accept grain or fish.',
+  'A medium or large shop with an assigned worker and a recent delivery of copper goods.',
+  'A large shop with an assigned worker and a recent delivery of steel.',
 ];
 
 function totals(report: Report, a: Area) {

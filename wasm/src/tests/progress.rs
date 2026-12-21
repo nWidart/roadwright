@@ -196,6 +196,8 @@ fn the_game_starts_in_a_hamlet_and_buildings_are_put_up_and_pulled_down() {
     );
     assert!(model_facts(15).contains("Iron ore → Steel"));
     assert_eq!(model_key(12), "fishing_harbour");
+    assert_eq!(resource_name(0), "Grain");
+    assert_eq!(resource_name(99), "");
     assert!(set_tuning("levels", "{}").contains("missing field"));
     assert_eq!(freight_load_time(3), 40.0);
     assert_eq!(model_size(15), [72.0, 52.0]);

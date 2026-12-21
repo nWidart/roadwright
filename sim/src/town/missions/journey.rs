@@ -15,7 +15,7 @@ impl Town {
                 let home = self.building(p.home)?;
                 let job = self.building(work)?;
                 if self.level == 1 {
-                    if home.door.segment == job.door.segment {
+                    if !p.drove_across_blocks && home.door.segment == job.door.segment {
                         return None;
                     }
                 } else if ![home, job].iter().any(|b| b.placed_at_level == self.level) {
@@ -24,7 +24,7 @@ impl Town {
 
                 // Keep a recorded success visible even when the first hint was
                 // skipped. For an unfinished trip check both directions today.
-                let (rank, state) = if self.level == 1 && self.arrived_across_blocks(world, p) {
+                let (rank, state) = if self.level == 1 && p.drove_across_blocks {
                     (0, "arrived")
                 } else if !survey.can(p.home, work) {
                     (1, "outbound")

@@ -51,8 +51,7 @@ export function setupHighways(context: ToolContext, drawing: Drawing, layouts: L
   const rotation = find('#layout-rotation');
   const angle = find<HTMLInputElement>('#layout-angle');
   const rotate = find<HTMLSelectElement>('#rotate-interchange');
-  const exit = find<HTMLButtonElement>('#exit-ramp');
-  const entrance = find<HTMLButtonElement>('#entrance-ramp');
+  const dock = find('#dock');
   const slip = choices('road-type')[slipIndex];
   let ramp: Ramp | undefined;
   let crossing: XY | undefined;
@@ -64,7 +63,7 @@ export function setupHighways(context: ToolContext, drawing: Drawing, layouts: L
     degrees = 0;
     bar.hidden = true;
     inset.remove();
-    exit.ariaPressed = entrance.ariaPressed = 'false';
+    dock.removeAttribute('data-guided-ramp');
   }
 
   function cancel() {
@@ -117,7 +116,7 @@ export function setupHighways(context: ToolContext, drawing: Drawing, layouts: L
     if (slip.disabled) return;
     sim.road_stop();
     ramp = { entering, reach: reach() };
-    (entering ? entrance : exit).ariaPressed = 'true';
+    dock.setAttribute('data-guided-ramp', '');
     if (point) pick(point, road);
     showPreview();
   }
@@ -236,8 +235,5 @@ export function setupHighways(context: ToolContext, drawing: Drawing, layouts: L
     get ramp() { return !!ramp; },
     get degrees() { return degrees; },
     get staged() { return !!crossing; },
-    refresh() {
-      exit.hidden = entrance.hidden = slip.disabled;
-    },
   };
 }

@@ -96,7 +96,7 @@ takes: Array<string>, makes: string | null,
  */
 supplied: Array<string> | null,
 /**
- * How many loads a factory has and what it needs next.
+ * Factory stock or the local shop’s regional market status.
  */
 stock: string | null,
 /**

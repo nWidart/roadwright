@@ -46,6 +46,10 @@ export const signed = (amount: number) => (amount > 0 ? '+' : '') + dollars(amou
 
 export const result = (day: Ledger) => day.fares + day.funding - day.costs;
 
+// Match the daily statement. Relief, construction and rewards affect cash separately.
+export const dailyResult = (earned: number, maintenance: number, last: Ledger | null) =>
+  earned - maintenance + (last ? last.deliveries + result(last) : 0);
+
 export const cashChange = (day: Ledger) =>
   day.deliveries + day.letters + day.grants + result(day) - day.purchases - day.roads;
 

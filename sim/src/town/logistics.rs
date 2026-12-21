@@ -158,6 +158,9 @@ pub(super) struct Freight {
     pub outbound: HashMap<Entity, DeliveryHealth>,
     /// Recent inbound delivery health for each order.
     pub inbound: HashMap<Order, DeliveryHealth>,
+    /// Delivery health from one supplier to one buyer, for the freight
+    /// map. Not saved: it fills again as loads arrive.
+    pub links: HashMap<(Entity, Entity), DeliveryHealth>,
 }
 
 impl Freight {
@@ -192,6 +195,7 @@ impl Freight {
         self.next_dispatch.remove(&id);
         self.outbound.remove(&id);
         self.inbound.retain(|order, _| order.0 != id);
+        self.links.retain(|&(from, to), _| from != id && to != id);
         self.active
             .retain(|_, trip| trip.from != id && trip.to != id);
     }
@@ -207,6 +211,20 @@ impl DeliveryHealth {
         };
         self.count += 1;
     }
+}
+
+/// What the freight map knows about loads from one supplier to one buyer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Supply {
+    /// A load arrived `age` seconds ago. Health is free-flow time over the
+    /// time it took, from just above 0 to 1.
+    Delivered { health: f32, age: f32 },
+    /// A load is on the road and none arrived lately.
+    OnTheWay,
+    /// The buyer's store is full, so it takes nothing for now.
+    Full,
+    /// No road leads from the supplier to the buyer.
+    NoRoute,
 }
 
 /// Live lane travel time in seconds, reacting immediately to current road
@@ -488,6 +506,11 @@ impl Town {
             .entry(order)
             .or_default()
             .record(tick, ratio);
+        self.freight
+            .links
+            .entry((trip.from, trip.to))
+            .or_default()
+            .record(tick, ratio);
         self.count_farm_delivery(trip.from, trip.to);
         self.delivered(order, tick);
         // Mark both producer and consumer as active for the level mission.
@@ -541,34 +564,46 @@ impl Town {
         ))
     }
 
+    /// Every building that makes or takes freight, in the order of the
+    /// rows of `supply_sites`, with its output bit and its input bits.
+    fn freight_sites(&self) -> Vec<(Entity, Building, u32, u32)> {
+        let bit = |resource: Resource| 1u32 << resource as u32;
+        let mut sites = Vec::new();
+        for (id, building) in self.entities.query::<(Entity, &Building)>().iter() {
+            let model = building.model.spec();
+            let output = model.output.map_or(0, bit);
+            let inputs = model.inputs.iter().fold(0, |mask, &r| mask | bit(r));
+            if output | inputs != 0 {
+                sites.push((id, *building, output, inputs));
+            }
+        }
+        sites
+    }
+
     /// One row per freight building. Resources are bits so the map can
     /// group nearby sites before matching suppliers to their customers.
     pub fn supply_sites(&self, world: &World) -> Vec<(glam::Vec2, u32, u32, f32)> {
         let tick = world.tick();
         let fresh = delivery_fresh();
-        let bit = |resource: Resource| 1u32 << resource as u32;
-        let mut sites = Vec::new();
         let (mut full, mut room) = (0, 0);
-        for (id, building) in self.entities.query::<(Entity, &Building)>().iter() {
-            let model = building.model.spec();
-            let output = model.output.map_or(0, bit);
-            let inputs = model.inputs.iter().fold(0, |mask, &r| mask | bit(r));
-            if output | inputs == 0 {
-                continue;
-            }
-            if building.stock.full() {
-                full |= inputs;
-            } else {
-                room |= inputs;
-            }
-            let health = self
-                .freight
-                .outbound
-                .get(&id)
-                .filter(|h| tick.saturating_sub(h.last_tick) as f32 * DT <= fresh)
-                .map_or(0.0, |h| (1.0 / h.slowness.max(1.0)).clamp(0.0, 1.0));
-            sites.push((building.pos, output, inputs, health));
-        }
+        let mut sites: Vec<_> = self
+            .freight_sites()
+            .into_iter()
+            .map(|(id, building, output, inputs)| {
+                if building.stock.full() {
+                    full |= inputs;
+                } else {
+                    room |= inputs;
+                }
+                let health = self
+                    .freight
+                    .outbound
+                    .get(&id)
+                    .filter(|h| tick.saturating_sub(h.last_tick) as f32 * DT <= fresh)
+                    .map_or(0.0, |h| (1.0 / h.slowness.max(1.0)).clamp(0.0, 1.0));
+                (building.pos, output, inputs, health)
+            })
+            .collect();
         // The overlay colours links by supplier. A mine with every mill
         // full is waiting for an order, even after its last trip ages out.
         for (_, output, _, health) in &mut sites {
@@ -577,6 +612,65 @@ impl Town {
             }
         }
         sites
+    }
+
+    /// What is known about loads between each supplier and each building
+    /// that takes its goods, as rows of `supply_sites`. A pair left out has
+    /// a route, but no load came or is coming lately: a supplier could
+    /// deliver there. Routes are checked by reach, never searched, and
+    /// once for each supplier's street.
+    pub fn supply_pairs(&self, world: &World) -> Vec<(usize, usize, Supply)> {
+        let graph = world.graph();
+        let tick = world.tick();
+        let fresh = delivery_fresh();
+        let sites = self.freight_sites();
+        let on_the_way: HashSet<_> = self
+            .freight
+            .active
+            .values()
+            .map(|trip| (trip.from, trip.to))
+            .collect();
+        let mut reach = HashMap::new();
+        let mut pairs = Vec::new();
+        for (i, &(from_id, from, output, _)) in sites.iter().enumerate() {
+            if output == 0 {
+                continue;
+            }
+            let street = from.door.segment;
+            let live = graph.segment_is_live(street);
+            for (j, &(to_id, to, _, inputs)) in sites.iter().enumerate() {
+                if i == j || inputs & output == 0 {
+                    continue;
+                }
+                let routed = live
+                    && reach
+                        .entry(street)
+                        .or_insert_with(|| Reach::from(graph, street))
+                        .allows(graph, from.door, to.door);
+                let delivered = self
+                    .freight
+                    .links
+                    .get(&(from_id, to_id))
+                    .map(|h| (h, tick.saturating_sub(h.last_tick) as f32 * DT))
+                    .filter(|&(_, age)| age <= fresh);
+                let supply = if !routed {
+                    Supply::NoRoute
+                } else if let Some((health, age)) = delivered {
+                    Supply::Delivered {
+                        health: 1.0 / health.slowness.max(1.0),
+                        age,
+                    }
+                } else if on_the_way.contains(&(from_id, to_id)) {
+                    Supply::OnTheWay
+                } else if to.stock.full() {
+                    Supply::Full
+                } else {
+                    continue;
+                };
+                pairs.push((i, j, supply));
+            }
+        }
+        pairs
     }
 
     /// All individual supply lines for diagnostics.
@@ -604,6 +698,7 @@ mod tests {
 
     mod production;
     mod supply_control;
+    mod supply_map;
     mod supply_trials;
 
     /// A street with a farm on its south side and two shops on its

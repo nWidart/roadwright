@@ -74,7 +74,8 @@ export function roadReport(
     if (!panel.open) return;
     counts.hidden = users.hidden = !r;
     if (r) {
-      setText(counts, `Townwide · ${r.slower} slower · ${r.missing} missing · ${r.new} new · ${r.unmatched} changed home or job. Only repeat trips count in both averages.`);
+      const recovery = r.missing ? ' Check Trip access for gaps. After a repair, wait for the next shift to see who returns.' : '';
+      setText(counts, `Townwide · ${r.slower} slower · ${r.missing} missing · ${r.new} new · ${r.unmatched} changed home or job. Only repeat trips count in both averages.${recovery}`);
       setText(users, `${r.used} of ${r.matched} repeat commuters drove on the edited roads. ${r.used_faster} were faster.`);
     }
     original(report);

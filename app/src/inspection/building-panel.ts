@@ -203,6 +203,7 @@ export class BuildingPanel {
           ${report.shop_staff != null ? html`<div class="bp-stock">
             ${report.shopping} shopping · ${report.shopping >= report.shoppers ? 'Full' : `${report.shoppers - report.shopping} free`}
             <div>Current capacity with ${report.shop_staff} on site is ${report.shoppers} shoppers.</div>
+            <div>Local shoppers can visit between shifts. Staff on site increase capacity.</div>
           </div>` : nothing}
           ${report.stock ? html`<div class="bp-stock">${report.stock}</div>` : nothing}
         </div>

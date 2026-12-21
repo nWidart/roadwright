@@ -44,7 +44,7 @@ pub struct Report {
     pub makes: Option<&'static str>,
     /// Products recently delivered to a shop that orders each separately.
     pub supplied: Option<Vec<&'static str>>,
-    /// How many loads a factory has and what it needs next.
+    /// Factory stock or the local shop’s regional market status.
     pub stock: Option<String>,
     /// How satisfied it is (0.0..=1.0), as the mission card counts it.
     pub satisfaction: f32,
@@ -168,7 +168,11 @@ impl Town {
             takes: spec.inputs.iter().map(|resource| resource.name()).collect(),
             makes: spec.output.map(|resource| resource.name()),
             supplied,
-            stock: self.production_note(id, &building, &survey, &people),
+            stock: if shop.is_some() {
+                Some(self.market_note(id, &building, world.tick()))
+            } else {
+                self.production_note(id, &building, &survey, &people)
+            },
             satisfaction,
             has_trip: building.has_trip,
             needs: (needs.iter())
@@ -304,7 +308,7 @@ impl Town {
                 };
                 (
                     format!("No route from {} to {}.", name(from), name(to)),
-                    "Check one-way streets and allowed turns. Add a link or change the street to two-way.",
+                    "Check for a missing road, then check one-way streets and allowed turns.",
                 )
             }
             Why::Near => ("A shop is near.".into(), ""),

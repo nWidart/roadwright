@@ -268,6 +268,7 @@ impl Town {
             {
                 person.commute = 1.0;
                 person.to_work = None;
+                person.drove_across_blocks = false;
                 self.bus_starts.remove(&person_id);
                 self.commutes.remove(&(person_id, work));
                 self.before_edit.remove(&(person_id, work));

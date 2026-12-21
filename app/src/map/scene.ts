@@ -1,5 +1,5 @@
 import { Application, Container, Graphics, RendererType } from 'pixi.js';
-import { Sim, lane_width, park_reach, pavement, vehicle_length } from '../pkg/sim_wasm.js';
+import { Sim, lane_width, park_reach, pavement, resource_name, vehicle_length } from '../pkg/sim_wasm.js';
 import { drawBuildings, footprint, type Model } from './buildings';
 import { BusShelters } from '../transit/shelters';
 import { BusDemand } from './demand';
@@ -67,9 +67,10 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   const moodLayer = new Graphics();
   const demand = new BusDemand();
   const shelters = new BusShelters(map, !!relief);
-  const logistics = new Logistics();
+  const logistics = new Logistics(resource_name);
   const logisticsLayer = logistics.layer;
-  logisticsLayer.visible = false;
+  app.stage.addChild(logistics.captions);
+  logisticsLayer.visible = logistics.captions.visible = false;
   const treeLayer = new Graphics();
   const selection = new Graphics();
   const environment = new Environment(sim);
@@ -410,7 +411,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
     overlay = next;
     trafficLayer.visible = overlay === 'traffic' || overlay === 'usage';
     congestionLayer.visible = overlay === 'congestion';
-    logisticsLayer.visible = overlay === 'logistics';
+    logisticsLayer.visible = logistics.captions.visible = overlay === 'logistics';
     demand.layer.visible = overlay === 'demand';
     moodLayer.visible = ['mood', 'access', 'noise', 'air'].includes(overlay);
     for (const raised of raisedOverlays) {
@@ -425,7 +426,8 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
       case 'traffic': return sim.lane_delays();
       case 'usage': return sim.lane_usage();
       case 'congestion': return sim.road_slowness();
-      case 'logistics': return logistics.update(sim.supply_sites(), drawnBuildings, map.scale.x);
+      case 'logistics':
+        return logistics.update(sim.supply_sites(), sim.supply_pairs(), drawnBuildings, map.scale.x, sim.supply_focus());
       case 'mood': return sim.building_moods();
       default: return sim.building_effects();
     }
@@ -443,7 +445,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
       marked = -1;
       target.visible = false;
     }
-    overlayKey.update(overlay, groups, counts, overlay === 'logistics' && logistics.grouped);
+    overlayKey.update(overlay, groups, counts, overlay === 'logistics' ? logistics.title : undefined);
     if (trafficLayer.visible || congestionLayer.visible) {
       const kind = trafficLayer.visible ? 'traffic' : 'congestion';
       const ground = trafficLayer.visible ? traffic : congestion;
@@ -509,7 +511,13 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
     const resized = (trafficLayer.visible && traffic.zoom !== map.scale.x) ||
       (congestionLayer.visible && congestion.zoom !== map.scale.x) ||
       (logisticsLayer.visible && logistics.zoom !== map.scale.x);
-    if (changed || resized) {
+    // Picking a building narrows the freight map to it at once.
+    const picked = logisticsLayer.visible && logistics.focusChanged(sim.supply_focus());
+    if (picked) {
+      marked = -1;
+      target.visible = false;
+    }
+    if (changed || resized || picked) {
       drawOverlay();
       overlayEdit = sim.edit_revision();
       overlayTime = sim.time();

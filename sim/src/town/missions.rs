@@ -242,14 +242,6 @@ impl Town {
         (home.door.segment != job.door.segment).then_some(work)
     }
 
-    fn arrived_across_blocks(&self, world: &World, person: &Person) -> bool {
-        self.job_across_blocks(person).is_some()
-            && person.commute_measured()
-            && person.usual_way_to_work().is_some_and(|route| {
-                route.len() > 1 && route.iter().all(|&e| world.graph().edge_is_live(e))
-            })
-    }
-
     /// A transport goal for each of the first four levels. Use trip
     /// records already in the save, so older towns can keep playing.
     fn challenge(&self, world: &World, buildings: &[(Entity, Building)]) -> Option<Challenge> {
@@ -265,7 +257,7 @@ impl Town {
                     .entities
                     .query::<&Person>()
                     .iter()
-                    .any(|person| self.arrived_across_blocks(world, person));
+                    .any(|person| person.drove_across_blocks);
                 ("Drive to work across two blocks", crossed, String::new())
             }
             2 => {
@@ -1180,6 +1172,74 @@ fn delivery_cost(delivery: Delivery) -> f32 {
 mod tests {
     use super::*;
     use crate::town::tests::street_town;
+
+    #[test]
+    fn paused_junction_does_not_turn_a_past_drive_into_a_two_block_commute() {
+        use crate::editor::{Options, RoadTool};
+        use crate::graph::Lanes;
+        use crate::town::{
+            HOUR,
+            tests::{put, street},
+        };
+        let graph = street();
+        let mut town = Town::new();
+        put(&mut town, &graph, 55.0, -12.0, Model::SmallResidential);
+        put(&mut town, &graph, 245.0, 12.0, Model::SmallOffice);
+        town.settle(&graph, 4);
+        town.set_deck_enabled(true);
+        let mut world = World::new(graph);
+        while world.time() < 12.0 * HOUR {
+            town.step(&mut world);
+        }
+        let done = |town: &Town, world: &World| town.mission_status(world).challenge.unwrap().done;
+        assert!(
+            town.entities
+                .query::<&Person>()
+                .iter()
+                .any(Person::commute_measured)
+        );
+        assert!(!done(&town, &world));
+
+        let mut tool = RoadTool::default();
+        let options = Options {
+            reach: 6.0,
+            assist: true,
+            straight: true,
+            lanes: Lanes::two_way(1),
+            level: 0,
+            flipped: false,
+            slip_lane: true,
+            hold: None,
+        };
+        assert!(!tool.click(&mut world, Vec2::new(150.0, 80.0), options, 10.0));
+        assert!(tool.click(&mut world, Vec2::new(150.0, 0.0), options, 10.0));
+        town.roads_changed(&world);
+        assert!(
+            town.entities
+                .query::<&Person>()
+                .iter()
+                .any(|p| { p.usual_way_to_work().is_some_and(|route| route.len() > 1) })
+        );
+        assert!(!done(&town, &world));
+        assert!(world.undo());
+        town.roads_changed(&world);
+        assert!(!done(&town, &world));
+        assert!(world.redo());
+        town.roads_changed(&world);
+        assert!(!done(&town, &world));
+
+        let bytes = crate::save::save(&world, &town);
+        let legacy = crate::save::tests::as_version(&bytes, 30);
+        let (old_world, old_town) = crate::save::load(&legacy).unwrap();
+        assert!(!done(&old_town, &old_world));
+
+        while !done(&town, &world) && world.time() < 2.0 * crate::town::DAY {
+            town.step(&mut world);
+        }
+        assert!(done(&town, &world));
+        let (world, town) = crate::save::load(&crate::save::save(&world, &town)).unwrap();
+        assert!(done(&town, &world));
+    }
 
     #[test]
     fn only_repeated_drives_to_the_same_job_are_compared() {

@@ -34,6 +34,7 @@ test('daily evidence prioritises repairs and rechecks the peak before opening la
   assert.equal(roads.daily(), 'Townwide · 4 repeat commutes. 2 of 4 drove on the edited roads.');
   roads.show();
   assert.match(panel.children[1].textContent, /3 missing/);
+  assert.match(panel.children[1].textContent, /next shift/);
   assert.match(panel.children[2].textContent, /2 of 4/);
   const latest = panel.children[4];
   latest.onclick();

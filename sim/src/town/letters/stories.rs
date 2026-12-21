@@ -278,7 +278,9 @@ impl Town {
                     _ if self.held_route_exists(&person, world) => {
                         format!("Route open. {name} is waiting to leave.")
                     }
-                    _ => "No road through. Check one-way streets and turns.".into(),
+                    _ => {
+                        "No road through. Check for gaps, one-way streets and blocked turns.".into()
+                    }
                 };
                 format!("The pin marks work. {state} This letter closes when {name} arrives.")
             }

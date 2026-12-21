@@ -18,6 +18,16 @@ export function duration(seconds: number) {
   return Math.floor(minutes / 60) + ' h' + (minutes % 60 ? ' ' + minutes % 60 + ' min' : '');
 }
 
+// The route choice model adds half the departure gap to each ride.
+export function waitEstimate(seconds: number, fleet: number, interval: number, periods: Period[]) {
+  const counts = periods.length ? periods.map(([, count]) => count) : [fleet];
+  const waits = counts.filter(n => n > 0).map(n => gap(seconds, n, interval) / 2);
+  if (!waits.length) return null;
+  const fast = duration(Math.min(...waits));
+  const slow = duration(Math.max(...waits));
+  return fast === slow ? fast : fast + '–' + slow;
+}
+
 export function time(minutes: number) {
   const m = Math.round(minutes) % 1440;
   return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');

@@ -284,6 +284,10 @@
   color: var(--warn-ink);
 }
 
+#day-card .road-summary {
+  color: inherit;
+}
+
 /* Under the town: the junctions where drivers lose the most time,
    each with its number and its ring as the map shows them. */
 #lost-time {

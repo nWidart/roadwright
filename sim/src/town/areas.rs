@@ -136,15 +136,46 @@ impl Town {
         }
     }
 
+    fn market_product(market: u8) -> Option<(&'static str, Resource)> {
+        match market {
+            1 => Some(("Food", Resource::Food)),
+            2 => Some(("Craft", Resource::CopperGoods)),
+            3 => Some(("Tool", Resource::Steel)),
+            _ => None,
+        }
+    }
+
+    /// Local visits can continue when a shop cannot serve its regional market.
+    pub(super) fn market_note(&self, id: Entity, b: &Building, tick: u64) -> String {
+        let market = self.area_at(b.pos).map_or(0, |area| area.market);
+        let Some((name, product)) = Self::market_product(market) else {
+            return "Local shop. Recent deliveries improve satisfaction.".into();
+        };
+        if self.market_open(id, b, market, tick) {
+            format!("{name} market open · worker assigned and goods supplied.")
+        } else if !Order::at(id, b.model).any(|o| o.1.unwrap_or(Resource::Food) == product) {
+            format!(
+                "Local sales only. This shop cannot sell {}.",
+                product.name()
+            )
+        } else if b.taken == 0 {
+            format!("{name} market needs an assigned worker.")
+        } else if b.model == Model::SmallCommercial {
+            "Food market needs a fresh delivery of food, grain or fish.".into()
+        } else {
+            format!(
+                "{name} market needs a fresh delivery of {}.",
+                product.name()
+            )
+        }
+    }
+
     fn market_open(&self, id: Entity, b: &Building, market: u8, tick: u64) -> bool {
         if b.kind != Kind::Commercial || b.taken == 0 {
             return false;
         }
-        let product = match market {
-            1 => Resource::Food,
-            2 => Resource::CopperGoods,
-            3 => Resource::Steel,
-            _ => return false,
+        let Some((_, product)) = Self::market_product(market) else {
+            return false;
         };
         // Small shops accept grain or fish instead of finished food.
         Order::at(id, b.model).any(|order| {

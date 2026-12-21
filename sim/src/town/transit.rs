@@ -142,7 +142,7 @@ fn legs(graph: &Graph, stops: &[Vec2]) -> Result<Vec<Way>, String> {
             let (a, b) = (stop(leg, n), stop(leg + 1, n));
             leg_way(graph, stops[a], stops[b]).ok_or_else(|| {
                 format!(
-                    "No route from stop {} to {}. Check one-way roads and turns.",
+                    "No route from stop {} to {}. Check for gaps, one-way roads and blocked turns.",
                     a + 1,
                     b + 1
                 )

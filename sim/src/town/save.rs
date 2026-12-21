@@ -85,12 +85,13 @@ saved!(DeliveryHealth {
     slowness,
     count
 });
+// The map observes individual links for the current session.
 saved!(Freight {
     active,
     next_dispatch,
     outbound,
     inbound
-});
+} default { links });
 saved!(Thinking {
     choice,
     expected,
@@ -300,7 +301,7 @@ saved!(Person {
     hired_at,
     bound_for,
     marks
-});
+} default { drove_across_blocks });
 saved!(Mark { starts, on_time });
 impl Saved for Subject {
     fn write(&self, out: &mut Vec<u8>) {
