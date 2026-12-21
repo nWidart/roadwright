@@ -9,7 +9,7 @@ struct OrbitRoadInput {
     let options: RoadOptions
     let paired: Bool
 
-    private var levelHeight: Double { Double(map.snapshot.orbit?.levelHeight ?? 5) }
+    private var levelHeight: Double { Double(map.snapshot.orbit?.levelHeight ?? 0) }
     private var height: Double { Double(options.level) * levelHeight }
 
     func begin(_ screen: CGPoint) -> Stroke {

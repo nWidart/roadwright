@@ -13,10 +13,12 @@
 /// The lowest and the highest level a road can be at.
 pub const LOWEST: i8 = 0;
 pub const HIGHEST: i8 = 2;
-/// How high one level is, m.
-pub const LEVEL_HEIGHT: f32 = 5.0;
+/// How high one level is, m: enough for a road one level up to pass over
+/// the roof of a small house. Only drawing uses it: the rules of the road
+/// work in levels.
+pub const LEVEL_HEIGHT: f32 = 9.0;
 /// The least length of road that climbs or drops one level, m: a grade of
-/// one in eight.
+/// a little under one in four, steeper than a real road so ramps stay short.
 pub const RAMP_LENGTH: f32 = 40.0;
 /// Two roads that cross at heights at least this far apart, in levels, pass
 /// over each other. Any closer and they meet, if they are at the same whole

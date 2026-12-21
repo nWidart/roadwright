@@ -8,6 +8,10 @@ export function ring(x: number, y: number, radius: number, height: number, count
   });
 }
 
+/** The highest ridge of a one-floor home, m. With its chimney it stays
+ *  under a road one level (9 m) up, so the road reads as above the roof. */
+const LOW_RIDGE = 8.4;
+
 /** Local X points towards the street, local Y runs along it. */
 export function house(faces: Faces, x: number, y: number, facing: number, d: number, w: number,
   height: number, roof: number, kind: number, gable?: boolean) {
@@ -29,7 +33,8 @@ export function house(faces: Faces, x: number, y: number, facing: number, d: num
     // Roll the four corners along by one to turn the ridge through 90°.
     if (gable) edge.push(edge.shift()!);
     const [a, b, e, f] = edge;
-    const rise = Math.min(4.5, (gable ? w : d) * 0.65);
+    const highest = kind === 0 && floors === 1 ? LOW_RIDGE - height : 4.5;
+    const rise = Math.min(4.5, highest, (gable ? w : d) * 0.65);
     const ridge = (l: Vertex, r: Vertex): Vertex => [(l[0] + r[0]) / 2, (l[1] + r[1]) / 2, height + rise];
     const left = ridge(a, f), right = ridge(b, e);
     const light = (a[0] + b[0] - 2 * x + a[1] + b[1] - 2 * y) / (gable ? w : d);

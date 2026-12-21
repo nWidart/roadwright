@@ -188,11 +188,13 @@ function deck(faces: Faces, path: Section[], width: number, colour: number, clea
     for (; next <= b.distance; next += 26) {
       const p = between(a, b, next);
       if (p.z < 1.45) continue;
+      // Taller piers are thicker, so a road two levels up does not stand on sticks.
+      const radius = 0.55 + 0.025 * p.z;
       for (const sign of [-1, 1]) {
         const [x, y] = point(p, sign * (edge - 0.3));
         if (clear && !clear(x, y, p.z)) continue;
-        faces.block(ring(x, y, 0.66, 0), p.z - 0.78, PILLAR);
-        faces.block(ring(x, y, 0.96, p.z - 1.23), 0.46, BRIDGE);
+        faces.block(ring(x, y, radius, 0), p.z - 0.78, PILLAR);
+        faces.block(ring(x, y, radius + 0.3, p.z - 1.23), 0.46, BRIDGE);
       }
     }
   }

@@ -52,11 +52,11 @@ func checkOrbitBuildings(_ map: TownMap) {
     let house: [Float] = [40, 22, 0, 0, 20, 20]
     for plots in [office + house, house + office] {
         town.buildings = plots
-        precondition(pick(38.6, 26.8, 8.785)?.point == CGPoint(x: 40, y: 50))
+        precondition(pick(38.6, 26.8, 8.4)?.point == CGPoint(x: 40, y: 50))
     }
     town.buildings = house
-    precondition(abs(pick(38.6, 26.8, 8.785)!.height - 8.785) < 0.001)
-    precondition(abs(pick(36.54, 28.5, 9.335)!.height - 9.335) < 0.001)
+    precondition(abs(pick(38.6, 26.8, 8.4)!.height - 8.4) < 0.001)
+    precondition(abs(pick(36.54, 28.5, 8.95)!.height - 8.95) < 0.001)
     town.buildings = [40, 50, .pi / 2, 9, 40, 40]
     precondition(abs(pick(49.6, 56.4, 10.1)!.height - 10.1) < 0.001)
     precondition(pick(40, 50, 0) == nil) // A farm has a much smaller barn than its lot.

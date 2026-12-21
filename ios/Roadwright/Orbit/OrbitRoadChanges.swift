@@ -8,7 +8,7 @@ struct OrbitRoadChanges {
     let mode: RoadMode?
 
     private var view: OrbitRoadProjection {
-        OrbitRoadProjection(camera: camera, center: center, levelHeight: Double(map.snapshot.orbit?.levelHeight ?? 5))
+        OrbitRoadProjection(camera: camera, center: center, levelHeight: Double(map.snapshot.orbit?.levelHeight ?? 0))
     }
 
     struct Hit {
