@@ -7,7 +7,7 @@ import { waterSurface } from './water';
 import { fieldSurface } from './fields';
 import { BEACH, FERTILE_ZONE, LAKE, MOUNTAIN, RIVER, shapesIn, treeBounds } from './land';
 import type { Clearing } from './clearing';
-import { middleOf, noise, polyline, scaled } from './draw';
+import { Grid, middleOf, noise, polyline, scaled } from './draw';
 import {
   FERTILE,
   INK,
@@ -199,10 +199,19 @@ function drawTree(faces: Faces, at: number, x: number, y: number, r: number) {
   }
 }
 
+/** Side of the squares that trees are filed under, m. */
+const TREE_BLOCK = 64;
+
 /** The trees, less those that a road or a building has taken the place of. */
 export class Trees {
   /** The trees that were standing when they were last drawn. */
   private drawn: number[] | null = null;
+  /** Whether each tree stands, by its place in `trees` over three. */
+  private stands: Uint8Array;
+  /** The trees by where they stand, with the room round their crowns. */
+  private near = new Grid<number>(TREE_BLOCK);
+  /** The revision of the clearing when the trees were last tested. */
+  private revision = -1;
 
   constructor(
     private layer: Graphics,
@@ -210,18 +219,47 @@ export class Trees {
     private trees: Float32Array,
     private clearing: Clearing,
     private forest?: Solids,
-  ) {}
+  ) {
+    this.stands = new Uint8Array(trees.length / 3);
+    for (let at = 0; at < trees.length; at += 3) this.near.add(at, [trees[at], trees[at + 1]], trees[at + 2] + TREE_ROOM);
+  }
 
+  /** Tests the trees again where roads or buildings changed, and redraws
+   *  them if any fell or came back. */
   draw() {
-    const { layer, trees } = this;
-    const standing: number[] = [];
-    for (let at = 0; at < trees.length; at += 3) {
+    const { layer, trees, clearing } = this;
+    let changed = false;
+    const test = (at: number) => {
       // A crown stays a few metres back from the kerb and the plot.
-      if (!this.clearing.taken(trees[at], trees[at + 1], trees[at + 2] + TREE_ROOM)) standing.push(at);
+      const stands = clearing.taken(trees[at], trees[at + 1], trees[at + 2] + TREE_ROOM) ? 0 : 1;
+      if (stands !== this.stands[at / 3]) changed = true;
+      this.stands[at / 3] = stands;
+    };
+    const changes = this.drawn ? clearing.changes(this.revision) : null;
+    this.revision = clearing.revision;
+    if (!changes) {
+      for (let at = 0; at < trees.length; at += 3) test(at);
+    } else {
+      // Most changes to the town are far from most trees.
+      const seen = new Set<number>();
+      for (const { left, top, right, bottom } of changes) {
+        for (let x = Math.floor(left / TREE_BLOCK) * TREE_BLOCK; x < right + TREE_BLOCK; x += TREE_BLOCK) {
+          for (let y = Math.floor(top / TREE_BLOCK) * TREE_BLOCK; y < bottom + TREE_BLOCK; y += TREE_BLOCK) {
+            for (const at of this.near.at(x, y)) {
+              const reach = trees[at + 2] + TREE_ROOM;
+              if (seen.has(at) || trees[at] < left - reach || trees[at] > right + reach ||
+                trees[at + 1] < top - reach || trees[at + 1] > bottom + reach) continue;
+              seen.add(at);
+              test(at);
+            }
+          }
+        }
+      }
     }
     // Most changes to the town fell no trees.
-    const drawn = this.drawn;
-    if (drawn?.length === standing.length && drawn.every((at, index) => at === standing[index])) return;
+    if (this.drawn && !changed) return;
+    const standing: number[] = [];
+    for (let at = 0; at < trees.length; at += 3) if (this.stands[at / 3]) standing.push(at);
     this.drawn = standing;
     if (this.forest) {
       const faces = new Faces();

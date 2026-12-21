@@ -178,3 +178,70 @@ test('lamp and marker post geometry is whole', () => {
   assert.ok(markers.length >= 14 && markers.length <= 18, `${markers.length} marker posts on 400 m`);
   assert.equal(markerSpots(Float32Array.from(strip(street, 7, [0, 0, 400, 0])), () => false).length, 0);
 });
+
+// Solids look for a test canvas when they set up their shaders. Node has none.
+globalThis.document ??= { createElement: () => ({ getContext: () => null }) };
+const { Roadside } = side;
+
+/** Enough of the simulation for the roadside: two streets 2 km apart,
+ *  each with a sidewalk on both sides, and the buildings in `state`. */
+function townSim() {
+  const street = y => strip(30 / 3.6, 7, [0, y, 1000, y]);
+  const walk = y => [2, 0, y + 3.5, 1000, y + 3.5, 2, 1000, y - 3.5, 0, y - 3.5];
+  const state = {
+    roads: 1, buildings: 1, edits: 1,
+    strips: Float32Array.from([...street(0), ...street(2000)]),
+    sidewalks: Float32Array.from([...walk(0), ...walk(2000)]),
+    town: new Float32Array(),
+  };
+  const sim = {
+    road_changes: () => state.roads, building_changes: () => state.buildings, edit_revision: () => state.edits,
+    pavement: () => state.strips, sidewalks: () => state.sidewalks, buildings: () => state.town,
+    junctions_for_view: () => new Float32Array(), bridges_for_view: () => new Float32Array(),
+    raised_pavement: () => new Float32Array(), bus_shelters: () => '[]',
+  };
+  return { sim, state };
+}
+
+/** The corners of every lamp and post on show, rounded, in order. */
+function lampCorners(solids) {
+  const all = [];
+  for (const chunk of [solids, ...solids.children]) {
+    if (!(chunk.vertices instanceof Float32Array)) continue;
+    for (let i = 0; i < chunk.vertices.length; i += 3) all.push([...chunk.vertices.subarray(i, i + 3)].map(v => v.toFixed(2)).join());
+  }
+  return all.sort();
+}
+
+const close = { tilted: true };
+
+test('a building moves only the lamps near it, to where a fresh layout puts them', () => {
+  const { sim, state } = townSim();
+  const roadside = new Roadside(sim, false);
+  roadside.refresh(close, 10, pavement);
+  assert.equal(lampCorners(roadside.lamps).length, lampFaces(lampSpots(state.sidewalks, pavement, () => false)).vertices.length / 3);
+  const redone = [];
+  for (const solids of [roadside.lamps, ...roadside.lamps.children]) {
+    const replace = solids.replace?.bind(solids);
+    if (replace) solids.replace = faces => { redone.push(faces); return replace(faces); };
+  }
+  // A house north of the far street, with its drive across a lamp.
+  const lamp = lampSpots(state.sidewalks, pavement, () => false).find(spot => spot.y > 2003);
+  state.town = Float32Array.of(lamp.x, 2011.5, -Math.PI / 2, 0, 10, 10);
+  state.buildings++;
+  state.edits++;
+  roadside.refresh(close, 10, pavement);
+  assert.ok(redone.length > 0, 'the lamps by the drive move');
+  for (const faces of redone) {
+    for (let i = 1; i < faces.vertices.length; i += 3) assert.ok(faces.vertices[i] > 1000, 'the lamps of the near street stay put');
+  }
+  const fresh = lampSpots(state.sidewalks, pavement,
+    lampBlockers({ junctions: new Float32Array(), buildings: state.town, shelters: [], raised: new Float32Array(), pavement }));
+  assert.deepEqual(lampCorners(roadside.lamps), lampCorners({ vertices: Float32Array.from(lampFaces(fresh).vertices), children: [] }));
+  // Only the lamps under the screen are drawn: here, the far street.
+  roadside.refresh(close, 10, pavement, { left: 0, top: 1900, right: 1000, bottom: 2100 });
+  const shown = roadside.lamps.children.filter(chunk => chunk.visible);
+  assert.ok(shown.length > 0 && shown.length < roadside.lamps.children.length);
+  for (const chunk of shown) for (let i = 1; i < chunk.vertices.length; i += 3) assert.ok(chunk.vertices[i] > 1000);
+});
+

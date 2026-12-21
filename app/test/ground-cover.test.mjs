@@ -255,3 +255,102 @@ test('tufts keep off sidewalks and the patches where roads meet', () => {
   }
   assert.ok(left.some(p => distanceToLine(road, p.x, p.y) < 4 + 2.5 + 2.5));
 });
+
+// Solids look for a test canvas when they set up their shaders. Node has none.
+globalThis.document ??= { createElement: () => ({ getContext: () => null }) };
+const { Container, Rectangle } = await import('pixi.js');
+const { Cover } = cover;
+
+/** A wide meadow, and a camera looking straight down on it at `zoom`
+ *  pixels a metre, centred on `x`, `y`. */
+function camera({ width = 1280, height = 720, zoom = 3, x = 64, y = 64, clearing = new Clearing() } = {}) {
+  const meadow = new Land(new Float32Array(), Float32Array.of(-3000, -3000, 3, 3000, 3000, 3));
+  const map = new Container();
+  map.scale.set(zoom);
+  map.position.set(width / 2 - zoom * x, height / 2 - zoom * y);
+  const plants = map.addChild(new Cover(meadow, clearing));
+  const screen = new Rectangle(0, 0, width, height);
+  return {
+    plants, clearing,
+    show: (at = zoom, tilted = true) => plants.show(tilted, at, screen),
+    /** The chunks on show, by column and row. */
+    shown: () => plants.children.filter(chunk => chunk.visible).length,
+    /** How many chunks the screen covers. */
+    wanted: () => {
+      const span = (from, size) => Math.floor((from + size / zoom + 4) / CHUNK) - Math.floor((from - 4) / CHUNK) + 1;
+      return span(x - width / 2 / zoom, width) * span(y - height / 2 / zoom, height);
+    },
+  };
+}
+
+/** Runs `work` with a clock that moves `step` ms each time it is read. */
+function withClock(step, work) {
+  const real = performance.now;
+  let now = 0;
+  performance.now = () => (now += step);
+  try { return work(); } finally { performance.now = real; }
+}
+
+test('cover builds a few chunks a frame, within its time budget', () => {
+  const view = camera();
+  // Each chunk takes 4 ms: one fits in a frame, not two.
+  withClock(4, () => view.show());
+  assert.equal(view.shown(), 1);
+  withClock(4, () => view.show());
+  assert.equal(view.shown(), 2);
+  withClock(0, () => view.show());
+  assert.equal(view.shown(), view.wanted());
+});
+
+test('a changed chunk keeps showing its plants until its rebuild is done', () => {
+  const view = camera();
+  withClock(0, () => view.show());
+  const all = view.shown();
+  view.clearing.clearBuildings([[40, 40, 80, 40, 80, 80, 40, 80]]);
+  view.clearing.clearRoads(Float32Array.of(2, 8, 8, -300, 20, 300, 20));
+  // No time to rebuild anything: every chunk still shows.
+  withClock(100, () => view.show());
+  assert.equal(view.shown(), all);
+  // Nor when the small plants join the larger ones close up.
+  withClock(100, () => view.show(5));
+  assert.equal(view.shown(), all);
+  withClock(0, () => view.show(5));
+  assert.equal(view.shown(), all);
+});
+
+test('a change rebuilds only the chunks it can reach', () => {
+  const view = camera();
+  withClock(0, () => view.show());
+  /** The places of the plants tested since the last look. */
+  let tested = [];
+  const taken = view.clearing.taken.bind(view.clearing);
+  view.clearing.taken = (x, y, ...rest) => { tested.push([x, y]); return taken(x, y, ...rest); };
+  // A home far off screen.
+  view.clearing.clearBuildings([[2000, 2000, 2010, 2000, 2010, 2010, 2000, 2010]]);
+  withClock(0, () => view.show());
+  assert.equal(tested.length, 0, 'a far change tests no plants');
+  // A home in the middle of one chunk.
+  view.clearing.clearBuildings([[2000, 2000, 2010, 2000, 2010, 2010, 2000, 2010], [60, 60, 70, 60, 70, 70, 60, 70]]);
+  withClock(0, () => view.show());
+  assert.ok(tested.length > 1000);
+  assert.ok(tested.every(([x, y]) => x >= 0 && x < CHUNK && y >= 0 && y < CHUNK), 'only the plants of that chunk are tested');
+  assert.equal(view.shown(), view.wanted());
+});
+
+test('the flat view and the overlays hide the cover', () => {
+  const view = camera();
+  withClock(0, () => view.show());
+  assert.ok(view.plants.visible);
+  // The map passes a view with no tilt under an overlay too.
+  view.show(3, false);
+  assert.ok(!view.plants.visible);
+  view.show(2);
+  assert.ok(!view.plants.visible, 'too far off to see plants');
+});
+
+test('cover reaches the edges of a large screen where it first shows', () => {
+  const view = camera({ width: 2560, height: 1440, zoom: 2.4 });
+  for (let frame = 0; frame < 3; frame++) withClock(0, () => view.show());
+  assert.ok(view.wanted() > 30);
+  assert.equal(view.shown(), view.wanted());
+});

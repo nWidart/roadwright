@@ -7,7 +7,7 @@
 
 import { Container, Point, type Rectangle } from 'pixi.js';
 import { ring, shrub } from './architecture';
-import { SIDEWALK, shoulderWidth, type Clearing } from './clearing';
+import { SIDEWALK, overlaps, shoulderWidth, type Clearing } from './clearing';
 import { noise } from './draw';
 import { BARE, FIELD, Land, SHORE, cell, field, smoothstep } from './land';
 import { Faces, Solids, type Vertex } from './solids';
@@ -33,8 +33,8 @@ const SHOW_FROM = 2.4;
 const CLOSE_FROM = 4.5;
 /** Most time to spend building chunks in one frame, ms. */
 const BUDGET = 6;
-/** Most chunks to keep built, shown or not: a screen full at the zoom
- *  where the cover first shows, and a few more. */
+/** Chunks to keep built beyond those on screen, for a camera that comes
+ *  back. */
 const KEEP = 30;
 
 export const KINDS = { tuft: 0, tall: 1, flowers: 2, bush: 3, rock: 4, reeds: 5, hedge: 6 };
@@ -306,16 +306,27 @@ export class Cover extends Container {
     wanted.sort(([a, b], [c, d]) => Math.hypot(a - middleX, b - middleY) - Math.hypot(c - middleX, d - middleY));
     for (const chunk of this.chunks.values()) chunk.solids.visible = false;
     const start = performance.now();
-    for (const [column, row] of wanted.slice(0, KEEP)) {
+    for (const [column, row] of wanted) {
       const key = (column + 32768) * 65536 + row + 32768;
       let chunk = this.chunks.get(key);
+      if (chunk && !this.touched(chunk, column, row)) chunk.revision = this.clearing.revision;
       const fresh = chunk && chunk.revision === this.clearing.revision && chunk.close === close;
       if (!fresh && performance.now() - start < BUDGET) chunk = this.build(key, column, row, close, chunk);
-      if (!chunk || chunk.revision !== this.clearing.revision) continue;
+      // A chunk out of date shows its old plants until it is built again.
+      if (!chunk) continue;
       chunk.seen = this.frame;
       chunk.solids.visible = true;
     }
-    this.forget();
+    this.forget(wanted.length + KEEP);
+  }
+
+  /** Whether a road or a building has come or gone near a chunk since it
+   *  was built. */
+  private touched(chunk: Chunk, column: number, row: number) {
+    if (chunk.revision === this.clearing.revision) return false;
+    const changes = this.clearing.changes(chunk.revision);
+    const box = { left: column * CHUNK, top: row * CHUNK, right: (column + 1) * CHUNK, bottom: (row + 1) * CHUNK };
+    return !changes || changes.some(change => overlaps(change, box));
   }
 
   private build(key: number, column: number, row: number, close: boolean, chunk?: Chunk): Chunk {
@@ -334,25 +345,14 @@ export class Cover extends Container {
     return built;
   }
 
-  /** Lets go of the chunks seen longest ago once too many are kept. */
-  private forget() {
-    if (this.chunks.size <= KEEP) return;
+  /** Lets go of the chunks seen longest ago once more than `keep` are kept. */
+  private forget(keep: number) {
+    if (this.chunks.size <= keep) return;
     const oldest = [...this.chunks].sort(([, a], [, b]) => a.seen - b.seen);
-    for (const [key, chunk] of oldest.slice(0, this.chunks.size - KEEP)) {
+    for (const [key, chunk] of oldest.slice(0, this.chunks.size - keep)) {
       chunk.solids.replace(new Faces());
       chunk.solids.destroy();
       this.chunks.delete(key);
     }
-  }
-
-  /** Triangles and draw calls of the chunks on show, to keep an eye on the cost. */
-  get cost() {
-    let triangles = 0, chunks = 0;
-    for (const { solids } of this.chunks.values()) {
-      if (!solids.visible) continue;
-      chunks++;
-      triangles += solids.end / 3;
-    }
-    return { chunks, triangles, drawCalls: 2 * chunks };
   }
 }

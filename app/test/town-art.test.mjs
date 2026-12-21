@@ -171,6 +171,36 @@ test('trees keep their crowns a few metres back from roads and plots, including 
   }
 });
 
+test('a change tests again only the trees it can reach', async () => {
+  const { module: { Trees } } = await runnerImport('./src/map/scenery.ts', { root, configFile: false });
+  const { module: { Clearing } } = await runnerImport('./src/map/clearing.ts', { root, configFile: false });
+  const layer = { clear() {}, poly() {}, circle() {}, fill() {} };
+  const spots = [];
+  for (let x = -1000; x <= 1000; x += 10) for (let y = -1000; y <= 1000; y += 50) spots.push(x, y, 3);
+  const clearing = new Clearing();
+  const trees = new Trees(layer, new Float32Array(spots), clearing);
+  trees.draw();
+  const tested = [];
+  const taken = clearing.taken.bind(clearing);
+  clearing.taken = (x, y, ...rest) => { tested.push([x, y]); return taken(x, y, ...rest); };
+  // A home grows in the far corner, among the trees there.
+  const home = [[960, 990, 980, 990, 980, 1010, 960, 1010]];
+  clearing.clearBuildings(home);
+  trees.draw();
+  assert.ok(tested.length > 0 && tested.length < 20, `${tested.length} trees tested`);
+  assert.ok(tested.every(([x, y]) => x > 940 && y > 970));
+  assert.ok(!trees.drawn.includes(spots.findIndex((_, i) => i % 3 === 0 && spots[i] === 970 && spots[i + 1] === 1000)));
+  // Nothing changed: nothing to test.
+  tested.length = 0;
+  clearing.clearBuildings(home);
+  trees.draw();
+  assert.equal(tested.length, 0);
+  // The home goes, and the trees come back.
+  clearing.clearBuildings([]);
+  trees.draw();
+  assert.equal(trees.drawn.length, spots.length / 3);
+});
+
 test('all building models have solid roofs and walls and closed sites keep the grey map symbol', async () => {
   const { module: { Faces } } = await runnerImport('./src/map/solids.ts', { root, configFile: false });
   const town = catalogue.flatMap(({ width, depth }, i) => [i * 100, 0, 0.7, i, width, depth]);

@@ -84,6 +84,18 @@ export function scaled(points: Points, x: number, y: number, size: number, moveX
   return result;
 }
 
+/** A number made from a list of numbers to about a millimetre: two
+ *  hashes together, too long for two different lists to share. */
+export function keyOf(numbers: ArrayLike<number>): number {
+  let [a, b] = [0x811c9dc5, 0x2545f491];
+  for (let i = 0; i < numbers.length; i++) {
+    const n = Math.round(numbers[i] * 1024);
+    a = Math.imul(a ^ n, 0x01000193);
+    b = Math.imul(b ^ n, 0x5bd1e995) ^ (b >>> 15);
+  }
+  return (a >>> 0) * 0x200000 + (b >>> 11);
+}
+
 // Small whole numbers make quick keys: up to 4096 squares either way of the middle.
 const squareKey = (column: number, row: number) => (column + 4096) * 8192 + row + 4096;
 
@@ -105,6 +117,23 @@ export class Grid<T> {
   /** Files a thing under every square that a line or outline of x, y
    *  pairs reaches, with `reach` metres round it. */
   add(thing: T, points: Points, reach: number) {
+    this.eachSquare(points, reach, key => {
+      const filed = this.squares.get(key);
+      if (filed) filed.push(thing);
+      else this.squares.set(key, [thing]);
+    });
+  }
+
+  /** Takes out a thing filed with `add`, given the same points and reach. */
+  remove(thing: T, points: Points, reach: number) {
+    this.eachSquare(points, reach, key => {
+      const filed = this.squares.get(key);
+      const at = filed?.indexOf(thing) ?? -1;
+      if (at >= 0) filed!.splice(at, 1);
+    });
+  }
+
+  private eachSquare(points: Points, reach: number, visit: (key: number) => void) {
     let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
     for (let i = 0; i < points.length; i += 2) {
       [left, right] = [Math.min(left, points[i]), Math.max(right, points[i])];
@@ -113,10 +142,7 @@ export class Grid<T> {
     const { size } = this;
     for (let column = Math.floor((left - reach) / size); column <= Math.floor((right + reach) / size); column++) {
       for (let row = Math.floor((top - reach) / size); row <= Math.floor((bottom + reach) / size); row++) {
-        const key = squareKey(column, row);
-        const filed = this.squares.get(key);
-        if (filed) filed.push(thing);
-        else this.squares.set(key, [thing]);
+        visit(squareKey(column, row));
       }
     }
   }

@@ -1,14 +1,16 @@
-// What lies beside a road: the worn verge and the shade where it meets the
-// grass, guard rails along motorways, marker posts along country roads and
-// street lamps on town sidewalks. All of it is worked out again from the
-// road strips after each edit, like the roads themselves.
-import { Container, Geometry, GlProgram, Mesh, Shader, State } from 'pixi.js';
+// What lies beside a road: the worn verge, guard rails along motorways,
+// marker posts along country roads and street lamps on town sidewalks. All
+// of it is worked out again from the road strips after each road edit,
+// like the roads themselves. When only buildings change, only the lamps
+// near them are worked out again.
+import { Container, Geometry, GlProgram, Mesh, Point, Shader, State, type Rectangle } from 'pixi.js';
 import type { Sim } from '../pkg/sim_wasm.js';
 import { INK, ROADSIDE_EARTH, ROADSIDE_GRASS, SHRUBS, glsl, mix } from '../theme';
 import { softNoiseShader } from './noise';
 import { ring, shrub } from './architecture';
-import { WALK_SHOULDER, shoulderWidth } from './clearing';
-import { Grid, eachLine, inside, noise } from './draw';
+import { WALK_SHOULDER, boxOf, overlaps, shoulderWidth } from './clearing';
+import { Grid, eachLine, inside, keyOf, noise } from './draw';
+import type { Box } from './land';
 import { Faces, Solids } from './solids';
 import type { Projection } from './projection';
 import { ledge, point, sections, type Section } from './strips';
@@ -345,44 +347,90 @@ function along(path: Section[], start: number, every: number, visit: (p: Section
 /** Distance from the kerb to the middle of a lamp post, m. */
 const LAMP_SETBACK = 0.55;
 
+/** A lamp, and the place of its sidewalk in the list of sidewalks. */
+interface Lamp extends Spot { walk: number }
+
 /** Lamps along each sidewalk, a spacing apart. Each sidewalk picks where
  *  its first lamp goes so that its lamps fall between those across the
  *  street, as far as `blocked` allows. */
 export function lampSpots(sidewalks: Float32Array, pavement: number, blocked: (x: number, y: number) => boolean) {
-  const spots: Spot[] = [];
-  const near = new Grid<Spot>(LAMP_SPACING);
-  /** Distance to the nearest lamp already placed, up to a spacing. */
-  const gap = (x: number, y: number) => {
-    let best = LAMP_SPACING;
-    for (const s of near.at(x, y)) best = Math.min(best, Math.hypot(s.x - x, s.y - y));
-    return best;
-  };
-  const setback = Math.min(LAMP_SETBACK, pavement / 2);
-  eachLine(sidewalks, 0, (from, to) => {
-    const path = sections(sidewalks.subarray(from, to));
-    if (path.length < 2) return;
-    let best: Spot[] = [], score = -1;
+  const layout = new LampLayout(sidewalks, pavement);
+  layout.place(blocked, null);
+  return layout.placed.flat();
+}
+
+/** The lamps of every sidewalk, worked out in the order of the sidewalks:
+ *  each keeps clear of the lamps of the sidewalks before it. After a change
+ *  only the sidewalks that it reaches are worked out again, and those whose
+ *  neighbours' lamps moved, so that the lamps stand where a fresh layout
+ *  would put them. */
+class LampLayout {
+  private paths: Section[][] = [];
+  /** The ground that each sidewalk's lamps can stand on. */
+  private boxes: Box[] = [];
+  readonly placed: Lamp[][] = [];
+  /** Every lamp placed, filed by where it stands. */
+  private near = new Grid<Lamp>(LAMP_SPACING);
+  private setback: number;
+
+  constructor(sidewalks: Float32Array, pavement: number) {
+    this.setback = Math.min(LAMP_SETBACK, pavement / 2);
+    eachLine(sidewalks, 0, (from, to) => {
+      const path = sections(sidewalks.subarray(from, to));
+      if (path.length < 2) return;
+      this.paths.push(path);
+      this.boxes.push(boxOf(path.flatMap(p => [p.x, p.y]), this.setback));
+      this.placed.push([]);
+    });
+  }
+
+  /** Places the lamps again on the sidewalks that reach into one of the
+   *  boxes in `redo`, or on every sidewalk. Returns the lamps that came or
+   *  went. */
+  place(blocked: (x: number, y: number) => boolean, redo: Box[] | null): Lamp[] {
+    const moved: Lamp[] = [];
+    const reach = [...redo ?? []];
+    this.paths.forEach((path, walk) => {
+      if (redo && !reach.some(box => overlaps(box, this.boxes[walk]))) return;
+      const [before, after] = [this.placed[walk], this.lay(path, walk, blocked)];
+      if (before.length === after.length && before.every((lamp, i) => lamp.x === after[i].x && lamp.y === after[i].y)) return;
+      for (const lamp of before) this.near.remove(lamp, [lamp.x, lamp.y], LAMP_SPACING);
+      for (const lamp of after) this.near.add(lamp, [lamp.x, lamp.y], LAMP_SPACING);
+      // The sidewalks after this one keep clear of its lamps.
+      for (const lamp of [...before, ...after]) reach.push(boxOf([lamp.x, lamp.y], LAMP_SPACING));
+      moved.push(...before, ...after);
+      this.placed[walk] = after;
+    });
+    return moved;
+  }
+
+  /** The lamps of one sidewalk, at the phase that fits the most of them
+   *  and keeps them furthest from the lamps of the sidewalks before it. */
+  private lay(path: Section[], walk: number, blocked: (x: number, y: number) => boolean) {
+    /** Distance to the nearest lamp already placed, up to a spacing. */
+    const gap = (x: number, y: number) => {
+      let best = LAMP_SPACING;
+      for (const s of this.near.at(x, y)) if (s.walk < walk) best = Math.min(best, Math.hypot(s.x - x, s.y - y));
+      return best;
+    };
+    let best: Lamp[] = [], score = -1;
     for (let phase = 0; phase < LAMP_SPACING; phase += LAMP_SPACING / 8) {
-      const trial: Spot[] = [];
+      const trial: Lamp[] = [];
       let room = 0;
       along(path, phase, LAMP_SPACING, p => {
-        const x = p.x + setback * p.nx, y = p.y + setback * p.ny;
+        const x = p.x + this.setback * p.nx, y = p.y + this.setback * p.ny;
         const space = gap(x, y);
         // Keep away from lamps across the street and at the ends of the
         // sidewalks next to this one.
         if (space < LAMP_SPACING * 0.4 || blocked(x, y)) return;
-        trial.push({ x, y, ax: -p.nx, ay: -p.ny });
+        trial.push({ x, y, ax: -p.nx, ay: -p.ny, walk });
         room += space;
       });
       const value = trial.length * LAMP_SPACING + room;
       if (value > score) { score = value; best = trial; }
     }
-    for (const spot of best) {
-      spots.push(spot);
-      near.add(spot, [spot.x, spot.y], LAMP_SPACING);
-    }
-  });
-  return spots;
+    return best;
+  }
 }
 
 interface Blockers {
@@ -397,35 +445,135 @@ interface Blockers {
 
 /** Places where a lamp must not stand: in or at the mouth of a junction,
  *  across a driveway, at a bus shelter or under a raised road. */
-export function lampBlockers({ junctions, buildings, shelters, raised, pavement }: Blockers) {
-  const near = new Grid<(x: number, y: number) => boolean>(GRID);
-  eachLine(junctions, 4, (from, to, at) => {
-    const corners = Array.from(junctions.subarray(from, to));
-    const [radius, cx, cy] = [junctions[at + 1], junctions[at + 3], junctions[at + 4]];
-    const ring = [...corners, corners[0], corners[1]];
-    near.add((x, y) => Math.hypot(x - cx, y - cy) < radius + 2.5 ||
-      (corners.length >= 4 && (inside(corners, x, y) || nearLine(ring, x, y, 2.5))), [...corners, cx, cy], radius + 2.5);
-  });
-  for (let at = 0; at < buildings.length; at += 6) {
-    const [bx, by, facing, , width, depth] = buildings.subarray(at, at + 6);
-    const [fx, fy] = [Math.cos(facing), Math.sin(facing)];
-    // The drive runs from the front of the plot across the sidewalk.
-    near.add((x, y) => {
-      const forward = (x - bx) * fx + (y - by) * fy, side = fy * (x - bx) - fx * (y - by);
-      return forward > depth / 2 - 1 && forward < depth / 2 + pavement + 2 && Math.abs(side) < 4.2;
-    }, [bx, by], Math.hypot(width, depth) / 2 + pavement + 3);
-  }
-  for (const { kerb: [sx, sy] } of shelters) near.add((x, y) => Math.hypot(x - sx, y - sy) < 6, [sx, sy], 6);
-  for (let at = 0; at < raised.length;) {
-    const [count, kind, width] = [raised[at], raised[at + 1], raised[at + 2]];
-    at += 5;
-    const points: number[] = [];
-    for (let i = 0; i < count; i++, at += 3) if (raised[at + 2] > 0) points.push(raised[at], raised[at + 1]);
-    const reach = width / 2 + 1.5;
-    if (!kind && points.length >= 4) near.add((x, y) => nearLine(points, x, y, reach), points, reach);
-  }
-  return (x: number, y: number) => near.at(x, y).some(test => test(x, y));
+export function lampBlockers(blockers: Blockers) {
+  const found = new LampBlockers(blockers);
+  found.setBuildings(blockers.buildings);
+  return found.blocked;
 }
+
+/** The drive of a building, where it crosses the sidewalk. */
+interface Drive { blocks: (x: number, y: number) => boolean; at: [number, number]; reach: number }
+
+/** The places where a lamp must not stand. The drives change as buildings
+ *  come and go; the rest only with the roads and the bus stops. */
+class LampBlockers {
+  private fixed = new Grid<(x: number, y: number) => boolean>(GRID);
+  private drives = new Grid<Drive>(GRID);
+  /** The drive of each building, by a number made from the building. */
+  private known = new Map<number, Drive[]>();
+  private pavement: number;
+
+  constructor({ junctions, shelters, raised, pavement }: Omit<Blockers, 'buildings'>) {
+    this.pavement = pavement;
+    const near = this.fixed;
+    eachLine(junctions, 4, (from, to, at) => {
+      const corners = Array.from(junctions.subarray(from, to));
+      const [radius, cx, cy] = [junctions[at + 1], junctions[at + 3], junctions[at + 4]];
+      const ring = [...corners, corners[0], corners[1]];
+      near.add((x, y) => Math.hypot(x - cx, y - cy) < radius + 2.5 ||
+        (corners.length >= 4 && (inside(corners, x, y) || nearLine(ring, x, y, 2.5))), [...corners, cx, cy], radius + 2.5);
+    });
+    for (const { kerb: [sx, sy] } of shelters) near.add((x, y) => Math.hypot(x - sx, y - sy) < 6, [sx, sy], 6);
+    for (let at = 0; at < raised.length;) {
+      const [count, kind, width] = [raised[at], raised[at + 1], raised[at + 2]];
+      at += 5;
+      const points: number[] = [];
+      for (let i = 0; i < count; i++, at += 3) if (raised[at + 2] > 0) points.push(raised[at], raised[at + 1]);
+      const reach = width / 2 + 1.5;
+      if (!kind && points.length >= 4) near.add((x, y) => nearLine(points, x, y, reach), points, reach);
+    }
+  }
+
+  /** Files the drive of each building, and returns the ground where drives
+   *  came or went. */
+  setBuildings(buildings: Float32Array): Box[] {
+    const { pavement } = this;
+    const changed: Box[] = [];
+    const known = new Map<number, Drive[]>();
+    for (let at = 0; at < buildings.length; at += 6) {
+      const building = buildings.subarray(at, at + 6);
+      const key = keyOf(building);
+      let drive = this.known.get(key)?.pop();
+      if (!drive) {
+        const [bx, by, facing, , width, depth] = building;
+        const [fx, fy] = [Math.cos(facing), Math.sin(facing)];
+        // The drive runs from the front of the plot across the sidewalk.
+        drive = {
+          blocks: (x, y) => {
+            const forward = (x - bx) * fx + (y - by) * fy, side = fy * (x - bx) - fx * (y - by);
+            return forward > depth / 2 - 1 && forward < depth / 2 + pavement + 2 && Math.abs(side) < 4.2;
+          },
+          at: [bx, by], reach: Math.hypot(width, depth) / 2 + pavement + 3,
+        };
+        this.drives.add(drive, drive.at, drive.reach);
+        changed.push(boxOf(drive.at, drive.reach));
+      }
+      known.set(key, [...known.get(key) ?? [], drive]);
+    }
+    for (const gone of this.known.values()) {
+      for (const drive of gone) {
+        this.drives.remove(drive, drive.at, drive.reach);
+        changed.push(boxOf(drive.at, drive.reach));
+      }
+    }
+    this.known = known;
+    return changed;
+  }
+
+  blocked = (x: number, y: number) =>
+    this.fixed.at(x, y).some(test => test(x, y)) || this.drives.at(x, y).some(drive => drive.blocks(x, y));
+}
+
+/** The lamps and marker posts of the roads as they are, kept up to date as
+ *  buildings come and go. */
+class Lights {
+  private blockers: LampBlockers;
+  private layout: LampLayout;
+  /** Where marker posts may stand, before buildings take any. */
+  private posts: Spot[];
+  markers: Spot[] = [];
+  private laid = false;
+
+  constructor(strips: Float32Array, sidewalks: Float32Array, dry: Dry, fixed: Omit<Blockers, 'buildings'>) {
+    this.blockers = new LampBlockers(fixed);
+    this.layout = new LampLayout(sidewalks, fixed.pavement);
+    this.posts = markerSpots(strips, (x, y) => !dry(x, y) || this.blockers.blocked(x, y));
+  }
+
+  get lamps() { return this.layout.placed.flat(); }
+
+  /** Takes the buildings as they are now. Returns the lamps and posts that
+   *  came or went, or null the first time, when all of them did. */
+  update(buildings: Float32Array): Spot[] | null {
+    const changed = this.blockers.setBuildings(buildings);
+    const { blocked } = this.blockers;
+    const markers = this.posts.filter(({ x, y }) => !blocked(x, y));
+    const moved: Spot[] = [...this.markers.filter(spot => !markers.includes(spot)),
+      ...markers.filter(spot => !this.markers.includes(spot))];
+    this.markers = markers;
+    moved.push(...this.layout.place(blocked, this.laid ? changed : null));
+    if (this.laid) return moved;
+    this.laid = true;
+    return null;
+  }
+}
+
+/** Side of the squares the lamps are drawn in, m. */
+const LAMP_CHUNK = 256;
+const chunkOf = ({ x, y }: Spot) => (Math.floor(x / LAMP_CHUNK) + 32768) * 65536 + Math.floor(y / LAMP_CHUNK) + 32768;
+function chunkBox(key: number): Box {
+  const [column, row] = [Math.floor(key / 65536) - 32768, key % 65536 - 32768];
+  return { left: column * LAMP_CHUNK, top: row * LAMP_CHUNK, right: (column + 1) * LAMP_CHUNK, bottom: (row + 1) * LAMP_CHUNK };
+}
+/** Lets go of a mesh and what it holds on the graphics card. */
+function drop(solids: Solids) {
+  solids.replace(new Faces());
+  solids.destroy();
+}
+
+/** How far beyond the ground under the screen a lamp can still show: its
+ *  height rises up the screen in the tilted view, m. */
+const LAMP_REACH = 16;
 
 const POLE = 0x4a5168;
 const LANTERN = 0xfff0b3;
@@ -529,17 +677,25 @@ class VergeMesh extends Container {
 export class Roadside {
   readonly ground = new Container();
   readonly rails = new Solids();
-  readonly lamps = new Solids();
+  /** The lamps and posts, in squares, so that a change redraws only the
+   *  squares where they moved. */
+  readonly lamps = new Container();
+  private chunks = new Map<number, Solids>();
+  /** The squares whose lamps moved since they were drawn. */
+  private stale = new Set<number>();
   private roadVerge = this.ground.addChild(new VergeMesh());
   private walkVerge = this.ground.addChild(new VergeMesh());
   private roads = -1;
-  private lampKey = '';
+  private edits = -1;
+  private buildings = -1;
+  private shelters = '';
   /** The ground-level roads as of the last road change, which the lamps
    *  need again when only the buildings change. */
   private strips: Float32Array = new Float32Array();
   private junctions: Float32Array = new Float32Array();
   private sidewalks: Float32Array = new Float32Array();
   private dry: Dry = () => true;
+  private lights?: Lights;
 
   /** On phones there are no lamps or marker posts. */
   constructor(private sim: Sim, private light: boolean) {
@@ -547,8 +703,9 @@ export class Roadside {
   }
 
   /** Rebuild after an edit, and show what suits the view. Lamps and
-   *  marker posts are only worked out when they can be seen. */
-  refresh(view: Projection, zoom: number, pavement: number) {
+   *  marker posts are only worked out when they can be seen, and only the
+   *  squares of them on `screen` are drawn. */
+  refresh(view: Projection, zoom: number, pavement: number, screen?: Rectangle) {
     const { sim } = this;
     if (this.roads !== sim.road_changes()) {
       this.roads = sim.road_changes();
@@ -559,20 +716,74 @@ export class Roadside {
       this.roadVerge.replace(verges(strips, junctions, dry));
       this.walkVerge.replace(walkVerges(this.sidewalks, pavement));
       this.rails.replace(islandFaces(islands(strips), guardRails(strips, dry)));
+      this.lights = undefined;
     }
     this.walkVerge.visible = view.tilted && zoom >= 0.65;
     this.rails.visible = view.tilted && zoom >= 2.5;
     this.lamps.visible = !this.light && view.tilted && zoom * LAMP_WIDTH >= 2;
     if (!this.lamps.visible) return;
-    const key = `${sim.road_changes()}:${sim.building_changes()}:${sim.edit_revision()}`;
-    if (key === this.lampKey) return;
-    this.lampKey = key;
-    const { strips, junctions, sidewalks, dry } = this;
-    const shelters = JSON.parse(sim.bus_shelters()) as { kerb: [number, number] }[];
-    const blocked = lampBlockers({ junctions, buildings: sim.buildings(), shelters, raised: sim.raised_pavement(), pavement });
-    this.lamps.replace(lampFaces(
-      lampSpots(sidewalks, pavement, blocked),
-      markerSpots(strips, (x, y) => !dry(x, y) || blocked(x, y)),
-    ));
+    // Bus stops only move with an edit.
+    if (this.edits !== sim.edit_revision()) {
+      this.edits = sim.edit_revision();
+      const shelters = sim.bus_shelters();
+      if (shelters !== this.shelters) this.lights = undefined;
+      this.shelters = shelters;
+    }
+    if (!this.lights) {
+      const { strips, junctions, sidewalks, dry } = this;
+      this.lights = new Lights(strips, sidewalks, dry, {
+        junctions, shelters: JSON.parse(this.shelters) as { kerb: [number, number] }[], raised: sim.raised_pavement(), pavement,
+      });
+      this.buildings = -1;
+    }
+    if (this.buildings !== sim.building_changes()) {
+      this.buildings = sim.building_changes();
+      const moved = this.lights.update(sim.buildings());
+      if (!moved) {
+        for (const solids of this.chunks.values()) drop(solids);
+        this.chunks.clear();
+      }
+      for (const spot of moved ?? [...this.lights.lamps, ...this.lights.markers]) this.stale.add(chunkOf(spot));
+    }
+    this.show(screen);
+  }
+
+  /** Shows only the squares of lamps on `screen`, drawn up to date. Those
+   *  off screen wait until they come on. */
+  private show(screen?: Rectangle) {
+    let ground: Box | undefined;
+    if (screen) {
+      const corners = [[screen.left, screen.top], [screen.right, screen.top], [screen.left, screen.bottom],
+        [screen.right, screen.bottom]].flatMap(([x, y]) => { const p = this.lamps.toLocal(new Point(x, y)); return [p.x, p.y]; });
+      ground = boxOf(corners, LAMP_REACH);
+    }
+    const due = [...this.stale].filter(key => !ground || overlaps(chunkBox(key), ground));
+    if (due.length) this.draw(due);
+    for (const [key, solids] of this.chunks) solids.visible = !ground || overlaps(chunkBox(key), ground);
+  }
+
+  /** Draws the lamps and posts again in the squares `keys`. */
+  private draw(keys: number[]) {
+    const { lights } = this;
+    if (!lights) return;
+    const wanted = new Set(keys);
+    const [lamps, markers] = [new Map<number, Spot[]>(), new Map<number, Spot[]>()];
+    for (const [spots, into] of [[lights.lamps, lamps], [lights.markers, markers]] as const) {
+      for (const spot of spots) {
+        const key = chunkOf(spot);
+        if (wanted.has(key)) into.set(key, [...into.get(key) ?? [], spot]);
+      }
+    }
+    for (const key of keys) {
+      this.stale.delete(key);
+      let solids = this.chunks.get(key);
+      if (!lamps.has(key) && !markers.has(key)) {
+        if (solids) drop(solids);
+        this.chunks.delete(key);
+        continue;
+      }
+      if (!solids) this.chunks.set(key, solids = this.lamps.addChild(new Solids()));
+      solids.replace(lampFaces(lamps.get(key) ?? [], markers.get(key)));
+    }
   }
 }

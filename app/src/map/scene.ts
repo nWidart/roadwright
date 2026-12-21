@@ -343,7 +343,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
     }
     roadTargets.place(sim, map, view, lifted ? levelHeight : 0);
     drawBuildingsIfChanged();
-    roadside?.refresh(view, map.scale.x, pavement());
+    roadside?.refresh(view, map.scale.x, pavement(), app.screen);
   }
 
   function drawBuildingsIfChanged() {
