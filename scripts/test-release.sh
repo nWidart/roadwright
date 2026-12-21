@@ -73,6 +73,14 @@ test "$(cat target/tag)" = ios-v0.1.0-b3
 reject ios build 2
 git tag ios-v0.1.0-b3
 reject ios auto 4
+# Platform-specific changes in shared files must not create another release.
+change sim/mesh.rs 'feat(ios)!: explore the 3D map'
+reject web auto
+reject android auto
+change sim/menu.rs 'feat(android): change the phone menu'
+change sim/map.rs 'feat(native): mobile maps'
+change sim/browser.rs 'feat(web): browser controls'
+change sim/panel.rs 'fix(ios): shared panel' 'Release-Platforms: web'
 change native/src/lib.rs 'feat: move buildings'
 change ios/audio.mjs 'fix: quieter music'
 change app/public/sounds/car.wav 'fix: quieter cars'
@@ -80,7 +88,6 @@ change app/src/map/faces.ts 'fix: shared building faces'
 change app/src/map/vehicle-body.ts 'fix: shared vehicle bodies'
 change wasm/lib.rs 'feat: browser exports'
 change sim/graph.rs 'fix(roads): reconnect a road (#22)'
-change sim/mesh.rs 'feat(ios): explore the 3D map'
 change sim/hidden.rs 'feat!: internal only' 'Release-Platforms: none'
 change docs/notes.md 'feat!: internal only'
 change sim/test.rs 'test!: internal only'
@@ -95,24 +102,35 @@ grep -qi 'custom web change' target/notes.md
 grep -qi 'browser exports' target/notes.md
 grep -qi 'reconnect a road' target/player-notes.txt
 if grep -Ei '#22|\*\*|roads|internal only|3D map' target/player-notes.txt; then exit 1; fi
-grep -qi '3D map' target/notes.md
+grep -qi 'shared panel' target/notes.md
+grep -qi 'browser controls' target/notes.md
+if grep -Ei '3D map|phone menu|mobile maps' target/{notes,CHANGELOG}.md; then exit 1; fi
 if grep -Ei 'old browser|paint tunnels|phone only|internal only|move buildings|quieter music' target/notes.md; then exit 1; fi
 git tag web-v0.7.0
 for platform in ios android; do
   release "$platform" auto 11
-  test "$(cat target/tag)" = "$platform-v0.2.0-b11"
   for message in 'shared building faces' 'shared vehicle bodies' 'move buildings' 'quieter cars' 'quieter music' 'phone only' 'reconnect a road'; do
     grep -qi "$message" target/notes.md
   done
   if grep -Ei 'browser|custom web|internal only|paint tunnels|restore bridges' target/notes.md; then exit 1; fi
-  if [[ $platform == ios ]]; then grep -qi '3D map' target/player-notes.txt; fi
+  grep -qi 'mobile maps' target/notes.md
+  if grep -qi 'shared panel' target/notes.md; then exit 1; fi
+  if [[ $platform == ios ]]; then
+    test "$(cat target/tag)" = ios-v1.0.0-b11
+    grep -qi '3D map' target/player-notes.txt
+    if grep -qi 'phone menu' target/notes.md; then exit 1; fi
+  else
+    test "$(cat target/tag)" = android-v0.2.0-b11
+    grep -qi 'phone menu' target/notes.md
+    if grep -qi '3D map' target/notes.md; then exit 1; fi
+  fi
   git tag "$(cat target/tag)"
 done
 change sim/graph.rs 'feat!: change roads'
 release web auto
 test "$(cat target/version)" = 1.0.0
 release ios patch
-test "$(cat target/tag)" = ios-v0.2.1-b12
+test "$(cat target/tag)" = ios-v1.0.1-b12
 grep -qi 'restore bridges' target/CHANGELOG.md
 release android build 15
 test "$(cat target/tag)" = android-v0.2.0-b15
@@ -130,8 +148,8 @@ reject linux patch
 release android minor 12
 test "$(cat target/tag)" = android-v0.3.0-b12
 release ios major 14
-test "$(cat target/tag)" = ios-v1.0.0-b14
-git tag ios-v1.0.0-b14 v0.1.0
+test "$(cat target/tag)" = ios-v2.0.0-b14
+git tag ios-v2.0.0-b14 v0.1.0
 reject ios major 14
 change sim/world.rs 'fix: wrong override' 'Release-Platforms: iso'
 reject web auto

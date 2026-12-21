@@ -67,13 +67,18 @@ Markdown files and internal work such as CI and tests stay out.
   `mobile_web` CI filter. Keep that list in sync with the script.
 - Other iOS and Android paths count for their respective apps.
 
-A mixed commit can appear in several technical changelogs. Player notes
-omit subjects scoped to another platform and omit native subjects on web.
+The scopes `ios`, `android` and `web` restrict a change to that platform,
+even when it touches shared files. The `native` scope excludes web.
+These rules apply to version bumps, GitHub notes and changelogs. Use a
+shared scope such as `roads` for changes that ship on several platforms.
+
+A release trailer overrides both scope and path selection for technical
+notes and version bumps. Player notes still omit other platforms' scopes.
 Review the newest matching subjects before publishing. The script keeps
 whole lines within 500 characters and uses a maintenance message if no
 player-facing subject fits.
 
-To replace path selection, put one trailer in the final squash commit
+To override the selection, put one trailer in the final squash commit
 body. Use a comma-separated list of platforms or `none` to skip all.
 An override can include a maintenance change in the technical notes.
 Use a neutral scope for player text intended for several platforms.
