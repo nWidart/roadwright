@@ -58,6 +58,8 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   const mountains = new Graphics();
   const bridgeLayer = new Graphics();
   const driveLayer = new Graphics();
+  /** Soft edges round the lots, under them, in the tilted view. */
+  const lotEdges = new Graphics();
   const paint = new RoadPaint(lane_width());
   const { distantKerbs, kerbs, surfacesByColour, markings } = paint;
   const turnArrowLayer = new Graphics();
@@ -66,6 +68,8 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   const parking = new Parking();
   const cars = new Cars(app.renderer, vehicle_length());
   const buildingLayer = new Graphics();
+  /** The flat roofs of the buildings that also stand in 3D. */
+  const overheadLayer = new Graphics();
   const moodLayer = new Graphics();
   const demand = new BusDemand();
   const shelters = new BusShelters(map, !!relief);
@@ -87,6 +91,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
     mountains,
     ...(roadside ? [roadside.ground] : []),
     bridgeLayer,
+    lotEdges,
     driveLayer,
     distantKerbs,
     kerbs,
@@ -101,6 +106,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
     ...(roadside ? [roadside.rails] : []),
     cars.layer,
     buildingLayer,
+    overheadLayer,
     ...(relief ? [relief.town, relief.forest, relief.peaks] : []),
     environment.layer,
     moodLayer,
@@ -320,6 +326,8 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
       }
       relief.streets.visible = tilted && map.scale.x >= 0.65;
       relief.town.visible = tilted && !moodLayer.visible && !logisticsLayer.visible;
+      overheadLayer.visible = !relief.town.visible;
+      lotEdges.visible = tilted;
       relief.forest.visible = relief.peaks.visible = tilted;
       treeLayer.visible = !forest || !tilted;
     }
@@ -334,7 +342,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
     buildings = sim.buildings();
     ends = [];
     const closed = new Set(sim.closed_buildings());
-    const solids = relief ? { faces: new Faces(), ends, closed } : undefined;
+    const solids = relief ? { faces: new Faces(), ends, closed, overhead: overheadLayer, edges: lotEdges } : undefined;
     const layouts = drawBuildings(driveLayer, buildingLayer, buildings, catalogue, pavement(), solids, sim.building_designs());
     parking.layout(sim.parking_plots(), layouts);
     if (solids) relief?.town.replace(solids.faces);

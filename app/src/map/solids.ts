@@ -1,4 +1,4 @@
-import { Container, Geometry, GlProgram, Graphics, Mesh, Shader, State } from 'pixi.js';
+import { Buffer, BufferUsage, Container, Geometry, GlProgram, Graphics, Mesh, Shader, State } from 'pixi.js';
 import { asphaltShader } from './asphalt';
 import { Faces } from './faces';
 import { hitHeight } from './picking';
@@ -19,11 +19,14 @@ const vertex = `
   uniform mediump float uShadow;
   in vec3 aPaint;
   in vec3 aWindows;
+  in vec3 aLight;
   uniform mat3 uProjectionMatrix;
   uniform mat3 uWorldTransformMatrix;
   uniform mat3 uTransformMatrix;
   out vec3 paint;
   out vec3 windows;
+  out vec3 light;
+  out float height;
   out float zoom;
   #if defined(ASPHALT) || defined(DECK) || defined(GHOST)
     out highp vec2 world;
@@ -35,6 +38,8 @@ const vertex = `
     vec2 p = aPosition.xy;
     float z = aPosition.z;
     paint = aPaint;
+    light = aLight;
+    height = z;
     #if defined(ASPHALT) || defined(DECK) || defined(GHOST)
       world = p;
     #endif
@@ -47,6 +52,9 @@ const vertex = `
     vec3 screen = m * vec3(p, 1.0);
     screen.y -= (1.0 - uShadow) * z * sqrt(max(0.0, zoom * zoom - down * down));
     float depth = mix(-z / 512.0, 0.9, uShadow);
+    // A contact shade lies over the cast shadows and under everything
+    // standing on the ground.
+    if (aLight.x < -0.5) depth = 0.85;
     #ifdef ASPHALT
       // Coat overlapping tapers just once, behind all cast shadows.
       depth = 0.96;
@@ -62,17 +70,31 @@ const vertex = `
 
 // One rectangle per wall even for a tower. Fade the window grid at a
 // distance so small windows don't flicker during a turn.
+// Walls darken a little towards the ground and lighten a little high up.
+// Walls in the sun lean warm and walls in the shade lean cool. Roofs and
+// other level faces keep their even colour.
 const fragment = `
   precision highp float;
   uniform mediump float uShadow;
   in vec3 paint;
   in vec3 windows;
+  in vec3 light;
+  in float height;
   in float zoom;
   #if defined(ASPHALT) || defined(DECK) || defined(GHOST)
     in highp vec2 world;
     ${asphaltShader}
   #endif
   void main() {
+    if (light.x < -0.5) {
+      // The contact shade fades out quickly from the wall.
+      float strength = 0.38 * light.z * sqrt(light.z);
+      #ifdef GHOST
+        strength *= 0.68;
+      #endif
+      gl_FragColor = vec4(0.033, 0.045, 0.084, 1.0) * strength;
+      return;
+    }
     if (uShadow > 0.0) {
       gl_FragColor = vec4(0.033, 0.045, 0.084, 0.22);
       return;
@@ -104,6 +126,15 @@ const fragment = `
         colour = mix(colour, pane * (0.55 + paint.g * 0.5), smoothstep(0.6, 2.8, zoom));
       }
     }
+    if (light.x > 0.0) {
+      #ifdef VEHICLE
+        float tone = mix(0.93, 1.0, smoothstep(0.0, 1.2, height));
+      #else
+        float tone = mix(0.86, 1.03, smoothstep(0.0, 6.0, height)) + 0.03 * smoothstep(8.0, 30.0, height);
+      #endif
+      vec3 tint = light.y > 0.0 ? vec3(1.03, 1.0, 0.95) : vec3(0.97, 0.99, 1.03);
+      colour *= mix(vec3(1.0), tone * mix(vec3(1.0), tint, abs(light.y)), light.x);
+    }
     #ifdef GHOST
       gl_FragColor = vec4(colour * 0.68, 0.68);
     #else
@@ -116,6 +147,7 @@ const fragment = `
  *  vertices on the GPU, with depth testing shared across all solid layers. */
 export class Solids extends Container {
   protected geometry?: Geometry;
+  private ground?: Geometry;
   private shaders: Shader[];
   constructor(kind: 'static' | 'vehicle' | 'ghost' | 'asphalt' | 'deck' = 'static') {
     super();
@@ -133,22 +165,37 @@ export class Solids extends Container {
   replace(faces: Faces) {
     for (const mesh of this.removeChildren()) mesh.destroy();
     this.geometry?.destroy(true);
-    this.geometry = undefined;
+    // The contact shade shares its vertices with the solids.
+    this.ground?.indexBuffer.destroy();
+    this.ground?.destroy();
+    this.geometry = this.ground = undefined;
     this.vertices = new Float32Array(faces.vertices);
     this.indices = new Uint32Array(faces.indices);
     if (!this.indices.length) return;
-    const geometry = new Geometry({
-      attributes: {
-        aPosition: { buffer: this.vertices, format: 'float32x3' },
-        aPaint: { buffer: new Float32Array(faces.paint), format: 'float32x3' },
-        aWindows: { buffer: new Float32Array(faces.windows), format: 'float32x3' },
-      },
-      indexBuffer: this.indices,
-    });
+    const buffer = (data: number[] | Float32Array) =>
+      new Buffer({ data: data instanceof Float32Array ? data : new Float32Array(data), usage: BufferUsage.VERTEX });
+    const attributes = {
+      aPosition: { buffer: buffer(this.vertices), format: 'float32x3' },
+      aPaint: { buffer: buffer(faces.paint), format: 'float32x3' },
+      aWindows: { buffer: buffer(faces.windows), format: 'float32x3' },
+      aLight: { buffer: buffer(faces.light), format: 'float32x3' },
+    } as const;
+    const geometry = new Geometry({ attributes, indexBuffer: this.indices });
     const state = new State();
     state.depthTest = true;
     this.geometry = geometry;
-    for (const shader of this.shaders) this.addChild(new Mesh({ geometry, shader, state, eventMode: 'none' }));
+    const shader = this.shaders.at(-1)!;
+    if (this.shaders.length > 1) this.addChild(new Mesh({ geometry, shader: this.shaders[0], state, eventMode: 'none' }));
+    if (faces.shade.length) {
+      // Contact shades darken whatever ground is under them, cast shadows
+      // included, and never hide what is drawn after them.
+      const ground = new State();
+      ground.depthTest = true;
+      ground.depthMask = false;
+      this.ground = new Geometry({ attributes, indexBuffer: new Uint32Array(faces.shade) });
+      this.addChild(new Mesh({ geometry: this.ground, shader, state: ground, eventMode: 'none' }));
+    }
+    this.addChild(new Mesh({ geometry, shader, state, eventMode: 'none' }));
   }
 
   get end() { return this.indices.length; }

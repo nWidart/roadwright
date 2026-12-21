@@ -1,11 +1,12 @@
 // Details below the roofs. All distances are measured from the centre of
 // the plot, first towards the road, then along it.
-import type { Fills } from './draw';
+import { noise, type Fills } from './draw';
 import type { Faces, Vertex } from './solids';
 import { ring } from './architecture';
-import { INK, LOTS, STREET, TREES, mix } from '../theme';
+import { GRASS, INK, LOTS, ROUGH, STREET, TREES, mix } from '../theme';
 
 const PAVING = [LOTS, 0xefd2a1, 0xc3d3de, 0xb5aba2];
+const FLOWERS = [0xff9eb5, 0xfff1a8, 0xffffff, 0xf7b267];
 interface Lot {
   faces?: Faces;
   at2: (forward: number, along: number) => [number, number];
@@ -56,6 +57,12 @@ export function shrub(lot: Lot, f: number, a: number, radius: number) {
   accents.add(TREES[0].light, round(f, a, radius * 0.64));
 }
 
+/** A low clipped hedge, flat on the map and standing in 3D. */
+export function hedge(lot: Lot, f: number, a: number, d: number, w: number) {
+  lot.pads.add(0x508651, lot.part(f, a, d, w));
+  lot.faces?.block(slab(lot, f, a, d, w), 0.9, 0x508651, 0x5e9c58);
+}
+
 // A footway across the front of the plot, broken at the drive.
 export function footway(lot: Lot, drive: number) {
   const { pads, part, wide, deep } = lot;
@@ -83,4 +90,74 @@ export function loadingBay(lot: Lot, side: number, cargo: number, count: number)
     objects.add(cargo, part(f, a, deep * 0.092, wide * 0.074));
     accents.add(0xffedc4, part(f, a, deep * 0.092, wide * 0.012));
   }
+}
+
+/** A rectangle with round corners, `d` towards the road and `w` along it. */
+function rounded(lot: Lot, d: number, w: number, r: number): number[] {
+  const points: number[] = [];
+  const corners = [[d - r, w - r], [-(d - r), w - r], [-(d - r), -(w - r)], [d - r, -(w - r)]];
+  corners.forEach(([f, a], corner) => {
+    for (let k = 0; k <= 3; k++) {
+      const turn = (corner + k / 3) * Math.PI / 2;
+      points.push(...lot.at2(f + r * Math.cos(turn), a + r * Math.sin(turn)));
+    }
+  });
+  return points;
+}
+
+/** The mown ground of a plot, `margin` metres beyond it. In the tilted
+ *  view `edges`, under the lots, eases it into the meadow: two paler rims
+ *  fade its edge and tufts of long grass break the straight line along the
+ *  sides and back. The road covers the front edge. */
+export function lotGround(lot: Lot, gardens: Fills, edges: Fills | undefined, colour: number, seed: number,
+  margin: number) {
+  const { wide, deep } = lot;
+  const [d, w] = [deep + margin, wide + margin];
+  gardens.add(colour, lot.part(0, 0, d, w));
+  if (!edges) return;
+  edges.add(colour, rounded(lot, d + 1.3, w + 1.3, 2.4), 0.22);
+  edges.add(colour, rounded(lot, d + 0.65, w + 0.65, 1.7), 0.4);
+  const tuft = mix(colour, GRASS, 0.55);
+  // Walk the back and both sides, a clump every few metres.
+  const sides: [number, number, number, number][] = [
+    [-d, -w, -d, w], [-d, w, d - 2, w], [-d, -w, d - 2, -w],
+  ];
+  let count = 0;
+  for (const [f0, a0, f1, a1] of sides) {
+    const length = Math.hypot(f1 - f0, a1 - a0);
+    for (let at = 1.5; at < length - 1; at += 3.2) {
+      const n = noise(seed + 101 + count++);
+      if (n < 0.3) continue;
+      const t = (at + (n - 0.5) * 1.6) / length;
+      const radius = 0.7 + 0.6 * noise(seed + 211 + count);
+      edges.add(n > 0.82 ? ROUGH : tuft, clump(lot, f0 + (f1 - f0) * t, a0 + (a1 - a0) * t, radius, seed + count));
+    }
+  }
+}
+
+/** Two small beds of flowers at the back corners of a garden, in 3D only. */
+export function flowerBeds(lot: Lot, seed: number) {
+  const { faces, wide, deep } = lot;
+  if (!faces) return;
+  for (const side of [-1, 1]) {
+    if (noise(seed + 71 + side) < 0.35) continue;
+    const [x, y] = lot.at2(-deep * 0.8, side * wide * 0.86);
+    faces.block(ring(x, y, 0.9, 0, 7), 0.22, TREES[1].crown, TREES[0].crown);
+    for (let i = 0; i < 4; i++) {
+      const turn = i * 1.7 + seed;
+      const petal = FLOWERS[Math.floor(noise(seed + i + 13 * side) * FLOWERS.length)];
+      faces.block(ring(x + 0.5 * Math.cos(turn), y + 0.5 * Math.sin(turn), 0.2, 0.22, 5), 0.14, petal);
+    }
+  }
+}
+
+/** An uneven blob of long grass. */
+function clump(lot: Lot, f: number, a: number, radius: number, seed: number): number[] {
+  const points: number[] = [];
+  for (let i = 0; i < 7; i++) {
+    const turn = i * Math.PI * 2 / 7;
+    const r = radius * (0.65 + 0.5 * noise(seed * 7 + i));
+    points.push(...lot.at2(f + r * Math.cos(turn), a + r * Math.sin(turn)));
+  }
+  return points;
 }

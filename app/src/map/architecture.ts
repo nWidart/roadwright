@@ -21,6 +21,8 @@ export function house(faces: Faces, x: number, y: number, facing: number, d: num
     [point(u + a, v + b, h), point(u + a, v - b, h), point(u - a, v - b, h), point(u - a, v + b, h)];
   const walls = [0xffedcc, 0xfff3d9, 0xc3e6f4, 0xe7d5bc][kind];
   const floors = kind === 3 ? 1 : Math.max(1, Math.round(height / 4));
+  // Taller buildings gather a wider shade round their foot.
+  faces.contact(rect(0, 0, d, w, 0), Math.min(3, 1.6 + height * 0.06));
   faces.sides(rect(0, 0, d, w, 0), rect(0, 0, d, w, height), walls, floors, kind === 2 || kind === 1);
   // A recessed entry and a short canopy over the front door.
   const entrance = Math.min(w * 0.26, kind === 0 ? 0.85 : 2);
