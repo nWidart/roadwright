@@ -510,6 +510,7 @@ mod tests {
     use crate::town::tests::{put, street};
 
     mod supply_control;
+    mod supply_trials;
 
     /// A street with a farm on its south side and two shops on its
     /// north side, the farm with `workers`.

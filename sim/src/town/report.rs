@@ -182,7 +182,8 @@ impl Town {
         if spec.inputs.is_empty() {
             return None;
         }
-        let state = if let Some(trip) = self.freight.active.values().find(|trip| trip.to == id) {
+        let mut state = if let Some(trip) = self.freight.active.values().find(|trip| trip.to == id)
+        {
             format!("{} on the way.", trip.resource.name())
         } else if building.stock.0 == 0 {
             let inputs = spec
@@ -198,6 +199,18 @@ impl Town {
         } else {
             "Each shipment uses one load.".into()
         };
+        if output == Resource::Steel && self.generated_play() && !survey.has_buyer(output) {
+            let shop = Model::LargeCommercial;
+            let offer = crate::tuning::with(|t| t.buildings.models[shop.index()]);
+            if self.deck_count(shop) > 0 {
+                state.push_str(" Place your large shop and connect it to the mill.");
+            } else if self.level() < offer.level && offer.weight > 0. {
+                state.push_str(&format!(
+                    " Your first steel buyer is the Level {} large shop.",
+                    offer.level
+                ));
+            }
+        }
         Some(format!(
             "Inputs in stock · {} of {} loads. {state}",
             building.stock.0,
