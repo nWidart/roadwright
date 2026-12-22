@@ -1,4 +1,19 @@
-//! Numbers in words, as the web game writes them.
+//! Words and rounding that the web game and the phones must share.
+
+/// Round as `Math.round` does, so that a figure reads the same as on the web.
+pub(crate) fn round(value: f64) -> f64 {
+    (value + 0.5).floor()
+}
+
+/// The town clock moves six minutes for each second of the simulation.
+pub(crate) fn duration(seconds: f64) -> String {
+    let minutes = round(seconds * 6.) as i64;
+    match (minutes / 60, minutes % 60) {
+        (0, m) => format!("{m} min"),
+        (h, 0) => format!("{h} h"),
+        (h, m) => format!("{h} h {m} min"),
+    }
+}
 
 /// An amount with a dollar sign, a real minus sign and commas. A part of a
 /// dollar shows only when there is one.
@@ -64,5 +79,11 @@ mod tests {
         assert_eq!(percent(0.9), "90.0%");
         assert_eq!(whole_percent(0.7), "70%");
         assert_eq!(count(1, "car", "cars"), "1 car");
+    }
+
+    #[test]
+    fn time_reads_as_the_web_writes_it() {
+        let read: Vec<_> = [1., 9.9, 10., 45., 120.].map(duration).into();
+        assert_eq!(read, ["6 min", "59 min", "1 h", "4 h 30 min", "12 h"]);
     }
 }

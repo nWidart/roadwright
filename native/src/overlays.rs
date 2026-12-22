@@ -2,7 +2,9 @@
 //! the readings can change every step.
 use crate::Game;
 mod freight;
+mod links;
 pub use freight::FreightMap;
+pub use links::{FreightLayer, FreightLink, FreightState};
 
 #[derive(uniffi::Enum)]
 pub enum TrafficLayer {

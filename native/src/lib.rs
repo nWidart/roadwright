@@ -38,7 +38,9 @@ pub use land::{LandOffer, LandRelief, LandScout, LandSite, LandSwap, LandWarning
 pub use layouts::{LayoutChoice, LayoutPreview, LayoutRoad, RingPreview, layout_catalogue};
 pub use letters::{LetterThanks, ResidentLetter, ResidentMail};
 pub use money::{DayNotes, FinanceNotes};
-pub use overlays::{FreightMap, TrafficLanes, TrafficLayer, park_radius};
+pub use overlays::{
+    FreightLayer, FreightLink, FreightMap, FreightState, TrafficLanes, TrafficLayer, park_radius,
+};
 pub use packed::PackedFloats;
 pub use progression::{
     CommuteSample, DayResult, GoalCard, GoalRow, GoalTone, GuideAction, GuideItem, GuideStep,

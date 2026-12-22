@@ -1,9 +1,9 @@
 //! How a line runs and who comes to a stop, in words. See
 //! `app/src/transit/manager.ts`, `arrivals.ts` and `stops.ts`.
-use super::planning::{Line, Plan, Quote, daily_cost, duration, gap};
+use super::planning::{Line, Plan, Quote, daily_cost, gap};
 use crate::Game;
 use crate::money::Finances;
-use crate::words::{count, dollars, signed};
+use crate::words::{count, dollars, duration, signed};
 use serde::Deserialize;
 use sim_wasm::Sim;
 

@@ -3,7 +3,7 @@
 use super::valid_stops;
 use crate::Game;
 use crate::money::Finances;
-use crate::words::{count, dollars};
+use crate::words::{count, dollars, duration};
 use serde::Deserialize;
 use sim_wasm::Sim;
 
@@ -73,16 +73,6 @@ impl Line {
         } else {
             self.periods.clone()
         }
-    }
-}
-
-/// A time in the town. Its clock moves six minutes in a second.
-pub(super) fn duration(seconds: f64) -> String {
-    let minutes = (seconds * 6.).round() as u32;
-    match (minutes / 60, minutes % 60) {
-        (0, m) => format!("{m} min"),
-        (h, 0) => format!("{h} h"),
-        (h, m) => format!("{h} h {m} min"),
     }
 }
 
