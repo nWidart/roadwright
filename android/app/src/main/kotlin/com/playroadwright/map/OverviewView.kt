@@ -72,11 +72,14 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
     // The camera of the last request, so that a still map asks only once
     // for room to pan.
     private var asked: Camera? = null
-    // The phone had no memory for the last picture. Try again later.
-    private var short = false
+    // What the phone has memory for. The rest waits for `retry`.
+    private enum class Memory { NONE, TOWN, ALL }
+
+    private var memory = Memory.ALL
     private val retry = Runnable {
-        short = false
-        choose()
+        // Out of sight, the sharp pictures would only cost memory. The map
+        // asks again once it shows.
+        if (windowVisibility == VISIBLE) plenty()
     }
 
     // Called when other pictures show, for the view that draws the decks.
@@ -157,11 +160,12 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
         val scope = scope ?: return
         val shapes = source ?: return
         val town = town ?: return
-        if (width == 0 || height == 0 || painting || short) return
+        if (width == 0 || height == 0 || painting || memory == Memory.NONE) return
         val visible = visible()
         val scale = camera.zoom * density
         val here = visible.intersection(town.world)
         val next = when {
+            memory == Memory.TOWN -> town
             here != null && !sharp(visible, shapes) -> {
                 if (town.covers(here, scale)) town else MapImageRegion.detail(town.world, visible, scale) ?: town
             }
@@ -205,7 +209,8 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
             painting = false
             pending = null
             work = null
-            if (layer == null) return@launch runShort()
+            if (layer == null) return@launch runShort(if (next === town) Memory.NONE else Memory.TOWN)
+            painted++
             if (next === town) {
                 base = layer
                 details = details.filter { it.shapes === shapes }
@@ -218,13 +223,27 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
         }
     }
 
-    // Let go of the sharp pictures to make room, and keep what else there is.
-    private fun runShort() {
+    // How many pictures it has painted, for the checks.
+    internal var painted = 0
+        private set
+
+    // Let go of the sharp pictures to make room, and keep the one of the
+    // whole town. Paint only what there is memory for, and try the rest again
+    // later.
+    private fun runShort(left: Memory) {
         details = emptyList()
-        short = true
+        memory = left
+        removeCallbacks(retry)
         postDelayed(retry, RETRY)
+        choose()
         changed()
         invalidate()
+    }
+
+    private fun plenty() {
+        removeCallbacks(retry)
+        memory = Memory.ALL
+        choose()
     }
 
     private val MapImageRegion.scale: Float get() = (width / world.width).toFloat()
@@ -352,7 +371,7 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
         scope?.cancel()
         scope = null
         removeCallbacks(retry)
-        short = false
+        memory = Memory.ALL
         cancelRequest()
         super.onDetachedFromWindow()
     }
@@ -360,16 +379,15 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
     // The sharp pictures went while the app was out of sight. Ask again.
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility == VISIBLE) choose()
+        if (visibility == VISIBLE) plenty()
     }
 
-    // Android is short of memory, or the app left the screen. Let go of the
-    // sharp pictures and keep the one of the whole town.
+    // Android is short of memory, or the app left the screen. A picture of
+    // the whole town that is on its way still comes: without it an edit would
+    // not show.
     override fun onTrimMemory(level: Int) {
-        cancelRequest()
-        details = emptyList()
-        invalidate()
-        changed()
+        if (pending !== town) cancelRequest()
+        runShort(Memory.TOWN)
     }
 
     @Deprecated("Android calls onTrimMemory in its place")
