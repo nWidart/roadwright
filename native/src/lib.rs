@@ -77,7 +77,7 @@ pub use roads::{RoadChoice, RoadRemoval, road_catalogue};
 pub use scenery::{
     Coat, CoatKind, LotLook, Roadside, SceneryVersion, StandingTrees, Texture, lot_look,
 };
-pub use sounds::{StreetSound, StreetVoice};
+pub use sounds::{GrownHomes, StreetSound, StreetVoice};
 pub use statistics::TownReading;
 pub use transit::{
     BusArrivalNotes, BusBar, BusChart, BusDemand, BusDraftNotes, BusEdit, BusLabel, BusLineNotes,

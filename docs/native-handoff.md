@@ -402,6 +402,7 @@ names what a phone should stop reading in a numbered town.
 | `bus_demand(draft)` | `BusDemand`: hours, legend, readings, names, current, nobody. The draft is a `BusProposal` | `transit/schedule.ts` | Demand chart and period names of the schedule |
 | `new_bus_label(copied)` | `BusLabel`: name, colour. Pass the number of a line to copy it, or 0 | `transit/manager.ts` | New line, copy line |
 | `street_voice(left, top, right, bottom)` | `StreetVoice`: sound (Door, Steps, Mill), pan | `audio/street.ts` | Street sounds |
+| `grown_homes()` | `GrownHomes`: count, x, y | `map/scene.ts` | The sound of a home that grew by itself |
 | `help(query)` | `HelpTopic`: title, entries. `HelpEntry`: name, detail. The words are for a finger, and fit the names on the phones | `help.ts` | Help |
 
 The phones still write the four market texts of the area report. Copy them from
