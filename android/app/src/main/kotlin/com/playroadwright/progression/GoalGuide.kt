@@ -60,7 +60,7 @@ internal suspend fun takeGoalStep(
     if (step == GuideStep.ReviewTraffic) {
         val queue = QueueReview()
         progress.review(queue)
-        if (progress.current(queue) != null) return showOverview(progress, sheets, queue)
+        if (progress.current(queue) != null) return showOverview(progress, sheets, OverviewTop.QUEUE, queue)
     }
     if (progress.take(step, survey, compact)) leave()
 }

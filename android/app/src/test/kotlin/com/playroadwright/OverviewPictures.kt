@@ -119,6 +119,14 @@ class OverviewPictures : Pictures() {
         }
     }
 
+    // Play on until a home grows and the page has read the town again.
+    private fun Picture.grow() {
+        val map = session.map
+        repeat(60) { if (session.map === map) step(100) }
+        assertTrue("Nothing grew", session.map !== map)
+        waitFor("The clock to follow") { it.startsWith(session.status!!.clock) }
+    }
+
     // Homes grow while the player reads. The queue stays where it is, and
     // so does every row under it.
     @Test fun growthMovesNothing() = app {
@@ -126,10 +134,7 @@ class OverviewPictures : Pictures() {
         val queue = words { it.endsWith("from the south") }!!
         fun tops() = listOf("Happiness", "Jobs filled").map { row(it).positionInRoot.y }
         val before = tops()
-        val map = session.map
-        repeat(60) { if (session.map === map) step(100) }
-        assertTrue("Nothing grew", session.map !== map)
-        waitFor("The clock to follow") { it.startsWith(session.status!!.clock) }
+        grow()
         find(queue)
         assertEquals(before, tops())
         // An edit takes the queue away.
@@ -151,7 +156,7 @@ class OverviewPictures : Pictures() {
         val before = scrolled()
         assertTrue("The page did not scroll", before > 0)
         click(link)
-        Picture.run("the page to open") { model.sheets.title.endsWith(link, ignoreCase = true) && words { it == "Jobs filled" } == null }
+        Picture.run("the page to open") { words { it == "Tap a number to show it on the map." } == null }
         // The reading waits for these steps, while frames pass.
         session.step(600)
         find(button).second.config[SemanticsActions.OnClick].action!!()
@@ -186,29 +191,27 @@ class OverviewPictures : Pictures() {
             it.config.getOrNull(SemanticsProperties.Text)?.any { words -> words.text == label } == true
     }
 
-    @Test fun dayBanner() = app {
+    // From the banner at midnight.
+    private fun Picture.openReport() {
         play("day-12")
         step(1801)
         click(model.progress.daily!!.report.note!!.text)
         waitFor("Road report")
         Picture.run("TalkBack to reach the report") { focused("Road report") }
+    }
+
+    @Test fun dayBanner() = app {
+        openReport()
         assertFalse(find("Road report").second.boundsInRoot.isEmpty)
         assertNotNull(words { it.startsWith("Last rush · ") })
     }
 
     @Test fun foldedReportStaysFolded() = app {
-        play("day-12")
-        step(1801)
-        click(model.progress.daily!!.report.note!!.text)
-        waitForStart("Last rush · ")
-        Picture.run("TalkBack to reach the report") { focused("Road report") }
+        openReport()
         click("Road report")
         fun folded() = words { it.startsWith("Last rush · ") } == null
         assertTrue(folded())
-        val map = session.map
-        repeat(60) { if (session.map === map) step(100) }
-        assertTrue("Nothing grew", session.map !== map)
-        waitFor("The clock to follow") { it.startsWith(session.status!!.clock) }
+        grow()
         assertTrue(folded())
         // Nor does a page that opened from here change it.
         drag(200f, 600f, 200f, 760f, steps = 30)

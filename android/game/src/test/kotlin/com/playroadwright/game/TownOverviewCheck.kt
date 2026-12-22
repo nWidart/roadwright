@@ -18,13 +18,21 @@ import kotlin.test.assertTrue
 // and the numbers. Ports checkQueueReview and checkReadings of
 // ios/GoalsCheck.swift.
 class TownOverviewCheck {
-    private suspend fun Checking.open(name: String, town: String): Progress {
+    private suspend fun Checking.open(name: String): Progress {
         val store = store(name)
-        store.add(grown(town))
+        store.add(grown("day-12"))
         val session = session(store)
         val progress = Progress(session, Inspection(session))
         session.load(Source.Resume)
         session.settle()
+        return progress
+    }
+
+    // The town in its evening rush, when a queue stands out.
+    private suspend fun Checking.rush(name: String): Progress {
+        val progress = open(name)
+        progress.session.step(1790)
+        progress.session.settle()
         return progress
     }
 
@@ -37,10 +45,8 @@ class TownOverviewCheck {
 
     @Test
     fun `growth keeps the queue of the overview and an edit takes it away`() = checking {
-        val progress = open("growth", "day-12")
+        val progress = rush("growth")
         val session = progress.session
-        session.step(1790)
-        session.settle()
         val queue = QueueReview()
         assertNull(progress.current(queue))
         progress.review(queue)
@@ -61,10 +67,8 @@ class TownOverviewCheck {
     // A level makes a new map too, but it is no edit.
     @Test
     fun `a new level keeps the queue`() = checking {
-        val progress = open("level", "day-12")
+        val progress = rush("level")
         val session = progress.session
-        session.step(1790)
-        session.settle()
         val queue = QueueReview()
         progress.review(queue)
         val held = assertNotNull(progress.current(queue))
@@ -78,10 +82,8 @@ class TownOverviewCheck {
 
     @Test
     fun `another town has its own queue`() = checking {
-        val progress = open("another", "day-12")
+        val progress = rush("another")
         val session = progress.session
-        session.step(1790)
-        session.settle()
         val queue = QueueReview()
         progress.review(queue)
         assertNotNull(progress.current(queue))
@@ -95,7 +97,7 @@ class TownOverviewCheck {
 
     @Test
     fun `a number shows its layer and the same number hides it`() = checking {
-        val progress = open("numbers", "day-12")
+        val progress = open("numbers")
         val session = progress.session
         session.step(1801)
         session.settle()

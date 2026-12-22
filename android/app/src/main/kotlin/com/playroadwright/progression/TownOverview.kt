@@ -55,8 +55,6 @@ import uniffi.roadwright_native.GuideStep
 import uniffi.roadwright_native.LevelReward
 import uniffi.roadwright_native.NewUnlock
 import uniffi.roadwright_native.NextStep
-import uniffi.roadwright_native.RoadReport
-import uniffi.roadwright_native.TownGlance
 import uniffi.roadwright_native.TownProgress
 
 // Where a button leads in the overview: the queue at the top, or the road
@@ -64,19 +62,11 @@ import uniffi.roadwright_native.TownProgress
 enum class OverviewTop { QUEUE, COMPARISON, ROADS }
 
 // The town as the overview last read it, and the map of that moment.
-private class OverviewReading(
-    val map: MapPaths?,
-    val town: TownProgress,
-    val glance: TownGlance?,
-    val roads: RoadReport?,
-    val unlocks: List<NewUnlock>,
-)
+private class OverviewReading(val map: MapPaths?, val seen: Progress.Overview, val unlocks: List<NewUnlock>)
 
 // What an open overview keeps while a page opens from it, a home grows or
 // the phone turns.
-private class OverviewState(
-    val goalsOnly: Boolean, val top: OverviewTop? = null, val queue: QueueReview = QueueReview(),
-) {
+private class OverviewState(val goalsOnly: Boolean, val top: OverviewTop?, val queue: QueueReview) {
     // The page draws this at once when it comes back. An empty page would
     // lose the place of `scroll`.
     var reading by mutableStateOf<OverviewReading?>(null)
@@ -91,16 +81,15 @@ private class OverviewState(
 }
 
 // Open the town overview, from the play menu, the banners or Review traffic.
-// One that is open already starts again at its top.
-fun showOverview(progress: Progress, sheets: Sheets, top: OverviewTop? = null) =
-    show(progress, sheets, OverviewState(goalsOnly = false, top))
-
-// Open it at a queue that was just read.
-internal fun showOverview(progress: Progress, sheets: Sheets, queue: QueueReview) =
-    show(progress, sheets, OverviewState(goalsOnly = false, OverviewTop.QUEUE, queue))
+// One that is open already starts again at its top. Pass a `queue` that was
+// just read, so that the page shows that one.
+fun showOverview(
+    progress: Progress, sheets: Sheets, top: OverviewTop? = null, queue: QueueReview = QueueReview(),
+) = show(progress, sheets, OverviewState(goalsOnly = false, top, queue))
 
 // Open the goals of the level, from the level button or its window.
-fun showGoals(progress: Progress, sheets: Sheets) = show(progress, sheets, OverviewState(goalsOnly = true))
+fun showGoals(progress: Progress, sheets: Sheets) =
+    show(progress, sheets, OverviewState(goalsOnly = true, top = null, QueueReview()))
 
 // TalkBack calls the overview, or the goals, by its heading.
 private fun show(progress: Progress, sheets: Sheets, state: OverviewState) =
@@ -122,15 +111,15 @@ private fun TownOverview(progress: Progress, sheets: Sheets, state: OverviewStat
         if (!goalsOnly) progress.review(state.queue)
         progress.refreshReport {
             val last = state.reading
-            val next = if (goalsOnly) null else progress.overview()
-            val town = (if (goalsOnly) progress.townProgress() else next?.town) ?: return@refreshReport
-            val unlocks = if (town.level == last?.town?.level) last.unlocks else progress.nextUnlocks()
-            if (session.map === map) state.reading = OverviewReading(map, town, next?.glance, next?.roads, unlocks)
+            val seen = progress.overview() ?: return@refreshReport
+            val unlocks = if (seen.town.level == last?.seen?.town?.level) last.unlocks else progress.nextUnlocks()
+            if (session.map === map) state.reading = OverviewReading(map, seen, unlocks)
         }
     }
     val survey = state.reading?.map
-    val glance = state.reading?.glance
-    val roads = state.reading?.roads
+    val seen = state.reading?.seen
+    val glance = seen?.glance.takeUnless { goalsOnly }
+    val roads = seen?.roads
     LaunchedEffect(session.error) { if (session.error != null) sheets.close() }
     // Come back here from a page that opened from this one.
     val reopen = { show(progress, sheets, state) }
@@ -144,7 +133,7 @@ private fun TownOverview(progress: Progress, sheets: Sheets, state: OverviewStat
     val take: (GuideStep) -> Unit = { step ->
         survey?.let { map -> scope.launch { takeGoalStep(progress, sheets, step, map, compact, leave) } }
     }
-    val current = state.reading?.town
+    val current = seen?.town
     val queue = progress.current(state.queue)
     val comparison = current?.comparison.orEmpty()
     val changed = !goalsOnly && (roads != null || comparison.isNotEmpty())
