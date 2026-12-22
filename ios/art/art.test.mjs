@@ -12,7 +12,7 @@ const { drawn, lights, lots } = await import('./lots.mjs');
 const { fragment: field } = await import('../../app/src/map/fields.ts');
 const { readCatalogue } = await import('../../app/src/map/buildings.ts');
 const { initSync, model_smaller_sizes, pavement } = await import('../../app/src/pkg/sim_wasm.js');
-const { trees, vehicles } = await import('./shapes.mjs');
+const { giveWay, trees, vehicles } = await import('./shapes.mjs');
 
 initSync({ module: readFileSync(new URL('../../app/src/pkg/sim_wasm_bg.wasm', import.meta.url)) });
 
@@ -151,4 +151,10 @@ test('every class of vehicle keeps its size and every tree its radius', () => {
     const crown = coats[2].shapes[0].poly;
     near(Math.max(...crown.map(Math.abs)), 1, 0.05);
   }
+});
+
+test('a give-way sign is red with a white middle and points down', () => {
+  const coats = giveWay();
+  assert.deepEqual(coats.map(({ fill }) => fill), [0x2b3350, 0xfffef7, 0xd83a3a, 0xfffef7]);
+  assert.deepEqual(coats[2].shapes, [{ poly: [-1.08, -0.68, 1.08, -0.68, 0, 1.17] }]);
 });
