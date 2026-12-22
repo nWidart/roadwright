@@ -1,3 +1,4 @@
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -49,6 +50,15 @@ dependencies {
     testImplementation(kotlin("test"))
     // So the tests run the map benchmark's fixed-input checks in CI.
     testImplementation(benchmark.output)
+}
+
+// The scripts run Gradle with --quiet, which leaves out which test failed.
+// The log of a CI run is all that is left of it, so name the test and say why.
+tasks.withType<Test>().configureEach {
+    testLogging.quiet {
+        events("failed")
+        exceptionFormat = TestExceptionFormat.FULL
+    }
 }
 
 tasks.test {
