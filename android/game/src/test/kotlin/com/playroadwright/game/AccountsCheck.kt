@@ -110,6 +110,33 @@ class AccountsCheck {
             made.activity(activity).sumOf { it.amount })
     }
 
+    // The first day has no statement yet. The web then shows fares with
+    // funding and level grants with letters in every town, and in a made-up
+    // town tells them apart from the next day on.
+    @Test
+    fun `the first day has the short rows of the web`() {
+        val activity = Accounts.Activity(
+            deliveries = 3, letters = 150, grants = 100, fares = 6, funding = 9, costs = 60, purchases = 800,
+            roads = -20)
+        val accounts = Accounts.read(Game.generated(7u)).copy(today = activity)
+        assertTrue(accounts.days.isEmpty())
+        val notes = Game.generated(7u).financeNotes()
+        val short = listOf(
+            "Deliveries" to 3, "Fares and transit funding" to 15, "Bus service" to -60, "Levels and letters" to 250,
+            "Roads after refunds" to 20, "Bus purchases" to -800)
+        for (generated in listOf(true, false)) {
+            assertEquals(short, TownBooks(accounts, notes, generated).today().map { it.title to it.amount })
+        }
+        val day = Accounts.Statement(1, false, activity, Accounts.Assessment(0, 0, 0), 0, 0, 0, 0, 0, 0)
+        val later = accounts.copy(days = listOf(day))
+        assertEquals(short, TownBooks(later, notes, generated = false).today().map { it.title to it.amount })
+        assertEquals(
+            listOf(
+                "Deliveries", "Bus fares", "Transit funding", "Bus service", "Level grants", "Letters",
+                "Roads after refunds", "Bus purchases"),
+            TownBooks(later, notes, generated = true).today().map { it.title })
+    }
+
     // The words of a day come with it. The warning follows the day on show.
     @Test
     fun `each day has its own words`() {

@@ -105,7 +105,7 @@ private fun Today(books: TownBooks) {
     val report = books.accounts
     Column(Modifier.reportCard(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ReportHeader("Today so far")
-        AccountRows(books.activity(report.today))
+        AccountRows(books.today())
         AccountTotal("Cash change so far", report.todayNet)
         if (!report.free) {
             BasicText(

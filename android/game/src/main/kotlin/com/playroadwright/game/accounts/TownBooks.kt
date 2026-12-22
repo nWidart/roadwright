@@ -33,18 +33,23 @@ class TownBooks(val accounts: Accounts, val notes: FinanceNotes, private val gen
         rewards(day.activity) + building(day.activity) +
             listOfNotNull(if (day.relief != 0) AccountEntry("Repair relief", day.relief) else null)
 
-    // The rows of today so far, and of a day in an old save that has no
-    // statement.
-    fun activity(a: Accounts.Activity): List<AccountEntry> =
-        listOf(AccountEntry("Deliveries", a.deliveries)) + transit(a) +
-            AccountEntry("Bus service", -a.costs) + rewards(a) + building(a)
+    // The rows of today so far. Until the first statement the web gives
+    // every town the shorter list.
+    fun today(): List<AccountEntry> = activity(accounts.today, split = generated && accounts.days.isNotEmpty())
 
-    private fun transit(a: Accounts.Activity) =
-        if (generated) listOf(AccountEntry("Bus fares", a.fares), AccountEntry("Transit funding", a.funding))
+    // The rows of a day in an old save that has no statement.
+    fun activity(a: Accounts.Activity): List<AccountEntry> = activity(a, generated)
+
+    private fun activity(a: Accounts.Activity, split: Boolean) =
+        listOf(AccountEntry("Deliveries", a.deliveries)) + transit(a, split) +
+            AccountEntry("Bus service", -a.costs) + rewards(a, split) + building(a)
+
+    private fun transit(a: Accounts.Activity, split: Boolean = generated) =
+        if (split) listOf(AccountEntry("Bus fares", a.fares), AccountEntry("Transit funding", a.funding))
         else listOf(AccountEntry("Fares and transit funding", a.fares + a.funding))
 
-    private fun rewards(a: Accounts.Activity) =
-        if (generated) listOf(AccountEntry("Level grants", a.grants), AccountEntry("Letters", a.letters))
+    private fun rewards(a: Accounts.Activity, split: Boolean = generated) =
+        if (split) listOf(AccountEntry("Level grants", a.grants), AccountEntry("Letters", a.letters))
         else listOf(AccountEntry("Levels and letters", a.grants + a.letters))
 
     private fun building(a: Accounts.Activity) =
