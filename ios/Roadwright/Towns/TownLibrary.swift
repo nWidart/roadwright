@@ -12,8 +12,18 @@ struct TownLibrary: View {
     let export: (Slot) -> Void
     @State private var renaming = false
     @State private var name = ""
-    @State private var towns: SavedTowns?
+    @State private var towns: SavedTowns
     @Environment(\.dismiss) private var dismiss
+
+    init(session: Session, cloud: CloudSaves, page: TownPage, importTown: @escaping () -> Void,
+         export: @escaping (Slot) -> Void) {
+        self.session = session
+        self.cloud = cloud
+        self.importTown = importTown
+        self.export = export
+        _page = State(initialValue: page)
+        _towns = State(initialValue: SavedTowns.library(session))
+    }
 
     private var current: Slot? { session.map == nil ? nil : session.slots.first }
 
@@ -74,11 +84,7 @@ struct TownLibrary: View {
             }
         }
         .onAppear { cloud.sync(session) }
-        .task {
-            let towns = SavedTowns.library(session)
-            self.towns = towns
-            await towns.clean(session.slots)
-        }
+        .task { await towns.clean(session.slots) }
     }
 
     private var localTowns: some View {
@@ -197,15 +203,11 @@ struct TownLibrary: View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
                 Button { load(.slot(slot.id)) } label: {
-                    Group {
-                        if let towns {
-                            SavedTownLabel(slot: slot, towns: towns) {
-                                title(slot)
-                                if let created = slot.created {
-                                    Text(created.formatted(date: .abbreviated, time: .shortened))
-                                        .font(.caption).foregroundStyle(ink.opacity(0.72))
-                                }
-                            }
+                    SavedTownLabel(slot: slot, towns: towns) {
+                        title(slot)
+                        if let created = slot.created {
+                            Text(created.formatted(date: .abbreviated, time: .shortened))
+                                .font(.caption).foregroundStyle(ink.opacity(0.72))
                         }
                     }
                     .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)

@@ -35,7 +35,7 @@ struct TownPicture: View {
                 Image(systemName: "questionmark").font(.title2.bold())
             }
         }
-        .frame(width: large ? 224 : 108, height: large ? 144 : 72)
+        .frame(width: large ? 224 : 84, height: large ? 144 : 54)
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .accessibilityHidden(true)
     }
