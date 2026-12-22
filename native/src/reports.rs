@@ -181,9 +181,18 @@ pub struct RoadRepair {
     pub used_faster: u32,
 }
 
+/// Which rush a queue belongs to. A report has each kind once at most.
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
+pub enum QueueKind {
+    BeforeEdit,
+    LastRush,
+}
+
 /// A queue at its longest. The label is for the button that leads there.
+/// Find the queue again by its kind, never by the words of the label.
 #[derive(Debug, PartialEq, uniffi::Record)]
 pub struct QueuePeak {
+    pub kind: QueueKind,
     pub label: String,
     pub x: f32,
     pub y: f32,
@@ -260,14 +269,17 @@ impl Roads {
                 )
             })
             .unwrap_or_default();
-        let queues = [("Before edit", self.original), ("Last rush", self.peak)];
+        let queues = [
+            (QueueKind::BeforeEdit, "Before edit", self.original),
+            (QueueKind::LastRush, "Last rush", self.peak),
+        ];
         Some(RoadReport {
             repair: self.repair,
             counts,
             users,
             queues: queues
                 .into_iter()
-                .filter_map(|(label, peak)| {
+                .filter_map(|(kind, label, peak)| {
                     let peak = peak?;
                     let action = if peak.node.is_some() {
                         "Open lanes"
@@ -275,6 +287,7 @@ impl Roads {
                         "Show former location"
                     };
                     Some(QueuePeak {
+                        kind,
                         label: format!("{label} · {} · {action}", peak.describe()),
                         x: peak.x,
                         y: peak.y,
