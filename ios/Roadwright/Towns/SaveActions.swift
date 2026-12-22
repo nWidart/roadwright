@@ -97,7 +97,7 @@ struct PracticeButton<Content: View>: View {
                             Text("All tools, all tiles, unlimited buildings")
                         } footer: {
                             Text(freeBuild
-                                ? "No missions or daily earnings. You can turn Free build off in the town overview."
+                                ? "No missions or daily earnings. Turn off Free build in Settings to pay again."
                                 : "Roads and buses cost money. You keep your budget and daily earnings. Missions are off.")
                         }
                         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)

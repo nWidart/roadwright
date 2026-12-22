@@ -21,6 +21,12 @@ struct GameSettings: View {
                         heading("Sound & haptics")
                         FeedbackSettings(feedback: feedback)
                     }
+                    if !session.sandbox && session.status != nil {
+                        VStack(alignment: .leading, spacing: 10) {
+                            heading("This town")
+                            FreeBuildSetting(session: session)
+                        }
+                    }
                 }
                 .font(.subheadline.weight(.medium))
                 .frame(maxWidth: 560)
@@ -45,5 +51,23 @@ struct GameSettings: View {
 
     private func heading(_ title: String) -> some View {
         Text(title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+    }
+}
+
+private struct FreeBuildSetting: View {
+    @ObservedObject var session: Session
+
+    var body: some View {
+        Toggle(isOn: Binding(
+            get: { session.status?.freeBuild ?? false },
+            set: { session.setFreeBuild($0) }
+        )) {
+            Label("Free build", systemImage: "hammer.fill")
+        }
+        .frame(minHeight: 52)
+        .padding(.horizontal, 16).padding(.vertical, 4)
+        .catalogueCard(false)
+        Text("Free roads and buses, but no daily pay.")
+            .font(.footnote).foregroundStyle(ink.opacity(0.75))
     }
 }
