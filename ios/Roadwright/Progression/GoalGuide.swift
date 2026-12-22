@@ -76,8 +76,7 @@ struct GuideButton: View {
 struct MapGuide: View {
     @ObservedObject var session: Session
     @AppStorage("showLevelHints") private var showHints = true
-    @State private var card: GoalCard?
-    @State private var step: GuideRequest?
+    @State private var last: (card: GoalCard, map: MapPaths)?
     @Environment(\.verticalSizeClass) private var height
 
     // Small towns are quick to read. Follow the worker closely.
@@ -88,15 +87,15 @@ struct MapGuide: View {
 
     var body: some View {
         GeometryReader { proxy in
-            if showHints, let card, !card.guide.isEmpty {
+            if showHints, let last, !last.card.guide.isEmpty {
                 let room = max(120, proxy.size.height - (height == .compact ? 72 : 200))
                 Group {
                     if session.goalHelp.folded {
-                        fold(proxy)
+                        fold
                     } else {
                         ViewThatFits(in: .vertical) {
-                            guide(card, in: proxy.size)
-                            ScrollView { guide(card, in: proxy.size) }
+                            guide(last.card, on: last.map, in: proxy.size)
+                            ScrollView { guide(last.card, on: last.map, in: proxy.size) }
                         }
                         .frame(maxWidth: min(335, proxy.size.width - 86), maxHeight: room, alignment: .top)
                     }
@@ -110,24 +109,18 @@ struct MapGuide: View {
             guard sample != nil, let map = session.map else { return }
             let town = await session.townProgress()
             guard !Task.isCancelled, session.map === map else { return }
-            card = town?.card
-        }
-        .task(id: step?.id) {
-            guard let request = step else { return }
-            if request.sketch {
-                _ = await session.sketchStreet(card?.joined ?? "", on: request.map, in: request.size)
-            } else if let step = request.step {
-                _ = await session.follow(step, on: request.map, compactHeight: height == .compact)
-            }
+            last = town?.card.map { ($0, map) }
         }
     }
 
-    private func guide(_ card: GoalCard, in size: CGSize) -> some View {
+    // The guide goes away as soon as a tool or an inspection opens, so its
+    // steps must not end with the view.
+    private func guide(_ card: GoalCard, on map: MapPaths, in size: CGSize) -> some View {
         HStack(alignment: .top, spacing: 0) {
-            GoalGuide(items: card.shortGuide, street: session.goalHelp.street(on: session.map)) { action in
-                if let map = session.map { step = GuideRequest(map: map, step: action) }
+            GoalGuide(items: card.shortGuide, street: session.goalHelp.street(on: session.map)) { step in
+                Task { await session.follow(step, on: map, compactHeight: height == .compact) }
             } sketch: {
-                if let map = session.map { step = GuideRequest(map: map, sketch: true, size: size) }
+                Task { await session.sketchStreet(card.joined, on: map, in: size) }
             } hide: {
                 session.hideStreet()
             }
@@ -145,7 +138,7 @@ struct MapGuide: View {
         .accessibilityLabel("Next step")
     }
 
-    private func fold(_ proxy: GeometryProxy) -> some View {
+    private var fold: some View {
         Button { session.foldGuide(false) } label: {
             Label("Next step", systemImage: "chevron.down").bold()
                 .padding(.horizontal, 14).frame(minHeight: 44)

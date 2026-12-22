@@ -79,6 +79,7 @@ extension Session {
 
     // Open the street tool with the sketch in view, as the web game does.
     // The sketch costs nothing and stays out of the undo history.
+    @discardableResult
     func sketchStreet(_ joined: String, on survey: MapPaths, in viewport: CGSize) async -> Bool {
         let street = await suggestStreet()
         guard !Task.isCancelled, !loading, survey === map, bar == .menu || bar == .play else { return false }
@@ -105,6 +106,7 @@ extension Session {
 
     // Do what a button on the goal card says. The town can change while the
     // sheet is open, so take the survey that the button was drawn from.
+    @discardableResult
     func follow(_ step: GuideStep, on survey: MapPaths, compactHeight: Bool = false) async -> Bool {
         guard !Task.isCancelled else { return false }
         switch step {
