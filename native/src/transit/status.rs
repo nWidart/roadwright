@@ -54,6 +54,9 @@ pub struct BusLineNotes {
     pub times: Vec<String>,
     /// "≈ 1 h 20 min" or "No route".
     pub round_trip: String,
+    /// How many workers it reaches: "12", and "+3" with one change.
+    pub direct_reach: String,
+    pub transfer_reach: String,
     /// "To resume · Buy 2 · $500 now · $90 left", when that costs money.
     pub resume: String,
     /// There is too little money to resume.
@@ -146,6 +149,8 @@ fn line_notes(sim: &Sim, line: &Line) -> BusLineNotes {
                 _ => String::new(),
             })
             .collect(),
+        direct_reach: plan.demand.to_string(),
+        transfer_reach: format!("+{}", plan.connections),
         round_trip: if plan.problem.is_some() {
             "No route".into()
         } else {
