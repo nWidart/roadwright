@@ -50,7 +50,7 @@ struct MissionCard: View {
                 .accessibilityLabel(done ? "Complete" : "In progress")
             // VoiceOver skips the label of a row whose value is empty.
             if value.isEmpty {
-                Text(label)
+                Text(label).frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 LabeledContent(label) { Text(value).bold().foregroundStyle(tone.color) }
             }
