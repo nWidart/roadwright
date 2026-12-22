@@ -86,6 +86,9 @@ change ios/audio.mjs 'fix: quieter music'
 change app/public/sounds/car.wav 'fix: quieter cars'
 change app/src/map/faces.ts 'fix: shared building faces'
 change app/src/map/vehicle-body.ts 'fix: shared vehicle bodies'
+change app/src/map/roads.ts 'fix: shared road paint'
+change app/test/hamlet.mjs 'fix: test town'
+change tools/landscape/layout.mjs 'fix: test layout'
 change wasm/lib.rs 'feat: browser exports'
 change sim/graph.rs 'fix(roads): reconnect a road (#22)'
 change sim/hidden.rs 'feat!: internal only' 'Release-Platforms: none'
@@ -105,14 +108,14 @@ if grep -Ei '#22|\*\*|roads|internal only|3D map' target/player-notes.txt; then 
 grep -qi 'shared panel' target/notes.md
 grep -qi 'browser controls' target/notes.md
 if grep -Ei '3D map|phone menu|mobile maps' target/{notes,CHANGELOG}.md; then exit 1; fi
-if grep -Ei 'old browser|paint tunnels|phone only|internal only|move buildings|quieter music' target/notes.md; then exit 1; fi
+if grep -Ei 'old browser|paint tunnels|phone only|internal only|move buildings|quieter music|test town|test layout' target/notes.md; then exit 1; fi
 git tag web-v0.7.0
 for platform in ios android; do
   release "$platform" auto 11
-  for message in 'shared building faces' 'shared vehicle bodies' 'move buildings' 'quieter cars' 'quieter music' 'phone only' 'reconnect a road'; do
+  for message in 'shared building faces' 'shared vehicle bodies' 'shared road paint' 'move buildings' 'quieter cars' 'quieter music' 'phone only' 'reconnect a road'; do
     grep -qi "$message" target/notes.md
   done
-  if grep -Ei 'browser|custom web|internal only|paint tunnels|restore bridges' target/notes.md; then exit 1; fi
+  if grep -Ei 'browser|custom web|internal only|test town|test layout|paint tunnels|restore bridges' target/notes.md; then exit 1; fi
   grep -qi 'mobile maps' target/notes.md
   if grep -qi 'shared panel' target/notes.md; then exit 1; fi
   if [[ $platform == ios ]]; then

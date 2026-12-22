@@ -13,16 +13,23 @@ from typing import NamedTuple
 IOS_NOTES_BASE = "375171b9e159e2c6c932896f1df36fe56e665af3"
 PLATFORMS = {"web", "ios", "android"}
 PLAYER_GROUPS = {"Features", "Fixes", "Performance"}
-# Keep these in sync with mobile_web in ci.yml.
+# The web files that players of the phone apps see or hear. This is mobile_web
+# in ci.yml without the files that only its tests need: the test helpers
+# (hamlet.mjs and layout.mjs), and the map modules that the exporters load but
+# never run (land, picking, projection, solids, strips and vehicles).
 MOBILE_WEB = {
     "app/package.json", "app/package-lock.json", "app/browser/letter-towns.mjs",
     "app/src/audio/effects.ts", "app/src/audio/environment-sounds.ts",
     "app/src/audio/score-pieces.ts", "app/src/audio/score-sound.ts",
-    "app/src/map/architecture.ts", "app/src/map/buildings.ts",
-    "app/src/map/demand-survey.ts", "app/src/map/draw.ts", "app/src/map/lots.ts",
-    "app/src/map/faces.ts", "app/src/map/overlay-bands.ts", "app/src/map/vehicle-body.ts",
-    "app/src/progress/history.ts", "app/src/theme.ts",
-    "app/src/towns/file.ts", "app/src/transit/timetable.ts",
+    "app/src/map/architecture.ts", "app/src/map/asphalt.ts",
+    "app/src/map/buildings.ts", "app/src/map/cars.ts",
+    "app/src/map/demand-survey.ts", "app/src/map/draw.ts", "app/src/map/faces.ts",
+    "app/src/map/fields.ts", "app/src/map/grass.ts", "app/src/map/lots.ts",
+    "app/src/map/noise.ts", "app/src/map/overlay-bands.ts", "app/src/map/roads.ts",
+    "app/src/map/scenery.ts", "app/src/map/vehicle-body.ts", "app/src/map/water.ts",
+    "app/src/progress/history.ts", "app/src/theme.ts", "app/src/towns/file.ts",
+    "app/src/transit/shelters.ts", "app/src/transit/stop-model.ts",
+    "app/src/transit/timetable.ts",
 }
 
 
