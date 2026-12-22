@@ -1,9 +1,9 @@
 //! Mountains seen from above: `drawTerrain` and `drawPeak` of
 //! `app/src/map/scenery.ts`.
 use super::noise::noise;
-use super::theme::{INK, ROCK, mix};
 use super::water::{MOUNTAIN, Shape};
 use super::{Coat, CoatKind, Point, lay, middle_of};
+use crate::theme::{INK, ROCK, mix};
 
 /// How far the shadow of a mountain falls, m, and how dark it is.
 const SHADOW: f64 = 12.;

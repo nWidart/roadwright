@@ -91,7 +91,6 @@ fn the_price_follows_the_length() {
     );
     assert_eq!(say(&["Add lane"], 0), "Add lane");
     assert_eq!(say(&["1 m wide"], 5), "1 m wide · $5");
-    assert_eq!(thousands(1234567), "1,234,567");
 }
 
 // The web stopped pulling buildings down for a street in #82. It shows
@@ -402,12 +401,12 @@ fn every_priced_plan_says_its_upkeep() {
     let mut seen = 0;
     let mut check = |name: &str, cost: i32, upkeep: i32, plan: Option<FinishedPlan>| {
         let chips = plan.unwrap().chips;
-        let price = format!("${}", thousands(cost as u32));
+        let price = dollars(cost.into());
         let at = chips.iter().position(|chip| *chip == price);
         let at = at.unwrap_or_else(|| panic!("{name}: {chips:?}"));
         let said: Vec<_> = chips.iter().filter(|c| c.contains("upkeep")).collect();
         assert!(upkeep > 0, "{name}: {cost}");
-        let daily = format!("+${}/day upkeep", thousands(upkeep as u32));
+        let daily = format!("+{}/day upkeep", dollars(upkeep.into()));
         assert_eq!(said, [&daily], "{name}");
         assert_eq!(chips[at + 1], daily, "{name}: {chips:?}");
         seen += 1;

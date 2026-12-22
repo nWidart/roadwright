@@ -1,18 +1,19 @@
 //! How a road being planned will look and what the web says about it. Every
 //! road preview carries the same record. Follows tools/preview.ts,
 //! tools/layouts.ts and map/road-plans.ts.
-use crate::{roads::preview_paths, words::count};
+use crate::{
+    packed::lines,
+    roads::preview_paths,
+    theme::{BUILDABLE, BUS_SIGN, NOISY, REFUSED},
+    words::{count, dollars, signed},
+};
 use sim::graph::LANE_WIDTH;
 use sim_wasm::Sim;
 
-/// Colours as 0xRRGGBB, from theme.ts and map/road-plans.ts.
+/// Colours as 0xRRGGBB, from map/road-plans.ts.
 const PLAN: u32 = 0x43d9ff;
-const REFUSED: u32 = 0xff5a4d;
 /// A sound part of an interchange that is refused elsewhere.
 const CLEAR: u32 = 0x9fc8df;
-const BUILDABLE: u32 = 0x39a0ff;
-const NOISY: u32 = 0xa64df0;
-const BUS_SIGN: u32 = 0x2459a7;
 const BUS_CLEARED: u32 = 0x2f4e7c;
 
 /// Metres between the marks of the ruler, and marks to each long one.
@@ -173,18 +174,6 @@ pub(crate) enum Said {
     Exact(Vec<String>),
 }
 
-fn thousands(n: u32) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, digit) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(digit);
-    }
-    out
-}
-
 fn is_length(chip: &str) -> bool {
     let chip = chip.strip_suffix(" of road").unwrap_or(chip);
     chip.strip_suffix(" m")
@@ -196,15 +185,14 @@ pub(crate) fn priced(sim: &mut Sim, mut chips: Vec<String>, cost: i32) -> Vec<St
     if cost == 0 {
         return chips;
     }
-    let sign = if cost > 0 { "" } else { "+" };
-    let mut price = vec![format!("{sign}${}", thousands(cost.unsigned_abs()))];
+    let mut price = vec![if cost > 0 {
+        dollars(cost.into())
+    } else {
+        signed(-f64::from(cost))
+    }];
     let daily = sim.upkeep_change(cost);
     if daily != 0 {
-        let sign = if daily > 0 { "+" } else { "−" };
-        price.push(format!(
-            "{sign}${}/day upkeep",
-            thousands(daily.unsigned_abs())
-        ));
+        price.push(format!("{}/day upkeep", signed(daily.into())));
     }
     let at = chips
         .iter()
@@ -281,22 +269,6 @@ fn span(points: &[f32], from: f32, to: f32) -> Vec<f32> {
         .take(points.len())
         .map(|d| from + (to - from) * (d / length) as f32)
         .collect()
-}
-
-/// Lines with a number of extra values after each count.
-fn lines(mut data: &[f32], extra: usize) -> Vec<(&[f32], &[f32])> {
-    let mut found = Vec::new();
-    while let Some((&count, rest)) = data.split_first() {
-        let Some((values, rest)) = rest.split_at_checked(extra) else {
-            break;
-        };
-        let Some((points, rest)) = rest.split_at_checked(2 * count as usize) else {
-            break;
-        };
-        found.push((values, points));
-        data = rest;
-    }
-    found
 }
 
 fn ruler(line: &[f32], heights: &[f32], width: f32, flipped: bool) -> Vec<f32> {
@@ -404,10 +376,9 @@ fn slips(
     let data = sim.preview_slips();
     let speeds = sim.preview_slip_speeds();
     lines(&data, 3)
-        .into_iter()
         .enumerate()
-        .filter_map(|(i, (values, points))| {
-            let end = values[0] as usize;
+        .filter_map(|(i, line)| {
+            let end = line.extra[0] as usize;
             let mark = marks.as_chunks::<3>().0.get(end)?;
             let height = if end == 0 {
                 heights.first()
@@ -417,12 +388,12 @@ fn slips(
             let slip = PlannedSlip {
                 x: mark[0],
                 y: mark[1],
-                out_x: values[1],
-                out_y: values[2],
-                points: if points.len() < 4 {
+                out_x: line.extra[1],
+                out_y: line.extra[2],
+                points: if line.points.len() < 2 {
                     Vec::new()
                 } else {
-                    points.to_vec()
+                    line.points.as_flattened().to_vec()
                 },
                 height: height.copied().unwrap_or_default(),
                 speed: speeds.get(i).copied().unwrap_or_default(),
@@ -542,10 +513,9 @@ impl FinishedPlan {
         ];
         let walked =
             |sim: &Sim, road: &PlannedRoad| !road.strip && sim.road_tool_sidewalk(road.speed);
-        if street && matches!(said, Said::Street { .. }) {
-            let Said::Street { flipped, .. } = said else {
-                unreachable!()
-            };
+        if let Said::Street { flipped, .. } = said
+            && street
+        {
             let path = sim.preview_slip_path();
             let strip = !path.is_empty();
             let line = if strip { path } else { sim.preview_line() };
@@ -572,11 +542,13 @@ impl FinishedPlan {
             }
             if !strip {
                 plan.turns = lines(&sim.preview_links(), 1)
-                    .into_iter()
-                    .map(|(values, points)| PlannedTurn {
-                        points: points.to_vec(),
-                        added: values[0] == 1.,
-                        colour: if values[0] == 1. { outline } else { 0xffffff },
+                    .map(|line| {
+                        let added = line.extra[0] == 1.;
+                        PlannedTurn {
+                            points: line.points.as_flattened().to_vec(),
+                            added,
+                            colour: if added { outline } else { 0xffffff },
+                        }
                     })
                     .collect();
             }
@@ -669,9 +641,7 @@ impl FinishedPlan {
                     if bending {
                         chips.push("Bend".into());
                     }
-                    if !plan.pass.is_empty() {
-                        chips.extend(pieces(&plan.pass));
-                    }
+                    chips.extend(pieces(&plan.pass));
                     let kinds: Vec<_> = shown.as_chunks::<3>().0.iter().map(|m| m[2]).collect();
                     let far = kinds.get(usize::from(!flipped));
                     if kinds.contains(&3.) || kinds.contains(&2.) {
@@ -694,9 +664,7 @@ impl FinishedPlan {
                 let end = |i: usize| heights.get(i).copied().unwrap_or_default();
                 let mut chips = level_chips(end(0), end(1));
                 if allowed {
-                    if !plan.pass.is_empty() {
-                        chips.extend(pieces(&plan.pass));
-                    }
+                    chips.extend(pieces(&plan.pass));
                     chips.extend(pieces(&note));
                     priced(sim, chips, cost)
                 } else {
@@ -772,8 +740,9 @@ impl FinishedPlan {
                 chips.push(level_name(level).into());
             }
             let note = sim.preview_note();
-            let empty =
-                || sim.generated_play() && sim.roads().is_empty() && sim.buildings().is_empty();
+            let empty = || {
+                sim.generated_play() && sim.one_way_roads().is_empty() && sim.buildings().is_empty()
+            };
             chips.push(if kind == 0. && !sim.preview_guides().is_empty() {
                 "Aligned · No connection".into()
             } else if !note.is_empty() {

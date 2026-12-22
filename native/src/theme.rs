@@ -1,7 +1,7 @@
 //! The colours of `app/src/theme.ts`, read from that file while compiling,
 //! so that the phones cannot keep an old one.
 
-const THEME: &[u8] = include_bytes!("../../../app/src/theme.ts");
+const THEME: &[u8] = include_bytes!("../../app/src/theme.ts");
 
 pub const INK: u32 = colour("INK", 0);
 pub const ROADSIDE_EARTH: u32 = colour("ROADSIDE_EARTH", 0);
@@ -10,6 +10,16 @@ pub const SAND: u32 = colour("SAND", 0);
 pub const SHALLOWS: u32 = colour("SHALLOWS", 0);
 pub const WATER_EDGE: u32 = colour("WATER_EDGE", 0);
 pub const BRIDGE: u32 = colour("BRIDGE", 0);
+pub const REFUSED: u32 = colour("REFUSED", 0);
+pub const BUILDABLE: u32 = colour("BUILDABLE", 0);
+pub const NOISY: u32 = colour("NOISY", 0);
+pub const BUS_SIGN: u32 = colour("BUS_SIGN", 0);
+/// The three longest delays at a junction, the shortest of them first.
+pub const LONG_DELAYS: [u32; 3] = [
+    colour("DELAYS", 3),
+    colour("DELAYS", 4),
+    colour("DELAYS", 5),
+];
 /// A mountain from its foot to its top.
 pub const ROCK: [u32; 4] = [
     colour("ROCK", 0),

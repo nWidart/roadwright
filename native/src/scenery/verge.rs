@@ -2,8 +2,8 @@
 //! `app/src/map/roadside.ts` with its ragged edge, and the bridges over
 //! water of `map/roads.ts`.
 use super::noise::{mottling, soft};
-use super::theme::{BRIDGE, INK, ROADSIDE_EARTH, ROADSIDE_GRASS, mix};
-use super::{Coat, CoatKind, PI, Point, lay, lines, wide};
+use super::{Coat, CoatKind, PI, Point, along, area, between, lay, lines, wide};
+use crate::theme::{BRIDGE, INK, ROADSIDE_EARTH, ROADSIDE_GRASS, mix};
 use std::collections::BTreeMap;
 
 /// Width of the outline along each side of a road, m.
@@ -56,8 +56,9 @@ pub fn edges(
         let path = sections(strip.points);
         let half = f64::from(strip.extra[1]) / 2.;
         let width = shoulder_width(strip.extra[0].min(strip.extra[2]));
+        let runs_dry: Vec<_> = path.split(|&(at, _)| !dry(at)).collect();
         for side in [-1., 1.] {
-            for run in path.split(|&(at, _)| !dry(at)) {
+            for run in &runs_dry {
                 let edge = run
                     .iter()
                     .map(|&(at, out)| (along(at, out, side * half), out.map(|v| side * v)));
@@ -85,10 +86,6 @@ pub fn edges(
     }
     runs.retain(|(edge, _)| edge.len() > 1);
     runs
-}
-
-fn along([x, y]: Point, [dx, dy]: Point, distance: f64) -> Point {
-    [x + dx * distance, y + dy * distance]
 }
 
 /// The points of a line with the way to its right at each, which meets the
@@ -125,13 +122,7 @@ fn outline(corners: &[Point]) -> Vec<Vec<Edge>> {
         return Vec::new();
     }
     let next = |i: usize| (i + 1) % count;
-    let area: f64 = (0..count)
-        .map(|i| {
-            let (a, b) = (corners[i], corners[next(i)]);
-            a[0] * b[1] - b[0] * a[1]
-        })
-        .sum();
-    let turn = if area < 0. { -1. } else { 1. };
+    let turn = if area(corners) < 0. { -1. } else { 1. };
     let normals: Vec<Point> = (0..count)
         .map(|i| {
             let (a, b) = (corners[i], corners[next(i)]);
@@ -247,8 +238,7 @@ fn in_steps(edge: &[Edge], width: f64) -> Vec<Edge> {
         let steps = (length / STEP).round().max(1.);
         all.extend((1..=steps as u32).map(|step| {
             let t = f64::from(step) / steps;
-            let between = |p: Point, q: Point| [0, 1].map(|k| p[k] + (q[k] - p[k]) * t);
-            (between(a, b), between(from, to))
+            (between(a, b, t), between(from, to, t))
         }));
     }
     all
@@ -271,13 +261,7 @@ fn band(shapes: &mut Vec<f32>, edge: &[Edge], ragged: &[Edge], reach: impl Fn(Po
             points.push(at);
         }
     }
-    let area: f64 = (0..points.len())
-        .map(|i| {
-            let (a, b) = (points[i], points[(i + 1) % points.len()]);
-            a[0] * b[1] - b[0] * a[1]
-        })
-        .sum();
-    if area < 0. {
+    if area(&points) < 0. {
         points.reverse();
     }
     lay(shapes, points.into_iter());

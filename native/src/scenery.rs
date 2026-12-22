@@ -7,15 +7,14 @@
 //! The rules are ports of `app/src/map`. `app/test/native-scenery.test.mjs`
 //! writes numbers from the TypeScript code that the tests here check, and
 //! fails when the two drift apart.
-use super::{Game, PackedFloats};
+use super::{Game, PackedFloats, packed::lines};
 use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
 mod clearing;
 mod noise;
 mod peaks;
-mod theme;
 mod verge;
-mod water;
+pub(crate) mod water;
 
 /// What a coat paints.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
@@ -213,26 +212,6 @@ fn version(sim: &sim_wasm::Sim) -> SceneryVersion {
     }
 }
 
-/// One line or outline of a list that gives, for each, the number of its
-/// points, `extra` more values, then the points.
-struct Line<'a> {
-    extra: &'a [f32],
-    points: &'a [[f32; 2]],
-}
-
-fn lines(mut list: &[f32], extra: usize) -> impl Iterator<Item = Line<'_>> {
-    std::iter::from_fn(move || {
-        let (&count, rest) = list.split_first()?;
-        let (extra, rest) = rest.split_at(extra);
-        let (points, rest) = rest.split_at(2 * count as usize);
-        list = rest;
-        Some(Line {
-            extra,
-            points: points.as_chunks::<2>().0,
-        })
-    })
-}
-
 /// Adds an outline or a line to a list of them.
 fn lay(list: &mut Vec<f32>, points: impl ExactSizeIterator<Item = Point>) {
     list.push(points.len() as f32);
@@ -246,7 +225,7 @@ fn wide([x, y]: [f32; 2]) -> Point {
 }
 
 /// The middle of an outline, and how far its points are from it on average.
-fn middle_of(points: &[Point]) -> (Point, f64) {
+pub(crate) fn middle_of(points: &[Point]) -> (Point, f64) {
     let count = points.len() as f64;
     let (mut x, mut y, mut size) = (0., 0., 0.);
     for p in points {
@@ -257,6 +236,25 @@ fn middle_of(points: &[Point]) -> (Point, f64) {
         size += (p[0] - x).hypot(p[1] - y) / count;
     }
     ([x, y], size)
+}
+
+/// Twice the area inside an outline, below zero when it goes round against
+/// the clock.
+fn area(points: &[Point]) -> f64 {
+    let next = points.iter().cycle().skip(1);
+    (points.iter().zip(next))
+        .map(|(a, b)| a[0] * b[1] - b[0] * a[1])
+        .sum()
+}
+
+/// A share `t` of the way from one point to another.
+fn between(p: Point, q: Point, t: f64) -> Point {
+    [0, 1].map(|k| p[k] + (q[k] - p[k]) * t)
+}
+
+/// The place `distance` out from a point.
+fn along([x, y]: Point, [dx, dy]: Point, distance: f64) -> Point {
+    [x + dx * distance, y + dy * distance]
 }
 
 /// An eased step from 0 at `from` to 1 at `to`.

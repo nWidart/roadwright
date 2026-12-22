@@ -1,11 +1,11 @@
 //! Suggest a first street. The web game's `progress/street.ts` does the same.
 use crate::Game;
+use crate::scenery::{middle_of, water};
+use crate::words::round;
 use sim_wasm::Sim;
 
 /// Half the length of the street, m.
 const HALF: f32 = 175.;
-/// Terrain areas of this kind are farmland. See `Sim::terrain`.
-const FARMLAND: f32 = 3.;
 const SPEED: f32 = 30. / 3.6;
 
 /// Draw a dashed line between the two ends, with a circle on each. It is only
@@ -23,26 +23,10 @@ pub struct SuggestedStreet {
 }
 
 /// The middle of the farmland nearest to the middle of the map.
-fn nearest_farmland(terrain: &[f32]) -> Option<(f64, f64)> {
-    let mut nearest: Option<(f64, (f64, f64))> = None;
-    let mut rest = terrain;
-    while let [kind, _, count, tail @ ..] = rest {
-        let (points, next) = tail.split_at(2 * *count as usize);
-        rest = next;
-        if *kind != FARMLAND {
-            continue;
-        }
-        let (mut x, mut y) = (0., 0.);
-        for p in points.as_chunks::<2>().0 {
-            x += f64::from(p[0]) / f64::from(*count);
-            y += f64::from(p[1]) / f64::from(*count);
-        }
-        let distance = x.hypot(y);
-        if nearest.is_none_or(|(best, _)| distance < best) {
-            nearest = Some((distance, (x, y)));
-        }
-    }
-    nearest.map(|(_, middle)| middle)
+fn nearest_farmland(terrain: &[f32]) -> Option<[f64; 2]> {
+    water::of_kind(&water::shapes(terrain), water::FERTILE)
+        .map(|field| middle_of(&field.points).0)
+        .min_by(|a, b| a[0].hypot(a[1]).total_cmp(&b[0].hypot(b[1])))
 }
 
 /// Try the street, a side street and a farm on a copy of the town, with the
@@ -51,10 +35,8 @@ fn suggest(sim: &Sim) -> Option<SuggestedStreet> {
     if !sim.generated_play() || sim.city_level() != 1 || !sim.lanes().is_empty() {
         return None;
     }
-    let (x, y) = nearest_farmland(&sim.terrain())?;
-    // JavaScript rounds a half up, also below zero.
-    let round = |v: f64| (v + 0.5).floor() as f32;
-    let (x, y) = (round(x) - 110., round(y) + 20.);
+    let [x, y] = nearest_farmland(&sim.terrain())?.map(|v| round(v) as f32);
+    let (x, y) = (x - 110., y + 20.);
     let mut trial = crate::load(&sim.save(), true)?;
     trial.set_road_lanes(1, 1);
     let draw = |trial: &mut Sim, a, b, c, d| {

@@ -1,7 +1,7 @@
 use super::noise::noise;
 use super::water::{LAKE, RIVER, Shape};
 use super::*;
-use crate::{classic_town, restore};
+use crate::{classic_town, restore, theme};
 use serde_json::Value;
 use std::sync::Arc;
 

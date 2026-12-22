@@ -36,6 +36,27 @@ impl Deref for PackedFloats {
     }
 }
 
+/// One line or outline of a list that gives, for each, the number of its
+/// points, `extra` more values, then the points.
+pub(crate) struct Line<'a> {
+    pub extra: &'a [f32],
+    pub points: &'a [[f32; 2]],
+}
+
+/// The lines of such a list, up to one that is cut short.
+pub(crate) fn lines(mut list: &[f32], extra: usize) -> impl Iterator<Item = Line<'_>> {
+    std::iter::from_fn(move || {
+        let (&count, rest) = list.split_first()?;
+        let (extra, rest) = rest.split_at_checked(extra)?;
+        let (points, rest) = rest.split_at_checked(2 * count as usize)?;
+        list = rest;
+        Some(Line {
+            extra,
+            points: points.as_chunks::<2>().0,
+        })
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::PackedFloats;

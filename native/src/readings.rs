@@ -5,6 +5,7 @@ use crate::{
     Game,
     inspection::commutes,
     street_life::{BusShelter, shelters},
+    theme::LONG_DELAYS,
     transit::stop_board,
     words::held_up,
 };
@@ -237,9 +238,9 @@ fn rings(worst: &[f32]) -> Vec<LostTimeRing> {
                 lost,
                 share,
                 colour: match share {
-                    s if s < 0.5 => 0xff9530,
-                    s if s < 1. => 0xee4a3c,
-                    _ => 0xa3215a,
+                    s if s < 0.5 => LONG_DELAYS[0],
+                    s if s < 1. => LONG_DELAYS[1],
+                    _ => LONG_DELAYS[2],
                 },
                 rank,
                 name: name.into(),

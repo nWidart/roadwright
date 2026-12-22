@@ -2,13 +2,15 @@
 //! `app/src/map/scenery.ts`, and the still look of the shaders in
 //! `map/fields.ts` and `map/water.ts`.
 use super::noise::mottling;
-use super::theme::{SAND, SHALLOWS, WATER_EDGE, rgb};
-use super::{Coat, CoatKind, Point, Texture, lay, lines, middle_of, smoothstep, wide};
+use super::{
+    Coat, CoatKind, Point, Texture, along, between, lay, lines, middle_of, smoothstep, wide,
+};
+use crate::theme::{SAND, SHALLOWS, WATER_EDGE, rgb};
 
 pub const LAKE: u32 = 0;
 pub const MOUNTAIN: u32 = 1;
 pub const RIVER: u32 = 2;
-const FERTILE: u32 = 3;
+pub const FERTILE: u32 = 3;
 
 /// Width of the beach round water, m.
 const BEACH: f64 = 9.;
@@ -42,7 +44,7 @@ pub fn shapes(mut terrain: &[f32]) -> Vec<Shape> {
     shapes
 }
 
-fn of_kind(shapes: &[Shape], kind: u32) -> impl Iterator<Item = &Shape> {
+pub fn of_kind(shapes: &[Shape], kind: u32) -> impl Iterator<Item = &Shape> {
     shapes.iter().filter(move |shape| shape.kind == kind)
 }
 
@@ -63,10 +65,7 @@ pub fn fields(shapes: &[Shape]) -> Vec<Coat> {
             for edge in &edges {
                 lay(
                     &mut outlines,
-                    edge.iter()
-                        .map(|&(at, out)| reach(at, out, limit))
-                        .collect::<Vec<_>>()
-                        .into_iter(),
+                    edge.iter().map(|&(at, out)| reach(at, out, limit)),
                 );
             }
             Coat {
@@ -91,8 +90,7 @@ fn edge(points: &[Point]) -> Vec<(Point, Point)> {
         let steps = ((b[0] - a[0]).hypot(b[1] - a[1]) / 1.5).ceil().max(1.);
         for step in 0..steps as u32 {
             let t = f64::from(step) / steps;
-            let between = |p: Point, q: Point| [0, 1].map(|k| p[k] + (q[k] - p[k]) * t);
-            edge.push((between(a, b), between(from, to)));
+            edge.push((between(a, b, t), between(from, to, t)));
         }
     }
     edge
@@ -138,7 +136,7 @@ pub fn fades_to(alpha: f64) -> f64 {
 /// The outermost place on the way out from `at` where the field is as
 /// strong as at `limit`.
 fn reach(at: Point, out: Point, limit: f64) -> Point {
-    let place = |distance: f64| [at[0] + out[0] * distance, at[1] + out[1] * distance];
+    let place = |distance| along(at, out, distance);
     let beyond = |distance: f64| away(place(distance), distance / FEATHER) - limit;
     // The noise moves the edge by at most 0.45 widths either way.
     let (mut outer, mut far) = (FEATHER, beyond(FEATHER));
