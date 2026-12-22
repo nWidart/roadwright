@@ -152,7 +152,7 @@ Paint from the ground up, in the order of this table.
 | Fields, water, mountains | `Game.country()` | Coats | `map/fields.ts`, `map/water.ts`, `map/scenery.ts` | Lay the coats in order. Never changes. |
 | Verges, bridges over water | `Game.roadside()` | Coats | `map/roadside.ts`, `map/roads.ts` | Lay its `coats` in order. |
 | Lots and buildings | `lots.json`, `lot_look(design, facing)` | Fills for each look | `map/buildings.ts`, `map/lots.ts` | See below. The web paints the ground of every lot under the roads and the building over the cars. A lot has no fill over the road, so one picture does. |
-| Roads and lines | `Game.map()`, `roads` in `art.json` | Colours, widths, dashes | `map/road-paint.ts`, `map/roads.ts` | Stroke every road `kerb` wider on each side in INK, then the surfaces, then the `markings` in order. Paint faster roads over slower ones. |
+| Roads and lines | `Game.map()`, `roads` in `art.json` | Colours, widths, dashes | `map/road-paint.ts`, `map/roads.ts` | Stroke every road `kerb` wider on each side in INK, then the surfaces, then the `markings` in order. Paint faster roads over slower ones. `raised` of a surface is its colour one level up, then two, for a road that is not in `Game.raised_decks()`, such as a plan. |
 | Asphalt | `ground.asphalt`, `asphalt.png` | Layers, no colour | `map/asphalt.ts` | Lay it inside the road surface, under the lines. |
 | Lane arrows | `arrows` in `map_details()`, then `directions` | Shapes with their deck | `map/lanes.ts` | Only those with deck 0. |
 | Traffic and congestion layers | `traffic_lanes()`, `traffic_values(layer)` | | `map/traffic.ts` | Over the arrows and under the vehicles, on the ground. |
