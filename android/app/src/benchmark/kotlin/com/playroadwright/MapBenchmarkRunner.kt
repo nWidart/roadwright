@@ -33,7 +33,10 @@ import com.playroadwright.feedback.GameSound
 import com.playroadwright.game.Session
 import com.playroadwright.game.Source
 import com.playroadwright.game.land.tileRadius
+import com.playroadwright.game.map.Point
+import com.playroadwright.game.map.Stroke
 import com.playroadwright.game.playback.Playback
+import com.playroadwright.game.roads.street
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.map.OverviewShowing
 import com.playroadwright.map.OverviewView
@@ -191,6 +194,7 @@ private class MapBenchmark(
             trials()
             memory("After the frame trials")
             settling()
+            edits()
             zoomAround()
             memory("After zooming in and out three times")
             trim()
@@ -393,8 +397,41 @@ private class MapBenchmark(
         )
     }
 
-    private fun look(showing: OverviewShowing) =
-        mapLook(showing.paths != null, showing.paths === session.map, showing.picture, showing.pending)
+    private fun look(showing: OverviewShowing) = mapLook(showing.paths != null, showing.paths === session.map, showing.sharp)
+
+    // Build a street on open land, take it back and build it again, and
+    // time how long the map takes to show each change at full sharpness.
+    private suspend fun edits() {
+        val results = JSONArray().also { json.put("edits", it) }
+        print("Map redraw after an edit, paused")
+        for (zoom in listOf(MapCameras.CLOSE.zoom, 1.0, MapCameras.MIDDLE)) {
+            open()
+            session.camera = MapCameras.LAND.copy(zoom = zoom)
+            waitForMap()
+            val times = mutableListOf<Double>()
+            suspend fun time(edit: () -> Unit) {
+                val before = session.map
+                val start = System.nanoTime()
+                edit()
+                waitFor("the edit to show", 20_000) { session.map !== before && look(overview.showing()).sharp }
+                times += (System.nanoTime() - start) / 1e6
+                waitForMap()
+            }
+            session.street()
+            for (x in listOf(-40.0, 40.0)) {
+                val stroke = Stroke(Point(MapCameras.LAND.x + x, MapCameras.LAND.y), zoom)
+                if (x < 0) session.touch(stroke, ended = true) else time { session.touch(stroke, ended = true) }
+                session.waitForInput()
+            }
+            session.stopDrawing()
+            repeat(3) {
+                time { session.undo() }
+                time { session.redo() }
+            }
+            print("  Zoom $zoom: " + times.joinToString { "%.0f".format(Locale.ROOT, it) } + " ms")
+            results.put(JSONObject().put("zoom", zoom).put("ms", JSONArray(times)))
+        }
+    }
 
     // All the way in and out, three times, 30 frames each way.
     private suspend fun zoomAround() {
@@ -498,12 +535,13 @@ private class MapBenchmark(
         val start = System.nanoTime()
         while (!done()) {
             if (System.nanoTime() - start > limit * 1_000_000) throw BenchmarkError("Gave up waiting for $what")
-            delay(16.milliseconds)
+            delay(POLL)
         }
     }
 
     companion object {
         const val FILE = "map-benchmark.json"
+        val POLL = 4.milliseconds
         // As many frames as each iOS phase.
         const val TRIAL_FRAMES = 240
         const val PINCH_FRAMES = 12

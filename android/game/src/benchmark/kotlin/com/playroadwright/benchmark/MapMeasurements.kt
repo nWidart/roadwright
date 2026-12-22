@@ -79,10 +79,13 @@ object MapCameras {
     // The busy road the iOS benchmark looks at, at 4×.
     val CLOSE = Camera(-765.0, -1700.0, 4.0)
 
+    // Open land a little north of it, to build on.
+    val LAND = Camera(-765.0, -1800.0, 4.0)
+
     // From fully out to fully in, around the busy road.
     val LEVELS = listOf(MIN_ZOOM, 0.06, 0.12, 0.25, 0.5, 0.65, 1.0, 2.0, 4.0)
 
-    // A zoom where the map shows a picture, not fresh drawing.
+    // A zoom where one screen shows a good part of the town.
     const val MIDDLE = 0.3
 
     // The whole town fitted to the short side of the screen, as on iOS.
@@ -123,27 +126,24 @@ object MapCameras {
 
 // What a frame of the map showed. BLANK: no map yet. STALE: an older map
 // than the town's. COARSE: a picture while a sharper one is on its way.
-// SHARP: a picture with none sharper to come. FRESH: drawn fresh.
+// SHARP: a picture as sharp as the screen.
 enum class MapLook {
     BLANK,
     STALE,
     COARSE,
-    SHARP,
-    FRESH;
+    SHARP;
 
-    val sharp: Boolean get() = this == SHARP || this == FRESH
+    val sharp: Boolean get() = this == SHARP
 }
 
 // What the map view shows, from its own state, so the benchmark follows
 // whatever rule the view picks its pictures by. `drawn` says it has a map
-// at all, `current` that the map is the town's latest, `picture` that it
-// shows a picture rather than drawing fresh, `pending` that a sharper
-// picture is on its way.
-fun mapLook(drawn: Boolean, current: Boolean, picture: Boolean, pending: Boolean): MapLook = when {
+// at all, `current` that the map is the town's latest, `sharp` that its
+// picture is as sharp as the screen.
+fun mapLook(drawn: Boolean, current: Boolean, sharp: Boolean): MapLook = when {
     !drawn -> MapLook.BLANK
     !current -> MapLook.STALE
-    !picture -> MapLook.FRESH
-    pending -> MapLook.COARSE
+    !sharp -> MapLook.COARSE
     else -> MapLook.SHARP
 }
 
@@ -187,12 +187,10 @@ fun checkMapMeasurements() {
     val target = Camera(-765.0, -1700.0, 0.65)
     check(MapCameras.pinch(Camera(0.0, 0.0, 0.5), target, 12, 12) === target)
 
-    check(mapLook(drawn = false, current = false, picture = true, pending = true) == MapLook.BLANK)
-    check(mapLook(drawn = true, current = false, picture = true, pending = true) == MapLook.STALE)
-    check(mapLook(drawn = true, current = true, picture = false, pending = false) == MapLook.FRESH)
-    check(mapLook(drawn = true, current = true, picture = true, pending = true) == MapLook.COARSE)
-    check(mapLook(drawn = true, current = true, picture = true, pending = false) == MapLook.SHARP)
-    check(MapLook.FRESH.sharp && !MapLook.COARSE.sharp)
+    check(mapLook(drawn = false, current = false, sharp = false) == MapLook.BLANK)
+    check(mapLook(drawn = true, current = false, sharp = true) == MapLook.STALE)
+    check(mapLook(drawn = true, current = true, sharp = false) == MapLook.COARSE)
+    check(mapLook(drawn = true, current = true, sharp = true).sharp)
 
     check(alwaysGrew(listOf(1.0, 2.0, 3.0)) && !alwaysGrew(listOf(1.0, 2.0)) && !alwaysGrew(listOf(1.0, 3.0, 3.0)))
 }
