@@ -61,9 +61,10 @@ class SceneView(context: Context, private val session: Session, private val part
             invalidate()
         }
 
-    // The map layer, which the lens draws over the map, in metres at
-    // this zoom.
-    var layer: ((Canvas, Float) -> Unit)? = null
+    // The map layer on one level, which the lens draws over the roads of
+    // that level, in metres at a zoom. Then what goes over all of them.
+    var layer: ((Canvas, Int, Float) -> Unit)? = null
+    var selected: ((Canvas, Float) -> Unit)? = null
 
     // The view clear of the system bars and the cutout. The lens also
     // keeps clear of the tool bar, by as much as the tool asks.
@@ -113,15 +114,16 @@ class SceneView(context: Context, private val session: Session, private val part
             translate(-anchor.x.toFloat(), -anchor.y.toFloat())
             art.grass(this, zoom, zoom * density)
             art.ground(this, shapes, zoom, zoom * density)
-            layer?.invoke(this, zoom)
             // The clock stands still while a tool is open.
             val decks = status?.let { levels.place(it.raised, it.positions.size / VehiclePose.STRIDE, 1f) }
             for (level in listOf(0) + shapes.levels) {
                 if (level > 0) art.deck(this, shapes, level, zoom, zoom * density)
                 if (lanes) art.directions(this, shapes, level, zoom * density)
+                layer?.invoke(this, level, zoom)
                 status?.let { vehicles.draw(this, it.positions, it.motion, scale, 1f, decks, level) }
             }
             art.landBoundary(this, shapes, zoom)
+            selected?.invoke(this, zoom)
             signs.controls(shapes.paths.signs, this, zoom)
             status?.let { signs.controls(it.lamps, this, zoom) }
             tool.draw(this, shapes, art, zoom)

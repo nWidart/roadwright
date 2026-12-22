@@ -143,18 +143,22 @@ class MapView(
         for (layer in listOf(overview, overlay, names, traffic, scene, pins)) {
             addView(layer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
+        overlay.below = ::drawGround
+        traffic.below = ::drawLevel
         traffic.above = { canvas, status, zoom, blend ->
+            overlay.drawSelected(canvas, zoom.toFloat())
             sketch.draw(canvas)
             site.draw(canvas, zoom)
             marks.draw(canvas, status, zoom, blend)
         }
-        traffic.below = ::drawLevel
         overview.changed = {
             if (overview.showing().paths === shapes?.paths) added = emptyList()
+            overlay.invalidate()
             traffic.invalidate()
         }
-        scene.layer = { canvas, zoom ->
-            overlay.drawLayer(canvas, zoom)
+        scene.layer = overlay::drawLevel
+        scene.selected = { canvas, zoom ->
+            overlay.drawSelected(canvas, zoom)
             sketch.draw(canvas)
             site.draw(canvas, zoom.toDouble())
         }
@@ -166,17 +170,24 @@ class MapView(
         ViewCompat.addAccessibilityAction(this, "Fit town") { _, _ -> showsTown.also { if (it) session.fitTown() } }
     }
 
-    // What lies under the vehicles of one level: new roads, the raised
-    // roads, the map layer on them and, for a tool that changes roads,
-    // which way the lanes of the highways go.
-    private fun drawLevel(canvas: Canvas, level: Int, zoom: Float) {
-        if (level == 0 && added.isNotEmpty()) lanes.roads(canvas, added, zoom, zoom * density)
-        if (level > 0) {
-            overview.drawDeck(canvas, level)
-            overlay.drawDeck(canvas, level, zoom)
-        }
+    // What lies on the ground under the map layer: new roads and, for a
+    // tool that changes roads, which way the lanes of the highways go.
+    private fun drawGround(canvas: Canvas, zoom: Float) {
+        if (added.isNotEmpty()) lanes.roads(canvas, added, zoom, zoom * density)
+        drawLanes(canvas, 0, zoom)
+    }
+
+    private fun drawLanes(canvas: Canvas, level: Int, zoom: Float) {
         val map = shapes ?: return
         if (showsLanes) lanes.directions(canvas, map, level, zoom * density)
+    }
+
+    // The same under the vehicles of one level of raised roads: the roads,
+    // the directions of their lanes and the map layer on them.
+    private fun drawLevel(canvas: Canvas, level: Int, zoom: Float) {
+        overview.drawDeck(canvas, level)
+        drawLanes(canvas, level, zoom)
+        overlay.drawLevel(canvas, level, zoom)
     }
 
     private val showsTown: Boolean get() = session.map != null && !session.loading
@@ -225,10 +236,8 @@ class MapView(
         session.shown = camera
         val status = session.status
         overview.update(shapes, camera)
-        layers?.let {
-            it.updateOverlayZoom(camera.zoom)
-            overlay.update(it.overlay, camera)
-        }
+        layers?.updateOverlayZoom(camera.zoom)
+        if (overlay.update(layers?.overlay, camera)) traffic.invalidate()
         val wide = width / density / camera.zoom
         val high = height / density / camera.zoom
         streets?.view(Bounds.of(camera.x - wide / 2, camera.y - high / 2, wide, high), camera.zoom)
@@ -238,6 +247,7 @@ class MapView(
         if (showsLanes != lanesWanted) {
             showsLanes = lanesWanted
             scene.lanes = lanesWanted
+            overlay.invalidate()
             traffic.invalidate()
         }
         // The town names hide while a tool draws.
@@ -312,6 +322,7 @@ class MapView(
         val scope = scope
         if (paths == null || shapes == null && lots.ready && paths.scenery.ready) {
             shapes = paths?.let { MapShapes(it, lots) }
+            overlay.invalidate()
             return
         }
         // It starts again when the view is back.
@@ -323,7 +334,7 @@ class MapView(
         added = shown?.let(paths::roadsSince).orEmpty().map { road ->
             MapArtwork.Stretch(road.line.path(), road.width, lanes.surface(road.speed, maxOf(road.from, road.to)))
         }
-        traffic.invalidate()
+        overlay.invalidate()
         work = scope.launch {
             val made = withContext(Dispatchers.Default) {
                 // Rust can work on the scenery while the roads are laid out.
@@ -335,6 +346,7 @@ class MapView(
             building = null
             work = null
             shapes = made
+            overlay.invalidate()
             refresh()
         }
     }

@@ -54,9 +54,9 @@ class TrafficView(context: Context, private val lots: LotArt, private val blend:
     // blend, such as the route of an inspected car.
     var above: ((Canvas, Status, Double, Float) -> Unit)? = null
 
-    // Draws what lies under the vehicles of each level, in metres at a
-    // zoom: the raised roads, and what a tool or a map layer shows on them.
-    // Level 0 is the ground.
+    // Draws what lies under the vehicles of a level above the ground, in
+    // metres at a zoom: the raised roads, and what a tool or a map layer
+    // shows on them.
     var below: ((Canvas, Int, Float) -> Unit)? = null
 
     // Show the shelters and closed buildings of this map, and the parked
@@ -138,7 +138,6 @@ class TrafficView(context: Context, private val lots: LotArt, private val blend:
         val zoom = camera.zoom.toFloat()
         val blend = blend()
         val decks = levels.place(raised, positions.size / VehiclePose.STRIDE, blend)
-        below?.invoke(canvas, 0, zoom)
         vehicles.draw(canvas, positions, motion, camera.zoom, blend, decks)
         streets?.let { vehicles.draw(canvas, it.parked.positions, it.parked.motion, camera.zoom, blend, brakes = false) }
         shapes?.let { map ->
@@ -147,8 +146,8 @@ class TrafficView(context: Context, private val lots: LotArt, private val blend:
                 below?.invoke(canvas, level, zoom)
                 vehicles.draw(canvas, positions, motion, camera.zoom, blend, decks, level)
             }
-            signs.controls(map.paths.signs, canvas, zoom)
             shelters.draw(canvas, streets?.shelters ?: map.shelters, streets?.queues.orEmpty(), zoom, density)
+            signs.controls(map.paths.signs, canvas, zoom)
         }
         signs.controls(lights, canvas, zoom)
         status?.let { above?.invoke(canvas, it, camera.zoom, blend) }

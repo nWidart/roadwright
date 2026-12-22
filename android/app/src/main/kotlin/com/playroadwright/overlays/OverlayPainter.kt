@@ -57,11 +57,17 @@ class OverlayPainter {
         val survey = overlay.survey
         val freight = overlay.freight
         when {
-            survey != null -> return drawDemand(canvas, overlay, survey, zoom)
-            freight != null -> return drawFreight(canvas, overlay, freight, zoom)
+            survey != null -> drawDemand(canvas, overlay, survey, zoom)
+            freight != null -> drawFreight(canvas, overlay, freight, zoom)
             overlay.geometry.lines.isEmpty() -> drawPlots(canvas, overlay, zoom)
             else -> drawRoads(canvas, overlay, zoom)
         }
+    }
+
+    // The ring around the match that Find next shows. It goes over all the
+    // roads, also the raised ones.
+    fun drawSelected(canvas: Canvas, overlay: TrafficOverlay, zoom: Float) {
+        if (overlay.survey != null || overlay.freight != null) return
         val selected = overlay.selected ?: return
         val at = overlay.position(selected)
         val x = at.x.toFloat()
