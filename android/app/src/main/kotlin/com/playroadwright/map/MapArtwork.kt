@@ -111,37 +111,14 @@ class MapArtwork(private val lots: LotArt) {
         lay(canvas, shapes.directions[level], visible, 0f, pixelsPerMetre)
     }
 
-    // Stretches of finished road that are not on the map yet: their edges
-    // first, so that they run into each other, then their surfaces with
-    // the asphalt that shows up close. `colour` is as `surface` gives it,
-    // and `blend` the paint of a road that changes colour on its way.
-    class Stretch(val path: Path, val width: Float, val colour: Int, val blend: Shader? = null)
-
-    fun roads(canvas: Canvas, stretches: List<Stretch>, zoom: Float, pixelsPerMetre: Float) {
-        val roads = lots.map.roads
-        line.strokeCap = Paint.Cap.BUTT
-        for (it in stretches) stroke(canvas, it.path, OUTLINE, it.width + 2 * roads.kerb)
-        for (it in stretches) {
-            line.shader = it.blend
-            stroke(canvas, it.path, it.colour, it.width)
-            line.shader = null
-        }
-        layers(lots.map.ground.asphalt, zoom, pixelsPerMetre, 0f, 1f) { paint ->
-            outlined(paint, 0f)
-            once(canvas, visible(canvas) ?: return@layers, paint) {
-                for (it in stretches) {
-                    paint.strokeWidth = it.width
-                    canvas.drawPath(it.path, paint)
-                }
-            }
-            paint.style = Paint.Style.FILL
-        }
-        line.strokeCap = Paint.Cap.ROUND
+    // Finished roads that are not on the map yet: their edges first, so
+    // that they run into each other, then their surfaces.
+    fun roads(canvas: Canvas, roads: NewRoads, zoom: Float, pixelsPerMetre: Float) {
+        val visible = visible(canvas) ?: return
+        lay(canvas, roads.kerbs, visible, zoom, pixelsPerMetre)
+        lay(canvas, roads.surfaces, visible, zoom, pixelsPerMetre)
+        asphalt(canvas, roads.surfaces, visible, zoom, pixelsPerMetre)
     }
-
-    // The colour of a road by its speed limit in metres a second and its
-    // level.
-    fun surface(speed: Float, level: Int = 0): Int = paint(lots.map.roads.surface(speed).at(level))
 
     private fun visible(canvas: Canvas): Bounds? =
         if (canvas.getClipBounds(clip)) Bounds(clip.left - 1.0, clip.top - 1.0, clip.right + 1.0, clip.bottom + 1.0) else null
@@ -192,13 +169,6 @@ class MapArtwork(private val lots: LotArt) {
         paint.strokeCap = coat.cap
         paint.strokeJoin = coat.join
         paint.pathEffect = coat.dash
-    }
-
-    private fun outlined(paint: Paint, width: Float) {
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = width
-        paint.strokeCap = Paint.Cap.BUTT
-        paint.strokeJoin = Paint.Join.ROUND
     }
 
     // Worn asphalt inside the roads. It has no colour of its own. Where

@@ -75,17 +75,26 @@ internal class CellPaths(fill: (CellPaths.() -> Unit)? = null) {
     }
 
     // Draw what comes within `reach` of the visible part. See-through
-    // paint goes on all at once, joined in `joined`, or shapes from two
-    // squares that overlap would be darker there.
+    // paint goes on all at once, or shapes from two squares that overlap
+    // would be darker there. They are joined in `joined`.
     fun draw(canvas: Canvas, visible: Bounds, reach: Float, paint: Paint, joined: Path) {
         val once = paint.alpha < 255
-        if (once) joined.rewind()
+        var only: Path? = null
+        joined.rewind()
         for (cell in laid().values) {
             if (cell.right + reach < visible.minX || cell.left - reach > visible.maxX) continue
             if (cell.bottom + reach < visible.minY || cell.top - reach > visible.maxY) continue
-            if (once) joined.addPath(cell.path) else canvas.drawPath(cell.path, paint)
+            if (!once) {
+                canvas.drawPath(cell.path, paint)
+            } else if (only == null) {
+                // Most often the only one, so do not copy it yet.
+                only = cell.path
+            } else {
+                if (joined.isEmpty) joined.addPath(only)
+                joined.addPath(cell.path)
+            }
         }
-        if (once && !joined.isEmpty) canvas.drawPath(joined, paint)
+        if (only != null) canvas.drawPath(if (joined.isEmpty) only else joined, paint)
     }
 
     private companion object {

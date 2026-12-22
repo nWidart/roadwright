@@ -96,19 +96,19 @@ class MapArtPictures : Pictures() {
         session.load(Source.Import(playtest("level-25")))
         Picture.run("the next town") { !session.loading && session.map !== before }
         repeat(40) {
-            overview!!.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+            overview.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
             Picture.frames(Duration.ofMillis(16))
             Thread.sleep(5)
         }
         settle()
-        assertSame(session.map, overview!!.showing().paths)
+        assertSame(session.map, overview.showing().paths)
     }
 
     // After such a call the sharp pictures go, and come back on their own.
     @Test fun turnsSharpAgainAfterMemoryWasShort() = app {
         look("level-25", 865.0, -895.0, 3.0)
         settle()
-        val overview = overview!!
+        val overview = overview
         assertTrue(overview.showing().sharp)
         overview.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
         assertEquals(0L, overview.pictureBytes().second)
@@ -130,7 +130,7 @@ class MapArtPictures : Pictures() {
         // They arrive on this one, so not before the next frame.
         map.refresh()
         assertTrue(map.showsNewRoads)
-        overview!!.changed()
+        overview.changed()
         assertTrue(map.showsNewRoads)
         settle()
         assertFalse(map.showsNewRoads)
@@ -143,13 +143,13 @@ class MapArtPictures : Pictures() {
     fun panPaintsNowAndThen() = app {
         look("level-25", 865.0, -895.0, 2.0)
         settle()
-        val first = overview!!.painted
+        val first = overview.painted
         repeat(12) {
             session.camera = session.camera!!.copy(x = 865.0 + it)
             settle()
-            assertTrue(overview!!.showing().sharp)
+            assertTrue(overview.showing().sharp)
         }
-        val painted = overview!!.painted - first
+        val painted = overview.painted - first
         assertTrue("$painted pictures for 12 steps", painted <= 3)
     }
 
@@ -159,8 +159,8 @@ class MapArtPictures : Pictures() {
     fun sharpOnABigScreen() = app {
         look("level-25", 865.0, -895.0, 2.0)
         settle()
-        assertEquals(3840 to 2160, overview!!.width to overview!!.height)
-        assertTrue(overview!!.showing().sharp)
+        assertEquals(3840 to 2160, overview.width to overview.height)
+        assertTrue(overview.showing().sharp)
     }
 
     // Show how busy the roads are, and ring one road that is raised.
@@ -224,8 +224,8 @@ class MapArtPictures : Pictures() {
     // Where the camera looks, in points on the screen.
     private fun Picture.middle(): Point {
         val density = activity.resources.displayMetrics.density.toDouble()
-        val at = IntArray(2).also(overview!!::getLocationInWindow)
-        return Point((at[0] + overview!!.width / 2.0) / density, (at[1] + overview!!.height / 2.0) / density)
+        val at = IntArray(2).also(overview::getLocationInWindow)
+        return Point((at[0] + overview.width / 2.0) / density, (at[1] + overview.height / 2.0) / density)
     }
 
     @Test fun shelter() = picture("map-shelter") {
@@ -259,12 +259,12 @@ class MapArtPictures : Pictures() {
     // frames that show it sharply.
     private fun Picture.pan(painter: SlowPainter, step: Double, frames: Int = 300): Int {
         val from = session.camera!!
-        overview!!.workers = painter
+        overview.workers = painter
         return (1..frames).count {
             session.camera = from.copy(x = from.x + step * it)
             Picture.frames(Duration.ofMillis(16))
-            painter.frame(overview!!)
-            overview!!.showing().sharp
+            painter.frame(overview)
+            overview.showing().sharp
         }
     }
 
@@ -281,12 +281,12 @@ class MapArtPictures : Pictures() {
         val camera = session.camera!!
         session.street()
         settle()
-        painter?.let { overview!!.workers = it }
+        painter?.let { overview.workers = it }
         val before = session.map
         for (x in listOf(-40.0, 40.0)) {
             session.touch(Stroke(Point(camera.x + x, camera.y), camera.zoom), ended = true)
         }
-        Picture.run("the new road") { session.map !== before && overview!!.busy }
+        Picture.run("the new road") { session.map !== before && overview.busy }
         session.stopDrawing()
     }
 
@@ -299,9 +299,9 @@ class MapArtPictures : Pictures() {
         settle()
         val painter = SlowPainter()
         buildRoad(painter)
-        val first = overview!!.painted
+        val first = overview.painted
         pan(painter, 0.5, frames = 30)
-        assertTrue("no picture of the town after ${overview!!.painted - first} others", overview!!.showsTown(session.map))
+        assertTrue("no picture of the town after ${overview.painted - first} others", overview.showsTown(session.map))
         val sharp = pan(painter, 0.5)
         assertTrue("$sharp of 300 frames were sharp", sharp > 280)
     }
@@ -314,7 +314,7 @@ class MapArtPictures : Pictures() {
             settle()
             session.camera = session.camera!!.copy(x = session.camera!!.x + 2)
             Picture.frames(Duration.ofMillis(16))
-            assertTrue(overview!!.showing().sharp)
+            assertTrue(overview.showing().sharp)
         }
         pan()
         buildRoad()

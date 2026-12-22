@@ -4,6 +4,7 @@ import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.MapImageRegion
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.bounds
+import com.playroadwright.game.map.distance
 import com.playroadwright.game.scenery.Scenery
 import kotlin.math.atan2
 import kotlin.math.ceil
@@ -50,7 +51,7 @@ class MapPaths(val snapshot: TownMap, val scenery: Scenery = Scenery.NONE) {
         val buildings = snapshot.buildings
         lots = (buildings.indices step 6).map { i ->
             val plot = Plot(
-                design = (scenery.designs.ifEmpty { snapshot.orbit?.designs.orEmpty() }).getOrNull(i / 6) ?: 0,
+                design = scenery.designs.getOrNull(i / 6) ?: 0,
                 x = buildings[i], y = buildings[i + 1], facing = buildings[i + 2],
                 width = buildings[i + 4], depth = buildings[i + 5], model = buildings[i + 3].toUInt())
             // The art extends one metre beyond each side. Include all
@@ -155,17 +156,9 @@ class MapPaths(val snapshot: TownMap, val scenery: Scenery = Scenery.NONE) {
         }
     }
 
-    private fun Road.passes(x: Float, y: Float): Boolean {
-        if (x < bounds.minX || x > bounds.maxX || y < bounds.minY || y > bounds.maxY) return false
-        for (i in 0..line.size - 4 step 2) {
-            val dx = line[i + 2] - line[i]
-            val dy = line[i + 3] - line[i + 1]
-            val length = dx * dx + dy * dy
-            val t = if (length == 0f) 0f else (((x - line[i]) * dx + (y - line[i + 1]) * dy) / length).coerceIn(0f, 1f)
-            if (hypot(line[i] + t * dx - x, line[i + 1] + t * dy - y) < 0.5f) return true
-        }
-        return false
-    }
+    private fun Road.passes(x: Float, y: Float) =
+        x >= bounds.minX && x <= bounds.maxX && y >= bounds.minY && y <= bounds.maxY &&
+            distance(line, x.toDouble(), y.toDouble()) < 0.5
 
     companion object {
         private fun outerEdges(tiles: List<Bounds>): FloatArray {

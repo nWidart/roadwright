@@ -31,8 +31,8 @@ internal class MapCoat(
 )
 
 // The coats that Rust gives, in the order to lay them. Each fills its paths
-// when a picture first needs it. `pieces`: the lines
-// with square ends go on in one another.
+// when a picture first needs it. `pieces`: the lines with square ends go
+// on in one another.
 internal fun List<Coat>.coats(pieces: Boolean = false, from: (Coat) -> Float = { 0f }): List<MapCoat> = map { coat ->
     val shapes = coat.shapes
     // A town has very many of these. Most pictures leave some coats out.
@@ -116,12 +116,10 @@ internal fun markingCoats(values: FloatArray, lines: List<LineArt>, pieces: Bool
     val places = HashMap<Pair<Int, Boolean>, Int>()
     lines.forEachIndexed { i, line -> places[line.kind to line.light] = i }
     val paths = List(lines.size) { CellPaths() }
-    val dark = HashMap<Float, Boolean>()
     var at = 0
     while (at < values.size) {
         val count = values[at].toInt()
-        val white = dark.getOrPut(values[at + 2]) { light(values[at + 2]) }
-        places[values[at + 1].toInt() to white]?.let {
+        places[values[at + 1].toInt() to light(values[at + 2])]?.let {
             // A longer line would move its dashes.
             if (pieces && lines[it].dash == null) paths[it].line(overlapping(values, at + 3, count, SURFACE_OVERLAP), 0, count)
             else paths[it].line(values, at + 3, count)

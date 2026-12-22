@@ -7,14 +7,16 @@ import com.playroadwright.buildings.LotArt
 import com.playroadwright.game.MapPaths
 import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.Point
+import com.playroadwright.game.scenery.MapArt
 import com.playroadwright.game.scenery.PlottedArt
 import com.playroadwright.game.scenery.art
 import com.playroadwright.game.towns.Camera
+import java.lang.ref.WeakReference
 import uniffi.roadwright_native.BusShelter
 import uniffi.roadwright_native.Coat
 import uniffi.roadwright_native.CoatKind
 import uniffi.roadwright_native.RaisedDeck
-import java.lang.ref.WeakReference
+import uniffi.roadwright_native.deckStarts
 
 // An opaque colour from 0xRRGGBB, as the web game and iOS write them.
 fun paint(rgb: Int): Int = rgb or (0xFF shl 24)
@@ -136,31 +138,25 @@ class MapShapes(val paths: MapPaths, private val lots: LotArt, earlier: MapShape
             plain.values.filter { it.order == order }.map { MapCoat(it.paths, it.colour, width = it.width) } +
                 listOfNotNull(meets.getOrNull(order - 1)?.takeUnless { it.isEmpty }?.let { MapCoat(it, road.surfaces[order - 1].colour) })
         }
-        markings = markingCoats(town.markings.toFloatArray(), road.markings, light = ::dark)
+        markings = markingCoats(town.markings.toFloatArray(), road.markings, light = ::lightLines)
     }
 
     // From here on, all comes from the scenery, which may still be on its way.
-    // What Rust gave for the last coats, and those coats.
-    private class Laid<T>(val from: Any, val coats: T)
-
-    private fun <T> laid(from: Any, last: Laid<T>?, make: () -> T) = if (last?.from === from) last else Laid(from, make())
-
     private val scenery = paths.scenery
-    private val countryLaid: Laid<List<MapCoat>> =
-        laid(scenery.country, earlier?.countryLaid) { scenery.country.coats() }
-    // Worn ground beside a road is a metre or two wide. Far away it only
-    // costs time. The posts of a bridge are smaller still.
-    private val roadsideLaid: Laid<List<MapCoat>> = laid(scenery.roadside, earlier?.roadsideLaid) {
-        scenery.roadside.coats { if (it.kind == CoatKind.DOTS) 1.5f else if (it.alpha > 0.5f && it.alpha < 1) 1f else 0f }
-    }
-    private val decksLaid: Laid<List<DeckShapes>> = laid(scenery.decks, earlier?.decksLaid) { scenery.decks.map(::deck) }
 
-    // The fields, water and mountains, then the verges and bridges.
-    internal val country: List<MapCoat> get() = countryLaid.coats
-    internal val roadside: List<MapCoat> get() = roadsideLaid.coats
+    // The fields, water and mountains, then the verges and bridges. Worn
+    // ground beside a road is a metre or two wide. Far away it only costs
+    // time. The posts of a bridge are smaller still.
+    internal val country: List<MapCoat> =
+        earlier?.takeIf { it.scenery.country === scenery.country }?.country ?: scenery.country.coats()
+    internal val roadside: List<MapCoat> =
+        earlier?.takeIf { it.scenery.roadside === scenery.roadside }?.roadside ?: scenery.roadside.coats {
+            if (it.kind == CoatKind.DOTS) 1.5f else if (it.alpha > 0.5f && it.alpha < 1) 1f else 0f
+        }
 
     // The roads above the ground, from the lowest level up.
-    internal val decks: List<DeckShapes> get() = decksLaid.coats
+    internal val decks: List<DeckShapes> =
+        earlier?.takeIf { it.scenery.decks === scenery.decks }?.decks ?: scenery.decks.map(::deck)
 
     // Every coat that a picture with this many pixels for each metre lays,
     // of those that fill their paths only when needed.
@@ -187,20 +183,20 @@ class MapShapes(val paths: MapPaths, private val lots: LotArt, earlier: MapShape
     val shelters: List<BusShelter> = scenery.details?.shelters.orEmpty()
 
     // The surface is so dark that its lines are light.
-    private fun dark(speed: Float) = lots.map.roads.surface(speed).ink == lots.map.colours.paper
+    private fun lightLines(speed: Float) = lots.map.roads.surface(speed).ink == lots.map.colours.paper
 
     private fun deck(deck: RaisedDeck): DeckShapes {
         val coats = deck.coats.coats(pieces = true) + raisedCoats(deck.surfaces) + deck.joins.coats()
         val shadow = deck.shadow.coats(pieces = true)
         return DeckShapes(
-            deck.level.toInt(), deck.shadow + deck.coats + deck.joins, shadow, deck.shadowAlpha, coats, markingCoats(deck.lines, lots.map.roads.markings, pieces = true, ::dark))
+            deck.level.toInt(), deck.shadow + deck.coats + deck.joins, shadow, deck.shadowAlpha, coats, markingCoats(deck.lines, lots.map.roads.markings, pieces = true, ::lightLines))
     }
 
     // Each list has, for each shape, its count of points, 1 for light paint,
     // its deck, and then x, y and a height for each point.
     private fun arrowCoats(lists: List<List<Float>>): List<List<MapCoat>> {
         val colours = lots.map.colours
-        val paths = List(3) { List(2) { CellPaths() } }
+        val paths = List(deckStarts().size + 1) { List(2) { CellPaths() } }
         for (list in lists) {
             val values = list.toFloatArray()
             var at = 0
@@ -255,8 +251,17 @@ class MapShapes(val paths: MapPaths, private val lots: LotArt, earlier: MapShape
     }
 }
 
+// Roads to show before the map that has them is laid out.
+class NewRoads(roads: List<MapPaths.Road>, art: MapArt) {
+    private val lines = roads.map { road -> CellPaths().apply { line(road.line, 0, road.line.size / 2) } }
+    internal val kerbs = roads.zip(lines) { road, line -> MapCoat(line, art.colours.ink, width = road.width + 2 * art.roads.kerb) }
+    internal val surfaces = roads.zip(lines) { road, line ->
+        MapCoat(line, art.roads.surface(road.speed).at(maxOf(road.from, road.to)), width = road.width)
+    }
+}
+
 // One level of raised roads. The shadow goes on as one layer. `from` is
-// what Rust gave for it.
+// what Rust gave to paint, less the surfaces and lines, which lie on it.
 internal class DeckShapes(
     val level: Int, val from: List<Coat>, val shadow: List<MapCoat>, val shadowAlpha: Float, val coats: List<MapCoat>, val markings: List<MapCoat>,
 ) {

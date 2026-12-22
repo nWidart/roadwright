@@ -16,7 +16,7 @@ import uniffi.roadwright_native.SceneryVersion
 // and replaces both.
 class Scenery(
     country: Lazy<List<Coat>>, roadside: Lazy<List<Coat>>, trees: Lazy<FloatArray>, decks: Lazy<List<RaisedDeck>>,
-    details: Lazy<MapDetails>?,
+    details: Lazy<MapDetails?>,
     // The saved design of each building, and the places of those that closed.
     val designs: List<Int>, val closed: Set<Int>,
 ) {
@@ -27,10 +27,9 @@ class Scenery(
     // For each tree x, y, its radius, its kind and its turn.
     val trees by trees
     val decks by decks
-    private val lazyDetails = details
-    private val parts: List<Lazy<*>> = listOfNotNull(country, roadside, trees, decks, details)
     // Null on a map with no town behind it.
-    val details: MapDetails? get() = lazyDetails?.value
+    val details by details
+    private val parts: List<Lazy<*>> = listOf(country, roadside, trees, decks, details)
 
     // Every part is worked out, so that reading one waits for nothing.
     val ready: Boolean get() = parts.all { it.isInitialized() }
@@ -43,7 +42,7 @@ class Scenery(
     companion object {
         // For a map with nothing around its roads and buildings.
         val NONE = Scenery(
-            lazyOf(emptyList()), lazyOf(emptyList()), lazyOf(FloatArray(0)), lazyOf(emptyList()), null, emptyList(), emptySet())
+            lazyOf(emptyList()), lazyOf(emptyList()), lazyOf(FloatArray(0)), lazyOf(emptyList()), lazyOf(null), emptyList(), emptySet())
     }
 }
 

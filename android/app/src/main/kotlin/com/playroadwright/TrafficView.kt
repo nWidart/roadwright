@@ -19,9 +19,9 @@ import uniffi.roadwright_native.Status
 // Only what moves changes between edits: vehicles, people at bus stops and
 // signal lamps. Keep the much larger terrain and street drawing in the map
 // underneath this transparent view. The raised roads are drawn here too,
-// as traffic passes under them, and the signs, which lie over both. `blend` says how far the town is into its
-// current step. The map view makes it in code, so it needs none of the
-// constructors that a layout file asks for.
+// as traffic passes under them, and the signs, which lie over both. `blend`
+// says how far the town is into its current step. The map view makes it in
+// code, so it needs none of the constructors that a layout file asks for.
 @SuppressLint("ViewConstructor")
 class TrafficView(context: Context, private val lots: LotArt, private val blend: () -> Float) : View(context), Choreographer.FrameCallback {
     private val density = resources.displayMetrics.density
@@ -59,12 +59,9 @@ class TrafficView(context: Context, private val lots: LotArt, private val blend:
     // plays and has vehicles: then every frame is drawn.
     fun update(next: Status?, view: Camera, moving: Boolean) {
         val moved = camera != view
-        var stepped = false
+        val stepped = status !== next
         camera = view
-        if (status !== next) {
-            status = next
-            stepped = true
-        }
+        status = next
         val stopped = animating && !moving
         animating = moving
         schedule()
@@ -109,12 +106,12 @@ class TrafficView(context: Context, private val lots: LotArt, private val blend:
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        for (sprites in listOf(lots.vehicles.painted, lots.shelters.painted)) sprites.watchers += sharper
+        traffic.watch(sharper)
         schedule()
     }
 
     override fun onDetachedFromWindow() {
-        for (sprites in listOf(lots.vehicles.painted, lots.shelters.painted)) sprites.watchers -= sharper
+        traffic.unwatch(sharper)
         super.onDetachedFromWindow()
     }
 

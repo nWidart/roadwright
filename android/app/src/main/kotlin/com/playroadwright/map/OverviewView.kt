@@ -16,6 +16,7 @@ import com.playroadwright.buildings.LotArt
 import com.playroadwright.game.MapPaths
 import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.MapImageRegion
+import com.playroadwright.game.map.sees
 import com.playroadwright.game.scenery.deckSquares
 import com.playroadwright.game.towns.Camera
 import java.lang.ref.WeakReference
@@ -190,11 +191,7 @@ class OverviewView(context: Context, private val lots: LotArt, private val kept:
     }
 
     // The part of the map on screen.
-    private fun visible(): Bounds {
-        val wide = width / density / camera.zoom
-        val high = height / density / camera.zoom
-        return Bounds.of(camera.x - wide / 2, camera.y - high / 2, wide, high)
-    }
+    private fun visible() = camera.sees(width / density.toDouble(), height / density.toDouble())
 
     // A picture of `shapes` shows this part of the town as sharply as the
     // screen can.
@@ -267,16 +264,15 @@ class OverviewView(context: Context, private val lots: LotArt, private val kept:
             work = null
             if (layer == null) return@launch runShort(if (next === town) Memory.NONE else Memory.TOWN)
             painted++
+            // The room to pan comes now, also when the camera rests.
+            if (base?.shapes !== shapes) asked = null
             if (next === town) {
-                // The room to pan comes now, also when the camera rests.
-                if (base?.shapes !== shapes) asked = null
                 base = layer
                 shared = WeakReference(layer)
                 details = details.filter { it.shapes === shapes }
             } else {
                 // A picture inside this one is of no more use.
                 details = (listOf(layer) + details.filterNot { layer.replaces(it) }).take(kept)
-                if (base?.shapes !== shapes) asked = null
             }
             choose()
             changed()

@@ -20,7 +20,7 @@ class PicturesTest : Pictures() {
         session.camera = Camera(town.midX, town.midY, 0.4)
         settle()
         Picture.frames(Duration.ofMillis(100))
-        assertTrue("The map was still being painted", overview!!.settled(session.map))
+        assertTrue("The map was still being painted", overview.settled(session.map))
     }
 
     // An action waits in the session's queue and runs on the worker.

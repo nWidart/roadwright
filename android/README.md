@@ -704,8 +704,8 @@ zoom they would cost time and show nothing:
 | Parked cars and people at bus stops | zoom 0.3 |
 | Bus shelters, windows on vehicles and wear on asphalt | as `art.json` says |
 
-To paint road surfaces that are not on the map yet, as a preview does,
-call `MapArtwork.roads` with a colour from `MapArtwork.surface`.
+To paint finished roads that are not on the map yet, give them to
+`MapArtwork.roads` as `NewRoads`.
 
 A [view model](app/src/main/kotlin/com/playroadwright/PlayModel.kt) holds the session, so
 turning the phone does not load the town again.

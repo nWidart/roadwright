@@ -39,6 +39,9 @@ class LotArt(private val read: (String) -> ByteArray) {
     val vehicles = VehicleSheets { map.vehicles }
     val shelters = ShelterPictures { map.shelters }
 
+    // All of them, for who has to know when a sharper one comes.
+    internal val sprites = listOf(vehicles.painted, shelters.painted)
+
     private val textures = ConcurrentHashMap<String, Bitmap>()
     private val looks = ConcurrentHashMap<PlotLook, List<Path>>()
     // The pictures of the building cards.

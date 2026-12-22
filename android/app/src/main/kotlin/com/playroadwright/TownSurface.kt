@@ -19,7 +19,6 @@ import com.playroadwright.buildings.LocalLots
 import com.playroadwright.buildings.LotArt
 import com.playroadwright.game.MapPaths
 import com.playroadwright.game.Session
-import com.playroadwright.game.buildings.BuildingTool
 import com.playroadwright.game.inspection.IdleTap
 import com.playroadwright.game.inspection.Inspection
 import com.playroadwright.game.map.Bounds
@@ -27,19 +26,19 @@ import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.Stroke
 import com.playroadwright.game.map.moved
 import com.playroadwright.game.map.viewing
+import com.playroadwright.game.map.sees
 import com.playroadwright.game.map.world
 import com.playroadwright.game.map.zoomed
 import com.playroadwright.game.overlays.MapLayers
 import com.playroadwright.game.scenery.StreetScene
 import com.playroadwright.game.towns.Camera
-import com.playroadwright.game.transit.BusTool
 import com.playroadwright.inspection.InspectionMarks
 import com.playroadwright.land.LandSiteMarks
 import com.playroadwright.letters.LetterPinsView
 import com.playroadwright.map.MapArtwork
 import com.playroadwright.map.MapShapes
+import com.playroadwright.map.NewRoads
 import com.playroadwright.map.OverviewView
-import com.playroadwright.map.path
 import com.playroadwright.overlays.OverlayView
 import com.playroadwright.progression.StreetSketchMarks
 import kotlin.math.hypot
@@ -112,7 +111,7 @@ class MapView(
     // Draws which way the lanes of highways go, and new roads.
     private val lanes = MapArtwork(lots)
     // Roads that were just built, until the pictures of the map have them.
-    private var added = emptyList<MapArtwork.Stretch>()
+    private var added: NewRoads? = null
     private var showsLanes = false
     // The card the camera last made room for.
     private var shownSheet: Bounds? = null
@@ -159,7 +158,7 @@ class MapView(
         }
         overview.changed = {
             // While a newer map is being built, these are its roads.
-            if (building == null && overview.showing().paths === shapes?.paths) added = emptyList()
+            if (building == null && overview.showing().paths === shapes?.paths) added = null
             overlay.invalidate()
             traffic.invalidate()
         }
@@ -180,7 +179,7 @@ class MapView(
     // What lies on the ground under the map layer: new roads and, for a
     // tool that changes roads, which way the lanes of the highways go.
     private fun drawGround(canvas: Canvas, zoom: Float) {
-        if (added.isNotEmpty()) lanes.roads(canvas, added, zoom, zoom * density)
+        added?.let { lanes.roads(canvas, it, zoom, zoom * density) }
         drawLanes(canvas, 0, zoom)
     }
 
@@ -198,7 +197,7 @@ class MapView(
     }
 
     // New roads that the pictures do not have yet show, for the checks.
-    internal val showsNewRoads: Boolean get() = added.isNotEmpty()
+    internal val showsNewRoads: Boolean get() = added != null
 
     private val showsTown: Boolean get() = session.map != null && !session.loading
 
@@ -253,12 +252,10 @@ class MapView(
         }
         layers?.updateOverlayZoom(camera.zoom)
         if (overlay.update(layers?.overlay, camera)) traffic.invalidate()
-        val wide = width / density / camera.zoom
-        val high = height / density / camera.zoom
-        streets?.view(Bounds.of(camera.x - wide / 2, camera.y - high / 2, wide, high), camera.zoom)
+        streets?.view(camera.sees(width / density.toDouble(), height / density.toDouble()), camera.zoom)
         traffic.show(shapes, streets?.look)
         val tool = session.tool
-        val lanesWanted = tool != null && tool !is BuildingTool && tool !is BusTool
+        val lanesWanted = tool != null && tool.showsLanes
         if (showsLanes != lanesWanted) {
             showsLanes = lanesWanted
             scene.lanes = lanesWanted
@@ -345,9 +342,7 @@ class MapView(
         building = paths
         // The pictures take a moment. Show a new road at once.
         val shown = overview.showing().paths?.takeIf { it.scenery.country === paths.scenery.country }
-        added = shown?.let(paths::roadsSince).orEmpty().map { road ->
-            MapArtwork.Stretch(road.line.path(), road.width, lanes.surface(road.speed, maxOf(road.from, road.to)))
-        }
+        added = shown?.let(paths::roadsSince)?.takeIf { it.isNotEmpty() }?.let { NewRoads(it, lots.map) }
         overlay.invalidate()
         work = scope.launch {
             val made = withContext(Dispatchers.Default) {

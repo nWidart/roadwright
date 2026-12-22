@@ -21,10 +21,9 @@ import com.playroadwright.map.MapShapes
 import com.playroadwright.map.look
 import uniffi.roadwright_native.Status
 
-// What the open tool's partner draws: previews and pins. Under the
-// finger, the magnifier. It sits on
-// top of the traffic, which stands still while a tool is open, so tools
-// always show above the cars. The map view makes it in code, so it needs
+// What the open tool's partner draws: previews and pins. Under the finger,
+// the magnifier. It sits on top of the traffic, which stands still while a
+// tool is open, so tools always show above the cars. The map view makes it in code, so it needs
 // none of the constructors that a layout file asks for.
 @SuppressLint("ViewConstructor")
 class SceneView(context: Context, private val session: Session, private val partners: Partners, private val lots: LotArt) : View(context) {
@@ -84,11 +83,11 @@ class SceneView(context: Context, private val session: Session, private val part
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        for (sprites in listOf(lots.vehicles.painted, lots.shelters.painted)) sprites.watchers += sharper
+        traffic.watch(sharper)
     }
 
     override fun onDetachedFromWindow() {
-        for (sprites in listOf(lots.vehicles.painted, lots.shelters.painted)) sprites.watchers -= sharper
+        traffic.unwatch(sharper)
         super.onDetachedFromWindow()
     }
 

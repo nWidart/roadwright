@@ -50,11 +50,11 @@ class VehiclePose {
 
     // Use the two simulation poses so the lights stay steady between ticks
     // and on pause. They only show close up.
-    fun brakes(zoom: Double) = showsBrakes(zoom) && stopped
+    fun brakes(zoom: Double) = zoom >= 3 && stopped
 
     // Where the corners of a rectangle in the vehicle's own metres land on
-    // the map: top left, top right, bottom right
-    // and bottom left, as x and y from `at` in `out`.
+    // the map: top left, top right, bottom right and bottom left, as x and
+    // y from `at` in `out`.
     fun corners(out: FloatArray, at: Int, left: Float, top: Float, right: Float, bottom: Float) {
         val cos = cos(heading)
         val sin = sin(heading)
@@ -70,9 +70,6 @@ class VehiclePose {
 
     companion object {
         const val STRIDE = 5
-
-        // Brake lights show only this close.
-        fun showsBrakes(zoom: Double) = zoom >= 3
 
         // How many times its size a vehicle is drawn, so that traffic still
         // shows from far away.

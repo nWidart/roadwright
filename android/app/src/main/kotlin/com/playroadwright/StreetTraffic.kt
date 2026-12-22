@@ -20,6 +20,11 @@ class StreetTraffic(private val lots: LotArt) {
     private val signs = JunctionMap(lots)
     private val levels = VehicleLevels()
 
+    // Call this when a sprite in its right size has come.
+    fun watch(redraw: () -> Unit) = lots.sprites.forEach { it.watchers += redraw }
+
+    fun unwatch(redraw: () -> Unit) = lots.sprites.forEach { it.watchers -= redraw }
+
     // `deck` draws the raised roads of a level, and what a tool or a map
     // layer shows on them. Its vehicles come next, and the signs come after
     // all the levels. `blend` is as in VehiclePose.
