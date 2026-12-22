@@ -559,6 +559,17 @@ final class Session: ObservableObject {
         }
     }
 
+    // The size of the whole map on screen, behind the bars and sheets.
+    var mapSize = CGSize.zero
+
+    // Show all of an area, clear of the clock and the toolbar.
+    func frame(_ area: CGRect) {
+        guard !area.isNull else { return }
+        stopFollowing()
+        let room = CGSize(width: max(60, mapSize.width), height: max(60, mapSize.height - 260))
+        camera = TrafficOverlay.fit(area, in: room, basis: overlayBasis)
+    }
+
     func showLayer(_ layer: MapLayer?) {
         enqueue { [self] in
             cue(.choose)

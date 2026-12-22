@@ -62,6 +62,7 @@ struct PlayView: View {
             TownSurface(session: session).ignoresSafeArea()
             #else
             OrbitScreen(session: session, cloud: session.cloud)
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { session.mapSize = $0 }
             #endif
             VStack(spacing: 6) {
                 if session.loading {
