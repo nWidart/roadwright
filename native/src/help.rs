@@ -65,7 +65,7 @@ const TOPICS: [(&str, &[Entry]); 6] = [
             (
                 All,
                 "Layouts",
-                "Open Roads and choose Junctions to add turn lanes, a roundabout or a motorway interchange. Drag from the centre to rotate an interchange, or use the rotation button to turn it by 1°. A straight highway sets the angle itself. Check the fit and tap Build. Locked interchanges can be previewed.",
+                "Open Roads and choose Layouts to add turn lanes, a roundabout or a motorway interchange. Drag from the centre to rotate an interchange, or use the rotation button to turn it by 1°. A straight highway sets the angle itself. Check the fit and tap Build. Locked interchanges can be previewed.",
             ),
             (
                 All,
@@ -468,6 +468,21 @@ mod tests {
         assert_eq!(layers[0].title, "Map layers");
         assert_eq!(layers[0].entries.len(), 12);
         assert!(names(true, true, "zeppelin").is_empty());
+    }
+
+    /// Both phones show these names: the tabs and tools of Roads, and the
+    /// button that confirms.
+    #[test]
+    fn road_entries_name_what_the_player_taps() {
+        let topics = help_topics(true, true, String::new());
+        let entries: Vec<_> = topics.iter().flat_map(|topic| &topic.entries).collect();
+        for (name, taps) in [("Layouts", vec!["Open Roads and choose Layouts"])] {
+            let entry = entries.iter().find(|entry| entry.name == name);
+            let detail = &entry.unwrap_or_else(|| panic!("no entry {name}")).detail;
+            for tap in taps {
+                assert!(detail.contains(tap), "{name}: {tap}");
+            }
+        }
     }
 
     #[test]
