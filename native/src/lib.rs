@@ -10,6 +10,7 @@ mod areas;
 mod buildings;
 mod clipboard;
 mod environment;
+mod help;
 mod inspection;
 mod junctions;
 mod land;
@@ -39,6 +40,7 @@ pub use environment::{
     BuildingPotential, FieldGround, FieldMode, FieldPicture, FieldPlace, FieldProposal,
     building_potential, field_covers,
 };
+pub use help::{HelpEntry, HelpTopic};
 pub use inspection::{
     BuildingMood, BuildingNotes, BusReach, DrivePace, InspectedRoad, InspectionFrame,
     InspectionRequest, PanelFact, PersonNotes, VehicleTarget,
