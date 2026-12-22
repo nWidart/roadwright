@@ -167,7 +167,7 @@ class MapView(
         traffic.below = ::drawLevel
         traffic.over = ::drawOver
         traffic.above = { canvas, status, zoom, blend ->
-            overlay.drawTop(canvas, zoom.toFloat())
+            drawTop(canvas, zoom.toFloat())
             sketch.draw(canvas)
             site.draw(canvas, zoom)
             marks.draw(canvas, status, zoom, blend)
@@ -181,7 +181,7 @@ class MapView(
         scene.layer = overlay::drawLevel
         scene.over = ::drawOver
         scene.selected = { canvas, zoom ->
-            overlay.drawTop(canvas, zoom)
+            drawTop(canvas, zoom)
             sketch.draw(canvas)
             site.draw(canvas, zoom.toDouble())
         }
@@ -213,11 +213,16 @@ class MapView(
         overlay.drawLevel(canvas, level, zoom)
     }
 
-    // What the map layer lays over the vehicles of a level, then the worst
-    // junctions there.
+    // What the map layer lays over the vehicles on the ground.
     private fun drawOver(canvas: Canvas, level: Int, zoom: Float) {
         if (level == 0) overlay.drawOver(canvas, zoom)
-        study?.let { rings.draw(canvas, it.marks.rings, level, zoom) }
+    }
+
+    // What goes over the signs: the worst junctions, as a sign would hide
+    // the number of a ring, then the top of the map layer.
+    private fun drawTop(canvas: Canvas, zoom: Float) {
+        study?.let { rings.draw(canvas, it.marks.rings, zoom) }
+        overlay.drawTop(canvas, zoom)
     }
 
     // New roads that the pictures do not have yet show, for the checks.

@@ -8,7 +8,6 @@ import androidx.compose.ui.graphics.toArgb
 import com.playroadwright.map.MapArtwork
 import com.playroadwright.map.paint
 import com.playroadwright.paper
-import kotlin.math.roundToInt
 import uniffi.roadwright_native.LostTimeRing
 
 // The rings around the worst junctions, which fill as more time is lost
@@ -28,11 +27,9 @@ internal class RingArt {
     private val rise = -(number.ascent() + number.descent()) / 2
     private val box = RectF()
 
-    // The rings on one level, in metres.
-    fun draw(canvas: Canvas, rings: List<LostTimeRing>, level: Int, zoom: Float) {
-        for (i in rings.indices) {
-            if (rings[i].level.roundToInt() == level) draw(canvas, rings[i], zoom)
-        }
+    // The rings, in metres. The worst comes last, over the others.
+    fun draw(canvas: Canvas, rings: List<LostTimeRing>, zoom: Float) {
+        for (i in rings.indices.reversed()) draw(canvas, rings[i], zoom)
     }
 
     private fun draw(canvas: Canvas, ring: LostTimeRing, zoom: Float) {

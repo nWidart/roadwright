@@ -8,6 +8,7 @@ import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.bounds
 import com.playroadwright.game.towns.Camera
 import uniffi.roadwright_native.FreightLayer
+import uniffi.roadwright_native.FreightLink
 import uniffi.roadwright_native.Game
 import uniffi.roadwright_native.TrafficLayer
 import uniffi.roadwright_native.parkRadius
@@ -129,6 +130,9 @@ class TrafficOverlay private constructor(
         return next to Camera(box.midX, box.midY, maxOf(MIN_ZOOM, minOf(3.0, fit * 0.75)))
     }
 
+    // Without the mark of Find next.
+    fun unmarked() = TrafficOverlay(layer, geometry, groups, counts, filter, null, survey, freight, hasField)
+
     // Where a road, a lane or a plot sits: the middle of its line, or the
     // plot's centre.
     fun position(i: Int): Point {
@@ -193,6 +197,11 @@ class TrafficOverlay private constructor(
                 if (demand != null && old != null) {
                     val key = old.corridors[index].key
                     selected = demand.corridors.indexOfFirst { it.key == key }.takeIf { it >= 0 }
+                } else if (supply != null) {
+                    // The links change with the town and with the building
+                    // on the card, so the number of a link says nothing.
+                    val link = same.freight!!.links[index]
+                    selected = supply.links.indices.firstOrNull { groups[it] == filter && supply.links[it].joins(link) }
                 } else if (index in groups.indices && groups[index] == filter && same.groups.size == groups.size) {
                     selected = index
                 }
@@ -203,3 +212,8 @@ class TrafficOverlay private constructor(
         }
     }
 }
+
+// The same line on the map, whatever it carries now.
+private fun FreightLink.joins(other: FreightLink): Boolean =
+    fromX == other.fromX && fromY == other.fromY && toX == other.toX && toY == other.toY &&
+        controlX == other.controlX && controlY == other.controlY

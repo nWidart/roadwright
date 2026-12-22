@@ -87,6 +87,16 @@ class TownStudyCheck {
         layers.findNext(350.0, 600.0)
         town.session.settle()
         assertEquals(own.groups[0], layers.overlay!!.selected?.let { layers.overlay!!.groups[it] })
+        // The mark goes with the town, and not to a building picked next.
+        town.session.step(20)
+        town.session.settle()
+        assertEquals(own.groups[0], layers.overlay!!.selected?.let { layers.overlay!!.groups[it] })
+        val twin = own.freight!!.links.let { links ->
+            town.session.map!!.lots.first { lot -> lot.plot.x != trader.x && links.any { it.caption.isNotEmpty() && (it.toX == lot.plot.x || it.fromX == lot.plot.x) } }
+        }.plot
+        town.inspection.inspect(InspectionRequest.Building(twin.x, twin.y))
+        town.session.settle()
+        assertTrue(layers.overlay!!.freight!!.focused && layers.overlay!!.selected == null)
         town.inspection.dismiss()
         town.session.settle()
         assertTrue(!layers.overlay!!.freight!!.focused && layers.overlay!!.selected == null)

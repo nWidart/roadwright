@@ -11,7 +11,7 @@ import kotlin.math.ceil
 // time. The map and the magnifier each have a zoom, so each has a drawing.
 internal class OverlayPictures(private val painter: OverlayPainter) {
     private class Kept {
-        val picture = Picture()
+        var picture = Picture()
         var overlay: TrafficOverlay? = null
         var zoom = 0f
         var left = 0f
@@ -21,9 +21,17 @@ internal class OverlayPictures(private val painter: OverlayPainter) {
     private val map = Kept()
     private val magnified = Kept()
 
-    // Let go of the last readings, and with them the map of their town.
+    // Let go of the drawings and of the last readings, and with them the
+    // map of their town.
     fun clear() {
-        for (kept in listOf(map, magnified)) kept.overlay = null
+        clear(map)
+        clear(magnified)
+    }
+
+    private fun clear(kept: Kept) {
+        if (kept.overlay == null) return
+        kept.overlay = null
+        kept.picture = Picture()
     }
 
     fun draw(canvas: Canvas, overlay: TrafficOverlay, zoom: Float, lens: Boolean) {
