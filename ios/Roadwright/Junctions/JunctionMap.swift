@@ -41,7 +41,7 @@ enum JunctionMap {
                     // White with a red rim, like the sign beside the road.
                     ctx.setFillColor(UIColor.white.cgColor)
                     ctx.setStrokeColor(red)
-                    ctx.setLineWidth(0.45)
+                    ctx.setLineWidth(0.4)
                 }
                 ctx.addLines(between: polygon)
                 ctx.closePath()
