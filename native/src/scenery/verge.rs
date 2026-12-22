@@ -170,6 +170,7 @@ fn outline(corners: &[Point]) -> Vec<Vec<Edge>> {
 pub struct Worn {
     bands: HashMap<Vec<u64>, Bands>,
     /// How many runs had to be worked out the last time.
+    #[cfg(test)]
     pub fresh: usize,
 }
 
@@ -235,6 +236,7 @@ pub fn verges(
         }
     });
     worn = Worn {
+        #[cfg(test)]
         fresh: fresh.len(),
         bands,
     };
