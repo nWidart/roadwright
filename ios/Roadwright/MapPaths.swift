@@ -390,6 +390,11 @@ extension MapPaths {
         return (world.isNull ? CGRect.zero : world).insetBy(dx: -8, dy: -8)
     }
 
+    // Which of the looks of its kind a building has.
+    func design(at point: CGPoint) -> Int32 {
+        lots.first { $0.plot.x == Float(point.x) && $0.plot.y == Float(point.y) }?.plot.design ?? 0
+    }
+
     var unlocked: [CGRect] {
         let map = snapshot
         guard map.tiles[0] == 1 else { return [] }

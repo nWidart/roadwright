@@ -6,7 +6,7 @@ struct BuildingDetails: View {
 
     var body: some View {
         HStack {
-            FlatLotPicture(model: Int(building.model)).frame(width: 40, height: 40)
+            FlatLotPicture(model: building.model, design: session.map?.design(at: building.at) ?? 0).frame(width: 40, height: 40)
             VStack(alignment: .leading) {
                 Text(building.occupancy).bold()
                 if building.shoppers > 0 {
