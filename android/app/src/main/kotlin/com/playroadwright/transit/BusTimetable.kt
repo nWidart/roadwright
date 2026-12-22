@@ -1,133 +1,190 @@
 package com.playroadwright.transit
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.playroadwright.BarText
 import com.playroadwright.caption
-import com.playroadwright.game.accounts.dollars
-import com.playroadwright.game.transit.BusDay
 import com.playroadwright.game.transit.BusDraft
 import com.playroadwright.game.transit.BusPlan
 import com.playroadwright.game.transit.BusTool
-import com.playroadwright.game.transit.busDuration
 import com.playroadwright.ink
-import com.playroadwright.progression.ReportRow
 import com.playroadwright.progression.reportBody
 import com.playroadwright.progression.reportFootnote
 import com.playroadwright.sun
 import kotlin.math.roundToInt
+import uniffi.roadwright_native.BusDemand
 
-// Demand by hour and the projected timetable each way. Ported from the
-// iOS BusTimetable.
+// The demand of each hour beside the buses, and the stop times of the first
+// trips each way.
 @Composable
-internal fun BusTimetable(tool: BusTool, draft: BusDraft, plan: BusPlan, history: List<BusDay>, names: List<String>) {
-    val riders = (0 until 24).map { hour -> history.sumOf { it.hourly[hour][0] + it.hourly[hour][1] } }
-    val measured = riders.any { it > 0 }
-    val demand = if (measured) riders else plan.shifts
-    BusSection("Demand by hour") {
-        BusBars(demand, null, 100.dp, "Workers by hour")
-        BasicText(
-            if (measured) "Boardings and missed trips over ${history.size} days" else "Estimated shift starts and ends in reach",
-            style = reportFootnote)
+internal fun BusTimetable(tool: BusTool, draft: BusDraft, plan: BusPlan, demand: BusDemand?, names: List<String>) {
+    if (demand != null) BusSection("Hourly demand") {
+        var hour by rememberSaveable { mutableStateOf<Int?>(null) }
+        BasicText(hour?.let { demand.readings[it] } ?: demand.legend, style = reportFootnote)
+        // Every label must stand under its bar, so none of this grows past
+        // the size of the bars of the screen.
+        BarText {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                HourBars(draft, demand, hour) { hour = it }
+                Row(Modifier.fillMaxWidth().clearAndSetSemantics {}, horizontalArrangement = Arrangement.SpaceBetween) {
+                    for (label in listOf(0, 6, 12, 18, 24)) BasicText("%02d:00".format(label), style = caption)
+                }
+                ServiceStrip(draft, demand)
+            }
+        }
+        if (demand.nobody.isNotEmpty()) BasicText(demand.nobody, style = reportBody)
         if (draft.periods.isNotEmpty()) {
-            BusAction("Match demand", enabled = (demand.maxOrNull() ?: 0) > 0) {
-                tool.schedule(draft.matched(demand, plan.seconds))
+            BusAction("Match demand", enabled = demand.nobody.isEmpty()) {
+                tool.schedule(draft.matched(demand.hours.map { it.toInt() }, plan.seconds))
             }
         }
     }
     var reverse by rememberSaveable { mutableStateOf(false) }
-    var index by rememberSaveable { mutableIntStateOf(0) }
-    BusSection("Projected timetable") {
-        BusPicker("Direction", listOf(false, true), reverse, { if (it) "Return" else "Outbound" }) { reverse = it }
-        val trips = draft.departures(plan, if (reverse) plan.times.lastOrNull() ?: 0.0 else 0.0)
+    BusSection("Projected times") {
+        BusPicker("Direction", listOf(false, true), reverse, { "To ${if (it) names.first() else names.last()}" }) { reverse = it }
+        val trips = remember(draft, plan, reverse) { draft.departures(plan, if (reverse) plan.times.last() else 0.0) }
         if (trips.isEmpty()) {
-            BasicText("No departures", style = reportBody)
+            BasicText("No departures in this direction.", style = reportBody)
         } else {
-            val current = minOf(index, trips.size - 1)
-            BusStepper("Trip ${current + 1} of ${trips.size}", current, trips.indices, "${current + 1}") { index = it }
-            val offset = if (reverse) names.size - 1 else 0
-            for (i in names.indices) {
-                val seconds = plan.legs.drop(offset).take(i).sum()
-                val minute = (trips[current] + seconds * 6).roundToInt().mod(1440)
-                ReportRow(names[if (reverse) names.size - i - 1 else i], "%02d:%02d".format(minute / 60, minute % 60))
+            Trips(plan, if (reverse) names.reversed() else names, trips, if (reverse) names.size - 1 else 0)
+        }
+        BasicText(
+            "From the first period of the day. Traffic and returning buses can change these times.", style = reportFootnote)
+    }
+}
+
+// The period that an hour falls in. The last one runs past midnight.
+private fun BusDraft.periodAt(hour: Int): Int = hours.indexOfLast { it[0] <= hour }.takeIf { it >= 0 } ?: (hours.size - 1)
+
+// A bar for each hour, yellow in the period of the town clock. Touch or
+// slide to read an hour. A screen reader changes the hour as on a slider.
+@Composable
+private fun HourBars(draft: BusDraft, demand: BusDemand, chosen: Int?, choose: (Int) -> Unit) {
+    val most = maxOf(1u, demand.hours.max()).toFloat()
+    Row(
+        Modifier.fillMaxWidth().height(96.dp)
+            .pointerInput(Unit) { detectTapGestures { choose((it.x / size.width * 24).toInt().coerceIn(0, 23)) } }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures { change, _ ->
+                    choose((change.position.x / size.width * 24).toInt().coerceIn(0, 23))
+                }
+            }
+            .clearAndSetSemantics {
+                contentDescription = "Demand by hour"
+                stateDescription = demand.readings[chosen ?: 0]
+                progressBarRangeInfo = ProgressBarRangeInfo((chosen ?: 0).toFloat(), 0f..23f, steps = 22)
+                setProgress { value ->
+                    choose(value.roundToInt().coerceIn(0, 23))
+                    true
+                }
+            },
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        for ((hour, value) in demand.hours.withIndex()) {
+            Box(
+                Modifier.weight(1f).fillMaxHeight().padding(horizontal = 1.dp)
+                    .background(if (hour == chosen) ink.copy(alpha = 0.12f) else Color.Transparent, RoundedCornerShape(3.dp)),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                Box(
+                    Modifier.fillMaxWidth().fillMaxHeight(maxOf(0.02f, value.toFloat() / most))
+                        .background(if (draft.periodAt(hour) == demand.current.toInt()) sun else ink, RoundedCornerShape(2.dp)))
             }
         }
     }
 }
 
-// How the line did, day by day. Ported from the iOS BusPerformance.
+// The buses of each period, under the hours it runs.
 @Composable
-internal fun BusPerformance(history: List<BusDay>) {
-    var day by rememberSaveable { mutableStateOf<Int?>(null) }
-    val report = history.firstOrNull { it.day == day } ?: history.lastOrNull() ?: return
-    BusSection("Performance") {
-        BusBars(history.map { it.completed }, history.indexOf(report), 110.dp, "Completed trips by day") {
-            day = history[it].day
-        }
-        val note = when {
-            report.day == history.last().day -> " so far"
-            report.partial -> " partial"
-            else -> ""
-        }
-        ReportRow("Day", "${report.day}$note")
-        ReportRow("Completed trips", "${report.completed}")
-        ReportRow("Boardings", "${report.boarded}")
-        ReportRow("Transfers", "${report.connections}")
-        ReportRow("Missed connections", "${report.missedConnections}")
-        ReportRow("Left behind", "${report.left}")
-        ReportRow("Average wait", report.avgWait?.let(::busDuration) ?: "—")
-        ReportRow("Full departures", "${report.full} / ${report.departures}")
-        ReportRow("Gave up waiting", "${report.missed}")
-        report.cars?.let { ReportRow("Est. car trips avoided", "$it") }
-        val fares = report.fares
-        val funding = report.funding
-        val costs = report.costs
-        if (fares != null && funding != null && costs != null) {
-            if (report.partialFinances) BasicText("Partial financial records", style = caption)
-            ReportRow("Fares", dollars(fares))
-            ReportRow("Funding", dollars(funding))
-            ReportRow("Running costs", dollars(-costs))
-            ReportRow("Operating result", dollars(fares + funding - costs), style = reportBody.copy(fontWeight = FontWeight.Bold))
+private fun ServiceStrip(draft: BusDraft, demand: BusDemand) {
+    val starts = (listOf(0) + draft.hours.map { it[0] }).distinct().sorted()
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        for ((i, start) in starts.withIndex()) {
+            val hours = (starts.getOrNull(i + 1) ?: 24) - start
+            val period = draft.periodAt(start)
+            val count = draft.hours[period][1]
+            BasicText(
+                if (count == 0) "Off" else if (hours < 4) "$count" else if (count == 1) "1 bus" else "$count buses",
+                Modifier.weight(hours.toFloat())
+                    .background(
+                        if (period == demand.current.toInt()) sun else ink.copy(alpha = 0.08f), RoundedCornerShape(5.dp))
+                    .padding(vertical = 4.dp),
+                style = caption.copy(textAlign = TextAlign.Center), maxLines = 1,
+                autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = 12.sp))
         }
     }
 }
 
-// Bars from zero up, the chosen one in yellow. A tap on a bar chooses it
-// when `choose` is given.
+// The time at each stop, a column for each trip. The stops stay while the
+// trips scroll sideways. A screen reader reads one trip at a time.
 @Composable
-private fun BusBars(values: List<Int>, chosen: Int?, height: Dp, label: String, choose: ((Int) -> Unit)? = null) {
-    val high = maxOf(1, values.maxOrNull() ?: 0)
-    val tap = if (choose == null || values.isEmpty()) Modifier else Modifier.pointerInput(values.size) {
-        detectTapGestures { choose((it.x / size.width * values.size).toInt().coerceIn(values.indices)) }
+private fun Trips(plan: BusPlan, stops: List<String>, trips: List<Double>, offset: Int) {
+    val times = remember(plan, stops, offset) {
+        stops.indices.map { i -> plan.legs.drop(offset).take(i).sum() * 6 }
     }
-    Canvas(Modifier.fillMaxWidth().height(height).then(tap).semantics { contentDescription = label }) {
-        if (values.isEmpty()) return@Canvas
-        val slot = size.width / values.size
-        val bar = slot * 0.7f
-        drawRect(ink.copy(alpha = 0.35f), Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx()))
-        for ((i, value) in values.withIndex()) {
-            val length = (size.height - 2.dp.toPx()) * value / high
-            drawRoundRect(
-                if (i == chosen) sun else ink, Offset(i * slot + (slot - bar) / 2, size.height - 1.dp.toPx() - length),
-                Size(bar, length), CornerRadius(2.dp.toPx()))
+    fun clock(minutes: Double) = minutes.roundToInt().mod(1440).let { "%02d:%02d".format(it / 60, it % 60) }
+    BarText {
+        Row(Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(0.42f).clearAndSetSemantics {}) {
+                Cell { BasicText("Stop", style = caption.copy(fontWeight = FontWeight.Bold)) }
+                for (stop in stops) Cell {
+                    BasicText(stop, style = caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            LazyRow(Modifier.weight(0.58f)) {
+                items(trips.size) { trip ->
+                    Column(
+                        Modifier.width(62.dp).clearAndSetSemantics {
+                            contentDescription = "Trip ${trip + 1}: " +
+                                stops.indices.joinToString { "${stops[it]} ${clock(trips[trip] + times[it])}" }
+                        },
+                        horizontalAlignment = Alignment.End,
+                    ) {
+                        Cell { BasicText("Trip ${trip + 1}", style = caption.copy(fontWeight = FontWeight.Bold), maxLines = 1) }
+                        for (time in times) Cell { BasicText(clock(trips[trip] + time), style = caption) }
+                    }
+                }
+            }
         }
     }
 }
+
+// Every cell is as tall as two lines of a long stop name.
+@Composable
+private fun Cell(content: @Composable () -> Unit) =
+    Box(Modifier.height(44.dp), contentAlignment = Alignment.CenterStart) { content() }

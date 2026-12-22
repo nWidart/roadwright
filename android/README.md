@@ -1086,26 +1086,40 @@ manager or as **New** in the bar, starts a line: tap streets in order to
 place its stops. Hold or slide a finger for the magnifier, and use two
 fingers to move the map. Tap a stop that is already there to share it
 with another line. The circles show how far people walk to each stop.
-The line above the bar counts who could reach work, directly or with a
-change of bus. It does not predict who will ride. **Place a stop** puts
+The line above the bar counts the commuters in reach and says who gains
+or loses access. It does not predict who will ride. **Place a stop** puts
 down a stop of no line yet, and **Done** ends it.
 
 While you draw a line, the bar shows **Cancel** and Undo and Redo of one
-stop edit. **Review** opens the price, the service hours and the
-timetable each way. The menu beside a stop inserts a stop before or
+stop edit. **Review** opens the plan of the line: its name and colour, the
+residents and jobs at each stop, its service, the demand of each hour and
+the stop times each way. The menu beside a stop inserts a stop before or
 after it, or takes it out of the route. **Start line** buys any buses the
-line needs and saves the stops. **Cancel**, or Back, asks before it
-throws the draft away.
+line needs and saves it. **Cancel**, or Back, asks before it throws the
+draft away. A new line starts with two buses, or three with free building.
 
-Tap a stop to see the next buses, how full they are and who waits for
-where. The page keeps up as the town plays. **Lines** opens the manager.
-Pick a line to edit its stops, name, colour or fleet, pause it, move a
-bus to another line or see how it did each day. Removing a line keeps its
-stops. Under **Fleet and schedule**, choose all day or three to five
-periods. Zero buses turns service off for a period. **Match demand**
-shares the buses out by each period's busiest hour, from nearby shifts
-until the line has recorded trips. The line keeps its peak fleet, and
-the daily cost follows the scheduled hours.
+For the service, choose all day or three to five periods. **Set by**
+changes the buses of a period or the gap between them. **At limit** marks
+a period where more buses would not come more often. Zero buses turns
+service off for a period. Touch the demand chart, or slide along it, to
+read an hour. **Match demand** shares the buses out by each period's
+busiest hour, from nearby shifts until the line has recorded trips. The
+line keeps its peak fleet, and the daily cost follows the scheduled hours.
+
+**Lines** opens the manager. Tap **Name**, **Fleet**, **On board** or
+**Waiting** to sort the lines, and again to turn the order round. A line's
+page shows what each bus does, today's cost and result, and who waits at
+each stop. **Show on map** fits the whole route between the bars, and
+**Show only this line** hides the others. **Copy line** starts a new line
+with the same stops and service. Pausing a line, deleting it and buying
+buses to resume it each ask first. Deleting a line keeps its stops.
+
+**Performance** has six charts for up to seven days, with the money of the
+chosen day. **Stop pressure** lists the stops with full buses or long
+waits, and **Find stop** shows one on the map. **How we count** explains
+the figures. Tap a stop on the map or in the manager to see the next
+buses, how full they are, who waits for where and why a line does not
+come. Open pages keep up as the town plays.
 
 System Back closes the manager first. Then it asks to discard a draft,
 ends placing a stop, or closes the tool.
@@ -1113,7 +1127,8 @@ ends placing a stop, or closes the tool.
 For developers: [BusTool](game/src/main/kotlin/com/playroadwright/game/transit/BusTool.kt) is the
 tool. It keeps [Transit](game/src/main/kotlin/com/playroadwright/game/transit/Transit.kt), what
 Rust says about lines and stops, and the draft, as the iOS session does.
-Every request goes through `session.change`, since a tap may place a
+Rust words the pages: `bus_line_notes`, `bus_report`, `bus_stop_board`,
+`bus_draft_notes` and `bus_demand`. Every request goes through `session.change`, since a tap may place a
 stop. Bus edits are ones Rust's Undo cannot take back. Undo and Redo of
 roads start the manager again. The tool follows the town through
 `Tool.stepping`, so an open page stays current. The
@@ -1121,8 +1136,7 @@ roads start the manager again. The tool follows the town through
 fills the bar, and shows the [manager](app/src/main/kotlin/com/playroadwright/transit/BusManager.kt)
 in the shared sheet while the tool has a page. `TransitCheck` ports the
 iOS check, and the round trip checks the timetable and the saved line
-against the web game. `TransitPictures` takes the pictures. The bus
-demand layer belongs with the other map layers.
+against the web game. `TransitPictures` takes the pictures.
 
 ## Road edits
 

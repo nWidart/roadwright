@@ -3,15 +3,18 @@ package com.playroadwright
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.Stroke
 import com.playroadwright.game.towns.Camera
+import com.playroadwright.game.towns.Town
 import com.playroadwright.game.transit.BusTool
 import com.playroadwright.game.transit.Transit.Page
 import com.playroadwright.game.transit.Transit.Request
 import com.playroadwright.game.transit.buses
+import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
+import uniffi.roadwright_native.BusEdit
 
 // The bus tool: the manager, a line being drawn and reviewed, a running
 // line, a stop's arrivals and a lone stop. The finger touches the map
@@ -71,10 +74,8 @@ class TransitPictures : Pictures() {
         tool.schedule(tool.transit.draft!!.copy(periods = listOf(listOf(6, 2), listOf(16, 1), listOf(20, 0))))
         settle()
         // Slow drags, until the timetable shows.
-        repeat(4) {
-            if (find("Return").second.boundsInRoot.isEmpty) drag(200f, 820f, 200f, 520f, steps = 60)
-        }
-        click("Return")
+        reach("To Stop 1")
+        click("To Stop 1")
         assertEquals(3, tool.transit.draft?.periods?.size)
         assertEquals(Page.Service, tool.transit.page)
     }
@@ -85,7 +86,33 @@ class TransitPictures : Pictures() {
         click("Review")
         tool.schedule(tool.transit.draft!!.copy(periods = listOf(listOf(6, 2), listOf(16, 1), listOf(20, 0))))
         settle()
-        drag(200f, 820f, 200f, 640f, steps = 40)
+        reach("Each period runs until the next starts. Set 0 buses for no service.")
+    }
+
+    // The same periods set by the gap. More buses than the route has use for
+    // stand at the limit.
+    @Test fun gap() = picture("transport-gap") {
+        draw()
+        click("Review")
+        tool.schedule(tool.transit.draft!!.copy(periods = listOf(listOf(6, 6), listOf(16, 1), listOf(20, 0))))
+        settle()
+        reach("At limit")
+        click("Gap")
+        find("At limit")
+    }
+
+    // The hours that need a bus, and what one of them says.
+    @Test fun demand() = picture("transport-demand") {
+        network()
+        tool.startLine(tool.transit.lines[0])
+        tool.review()
+        settle()
+        tool.schedule(tool.transit.draft!!.copy(periods = listOf(listOf(6, 2), listOf(10, 1), listOf(16, 4), listOf(20, 0))))
+        settle()
+        reach("Match demand")
+        click("Match demand")
+        click("Demand by hour")
+        waitFor("12:00", { it.startsWith("12:00 · ") })
     }
 
     // A line that has run for a few hours, and its page.
@@ -93,6 +120,75 @@ class TransitPictures : Pictures() {
         run()
         session.buses(Request.Inspect(Page.Line(1u)))
         settle()
+    }
+
+    @Test
+    @Config(qualifiers = "+land")
+    fun lineLandscape() = picture("transport-line-landscape") {
+        run()
+        session.buses(Request.Inspect(Page.Line(1u)))
+        settle()
+    }
+
+    // Pause and Delete ask first.
+    @Test fun pause() = picture("transport-pause") {
+        run()
+        session.buses(Request.Inspect(Page.Line(1u)))
+        settle()
+        reach("Pause line")
+        click("Pause line")
+        find("Confirm pause")
+        assertTrue(!tool.transit.lines[0].paused)
+    }
+
+    // Three lines, the most waiting first.
+    @Test fun lines() = picture("transport-lines") {
+        network()
+        click("Sort by waiting")
+        val waiting = tool.transit.order.sorted(tool.transit.lines).map { it.waiting.sum() }
+        assertEquals(waiting.sortedDescending(), waiting)
+    }
+
+    // How a line did.
+    @Test fun performance() = picture("transport-performance") {
+        performed()
+    }
+
+    @Test
+    @Config(qualifiers = "+land")
+    fun performanceLandscape() = picture("transport-performance-landscape") {
+        performed()
+        drag(400f, 330f, 400f, 120f, steps = 40)
+    }
+
+    // The last charts, and the stops with full buses or long waits.
+    @Test fun pressure() = picture("transport-pressure") {
+        open(playtest("level-10"))
+        click("Transport")
+        session.buses(Request.Inspect(Page.Performance(1u)))
+        settle()
+        assertTrue(tool.transit.report!!.pressure.isNotEmpty())
+        reach("How we count")
+        find("Find stop")
+    }
+
+    // One line on the map, whole, without the others.
+    @Test fun alone() = picture("transport-alone") {
+        network()
+        session.buses(Request.Inspect(Page.Line(1u)))
+        settle()
+        tool.showAlone(true)
+        click("Show on map")
+        assertTrue(tool.transit.solo && tool.transit.page == null)
+    }
+
+    // A copy starts with a name and a colour of its own.
+    @Test fun copy() = picture("transport-copy") {
+        network()
+        tool.copyLine(tool.transit.lines[0])
+        settle()
+        click("Review")
+        assertEquals(0u, tool.transit.draft?.id)
     }
 
     // A stop of the running line, with the next buses and who waits.
@@ -111,6 +207,44 @@ class TransitPictures : Pictures() {
     }
 
     private val Picture.tool: BusTool get() = session.tool as BusTool
+
+    // Drag the sheet up slowly until `label` shows. A quick drag flings it.
+    private fun Picture.reach(label: String) {
+        repeat(16) {
+            if (runCatching { find(label) }.getOrNull()?.second?.boundsInRoot?.isEmpty == false) return
+            drag(200f, 760f, 200f, 560f, steps = 60)
+        }
+        error("\"$label\" never came into sight")
+    }
+
+    // A town with a busy line and two copies of it, after a day and a half.
+    // One of the copies is paused. The manager is open.
+    private fun Picture.network() {
+        val town = Town.open(UUID.randomUUID(), playtest("level-10"))
+        town.game.setFreeBuild(true)
+        open(town.export())
+        click("Transport")
+        for (name in listOf("Market line", "Night bus")) {
+            tool.copyLine(tool.transit.lines[0])
+            settle()
+            tool.schedule(tool.transit.draft!!.copy(name = name, fleet = 2))
+            session.buses(Request.Save)
+            settle()
+        }
+        session.buses(Request.Change(BusEdit.Pause(3u, true)))
+        settle()
+        step(3600)
+        session.buses()
+        settle()
+        assertEquals(3, tool.transit.lines.size)
+    }
+
+    private fun Picture.performed() {
+        network()
+        session.buses(Request.Inspect(Page.Performance(1u)))
+        settle()
+        assertEquals(6, tool.transit.report?.charts?.size)
+    }
 
     private fun Picture.touch(point: Point) {
         session.touch(Stroke(point, session.camera!!.zoom), ended = true)

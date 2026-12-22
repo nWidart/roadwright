@@ -380,14 +380,14 @@ class LargeFontPictures : Pictures() {
 
     @Test fun busTimetable() = picture("transport-schedule-largest-font") {
         timetable()
-        scrollTo("Return")
+        scrollTo("To Stop 1")
     }
 
     // The periods of the day, each with its buses an hour.
     @Test fun busPeriods() = picture("transport-periods-largest-font") {
         timetable()
-        scrollTo("Each period runs until the next starts. Set zero buses for time off.")
-        for (buses in listOf("2 buses", "1 bus", "0 buses")) assertWhole(buses)
+        scrollTo("Each period runs until the next starts. Set 0 buses for no service.")
+        for (period in listOf("Daytime", "Evening", "Night")) assertWhole(period)
     }
 
     // A line under review with three periods in its timetable.
@@ -402,6 +402,24 @@ class LargeFontPictures : Pictures() {
         runLine()
         session.buses(Request.Inspect(Page.Line(1u)))
         settle()
+    }
+
+    @Test fun busLines() = picture("transport-lines-largest-font") {
+        runLine()
+        scrollTo("Line 1, Fleet 2, On board 0, Waiting 0")
+    }
+
+    @Test fun busPerformance() = picture("transport-performance-largest-font") {
+        runLine()
+        session.buses(Request.Inspect(Page.Performance(1u)))
+        settle()
+    }
+
+    @Test fun busCharts() = picture("transport-charts-largest-font") {
+        runLine()
+        session.buses(Request.Inspect(Page.Performance(1u)))
+        settle()
+        scrollTo("At the destination door")
     }
 
     @Test fun busStop() = picture("transport-stop-largest-font") {

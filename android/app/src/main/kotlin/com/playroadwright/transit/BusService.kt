@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,9 +39,8 @@ import androidx.compose.ui.window.PopupProperties
 import com.playroadwright.BarText
 import com.playroadwright.caption
 import com.playroadwright.game.Session
-import com.playroadwright.game.accounts.dollars
-import com.playroadwright.game.transit.BusBudget
 import com.playroadwright.game.transit.BusDraft
+import com.playroadwright.game.transit.BusSteps
 import com.playroadwright.game.transit.BusTool
 import com.playroadwright.game.transit.Transit
 import com.playroadwright.game.transit.Transit.Request
@@ -50,7 +50,6 @@ import com.playroadwright.heading
 import com.playroadwright.ink
 import com.playroadwright.largeFont
 import com.playroadwright.paper
-import com.playroadwright.progression.ReportRow
 import com.playroadwright.progression.reportBody
 import com.playroadwright.progression.reportFootnote
 import com.playroadwright.roads.RoadSegments
@@ -58,56 +57,69 @@ import com.playroadwright.shared.Divider
 import com.playroadwright.shared.Glyph
 import com.playroadwright.shared.GlyphImage
 import com.playroadwright.sun
+import com.playroadwright.towns.TextInput
 import com.playroadwright.towns.danger
+import uniffi.roadwright_native.CoverageChange
 
-// The review of a draft: its route, its service and its timetable.
-// Ported from the iOS BusService.
+// The review of a draft: its name and colour, its route, its service and
+// its timetable.
 @Composable
 internal fun BusService(tool: BusTool, transit: Transit, draft: BusDraft) {
     val plan = transit.plan
-    BusSection("Route") {
-        if (plan != null) {
-            val issue = plan.problem
-            if (issue != null) {
-                BasicText(issue, style = reportBody.copy(color = danger))
-            } else if (draft.stops.size >= 2) {
-                ReportRow("Round trip", busDuration(plan.seconds))
-                ReportRow("Workers in reach", "${plan.demand} direct · ${plan.connections} via transfer")
-                ReportRow("Network coverage", "+${plan.gained} / −${plan.lost}")
-            }
+    val notes = transit.notes
+    val routed = plan != null && plan.problem == null && draft.stops.size >= 2
+    BusSection("Name and colour") {
+        TextInput(draft.name.orEmpty(), { tool.schedule(draft.copy(name = it.take(BUS_NAME))) }, "Line name", Modifier.busField())
+        BusColours(draft.colour) { tool.schedule(draft.copy(colour = it)) }
+    }
+    BusSection("Stops · ${draft.stops.size}") {
+        plan?.problem?.let { BusError(it) }
+        if (notes != null && notes.reach.isNotEmpty()) {
+            BasicText(
+                listOf(notes.reach, notes.transfer).filter { it.isNotEmpty() }.joinToString(" · "),
+                style = reportBody.copy(fontWeight = FontWeight.Bold))
+            BasicText(
+                notes.coverage,
+                style = reportBody.copy(color = if (notes.coverageChange == CoverageChange.LOSS) danger else ink))
         }
         if (draft.stops.size < 2) BasicText("Choose at least two stops. Buses return along the same route.", style = reportBody)
         for ((i, point) in draft.stops.withIndex()) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.size(26.dp).background(sun, CircleShape), contentAlignment = Alignment.Center) {
-                    BasicText("${i + 1}", style = caption.copy(fontWeight = FontWeight.Bold))
+                StopNumber(i + 1)
+                Column(Modifier.weight(1f)) {
+                    BasicText(transit.stop(point)?.name ?: "New stop", style = reportBody)
+                    notes?.stops?.getOrNull(i)?.let { BasicText(it, style = caption) }
                 }
-                BasicText(transit.stop(point)?.name ?: "New stop", Modifier.weight(1f), style = reportBody)
                 StopMenu(i, tool)
             }
         }
+        plan?.let { BasicText("${it.reach.toInt()} m walk to each stop", style = reportFootnote) }
         BusAction("Continue on map", action = tool::closePage)
     }
     BusSection("Service") {
         BusPicker(
-            "Schedule", listOf(0, 3, 4, 5), draft.periods.size,
+            "Periods", listOf(0, 3, 4, 5), draft.periods.size,
             { if (it == 0) "All day" else "$it periods" },
         ) { count -> tool.schedule(periodsFor(draft, count)) }
-        if (draft.periods.isEmpty()) {
-            BusStepper("Buses · ${draft.fleet}", draft.fleet, 1..6) { tool.schedule(draft.copy(fleet = it)) }
-            if (plan != null && plan.seconds > 0) ReportRow("Estimated gap", gap(draft, plan.seconds, draft.fleet))
-        } else {
-            for (i in draft.periods.indices) Period(tool, draft, i, plan?.seconds)
-            BasicText("Each period runs until the next starts. Set zero buses for time off.", style = reportFootnote)
+        var byGap by rememberSaveable { mutableStateOf(false) }
+        BusPicker("Set by", listOf(false, true), byGap, { if (it) "Gap" else "Buses" }) { byGap = it }
+        val steps = BusSteps(notes?.limit?.toInt()?.takeIf { routed }, byGap, if (draft.periods.isEmpty()) 1 else 0)
+        for (i in draft.hours.indices) Period(tool, draft, i, transit, steps)
+        notes?.let {
+            BasicText(it.schedule, style = reportFootnote)
+            if (it.noService.isNotEmpty()) BusError(it.noService)
         }
-        BusPicker("Minimum departure gap", listOf(5u, 10u, 20u, 40u), draft.interval, { busDuration(it.toDouble()) }) {
+        BusPicker("Minimum gap at stop 1", listOf(5u, 10u, 20u, 40u), draft.interval, { busDuration(it.toDouble()) }) {
             tool.schedule(draft.copy(interval = it))
         }
+        for (text in listOfNotNull(notes?.service, notes?.wait, notes?.advice, notes?.breakEven, notes?.fare)) {
+            if (text.isNotEmpty()) BasicText(text, style = reportFootnote)
+        }
     }
-    if (plan != null && plan.problem == null && draft.stops.size >= 2) {
+    val demand = transit.demand
+    if (plan != null && routed) {
         BusTimetable(
-            tool, draft, plan, if (draft.id == 0u) emptyList() else transit.history,
-            draft.stops.mapIndexed { i, p -> transit.stop(p)?.name ?: "Stop ${i + 1}" })
+            tool, draft, plan, demand, draft.stops.mapIndexed { i, p -> transit.stop(p)?.name ?: "Stop ${i + 1}" })
     }
 }
 
@@ -125,42 +137,55 @@ private fun periodsFor(draft: BusDraft, count: Int): BusDraft {
     return draft.copy(fleet = fleet, periods = periods)
 }
 
-private fun gap(draft: BusDraft, seconds: Double, count: Int): String =
-    if (count == 0) "Off" else busDuration(maxOf(draft.interval.toDouble(), seconds / count))
-
-// One period: when it starts and how many buses it runs.
+// One period: its name, when it starts, its buses and the gap between them.
+// The stepper changes the buses or the gap, and the other one follows.
 @Composable
-private fun Period(tool: BusTool, draft: BusDraft, i: Int, seconds: Double?) {
+private fun Period(tool: BusTool, draft: BusDraft, i: Int, transit: Transit, steps: BusSteps) {
     val periods = draft.periods
-    val start = if (i == 0) 0 else periods[i - 1][0] + 1
-    val end = if (i + 1 == periods.size) 23 else periods[i + 1][0] - 1
-    val hour = periods[i][0]
-    val count = periods[i][1]
-    fun change(slot: Int, value: Int) = tool.schedule(
-        draft.copy(periods = periods.mapIndexed { k, row -> if (k == i) row.toMutableList().also { it[slot] = value } else row }))
+    val count = draft.hours[i][1]
+    val name = transit.demand?.names?.takeIf { it.size == draft.hours.size }?.get(i) ?: "Period ${i + 1}"
+    val note = transit.notes?.periods?.getOrNull(i)
+    val every = if (count == 0) "Off" else note?.every ?: "—"
+    val buses = if (count == 1) "1 bus" else "$count buses"
     @Composable
-    fun Buses(modifier: Modifier = Modifier) = Column(modifier) {
-        BasicText("$count bus${if (count == 1) "" else "es"}", style = reportBody)
-        if (seconds != null && seconds > 0) BasicText(gap(draft, seconds, count), style = caption)
+    fun Words(modifier: Modifier = Modifier) = Column(modifier) {
+        BasicText(name, style = reportBody.copy(fontWeight = FontWeight.Bold))
+        BasicText(if (steps.byGap) buses else if (count == 0) every else "Every $every", style = caption)
+        if (note?.atLimit == true) BasicText("At limit", style = caption.copy(color = danger, fontWeight = FontWeight.Bold))
     }
     @Composable
-    fun Hour() = BusSteps("Start hour", "%02d:00".format(hour), hour > start, hour < end) { change(0, hour + it) }
+    fun Hour() {
+        val hour = periods.getOrNull(i)?.get(0) ?: return
+        val start = if (i == 0) 0 else periods[i - 1][0] + 1
+        val end = if (i + 1 == periods.size) 23 else periods[i + 1][0] - 1
+        BusSteps("Start of ${name.lowercase()}", "%02d:00".format(hour), hour > start, hour < end) { step ->
+            tool.schedule(draft.copy(periods = periods.mapIndexed { k, row -> if (k == i) listOf(hour + step, row[1]) else row }))
+        }
+    }
     @Composable
-    fun Count() = BusSteps("Buses", "$count", count > 0, count < 6) { change(1, count + it) }
-    // Past the font size the bars stop at, the buses go above the two
-    // steppers, which leave them too little room beside.
-    if (largeFont()) {
+    fun Count() {
+        val less = steps.step(count, plus = false)
+        val more = steps.step(count, plus = true)
+        BusSteps(
+            "$name ${if (steps.byGap) "gap" else "buses"}", if (steps.byGap) every else "$count", less != null, more != null,
+        ) { step -> (if (step > 0) more else less)?.let { tool.schedule(draft.running(i, it)) } }
+    }
+    // The words go above the two steppers, which leave them too little room
+    // beside. One service all day has a single stepper.
+    if (largeFont() || periods.isNotEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Buses()
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Words()
+            FlowRow(
+                Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 Hour()
                 Count()
             }
         }
     } else {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Hour()
-            Buses(Modifier.weight(1f))
+            Words(Modifier.weight(1f))
             Count()
         }
     }
@@ -253,12 +278,9 @@ private fun StopMenu(i: Int, tool: BusTool) {
 
 // What starting or saving the line costs, and the button that does it.
 @Composable
-internal fun BusPurchase(session: Session, transit: Transit, draft: BusDraft, budget: BusBudget) {
+internal fun BusPurchase(session: Session, transit: Transit, draft: BusDraft) {
     val line = transit.line(draft.id)
-    val price = draft.purchase(budget, line)
-    val plan = transit.plan
-    val valid = draft.peak > 0 && draft.stops.size >= 2 && plan != null && plan.problem == null &&
-        price <= maxOf(0, budget.cash)
+    val notes = transit.notes ?: return
     // The footer is a bar: its text stops growing as the bars do, so the
     // route above keeps room at the largest text sizes.
     BarText {
@@ -269,25 +291,17 @@ internal fun BusPurchase(session: Session, transit: Transit, draft: BusDraft, bu
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    when {
-                        line?.paused == true -> BasicText("Assign on resume", style = caption)
-                        budget.free -> BasicText("Free service", style = caption)
-                        else -> {
-                            BasicText(
-                                "${dollars(price, signed = false)} now · ${dollars(draft.daily(budget.daily), signed = false)}/day",
-                                style = caption.copy(fontWeight = FontWeight.Bold))
-                            BasicText(
-                                "${dollars(budget.cash - price, signed = false)} left",
-                                style = caption.copy(color = if (price > budget.cash) danger else ink))
-                        }
+                    BasicText(notes.peak, style = caption.copy(fontWeight = FontWeight.Bold))
+                    val price = listOf(notes.fleet, notes.payment).filter { it.isNotEmpty() }.joinToString(" · ")
+                    if (price.isNotEmpty()) {
+                        BasicText(price, style = caption.copy(color = if (notes.short) danger else ink))
                     }
-                    BasicText("${draft.peak} required · ${budget.available} spare", style = caption)
                 }
                 BasicText(
                     if (draft.id == 0u) "Start line" else "Save changes",
                     Modifier.defaultMinSize(minHeight = 44.dp).background(sun, CircleShape)
-                        .clickable(valid, role = Role.Button) { session.buses(Request.Change(draft.service)) }
-                        .alpha(if (valid) 1f else 0.45f).padding(horizontal = 16.dp, vertical = 12.dp),
+                        .clickable(notes.canSave, role = Role.Button) { session.buses(Request.Save) }
+                        .alpha(if (notes.canSave) 1f else 0.45f).padding(horizontal = 16.dp, vertical = 12.dp),
                     style = heading.copy(fontSize = 14.sp))
             }
         }

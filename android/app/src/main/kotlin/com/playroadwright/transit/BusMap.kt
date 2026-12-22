@@ -10,21 +10,21 @@ import com.playroadwright.game.map.Point
 import com.playroadwright.game.transit.BusLine
 import com.playroadwright.game.transit.BusPlan
 import com.playroadwright.game.transit.Transit
+import com.playroadwright.game.transit.tint
 import com.playroadwright.map.INK
 import com.playroadwright.map.paint
 
-// The colours a line can take, with their names. Ported from the iOS BusMap.
+// The colours a line can take, with their names.
 internal val transitColours = listOf(0x006e67, 0x255cc4, 0xb64a0c, 0x7741b5, 0xb9275b, 0x39732e, 0x454398, 0x895237)
 internal val transitColourNames = listOf("Teal", "Blue", "Orange", "Violet", "Rose", "Green", "Indigo", "Brown")
 
-// A line without a colour of its own takes one by its number.
-internal val BusLine.tint: Int get() = (colour ?: (id.toInt() - 1)).mod(transitColours.size)
 internal val BusLine.rgb: Int get() = transitColours[tint]
 internal val BusLine.paintColour: Int get() = paint(rgb)
 
 // Draws the lines, the stops and the draft over the map, in metres. The
 // selected line, or the draft, shows above the others with its stops
-// numbered and, while drawing, how far people walk to each stop.
+// numbered and, while drawing, how far people walk to each stop. A selected
+// line can hide the others, with the stops that only they use.
 internal class BusMap {
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -70,9 +70,10 @@ internal class BusMap {
         val draft = state.draft
         val selected = draft?.id ?: state.focus
         val route = draft?.stops ?: selected?.let { state.line(it)?.stops }.orEmpty()
-        val tone = selected?.let { state.line(it)?.rgb } ?: transitColours[0]
+        val tone = draft?.let { transitColours[it.colour] } ?: selected?.let { state.line(it)?.rgb } ?: transitColours[0]
+        val alone = state.solo && draft == null && selected != null
         val accent = paint(tone)
-        for (other in state.lines) {
+        if (!alone) for (other in state.lines) {
             if (other.id == selected) continue
             val opacity = if (selected == null && !other.paused) 0.8f else 0.28f
             linePaths[other.id]?.let { trace(canvas, it, paint(other.rgb, opacity), 3f, zoom) }
@@ -88,7 +89,7 @@ internal class BusMap {
             val reach = (state.plan?.reach ?: 100.0).toFloat()
             for (p in route) circle(canvas, p, reach * zoom, paint(tone, 0.08f), paint(tone, 0.45f), 1f, zoom)
         }
-        for (stop in state.stops) {
+        if (!alone) for (stop in state.stops) {
             if (stop.pos !in route) circle(canvas, stop.pos, 6f, Color.WHITE, STOP_EDGE, 2.5f, zoom)
         }
         for ((index, point) in route.withIndex()) {
