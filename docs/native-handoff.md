@@ -146,13 +146,14 @@ Paint from the ground up, in the order of this table.
 | What | File or export | Format | Web source | How to draw it |
 | --- | --- | --- | --- | --- |
 | Grass and meadow | `ground.grass` in `art.json`, `grass*.png`, `meadow*.png` | Colour and layers | `map/grass.ts` | Fill the screen with the colour, then lay the layers. |
-| Fields, water, mountains | `Game.country()` | Coats | `map/fields.ts`, `map/water.ts`, `map/scenery.ts` | Lay the coats in order. Never changes: read once for each town. |
-| Verges, bridges over water | `Game.roadside()` | Coats | `map/roadside.ts`, `map/roads.ts` | Lay the coats in order. Read again when a road changes. |
+| Fields, water, mountains | `Game.country()` | Coats | `map/fields.ts`, `map/water.ts`, `map/scenery.ts` | Lay the coats in order. Never changes. |
+| Verges, bridges over water | `Game.roadside()` | Coats | `map/roadside.ts`, `map/roads.ts` | Lay its `coats` in order. |
 | Building lots | `lots.json`, `lot_look(design, facing)` | Fills for each look | `map/buildings.ts`, `map/lots.ts` | See below. The web paints the ground of every lot under the roads and the building over the cars. A lot has no fill over the road, so one picture does. |
 | Roads and lines | `roads` in `art.json` | Colours, widths, dashes | `map/road-paint.ts`, `map/roads.ts` | Stroke every road `kerb` wider on each side in INK, then the surfaces, then the `markings` in order. Paint faster roads over slower ones. |
 | Asphalt | `ground.asphalt`, `asphalt.png` | Layers, no colour | `map/asphalt.ts` | Lay it inside the road surface, under the lines. |
 | Vehicles | `vehicles` in `art.json` | Coats of shapes | `map/cars.ts` | The middle of the front bumper is at 0, 0, driving along x. Use `kinds[class].looks[paint % looks.length]`. Below zoom `detailFrom`, draw a plain `length` by `width` box in the `far` colour. |
-| Trees | `trees` in `art.json`, `Game.standing_trees()` | Coats of shapes for a crown of radius 1 | `map/scenery.ts` | Lay one coat over every tree before the next coat. Put it at the tree, moved by `x`, `y` times the radius. Turn a `poly` by the tree's turn, but not that offset. Read again when a road or a building changes. |
+| Trees | `trees` in `art.json`, `Game.standing_trees()` | Coats of shapes for a crown of radius 1 | `map/scenery.ts` | Lay one coat over every tree before the next coat. Put it at the tree, moved by `x`, `y` times the radius. Turn a `poly` by the tree's turn, but not that offset. |
+| Raised roads | `Game.map()`, `raised` in `roads.surfaces` | Surfaces and lines with their levels | `map/decks.ts` | Over the trees, one level at a time from the lowest: shadow, pillars, deck, lines, then the vehicles on it. The exporter does not bake the shadow and the pillars. `raised` has the colour of the surface at level 1, then 2. |
 | Bus shelters | `shelters` in `art.json` | Coats of shapes | `transit/shelters.ts` | The kerb is at 0, 0 and x runs along it. Draw from zoom `shownFrom`, at least `leastWidth` points wide. Then lay `people[i]` for each person who waits. |
 | Every other colour | `colours` in `art.json` | By the name in the theme | `theme.ts` | |
 
@@ -174,7 +175,7 @@ thread and leave the verges out when the camera is far away.
 **Shapes in `art.json`.** Each coat has a `fill`, or a `stroke` and a `width`,
 and an `alpha`. A shape is a `box` of x, y, width and height with corners of
 radius `round`, an `oval` of x, y and two radii, or a `poly` of x, y pairs.
-Lines have a `cap`. A `dash` gives the length drawn and the length left out,
+Lines have a `cap` and a `join`. A `dash` gives the length drawn and the length left out,
 from `start` metres along the line. Ink on a road is `light` when `surfaces`
 gives the light `ink` for its speed.
 
@@ -182,16 +183,35 @@ From far away the kerb is too thin to see. Under it, stroke an outline of
 `farKerb.width` on each side in INK, at an alpha that goes evenly from 0 at
 zoom `farKerb.none` to 1 at `farKerb.full`.
 
-**Lots.** `lot_look` turns the saved design into a place in the lot's `seeds`,
-which gives a place in `looks`, by the same rule as the tilted map on iOS. The
-entrance is at the bottom, the middle at 0, 0. Turn the picture by the facing
-less a quarter turn. Lay `fills` in order. A fill with `colours` has one for
-each eighth of a turn: use `turn`, because the light always comes from the
-north west. A fill with `fall` is a shadow: move it by that much on the map,
-after turning. A polygon of three numbers is a disc of x, y and radius. Some
-towns have plots smaller than the catalogue: scale the picture to the plot,
-and give discs the smaller of the two scales. `bays`, `heading`, `loading` and
-`loadingHeading` say where vehicles stand.
+**Lots.** Each model has `plots`: first the size of the catalogue, then every
+smaller size that the game gives farms, mines and harbours on tight land. Take
+the plot whose `width` and `depth` are those of the building, and never scale
+one, as a drive and a parking bay keep their size. `lot_look` turns the saved
+design into a place in the plot's `seeds`, which gives a place in `looks`, by
+the same rule as the tilted map on iOS. The entrance is at the bottom, the
+middle at 0, 0. Turn the picture by the facing less a quarter turn. Lay `fills`
+in order. The light always comes from the north west, so a pitched roof has
+five colours instead of a `colour`: take `front[look.front]` or
+`side[look.side]`, from what `lot_look` gives. A fill with `fall` is a shadow:
+move it by that much on the map, after turning. A polygon of three numbers is a
+disc of x, y and radius. `bays`, `heading`, `loading` and `loadingHeading` say
+where vehicles stand.
+
+**When to read again.** `Game.scenery_version()` gives two counts, `roads` and
+`buildings`. They only go up, also with an undo, and count for one `Game`. Do
+not use `TownMap.revision` for this: it rises for edits that move no road, and
+stays when a home grows by itself.
+
+1. Ask for the version after every edit, undo and redo, and after every batch
+   of steps. It is cheap.
+2. When `roads` is not that of the roadside on screen, start `roadside()` away
+   from the main thread. When either count is not that of the trees on screen,
+   start `standing_trees()`. Run one reading of each at a time.
+3. When a result arrives, ask for the version again. Drop the result, and
+   start again, if its `roads`, or the `version` of the trees, is not the
+   latest. Drop it too when the player has opened another town since.
+
+Read `country()` once for each `Game`.
 
 The tests keep the two sides together.
 [native-scenery.test.mjs](../app/test/native-scenery.test.mjs) fails when the
