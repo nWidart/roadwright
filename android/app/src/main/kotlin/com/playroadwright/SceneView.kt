@@ -58,8 +58,10 @@ class SceneView(context: Context, private val session: Session, private val part
         }
 
     // The map layer on one level, which the lens draws over the roads of
-    // that level, in metres at a zoom. Then what goes over all of them.
+    // that level, in metres at a zoom. Then what it lays over the vehicles
+    // of that level, and what goes over all of them.
     var layer: ((Canvas, Int, Float) -> Unit)? = null
+    var over: ((Canvas, Int, Float) -> Unit)? = null
     var selected: ((Canvas, Float) -> Unit)? = null
 
     // The view clear of the system bars and the cutout. The lens also
@@ -133,7 +135,7 @@ class SceneView(context: Context, private val session: Session, private val part
             }
             show(0)
             // The clock stands still while a tool is open.
-            traffic.draw(this, shapes, streets, status, scale, 1f, this@SceneView.density) { level ->
+            traffic.draw(this, shapes, streets, status, scale, 1f, this@SceneView.density, over) { level ->
                 art.deck(this, shapes, level, zoom, pixels)
                 show(level)
             }
