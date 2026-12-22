@@ -15,6 +15,7 @@ mod junctions;
 mod land;
 mod layouts;
 mod letters;
+mod lights;
 mod money;
 mod overlays;
 mod packed;
@@ -27,6 +28,7 @@ mod road_edits;
 mod roads;
 mod sounds;
 mod statistics;
+mod street_life;
 mod transit;
 mod words;
 pub use buildings::{BuildingChoice, BuildingSite, BuildingTarget, Plot};
@@ -91,6 +93,8 @@ struct Session {
     refusal: String,
     environment: environment::Environment,
     row: Option<placing::Row>,
+    raised_traffic: bool,
+    lights: Option<lights::Before>,
 }
 
 fn valid_point(x: f32, y: f32, reach: f32) -> bool {
@@ -164,6 +168,10 @@ pub struct Status {
     /// Plot and paint IDs for people currently inside buildings.
     pub parked: Vec<u32>,
     pub targets: Vec<VehicleTarget>,
+    /// For each vehicle that is on a raised road: its place in positions, then
+    /// its previous and current height in levels. The rest are on the ground.
+    /// Empty until the client calls enable_raised_traffic.
+    pub raised: PackedFloats,
 }
 
 #[derive(uniffi::Record)]
@@ -286,6 +294,8 @@ impl Game {
             refusal: String::new(),
             environment: Default::default(),
             row: None,
+            raised_traffic: false,
+            lights: None,
         }))
     }
 }
@@ -327,6 +337,7 @@ impl Game {
             state.cancel();
         }
         let orbit_enabled = state.orbit_enabled;
+        let raised_traffic = state.raised_traffic;
         let Session { sim, history, .. } = &mut *state;
         let mail = letters::Survey::before(sim);
         let mut midnight = None;
@@ -370,6 +381,11 @@ impl Game {
             },
             orbit: if orbit_enabled {
                 sim.vehicle_orbit().into()
+            } else {
+                PackedFloats::default()
+            },
+            raised: if raised_traffic {
+                street_life::raised(sim)
             } else {
                 PackedFloats::default()
             },

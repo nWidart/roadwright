@@ -57,7 +57,7 @@ pub use catalogue::{
     road_group_name, road_type_count, road_type_group, road_type_lanes, road_type_name,
     road_type_speed, set_tuning, step_seconds, steps_per_day, vehicle_length,
 };
-pub use junctions::TurnLanesPreview;
+pub use junctions::{LightPlan, TurnLanesPreview};
 use surfaces::{junction_patches, road_markings};
 
 /// Values in the frame buffer for each vehicle: x, y, previous x, previous y,
@@ -906,6 +906,12 @@ impl Sim {
             .iter()
             .flat_map(|row| [row[10] * metres, row[7] * metres, row[13] * metres])
             .collect()
+    }
+
+    /// Previous and current heights in levels, in vehicle_positions order.
+    pub fn vehicle_levels(&self) -> impl Iterator<Item = [f32; 2]> {
+        let rows = self.frame.as_chunks::<FLOATS_PER_VEHICLE>().0;
+        rows.iter().map(|row| [row[10], row[7]])
     }
 
     pub fn vehicle_positions(&self) -> Vec<f32> {

@@ -98,6 +98,40 @@ unverified.
   the previous one. Save during play and on backgrounding. Resume pending
   work on launch or reconnect. A network failure must never block local play.
 
+### Layers and previews through the bridge
+
+Read these from Rust and draw them. Do not work the figures or the words out
+again in Swift or Kotlin. Positions are map metres with y pointing down, and
+heights are in levels: multiply by `MapDetails.level_height` for metres.
+Colours are `0xRRGGBB`. An empty text or `None` means that there is nothing to
+show. A client that never calls one of these pays nothing for it.
+
+| Export | Record, fields and units | Web source | Phone view |
+| --- | --- | --- | --- |
+| `freight_links()` | `FreightLayer`: `title`, `total`, `hint`, `grouped`, `focused`; `states` with `name`, `colour`, `count`, `alpha`; `links` with the two ends and the control point of a curve, its middle, `state` (a place in `states`) and `caption`. `inspect` picks the focused building. | `map/logistics.ts` | Logistics layer: iOS `OverlayView`, Android `OverlayPainter` |
+| `environment_field(left, top, right, bottom, mode, proposal)` | `FieldPicture`: `ground` (`left`, `top`, `side`, m), `pixels` a side, `rgba` bytes with alpha multiplied in, `hint`, `revision`. `None` under the old rules. Do not call it while the layer is off. | `map/environment-field.ts` | Noise and air layers, and the building tool |
+| `environment_revision(mode)` | A number. Paint again when it is not `FieldPicture.revision`, or when `field_covers(ground, …)` says no for the visible part. | `map/environment.ts` | The same |
+| `emissions_now(x, y)` | A text for the building at a point | `inspection/building-panel.ts` | Building card |
+| `building_potential(model)` | `air` and `noise` strength, `air_radius` and `noise_radius` in m | `tools/influences.ts` | Building catalogue |
+| `map_reading(x, y, zoom, layer)` | `MapReading`: `kind`, `title`, `detail`, `status`, `tone`, `line` (x, y pairs to outline), `levels`, `width` in m. `zoom` is screen points for each metre. Show it after a hold of 450 ms and read it again each second. | `inspection/map-tip.ts` | A bubble on the map |
+| `road_notes()` | `RoadNotes`: `notes` with `x`, `y`, `text`, `opacity`; `least_zoom`, `most_far_out`, `hide_while_building` | `map/road-notes.ts` | A label on the map |
+| `lost_time_rings()` | Up to three `LostTimeRing`: `x`, `y`, `level`, `lost`, `share` 0 to 1, `colour`, `rank`, `name`, `label` | `map/lost-time.ts` | Traffic and congestion layers |
+| `finished` in `StreetTarget`, `StreetPreview`, `LayoutPreview`, `RoadPlan` and `ClipboardPreview` | `FinishedPlan`: `roads` (line, a height for each point, `width` m, `speed` m/s, lanes and edges), `slips`, `turns`, `bus_lanes`, `bridges`, `ruler`, `marks`, `buildings` with their `effect`, `pass`, `chips`, `level`. A preview that is refused has it too. | `tools/preview.ts`, `map/road-plans.ts` | Every road tool that shows a plan |
+| `BuildingSite.placing` | `PlacingNotes`: `chips` with `text` and `tone`; `reach` circles with `radius` in m and `noise` | `tools/construction.ts`, `tools/influences.ts` | Building tool |
+| `place_in_row(x, y, model)`, `end_building_row()` | `BuildingRow`: `built`, `placed`, `chips`, `remaining`. The whole drag is one undo step. The second call gives the closing words. | `tools/construction.ts` | Building tool |
+| `map_details()` | `MapDetails`: `arrows` (for each shape its count of points, 1 light or 0 dark paint, deck, then x, y, height), `directions` with a `road` and its `arrows`, `raised`, `raised_junctions`, `level_height`, `sidewalks`, `sidewalk_width`, `parking_plots`, `shelters`. Read it when `TownMap.revision` changes, off the main thread. Paint light arrows at 94% and dark ones at 57%. | `map/lanes.ts`, `map/decks.ts`, `map/clearing.ts`, `transit/shelters.ts` | The town map |
+| `highway_at(x, y)` | The `road` of one of the `directions` | `tools/editor.ts` | Road tool: show all with the road or junction tool, or else the touched one |
+| `closed_buildings()` | Places in `TownMap.buildings`. Read again when `Status.buildings` changes. | `map/scene.ts` | The town map, in grey |
+| `street_life(left, top, right, bottom)` | `StreetLife`: `parked` (plot, paint), `arrivals` (plot, paint, class, x, y, heading, time), `queues` by `BusShelter.index`, `time` in s. `waiting_places()` gives the seats and coats once. | `map/parking.ts`, `transit/shelters.ts` | The town map, only while lots or shelters show |
+| `Status.raised`, after `enable_raised_traffic()` | For each vehicle off the ground: its place in `positions`, then its previous and current height. Blend the two heights as you blend the positions, then draw the vehicle on that deck. | `map/scene.ts` | iOS vehicle layer, Android `TrafficView` |
+| `open_lights(node)`, `lights_now(node)` | `LightsNow`: `current`, `stage`, `left` s, `cycle`, `sample`, `sample_seconds`; `phases` with `active`, `status`, `turns`, `queue`, `green`, `used` 0 to 100, `share`, `before`. Call the first when the panel opens, then the second while it is open. | `junctions/lights-dialog.ts`, `junctions/signal-readings.ts` | `SignalControls` |
+| `JunctionView.state` | A sentence: default, changed by the player, or `No automatic turn at 25°…` | `junctions/junction-panel.ts` | `JunctionPanel` |
+
+On an M3 Max, a release build of Alderhaven with 1,630 vehicles sends
+258 floats in `Status.raised`, against 8,150 in `positions`. `street_life` for
+400 by 800 m takes about 0.1 ms. `map_details` takes about 10 ms, so read it
+only after a change. A new field takes 0.3 ms for air and 3 to 5 ms for noise.
+
 ## The save contract
 
 There are three different identifiers. A local slot identifies a town on this

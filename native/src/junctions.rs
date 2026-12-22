@@ -1,5 +1,6 @@
 //! The native panel reads the live lanes and uses the web editor's undo stack.
 use super::Game;
+use crate::{lights, words::round};
 use sim_wasm::Sim;
 
 #[derive(uniffi::Record)]
@@ -17,6 +18,9 @@ pub struct JunctionView {
     pub demand: String,
     pub ring: Option<JunctionPoint>,
     pub standard: bool,
+    /// Whether the player changed the junction, or a turn that the usual
+    /// rules leave out and how to allow it.
+    pub state: String,
     pub motorway: bool,
     pub can_light: bool,
     pub lanes: Vec<JunctionLane>,
@@ -74,6 +78,23 @@ pub enum JunctionEdit {
     AddPhase,
     Automatic,
     Reset,
+}
+
+fn state(sim: &Sim, node: u32) -> String {
+    if !sim.junction_is_default(node) {
+        let lit = sim.has_lights(node);
+        return format!(
+            "Changed by you{}",
+            if lit { ", with traffic lights." } else { "." }
+        );
+    }
+    match sim.junction_cut_off(node)[..] {
+        [_, _, degrees, ..] => format!(
+            "No automatic turn at {}°. Pick an incoming lane and tap the dashed way out to allow it.",
+            round(degrees.into())
+        ),
+        _ => "Default: lanes joined by the game, the usual rules of the road.".into(),
+    }
 }
 
 fn view(sim: &Sim, node: u32) -> Option<JunctionView> {
@@ -154,6 +175,7 @@ fn view(sim: &Sim, node: u32) -> Option<JunctionView> {
             level: 0,
         }),
         standard: sim.junction_is_default(node),
+        state: state(sim, node),
         motorway: sim.motorway_at(node),
         can_light: sim.can_have_lights(node),
         lanes,
@@ -180,6 +202,9 @@ impl Game {
             return false;
         };
         state.cancel();
+        let before = matches!(change, Green { .. })
+            .then(|| lights::before(&state.sim, node))
+            .flatten();
         let sim = &mut state.sim;
         let approach = |road| j.lanes.iter().any(|l| l.incoming && l.road == road);
         let incoming = |id| j.lanes.iter().find(|l| l.incoming && l.id == id);
@@ -218,6 +243,10 @@ impl Game {
             Reset if !j.standard => sim.junction_reset(node),
             _ => return false,
         }
-        sim.edit_revision() != revision
+        let changed = sim.edit_revision() != revision;
+        if changed {
+            lights::keep(&mut state.lights, before);
+        }
+        changed
     }
 }

@@ -4,8 +4,15 @@ fn hamlet() -> Arc<Game> {
     restore(sim_wasm::Sim::new().save()).unwrap()
 }
 
+/// A town with streets, homes and work, and nobody on the road yet.
+pub(crate) fn demo() -> Arc<Game> {
+    let world = sim::world::World::new(sim::maps::demo_country());
+    let town = sim::town::demo(world.graph());
+    restore(sim::save::save(&world, &town)).unwrap()
+}
+
 // Two river crossings linked by a 100 m ramp, with one car going each way.
-fn ramp_traffic() -> Arc<Game> {
+pub(crate) fn ramp_traffic() -> Arc<Game> {
     let mut graph = sim::graph::Graph::new();
     graph.set_terrain(sim::terrain::demo());
     let a = graph.add_node(-400., 200.);
@@ -843,4 +850,48 @@ fn land_uses_real_tokens_and_survives_road_history_and_restore() {
     assert_eq!(saved.unlocked, after.unlocked);
     game.unlock_tools();
     assert!(game.map().unlockable.is_empty());
+}
+
+#[test]
+fn a_junction_says_which_turn_the_usual_rules_leave_out() {
+    // The street of the web test, with a road that leaves it 25 degrees
+    // from its west half.
+    let mut graph = sim::graph::Graph::new();
+    let middle = graph.add_node(0., 0.);
+    let angle = 25_f32.to_radians();
+    let west = (-200. * angle.cos(), -200. * angle.sin());
+    for (x, y) in [(-200., 0.), (200., 0.), west] {
+        let end = graph.add_node(x, y);
+        graph.add_road(end, middle, 10.);
+    }
+    let world = sim::world::World::new(graph);
+    let game = restore(sim::save::save(&world, &sim::town::Town::new())).unwrap();
+    let node = middle.0;
+    let state = || game.junction(node).unwrap().state;
+    assert_eq!(
+        state(),
+        "No automatic turn at 25°. Pick an incoming lane and tap the dashed way out to allow it."
+    );
+    let edit = |change| game.change_junction(node, game.junction(node).unwrap().revision, change);
+    let cut = Sim::from_bytes(&game.save())
+        .unwrap()
+        .junction_cut_off(node);
+    let (entry, exit) = (cut[0] as u32, cut[1] as u32);
+    assert!(edit(JunctionEdit::Link { entry, exit }));
+    assert_eq!(state(), "Changed by you.");
+    assert!(edit(JunctionEdit::Lights { on: true }));
+    assert_eq!(state(), "Changed by you, with traffic lights.");
+}
+
+#[test]
+fn an_ordinary_junction_says_that_the_game_joined_its_lanes() {
+    let game = demo();
+    let junctions = game.map().junctions;
+    let plain = junctions
+        .iter()
+        .find_map(|j| game.junction(j.node).filter(|j| j.standard));
+    assert_eq!(
+        plain.unwrap().state,
+        "Default: lanes joined by the game, the usual rules of the road."
+    );
 }
