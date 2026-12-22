@@ -1,4 +1,4 @@
-// Take four towns across the three games and prove each arrives the same.
+// Take five towns across the three games and prove each arrives the same.
 // scripts/interop.sh runs it. See android/README.md, "Round trip between
 // the three games".
 //
@@ -12,7 +12,8 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { initSync, Sim } from '../app/src/pkg/sim_wasm.js';
-import { readFile, townFile } from '../app/src/towns/file.ts';
+import { generatedPlay, readFile, townFile } from '../app/src/towns/file.ts';
+import { builder } from '../tools/landscape/layout.mjs';
 
 initSync({ module: readFileSync(new URL('../app/src/pkg/sim_wasm_bg.wasm', import.meta.url)) });
 
@@ -166,13 +167,31 @@ const makers = {
     for (let i = 0; i < 200; i++) sim.step();
     write('alderhaven', sim, name, town.camera, town.map);
   },
+
+  // A numbered map on its first morning, built up to its first level. Only
+  // the map in the file says that it plays by the rules of numbered maps.
+  numbered(write) {
+    const map = 3733755443;
+    const sim = Sim.generated(map);
+    sim.set_generated_play(true);
+    builder(sim, map, { roads: 0, buildings: 0, tiles: 0, refusedSites: 0 }).develop(1);
+    sim.step();
+    write('numbered', sim, 'Numbered', { x: 250, y: 400, zoom: 1.05 }, map);
+  },
 };
+
+// Open a save by the rules that its map says, as the web session does.
+function load(town) {
+  const sim = Sim.load(town.game);
+  sim.set_generated_play(generatedPlay(town.map, false));
+  return sim;
+}
 
 // What each phone reads through its own app code right after Import.
 // The phones write the same fields: see ios/Interop and InteropCheck.kt.
 function summary(text) {
   const { town, name } = readFile(text);
-  const sim = Sim.load(town.game);
+  const sim = load(town);
   const { numbers, challenge } = JSON.parse(sim.mission_card());
   const scenario = sim.scenario_name();
   // The map titles of ios/Roadwright/Towns/StartMap.swift.
@@ -203,7 +222,7 @@ const withoutNulls = (value) => JSON.parse(JSON.stringify(value, (_, field) => f
 // The web game's own copy of a town, opened as the web session opens one.
 function open(text) {
   const { town } = readFile(text);
-  const sim = Sim.load(town.game);
+  const sim = load(town);
   if (town.designs) sim.restore_designs(Int32Array.from(town.designs));
   if (town.boarding?.length) sim.restore_boarding(Uint32Array.from(town.boarding));
   return sim;

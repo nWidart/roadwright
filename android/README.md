@@ -839,7 +839,7 @@ message and leaves the open town, Towns and the cloud as they were.
 ### Round trip between the three games
 
 `scripts/interop.sh` proves that a town file goes from any of the three
-games to any other and arrives the same. The web game makes four towns
+games to any other and arrives the same. The web game makes five towns
 with its own code and writes them as Export does:
 
 - **Île-aux-Ponts**, River crossing with a name in non-ASCII letters,
@@ -858,6 +858,9 @@ with its own code and writes them as Export does:
   two of the six workers have crossed, so the tally is partway and the
   money has moved. It has no saved camera.
 - **Alderhaven**, the benchmark town, with six bus lines and timetables.
+- **Numbered**, a numbered map on its first morning. Its file says which
+  map it is, and nothing else says that it plays by the rules of numbered
+  maps.
 
 Then the towns go web → iOS → Android → web and web → Android → iOS →
 web. Each hop imports every file into a fresh `TownStore`, as Import
