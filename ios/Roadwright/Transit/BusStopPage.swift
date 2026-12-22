@@ -24,7 +24,10 @@ struct BusStopPage: View {
             HStack {
                 Text("Arrivals · \(session.status?.clock ?? "")")
                 Spacer()
-                Button(session.playing ? "Pause" : "Play") { session.playing.toggle() }
+                Button { session.togglePlayback() } label: {
+                    Text(session.playing ? "Pause" : "Play").padding(.horizontal, 12).frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
             }
         }
         if !lines.isEmpty {

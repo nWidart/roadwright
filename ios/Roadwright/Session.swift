@@ -783,6 +783,12 @@ final class Session: ObservableObject {
         }
     }
 
+    func togglePlayback() {
+        cue(.pause)
+        playing.toggle()
+        if !playing { save() }
+    }
+
     func play(at speed: Playback.Speed) {
         guard !drawing, !planningAreas, !loading, status != nil else { return }
         if speed != self.speed {
