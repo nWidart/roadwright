@@ -48,8 +48,11 @@ struct MissionCard: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: done ? "checkmark.circle.fill" : "circle")
                 .accessibilityLabel(done ? "Complete" : "In progress")
-            LabeledContent(label) {
-                if !value.isEmpty { Text(value).bold().foregroundStyle(tone.color) }
+            // VoiceOver skips the label of a row whose value is empty.
+            if value.isEmpty {
+                Text(label)
+            } else {
+                LabeledContent(label) { Text(value).bold().foregroundStyle(tone.color) }
             }
         }
         .accessibilityElement(children: .combine)
