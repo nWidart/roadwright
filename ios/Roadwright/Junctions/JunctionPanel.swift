@@ -64,6 +64,7 @@ struct JunctionPanel: View {
                 .id(tab)
             }
             .padding(.horizontal, 16).padding(.top, 16)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { session.junction.sheet = $0 }
             .foregroundStyle(ink).tint(ink).font(.subheadline.bold()).buttonStyle(.plain)
             .presentationDetents([.height(640), .large])
             .presentationDragIndicator(.visible).presentationBackground(paper).presentationCornerRadius(28)

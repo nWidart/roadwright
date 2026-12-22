@@ -65,6 +65,7 @@ final class MapView: UIView {
     private var openingFrame: CGRect?
     private var overlaysLanes: Bool?
     private var displayedSheet: CGRect?
+    private var displayedSight: JunctionSight?
     private var viewCamera: Camera {
         if let c = planner?.camera ?? session.camera, abs(c.x) < 1e6, abs(c.y) < 1e6 {
             return Camera(x: c.x, y: c.y, zoom: max(0.03, min(8, c.zoom)))
@@ -153,6 +154,7 @@ final class MapView: UIView {
             displayedCamera = nil
             // The card may have moved before the map did.
             displayedSheet = nil
+            displayedSight = nil
         }
         ground.frame = bounds
         canvas.frame = bounds
@@ -183,6 +185,23 @@ final class MapView: UIView {
         }
     }
 
+    // Bring the picked junction out from under its panel, once.
+    private func revealJunction() {
+        let sight = session.junctionSight
+        guard displayedSight != sight else { return }
+        displayedSight = sight
+        guard let sight, let site = session.map?.snapshot.junctions.first(where: { $0.node == sight.node }) else { return }
+        let camera = viewCamera, center = midpoint
+        let next = camera.revealing(CGPoint(x: CGFloat(site.x), y: CGFloat(site.y)), above: convert(sight.sheet, from: nil),
+                                    center: center)
+        guard next != camera else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.displayedSight == sight, self.midpoint == center, self.fingers.isEmpty,
+                  self.viewCamera == camera else { return }
+            self.session.camera = next
+        }
+    }
+
     // The town also runs behind the panel of a junction.
     private var pickedJunction: UInt32? { session.bar == .junction ? session.junction.panel?.node : nil }
 
@@ -196,6 +215,7 @@ final class MapView: UIView {
             // Keep the opening scale stable as the player adds roads.
             if openingFrame == nil { openingFrame = session.map?.openingFrame }
             revealSelection()
+            revealJunction()
         }
         let playing = session.playing
         let study = session.mapStudy

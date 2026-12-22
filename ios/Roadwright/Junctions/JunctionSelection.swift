@@ -3,6 +3,8 @@ import Foundation
 struct JunctionSelection {
     var hover: UInt32?
     var panel: JunctionView?
+    // Where the panel lies on the screen.
+    var sheet: CGRect?
     // A report that names a lane opens the lanes instead of the signs.
     var lanesFirst = false
     // Only while the player looks at the lights.
@@ -31,6 +33,12 @@ struct JunctionSelection {
         }
         return node
     }
+}
+
+// A junction and the panel that can cover it.
+struct JunctionSight: Equatable {
+    let node: UInt32
+    let sheet: CGRect
 }
 
 extension JunctionView {
@@ -113,6 +121,18 @@ extension SignalPhase {
 }
 
 extension Session {
+    // The panel leaves room above it on a screen that stands up, and beside it on
+    // a wide one. Nothing when it leaves neither.
+    var junctionSight: JunctionSight? {
+        guard bar == .junction, let panel = junction.panel, var sheet = junction.sheet else { return nil }
+        if sheet.minY < 150 {
+            guard sheet.minX > 100 else { return nil }
+            // No way out over the top, so the junction goes to the side.
+            sheet = CGRect(x: sheet.minX, y: -10_000, width: sheet.width, height: sheet.maxY + 10_000)
+        }
+        return JunctionSight(node: panel.node, sheet: sheet)
+    }
+
     func previewJunction(_ choice: LayoutChoice) {
         guard let panel = junction.panel, !junction.busy,
               let site = map?.snapshot.junctions.first(where: { $0.node == panel.node }) else { return }

@@ -140,6 +140,18 @@ struct Check {
         tap(left)
         await session.waitForInput()
         let panel = session.junction.panel!
+        // The map brings the junction out from under its panel when that leaves room.
+        precondition(session.junctionSight == nil)
+        let sheet = CGRect(x: 0, y: 234, width: 402, height: 640)
+        session.junction.sheet = sheet
+        precondition(session.junctionSight == JunctionSight(node: panel.node, sheet: sheet))
+        session.junction.sheet = CGRect(x: 0, y: 60, width: 402, height: 814)
+        precondition(session.junctionSight == nil)
+        // A wide screen has room beside the panel.
+        session.junction.sheet = CGRect(x: 300, y: 110, width: 580, height: 640)
+        let beside = Camera(x: 0, y: 0, zoom: 1).revealing(CGPoint(x: 0, y: -280), above: session.junctionSight!.sheet,
+                                                            center: CGPoint(x: 590, y: 410))
+        precondition(beside == Camera(x: 314, y: 0, zoom: 1))
         precondition(panel.turnShape == 1 && panel.trafficSummary.contains("U-turn"))
         precondition(panel.approaches.count == 3 && panel.lanes.count == 6)
         precondition(panel.entries.map(\.id) == panel.approaches.map(\.id))

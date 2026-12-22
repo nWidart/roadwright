@@ -33,6 +33,7 @@ final class OrbitView: MTKView {
     private var heldCamera: OrbitCamera?
     var siteMark: LandSiteMark? { markup.site }
     private var displayedSheet: CGRect?
+    private var displayedSight: JunctionSight?
     private weak var renderedMap: MapPaths?
     private var displayed: (camera: OrbitCamera, status: Status, blend: CGFloat)?
     private var lens: OrbitLens?
@@ -114,6 +115,23 @@ final class OrbitView: MTKView {
         move(to: next.camera, from: current, for: inspector)
     }
 
+    private func revealJunction(_ map: MapPaths) {
+        let sight = session.junctionSight
+        guard planner == nil, !bounds.isEmpty, displayedSight != sight else { return }
+        displayedSight = sight
+        guard let sight, live == nil, let site = map.snapshot.junctions.first(where: { $0.node == sight.node }) else { return }
+        let current = camera, center = midpoint
+        let point = OrbitInspection(camera: current, center: center, map: map).projection
+            .point(CGPoint(x: CGFloat(site.x), y: CGFloat(site.y)), level: Double(site.level))
+        let next = current.revealing(point, above: convert(sight.sheet, from: nil), center: center).camera
+        guard next != current.camera else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.displayedSight == sight, self.midpoint == center, self.fingers.isEmpty,
+                  self.camera == current else { return }
+            self.session.camera = next
+        }
+    }
+
     private func move(to next: Camera, from current: OrbitCamera, for inspector: Inspector,
                       then: @escaping (inout Inspector) -> Void = { _ in }) {
         guard next != current.camera else { return }
@@ -131,6 +149,7 @@ final class OrbitView: MTKView {
     func refresh() {
         guard let map = session.map else { return }
         revealSelection(map)
+        revealJunction(map)
         if edit?.active == false { endEdit() }
         if drawing && glide != nil {
             // Stop the glide at the visible point before the first pin.
@@ -205,9 +224,13 @@ final class OrbitView: MTKView {
             bubbles.frame = bounds
             // The card may have moved before the map did.
             displayedSheet = nil
+            displayedSight = nil
             if edit != nil || planner?.draft?.cursor != nil { endEdit() }
         }
-        if let map = session.map { revealSelection(map) }
+        if let map = session.map {
+            revealSelection(map)
+            revealJunction(map)
+        }
         updateMarkup()
         setNeedsDisplay()
     }

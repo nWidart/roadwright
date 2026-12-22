@@ -699,9 +699,10 @@ Open **Roads → Tools**. Traffic pauses while you work.
 ## Edit a junction
 
 Tap the crossroads next to the house. The clock stops until you pick a
-junction. Then the town runs on behind the panel, if it did before. Tap a
-yellow ring or slide to it with the magnifier. On a new River crossing map, build the
-bridge first to get a junction at each end.
+junction. Then the town runs on behind the panel, if it did before. If the
+panel covers the junction, the map moves to show it above or beside the
+panel. Tap a yellow ring or slide to it with the magnifier. On a new River
+crossing map, build the bridge first to get a junction at each end.
 
 - **Layouts**. Preview **Add turn lanes** or choose a roundabout size at
   the selected junction. Select a ring entrance for **Roundabout slips**.
