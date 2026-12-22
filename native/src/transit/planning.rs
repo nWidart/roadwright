@@ -1,5 +1,6 @@
 //! What to say while the player plans a bus line. The web works this out in
 //! `app/src/transit/finance.ts`, `timetable.ts` and `buses.ts`.
+use super::service::MOST;
 use super::valid_stops;
 use crate::Game;
 use crate::money::Finances;
@@ -218,7 +219,11 @@ impl BusProposal {
     }
 
     /// The most buses that a round trip of this many seconds has use for.
+    /// Without a route there is no round trip yet, and nothing to hold them.
     pub(super) fn limit(&self, seconds: f64) -> u32 {
+        if seconds <= 0. {
+            return MOST;
+        }
         ((seconds / f64::from(self.interval.max(1))).ceil() as u32).max(1)
     }
 }
@@ -251,7 +256,8 @@ pub struct BusDraftNotes {
     pub coverage: String,
     pub coverage_change: CoverageChange,
     pub periods: Vec<PeriodNotes>,
-    /// The most buses that the route and the gap have use for.
+    /// The most buses that the route and the gap have use for, or all that a
+    /// line can have before there is a route.
     pub limit: u32,
     /// Under the periods.
     pub schedule: String,

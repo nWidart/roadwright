@@ -12,7 +12,7 @@ const COLOURS: u32 = 8;
 /// The most letters in the name of a line.
 const NAME_LIMIT: usize = 32;
 /// The most buses on a line.
-const MOST: u32 = 6;
+pub(super) const MOST: u32 = 6;
 
 #[derive(Deserialize)]
 struct Label {

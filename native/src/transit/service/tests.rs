@@ -130,3 +130,19 @@ fn a_draft_has_a_schedule_and_a_saved_line_can_give_a_bus_away() {
     );
     assert!(game.bus_move(2).is_none(), "its only bus stays");
 }
+
+#[test]
+fn a_draft_without_a_route_can_have_every_bus() {
+    let (game, mut draft) = river();
+    let more = |draft: &BusProposal| game.bus_schedule(draft.clone()).unwrap().periods[0].more;
+    draft.periods = vec![0, 5];
+    // The route and the gap leave no use for a sixth bus.
+    assert_eq!(more(&draft), None);
+    // One stop has no route yet, and nor has a line that has none at all.
+    draft.stops.truncate(2);
+    assert_eq!(more(&draft), Some(6));
+    draft.stops.clear();
+    assert_eq!(more(&draft), Some(6));
+    draft.periods = vec![0, 6];
+    assert_eq!(more(&draft), None);
+}
