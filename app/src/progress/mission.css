@@ -124,6 +124,8 @@
       linear-gradient(to top, var(--paper) 40%, transparent) bottom / 100% 24px no-repeat local,
       linear-gradient(to top, rgb(43 51 80 / 0.25), transparent) bottom / 100% 10px no-repeat;
   }
+  /* Inside the button, so that the edge of the list does not cut it. */
+  #mission-goals :focus-visible { outline-offset: -3px; }
 }
 /* Show more goals at once on a short desktop. */
 @media (min-width: 821px) and (max-height: 780px) and (pointer: fine) {
