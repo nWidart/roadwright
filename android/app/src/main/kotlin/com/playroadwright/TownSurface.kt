@@ -237,6 +237,7 @@ class MapView(
         val lanesWanted = tool != null && tool !is BuildingTool && tool !is BusTool
         if (showsLanes != lanesWanted) {
             showsLanes = lanesWanted
+            scene.lanes = lanesWanted
             traffic.invalidate()
         }
         // The town names hide while a tool draws.
@@ -302,16 +303,19 @@ class MapView(
 
     // A big town has many paths to build. Build them off the main thread
     // and keep showing the last map until they are ready. Only the first
-    // map of a new view is built here and now, so it never opens empty.
+    // map of a new view is built here and now, so it never opens empty,
+    // unless that has to wait for the art or for Rust.
     private fun build(paths: MapPaths?) {
         work?.cancel()
         work = null
         building = null
         val scope = scope
-        if (paths == null || shapes == null || scope == null) {
+        if (paths == null || shapes == null && lots.ready && paths.scenery.ready) {
             shapes = paths?.let { MapShapes(it, lots) }
             return
         }
+        // It starts again when the view is back.
+        if (scope == null) return
         building = paths
         val earlier = shapes
         // The pictures take a moment. Show a new road at once.
@@ -340,6 +344,11 @@ class MapView(
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         // A build that was cut short when the view left has to start again.
         if (width > 0) refresh()
+        if (!lots.ready) scope?.launch {
+            withContext(Dispatchers.Default) { lots.warm() }
+            overview.invalidate()
+            traffic.invalidate()
+        }
     }
 
     override fun onDetachedFromWindow() {

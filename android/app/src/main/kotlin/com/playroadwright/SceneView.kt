@@ -37,6 +37,9 @@ class SceneView(context: Context, private val session: Session, private val part
     private val signs = JunctionMap()
     private val vehicles by lazy(LazyThreadSafetyMode.NONE) { VehicleLayer(lots.map.vehicles) }
     private val levels = VehicleLevels()
+
+    // The magnifier shows which way the lanes of highways go.
+    var lanes = false
     private var partner: ToolPartner? = null
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -115,6 +118,7 @@ class SceneView(context: Context, private val session: Session, private val part
             val decks = status?.let { levels.place(it.raised, it.positions.size / VehiclePose.STRIDE, 1f) }
             for (level in listOf(0) + shapes.levels) {
                 if (level > 0) art.deck(this, shapes, level, zoom, zoom * density)
+                if (lanes) art.directions(this, shapes, level, zoom * density)
                 status?.let { vehicles.draw(this, it.positions, it.motion, scale, 1f, decks, level) }
             }
             art.landBoundary(this, shapes, zoom)
