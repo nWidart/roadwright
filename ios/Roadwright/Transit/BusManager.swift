@@ -110,7 +110,7 @@ struct LineBadge: View {
     }
 }
 
-// The card fills the width of its row and keeps the whole text.
+// The main button of a list, as wide as its row.
 struct BusAction: View {
     let title: String
     let symbol: String
