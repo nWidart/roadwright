@@ -5,6 +5,10 @@ struct Check {
     @MainActor
     static func main() async throws {
         checkTrafficRefresh()
+        try checkPlans()
+        checkSigns()
+        checkMapHold()
+        checkStudyPlaces()
         let input = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
         try checkTransit(input: CommandLine.arguments[1], output: CommandLine.arguments[2])
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -13,6 +17,8 @@ struct Check {
         try await checkBusSession(store: TownStore(directory: root.appendingPathComponent("Bus")), input: input)
         try await checkClipboard(input: input, directory: root.appendingPathComponent("Clipboard"), output: CommandLine.arguments[2])
         try await checkAreas(root: root.appendingPathComponent("Areas"), input: input)
+        try await checkBuildingRow(store: TownStore(directory: root.appendingPathComponent("Row")), input: input)
+        try await checkMapStudy(store: TownStore(directory: root.appendingPathComponent("Study")))
         try await checkCloud(root: root.appendingPathComponent("Cloud"), input: input)
         try await checkSync(root: root.appendingPathComponent("Sync"), input: input)
         try await checkCameraSaves(root: root.appendingPathComponent("Camera"), input: input)
@@ -124,13 +130,28 @@ struct Check {
         let exported = try Town(id: UUID(), data: session.document!.data)
         precondition(exported.game.save() == town.game.save())
         session.stopDrawing()
+        // The tool holds the clock until the panel of a junction opens.
+        session.playing = true
         session.junctions()
+        precondition(!session.playing)
         tap(CGPoint(x: 250, y: 400))
         await session.waitForInput()
         precondition(session.junction.panel == nil && session.notice != nil)
         tap(left)
         await session.waitForInput()
         let panel = session.junction.panel!
+        // The map brings the junction out from under its panel when that leaves room.
+        precondition(session.junctionSight == nil)
+        let sheet = CGRect(x: 0, y: 234, width: 402, height: 640)
+        session.junction.sheet = sheet
+        precondition(session.junctionSight?.site.node == panel.node && session.junctionSight?.sheet == sheet)
+        session.junction.sheet = CGRect(x: 0, y: 60, width: 402, height: 814)
+        precondition(session.junctionSight == nil)
+        // A wide screen has room beside the panel.
+        session.junction.sheet = CGRect(x: 300, y: 110, width: 580, height: 640)
+        let beside = Camera(x: 0, y: 0, zoom: 1).revealing(CGPoint(x: 0, y: -280), above: session.junctionSight!.sheet,
+                                                            center: CGPoint(x: 590, y: 410))
+        precondition(beside == Camera(x: 314, y: 0, zoom: 1))
         precondition(panel.turnShape == 1 && panel.trafficSummary.contains("U-turn"))
         precondition(panel.approaches.count == 3 && panel.lanes.count == 6)
         precondition(panel.entries.map(\.id) == panel.approaches.map(\.id))
@@ -144,6 +165,27 @@ struct Check {
         session.changeJunction(.lights(on: true))
         await session.waitForInput()
         precondition(session.junction.panel!.lit && !session.status!.lamps.isEmpty)
+        // The town runs behind the panel, and its lights are read as it goes.
+        precondition(session.playing && session.junction.lights == nil)
+        session.watchLights()
+        await session.waitForInput()
+        precondition(session.junction.lights!.phases.count == session.junction.panel!.phases.count)
+        let opened = session.junction.lights!
+        precondition(session.drawing)
+        let start = session.status!.tick
+        await session.play { deadline in
+            if session.status!.tick >= start + 60 { session.playing = false }
+            return deadline
+        }
+        precondition(session.junction.lights! != opened && session.junction.lights!.sampleSeconds > 0)
+        session.changeJunction(.green(phase: 0, seconds: session.junction.panel!.phases[0].seconds + 2))
+        await session.waitForInput()
+        precondition(session.junction.lights!.sampleSeconds == 0, "A new timing is measured from the start")
+        session.playing = true
+        session.undo()
+        await session.waitForInput()
+        precondition(session.playing, "The player still watches the lights")
+        session.playing = false
         // The kind comes before x and y. Lamps sit on the approach at the crossing.
         let lamps = session.status!.lamps
         let lamp = JunctionControl(lamps, at: 0)

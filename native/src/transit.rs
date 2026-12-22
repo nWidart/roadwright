@@ -1,6 +1,7 @@
 //! Keep routing, purchases and validation in the same editor as the web game.
 use crate::{Game, valid_point};
 
+mod picking;
 mod planning;
 mod report;
 mod service;

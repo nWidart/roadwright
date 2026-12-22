@@ -1,15 +1,18 @@
 import SwiftUI
 
+// Where the player goes from the statistics.
+private enum StatisticsTarget { case layer(MapLayer), buses }
+
 struct StatisticsLink: View {
     let session: Session
     let closeParent: () -> Void
     @State private var showing = false
-    @State private var target: MapLayer?
+    @State private var target: StatisticsTarget?
 
     var body: some View {
         Button { showing = true } label: {
             HStack {
-                Label("Statistics", systemImage: "chart.xyaxis.line")
+                Label("Statistics", systemImage: "chart.xyaxis.line").lineLimit(1).minimumScaleFactor(0.6)
                 Spacer()
                 Image(systemName: "chevron.right").font(.caption.bold())
             }
@@ -17,7 +20,10 @@ struct StatisticsLink: View {
         }
         .sheet(isPresented: $showing, onDismiss: {
             if let target {
-                session.showLayer(target)
+                switch target {
+                case .layer(let layer): session.showLayer(layer)
+                case .buses: session.buses(.performance)
+                }
                 self.target = nil
                 closeParent()
             }
@@ -29,7 +35,7 @@ struct StatisticsLink: View {
 
 private struct TownStatistics: View {
     let session: Session
-    @Binding var target: MapLayer?
+    @Binding var target: StatisticsTarget?
     @Environment(\.dismiss) private var dismiss
     @State private var history: [TownReading] = []
     @State private var hours = 24
@@ -80,12 +86,10 @@ private struct TownStatistics: View {
                         Text("View on map").font(.headline)
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 122))]) {
                             ForEach([MapLayer.flow, .usage, .mood, .demand], id: \.self) { layer in
-                                Button { target = layer; dismiss() } label: {
-                                    Text(layer.title).bold().frame(maxWidth: .infinity, minHeight: 44)
-                                        .background(sun, in: Capsule()).contentShape(Rectangle())
-                                }
+                                leave(layer.title, to: .layer(layer))
                             }
                         }
+                        leave("Bus performance", to: .buses)
                     }.padding(.vertical, 10)
                 }
             } else {
@@ -103,6 +107,15 @@ private struct TownStatistics: View {
                 guard !Task.isCancelled else { return }
                 history = readings
             }
+        }
+    }
+}
+
+private extension TownStatistics {
+    func leave(_ title: String, to place: StatisticsTarget) -> some View {
+        Button { target = place; dismiss() } label: {
+            Text(title).bold().frame(maxWidth: .infinity, minHeight: 44)
+                .background(sun, in: Capsule()).contentShape(Rectangle())
         }
     }
 }

@@ -158,8 +158,10 @@ if (!output) {
   if (has('layers')) {
     const scales = JSON.parse(readFileSync(output + '.layers.json', 'utf8'));
     for (const layer of Object.keys(layers)) {
-      const bands = layer === 'logistics' ? supplierBands : layers[layer].bands;
-      const minimum = ['logistics', 'noise', 'air', 'access'].includes(layer) ? -1 : 0;
+      // One phone may still show the four readings of a supplier.
+      const old = layer === 'logistics' && scales[layer].length === supplierBands.length;
+      const bands = old ? supplierBands : layers[layer].bands;
+      const minimum = layer === 'logistics' && !old ? -3 : ['logistics', 'noise', 'air', 'access'].includes(layer) ? -1 : 0;
       assert.deepEqual(scales[layer], bands.map(({ color }, i) => [Math.fround(bands[i - 1]?.upTo ?? minimum), color]));
     }
     assert.deepEqual(scales.live, liveModes.map(({ color }, i) => [i, color]));

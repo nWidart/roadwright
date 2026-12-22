@@ -25,6 +25,8 @@ struct JunctionDiagram: View {
     let selected: JunctionLane?
     let phase: SignalPhase?
     let showsSigns: Bool
+    // A tap on a way out joins the selected lane to it, or cuts it off.
+    var link: ((JunctionLane) -> Void)?
     var choose: (JunctionLane) -> Void
 
     var body: some View {
@@ -85,41 +87,55 @@ struct JunctionDiagram: View {
             }
             // On a wide road the 44 pt hit areas overlap. Pick the closest
             // lane, with the full-size labelled buttons below as an alternative.
-            if arms.contains(where: { $0.count > 1 }) {
+            // The same goes for the ways out beside the lanes. Their list is below.
+            if link != nil || arms.contains(where: { $0.count > 1 }) {
                 Color.clear.contentShape(Rectangle()).onTapGesture { tap in
                     func distance(_ lane: JunctionLane) -> CGFloat {
                         let p = position(lane, center, radius, width)
                         return hypot(p.x - tap.x, p.y - tap.y)
                     }
-                    if let lane = arms.min(by: { distance($0) < distance($1) }), distance(lane) <= 24 {
-                        choose(lane)
-                    }
+                    let ends = link == nil ? arms : arms + junction.exits
+                    guard let lane = ends.min(by: { distance($0) < distance($1) }), distance(lane) <= 24 else { return }
+                    if lane.incoming { choose(lane) } else { link?(lane) }
                 }
             }
         }
         .background(Color(red: 0.74, green: 0.87, blue: 0.56))
         .clipShape(RoundedRectangle(cornerRadius: 18))
+        // A drawing with signs of a fixed size. The words are below it.
+        .dynamicTypeSize(.large)
     }
 
     private func drawLinks(_ ctx: inout GraphicsContext, center: CGPoint, radius: CGFloat, width: CGFloat) {
         for entry in junction.entries where phase != nil || entry.id == selected?.id {
+            if link != nil {
+                for exit in junction.exits where !entry.exits.contains(exit.id) {
+                    ctx.stroke(way(from: entry, to: exit, center, radius, width), with: .color(ink.opacity(0.55)),
+                               style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [3, 6]))
+                }
+            }
             for exit in junction.exits where entry.exits.contains(exit.id) {
                 let movement = phase?.movements.first { $0.entry == entry.id && $0.exit == exit.id }
                 let active = phase == nil || movement != nil
                 let colour: Color = phase == nil ? .blue : active ? .green : .red.opacity(0.26)
-                var link = Path()
-                link.move(to: position(entry, center, radius - 7, width))
-                link.addCurve(
-                    to: position(exit, center, radius - 12, width),
-                    control1: position(entry, center, 5, width),
-                    control2: position(exit, center, 5, width))
                 ctx.stroke(
-                    link, with: .color(colour),
+                    way(from: entry, to: exit, center, radius, width), with: .color(colour),
                     style: StrokeStyle(
                         lineWidth: active ? 4 : 2, lineCap: .round,
                         dash: movement?.protected == false ? [5, 6] : []))
             }
         }
+    }
+
+    private func way(from entry: JunctionLane, to exit: JunctionLane, _ center: CGPoint, _ radius: CGFloat,
+                     _ width: CGFloat) -> Path {
+        var way = Path()
+        way.move(to: position(entry, center, radius - 7, width))
+        way.addCurve(
+            to: position(exit, center, radius - 12, width),
+            control1: position(entry, center, 5, width),
+            control2: position(exit, center, 5, width))
+        return way
     }
 
     private func position(_ lane: JunctionLane, _ center: CGPoint, _ distance: CGFloat, _ width: CGFloat)

@@ -137,6 +137,14 @@ The overhead map is in [Map](Roadwright/Map):
 - [TrafficOverlay](Roadwright/Overlays/TrafficOverlay.swift) draws the open
   map layer, one level of roads at a time. It lies over the lane directions
   and under the vehicles, and each deck hides what is below it.
+- [MapStudy](Roadwright/MapStudy/MapStudy.swift) reads what the map tells
+  beside the open layer: the worst junctions, labels on new roads, the field
+  of noise and air, and what is under a finger held still. Rust answers it
+  beside the edit queue. [MapBubbles](Roadwright/MapStudy/MapBubbles.swift)
+  shows the words over both maps and reads them out in VoiceOver.
+- [PlanPainter](Roadwright/Plans/PlanPainter.swift) paints a planned road,
+  layout or paste with the painters of the map, so it looks as it will look
+  when built. A planned road has a blue edge. Red means it cannot be built.
 
 The native tools live in [Roads](Roadwright/Roads),
 [Layouts](Roadwright/Layouts), [Buildings](Roadwright/Buildings) and
@@ -257,6 +265,11 @@ With the play bar showing, tap a road, building or vehicle. The clock
 keeps running. Tap the card title for details, tap it again to collapse,
 or tap the cross or empty ground to close. Drag or pinch to explore.
 
+With no tool open, hold a finger still on a building, road, junction or bus
+stop. A label tells you about it, with the reading of the map layer that is
+on. Lift the finger to put it away. It also works with VoiceOver: the map
+reads out what is in the middle, and its actions move the map.
+
 - A road shows current traffic, lane delay and how many residents use it.
 - A building shows a score out of 100 and what takes the most from it. **Needs**
   lists deliveries, room for shoppers, emissions now and what would help. The
@@ -300,7 +313,8 @@ in order. Hold and slide for the magnifier. Use two fingers to move the
 map. Tap an existing stop to share it with another line. The circles
 show walking distance. The hint counts the residents and jobs of the first
 stop, then the commuters in reach and who gains or loses access. It does not
-predict actual ridership.
+predict actual ridership. Turn on **Bus demand** in the bar to see under
+the route where workers live and work.
 
 Tap **Review** to name the line, pick one of eight colours, see the
 residents and jobs of each stop, and set its buses. The bar at the bottom
@@ -330,6 +344,9 @@ choose its day. In a numbered town, it splits boardings into commutes and shoppi
 pressure** lists the busiest stops, and **Find stop** shows one on the map.
 **How we count** explains each number.
 
+Tap a line on the map to open it. Where lines share a road, the one closest
+to your finger opens.
+
 Tap a stop for its arrivals, seats, queues and transfers. A line without a
 bus on the way gives the reason. A stop can go once no line uses it.
 
@@ -357,6 +374,17 @@ group nearby sites by goods and show the worst supply in each group.
 **Trip access**, **Noise** and **Air pollution** show each plot’s routes or
 penalties. **Happiness** colours occupied homes and shows how far parks reach.
 
+On the freight map each link has one of seven states, from working well to
+no supplier in reach. The key names and counts them, and a held finger
+reads the state of a building in words. Tap a building to see only its own
+links.
+In a numbered town, Noise and Air pollution also colour the ground with the
+estimated penalty at each place. Pick one group in the key to see its plots.
+
+Rings with a number mark the three junctions where drivers lost the most
+time. A road you built or changed gets a label that tells how drivers took to
+it. In a numbered town the labels hide while you edit.
+
 **Bus demand** starts with **Estimated reach**. It counts workers with no
 link, one change or a direct bus between stops within 100 metres of home
 and work. **Commuting now** counts only people walking, driving or riding
@@ -367,7 +395,8 @@ Tap a colour to isolate its group. **Find next** centres a match and folds
 the key away. On the bus map it traces one real commute at a time, starting
 with the busiest group of nearby homes and jobs. Tap the title to expand
 the key, **All** to clear the filter or **×** to turn off the layer. The
-key hides while you edit. The layer stays on when you open another town.
+key hides while you edit, but stays while you draw a bus line. The layer
+stays on when you open another town.
 
 Tap **Statistics** in the layers menu or in Town overview. Compare trip time,
 queues, budget, happiness, population and vehicles over 6, 12 or 24 game
@@ -375,7 +404,8 @@ hours. Tap a graph or slide the time control to read all six charts together.
 A new point appears every 30 game minutes during play. Selecting a reading
 holds the chart still while the town runs. Change the time range to see new
 readings. Opening a town starts a fresh record. Layers, filters and chart
-readings stay out of saves and exports.
+readings stay out of saves and exports. **Bus performance** opens the charts
+of the first bus line, or the list of lines when there are none.
 
 ## Check town progress
 
@@ -507,7 +537,8 @@ behind the preview and draws the magnified area at its own scale.
   In open ground you can also trace a bend with your finger.
 - Two fingers move and zoom the map. A second finger cancels the current
   drag and keeps the start. Tap the pin to clear it.
-- A valid segment is built on release. Check its price while dragging.
+- While you drag, the road shows as it will look when built. A valid
+  segment is built on release. Check its price while dragging.
   Red means the street cannot be built. **Undo** refunds the last segment
   and puts the dot back at its start while building.
 - Tap the road name to switch types. A one-way road follows the direction
@@ -629,7 +660,7 @@ To work on more roads, open **Roads** or tap the road name in the toolbar.
 - Choose **Reshape** to return straight to the map. Drag a ground road
   to bend it or a junction to move all its arms. For a precise move,
   tap to pin it, zoom in, then tap the destination. Back drops the pin.
-- Hold to check the yellow preview, arrows and price. Lift to apply.
+- Hold to check the preview, arrows and price. Lift to apply.
   Red explains why a change would fail. A wider road can move a building
   back, but cannot tear one down. Bends must keep driveways connected.
   A second finger cancels the gesture. Undo reverses the whole edit.
@@ -667,9 +698,11 @@ Open **Roads → Tools**. Traffic pauses while you work.
 
 ## Edit a junction
 
-Tap the crossroads next to the house. The clock stops. Tap a yellow ring
-or slide to it with the magnifier. On a new River crossing map, build the
-bridge first to get a junction at each end.
+Tap the crossroads next to the house. The clock stops until you pick a
+junction. Then the town runs on behind the panel, if it did before. If the
+panel covers the junction, the map moves to show it above or beside the
+panel. Tap a yellow ring or slide to it with the magnifier. On a new River
+crossing map, build the bridge first to get a junction at each end.
 
 - **Layouts**. Preview **Add turn lanes** or choose a roundabout size at
   the selected junction. Select a ring entrance for **Roundabout slips**.
@@ -682,11 +715,14 @@ bridge first to get a junction at each end.
   minus or plus to change its duration. Tap an incoming lane to change
   its light. Dashed green turns give way. A green can include U-turns
   even when one approach has no left exit. U-turns give way. Scroll for phase order, adding
-  or deleting phases and restoring automatic phases. Peak queue and
-  green use cover up to 120 seconds of recent play. A dash means there
-  are no samples yet.
+  or deleting phases and restoring automatic phases. The card at the top
+  tells which phase has the lights and how many seconds are left, with the
+  clock beside it. Below the lanes you read how much of the green was used,
+  its share of the cycle, the longest queue and how long the sample is. After
+  a change to the times it also shows the numbers from before.
 - **Lanes**. Choose an incoming lane and tap a destination to change
-  where drivers may go. Lanes are numbered from the kerb. Each road
+  where drivers may go. Ways out that the lane does not have are dashed in
+  the diagram, and you can tap them there too. Lanes are numbered from the kerb. Each road
   must keep a way out.
 
 Edits save immediately. **Undo** also works inside the sheet. **Reset
@@ -709,9 +745,14 @@ local save and selects a small home. The original stays in Towns. The copy
 keeps the road budget, terrain rules and current town layout.
 
 Hold near a street and slide to see where the entrance meets the road.
-The preview shows estimated satisfaction, and a circle shows how far a
-building affects nearby homes. Red means the site is blocked. Lift to
-place one building. Tap another site to place another of the same kind.
+The labels tell the estimated satisfaction, noise and air of the place, and
+the homes in reach of a shop or park. The ground shows how the noise and air
+would be with the building there, and circles show how far it could reach.
+Red means the site is blocked. Lift to place one building. Tap another site
+to place another of the same kind.
+To put up a row, slide along a road at once, without holding first. A building
+goes up at each free spot on that side. A second finger ends the row. One Undo
+takes the whole row away.
 Tap the model name in the bar to switch tools.
 
 - **Move building** highlights the building you tap. Tap a new site or
@@ -829,6 +870,10 @@ The [playback checks](PlaybackCheck.swift) cover late updates, pausing
 and resuming, and saving in the middle of a batch with moving traffic.
 The [speed checks](PlaybackSpeedCheck.swift) cover all three rates,
 switching mid-step, saving at Fastest and resuming after editing.
+The [map reading checks](MapStudyCheck.swift) cover the held finger beside
+taps and pans, and where its label goes. The [row checks](BuildingRowCheck.swift)
+put up a row and take it back with one Undo. The [plan checks](PlanCheck.swift)
+cover the heights, paint and refusals of a road preview.
 The host tests also cover rapid taps, bends, undo, cancellation, damaged files,
 future versions, separate slots, zoom and magnifier bounds. Test the
 Files picker, real touches, offline relaunch and frame times on a
@@ -842,6 +887,10 @@ into a temporary folder and removes the folder afterwards. It needs no device
 or player saves. Compare runs on the same Mac with other builds stopped.
 The command prints percentiles in milliseconds and writes the samples to
 `target/ios-benchmark/results.json`. Copy the file before running again.
+
+Set `ROADWRIGHT_PREVIEWS=1` to time one step of the road, layout and paste
+previews instead: the plan in Rust, and its drawing on the map and in the
+magnifier.
 
 Each speed runs at 09:00 and 22:00. The evening starts from a copy of the
 original advanced by 1,300 ticks. Each run lasts 200 ticks with two

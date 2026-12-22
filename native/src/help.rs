@@ -346,6 +346,11 @@ const TOPICS: [(&str, &[Entry]); 6] = [
             ),
             (
                 All,
+                "Map readings",
+                "With no tool open, hold a finger still on a building, road, junction or bus stop. A label tells you about it, with the reading of the map layer that is on. Lift the finger to put it away.",
+            ),
+            (
+                All,
                 "Statistics",
                 "Open Statistics from Layers or Town overview. Move the time control to compare the same half hour across all six charts.",
             ),
@@ -476,7 +481,7 @@ mod tests {
         // The name of a topic finds all of it.
         let layers = help_topics(false, false, "map layers".into());
         assert_eq!(layers[0].title, "Map layers");
-        assert_eq!(layers[0].entries.len(), 12);
+        assert_eq!(layers[0].entries.len(), 13);
         assert!(names(true, true, "zeppelin").is_empty());
     }
 

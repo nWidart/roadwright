@@ -220,6 +220,18 @@ func checkBusSession(store: TownStore, input: Data) async throws {
     precondition(session.playing && session.speed == .fast)
     await session.send(.inspect(.line(1)))
     precondition(session.playing && session.transit.page == .line(1))
+    // The same page opens from the line on the map, a finger beside it.
+    session.transit = Transit(reopening: session.transit)
+    await session.send(.open)
+    await session.send(.tap(Stroke(CGPoint(x: 140, y: 410), zoom: 1)))
+    precondition(session.transit.page == .line(1) && session.transit.focus == 1)
+    session.transit.page = nil
+    await session.send(.tap(Stroke(CGPoint(x: 700, y: 410), zoom: 1)))
+    precondition(session.transit.page == nil && session.transit.focus == nil)
+    // The statistics lead to the days of a line, also from another tool.
+    session.stopDrawing()
+    await session.send(.performance)
+    precondition(session.bar == .buses && session.transit.page == .report(1) && session.transit.report != nil)
     await session.send(.inspect(.stop(session.transit.stops[0].id)))
     await session.play { deadline in
         if session.status!.tick >= 10 { session.playing = false }

@@ -32,6 +32,15 @@ final class OrbitControls: ObservableObject {
     }
 }
 
+// The card under a held finger may need the place of these buttons.
+private struct GivesWayToReading: ViewModifier {
+    @ObservedObject var study: MapStudy
+
+    func body(content: Content) -> some View {
+        content.opacity(study.reading == nil ? 1 : 0)
+    }
+}
+
 private struct OrbitMapScreen: View {
     @ObservedObject var session: Session
     @StateObject private var controls: OrbitControls
@@ -90,7 +99,8 @@ private struct OrbitMapScreen: View {
                     }
                 }
                 .buttonStyle(OrbitButton())
-                .padding(.horizontal, 10).padding(.top, 66 + (compact || session.drawing ? 0 : session.legendHeight))
+                .modifier(GivesWayToReading(study: session.mapStudy))
+                .padding(.horizontal, 10).padding(.top, session.barHeight + 12 + (compact || !session.showsLayerKey ? 0 : session.legendHeight))
                 .frame(maxWidth: .infinity, alignment: besideHeights ? .leading : .trailing)
             }
         }

@@ -54,6 +54,7 @@ struct BusControls: View {
             if let draft = session.transit.draft {
                 Text(draft.stops.count == 1 ? "1 stop" : "\(draft.stops.count) stops").font(.caption.bold())
                 Spacer(minLength: 0)
+                BusDemandSwitch(session: session)
                 Button {
                     session.transit.problem = nil
                     session.transit.page = .service
@@ -80,6 +81,23 @@ struct BusControls: View {
     }
 }
 
+// Where people want to go, under the route while it takes shape. It is the
+// demand layer of the map, so the switch follows the layer.
+private struct BusDemandSwitch: View {
+    @ObservedObject var session: Session
+
+    var body: some View {
+        let on = session.overlay?.layer == .demand
+        Button { session.showLayer(on ? nil : .demand) } label: {
+            Label("Bus demand", systemImage: on ? "checkmark.circle.fill" : "circle")
+                .padding(.horizontal, 10).frame(minHeight: 44)
+                .overlay { Capsule().stroke(ink.opacity(on ? 0.9 : 0.3), lineWidth: on ? 2 : 1) }
+                .contentShape(Capsule())
+        }
+        .accessibilityLabel("Bus demand").accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
 struct BusHint: View {
     @ObservedObject var session: Session
     private var hint: String {
@@ -95,7 +113,7 @@ struct BusHint: View {
             }
             if let quote = state.quote { return quote.reach + "\n" + quote.coverage }
         }
-        return state.focus.flatMap { state.line($0)?.name } ?? "Tap a stop for arrivals"
+        return state.focus.flatMap { state.line($0)?.name } ?? "Tap a stop for arrivals, or a line"
     }
     var body: some View {
         Text(hint).font(.caption.bold()).multilineTextAlignment(.center)

@@ -187,6 +187,10 @@ private actor Worker {
         town?.game.changeRoad(edit: edit, reach: reach, commit: commit)
     }
 
+    func lights(_ node: UInt32, opening: Bool) -> LightsNow? {
+        opening ? town?.game.openLights(node: node) : town?.game.lightsNow(node: node)
+    }
+
     func junction(_ node: UInt32) -> JunctionView? { town?.game.junction(node: node) }
 
     func apply(_ edit: JunctionEdit, to panel: JunctionView) -> Bool {
@@ -268,6 +272,15 @@ private actor Worker {
             x: Float(point.x), y: Float(point.y), model: model, source: source, commit: commit)
     }
 
+    // Tries every place the finger passed. The map comes back when one went up.
+    func extendRow(_ path: [CGPoint], model: UInt32) throws -> (BuildingRow?, (MapPaths, Status)?) {
+        guard let game = town?.game else { throw EditError() }
+        let rows = path.compactMap { game.placeInRow(x: Float($0.x), y: Float($0.y), model: model) }
+        return (rows.last, rows.contains(where: \.built) ? try snapshot() : nil)
+    }
+
+    func endRow() -> String? { town?.game.endBuildingRow() }
+
     func remove(_ source: BuildingTarget) throws {
         guard town?.game.removeBuilding(source: source) == true else { throw EditError() }
     }
@@ -303,6 +316,8 @@ private actor Worker {
         return try snapshot()
     }
 
+    func study<T: Sendable>(_ read: @Sendable (Game) -> T) -> T? { town.map { read($0.game) } }
+
     func tick(_ buildings: UInt32, level: UInt32, steps: UInt16) -> (Status, MapPaths?)? {
         guard let game = town?.game else { return nil }
         let status = game.advance(steps: steps)
@@ -325,12 +340,18 @@ final class Session: ObservableObject {
         snapped = connected
     }
 
-    @Published var junction = JunctionSelection()
+    @Published var junction = JunctionSelection() {
+        didSet { if (oldValue.panel == nil) != (junction.panel == nil) { updatePlayback() } }
+    }
     @Published var slots: [Slot] = []
     @Published var map: MapPaths?
     @Published var status: Status?
     @Published private(set) var overlay: TrafficOverlay?
     @Published var legendHeight: CGFloat = 0
+    // The level and the money over the map. They grow with the text.
+    @Published var barHeight: CGFloat = 54
+    // A route takes shape over the layer that it should serve.
+    var showsLayerKey: Bool { overlay != nil && (!drawing || bar == .buses) }
     @Published var reward: LevelUpWindow? {
         didSet {
             if reward != nil { daily = nil }
@@ -370,6 +391,12 @@ final class Session: ObservableObject {
     @Published private(set) var choices: [BuildingChoice] = []
     @Published private(set) var selection: BuildingTarget?
     @Published private(set) var site: BuildingSite?
+    // Buildings going up under a finger that slides along a road.
+    @Published private(set) var row: RowDraft?
+    // What the last row put up, until the next touch.
+    @Published private(set) var rowBuilt: String?
+    // How much of the screen the words about a new building take.
+    var placingHeight: CGFloat = 0
     @Published private(set) var plotPreview: BuildingTarget?
     private var inspectedRemoval: (id: String, expanded: Bool, people: Bool)?
     @Published private(set) var removalPreview: RoadRemoval?
@@ -403,7 +430,7 @@ final class Session: ObservableObject {
 
     private func updatePlayback() {
         // The level up window holds the clock, as in the web game.
-        let run = wantsPlay && !drawing && !planningAreas && visibleReward == nil
+        let run = wantsPlay && !holdsClock && !planningAreas && visibleReward == nil
         guard clockRunning != run else { return }
         clockRunning = run
         if run {
@@ -444,6 +471,9 @@ final class Session: ObservableObject {
             if oldValue.editing != transit.editing { updatePlayback() }
         }
     }
+    // A tool holds the clock. The town runs on behind the panel of a junction,
+    // so its lights can be watched and measured.
+    var holdsClock: Bool { drawing && junction.panel == nil }
     var drawing: Bool { bar == .buses ? transit.editing : bar != .play && bar != .menu }
     var layoutChoice: LayoutChoice? {
         if case .layout(let index) = bar { return Session.layouts[Int(index)] }
@@ -496,6 +526,10 @@ final class Session: ObservableObject {
     }
 
     func queueAdvice() async -> QueueAdvice? { await worker.queueAdvice() }
+
+    // Let the map read what it shows. This does not wait for queued edits.
+    let mapStudy = MapStudy()
+    func study<T: Sendable>(_ read: @escaping @Sendable (Game) -> T) async -> T? { await worker.study(read) }
 
     func roadReport() async -> RoadReport? { await worker.roadReport() }
 
@@ -827,7 +861,7 @@ final class Session: ObservableObject {
     }
 
     func play(at speed: Playback.Speed) {
-        guard !drawing, !planningAreas, !loading, status != nil else { return }
+        guard !holdsClock, !planningAreas, !loading, status != nil else { return }
         if speed != self.speed {
             objectWillChange.send()
             playback.changeSpeed(to: speed)
@@ -838,12 +872,12 @@ final class Session: ObservableObject {
 
     func play(wait: Playback.Wait = Playback.wait) async {
         while playing && !Task.isCancelled {
-            guard !drawing, !loading, status != nil else { return }
+            guard !holdsClock, !loading, status != nil else { return }
             let scheduled = playback
             guard let now = try? await wait(scheduled.deadline), playing, !Task.isCancelled else { return }
             enqueue { [self] in
                 // Ignore a wake from before a restart or speed change.
-                guard playing, !drawing, playback == scheduled, let current = status
+                guard playing, !holdsClock, playback == scheduled, let current = status
                 else { return }
                 let steps = playback.steps(at: now, tick: current.tick)
                 let next = playback
@@ -872,6 +906,9 @@ final class Session: ObservableObject {
                     let (live, _) = try await worker.buses(.refresh(page), transit)
                     if bar == .buses && transit.page == live.page { transit.receive(live) }
                 }
+                if let node = junction.panel?.node, !junction.busy, current.tick / 5 != frame.tick / 5 {
+                    await followJunction(node)
+                }
                 await display((changed, frame))
                 // No suspension between publishing a vehicle row and its matching poses.
                 if let (id, detail) = inspection { inspector.receive(detail, for: id) }
@@ -892,6 +929,7 @@ final class Session: ObservableObject {
             guard inspector.request == id else { return }
             let detail = await worker.inspect(request)
             inspector.receive(detail, for: id)
+            await showOwnLinks()
             guard inspector.request == id else { return }
             if let writer = detail?.frame.writer { letters.lastWriter = writer }
             cue(.look)
@@ -911,14 +949,26 @@ final class Session: ObservableObject {
         if letters.reading != nil { letters.reading = nil }
         guard inspector.request != nil else { return }
         inspector = Inspector()
-        enqueue { [self] in _ = await worker.inspect(.clear) }
+        enqueue { [self] in
+            _ = await worker.inspect(.clear)
+            await showOwnLinks()
+        }
+    }
+
+    // The freight layer shows only the links of the picked building. A mark on
+    // one of the links before goes.
+    private func showOwnLinks() async {
+        guard let current = overlay, current.layer == .logistics, let map else { return }
+        overlay = await worker.overlay(.logistics, on: map, size: 0, filter: current.filter)
     }
 
     func buses(_ request: Transit.Request) {
         guard !loading, !transit.busy else { return }
-        if case .open = request {
+        switch request {
+        case .open, .performance:
             transit = bar == .buses ? Transit(reopening: transit) : Transit()
             bar = .buses
+        default: break
         }
         guard bar == .buses else { return }
         transit.busy = true
@@ -1016,6 +1066,11 @@ final class Session: ObservableObject {
         let request = generation
         let contact = gesture
         let tool = buildingTool
+        if rowBuilt != nil { rowBuilt = nil }
+        if case .place(let model) = tool, row != nil || stroke.slides {
+            extendRow(of: model, stroke, ended: ended)
+            return
+        }
         let picking = bar == .junction
         let choice = layoutRequest
         let layoutSite = choice.map { _ in LayoutSite(layoutChoice, stroke, degrees: interchangeDegrees) }
@@ -1386,12 +1441,66 @@ final class Session: ObservableObject {
         if junction.panel?.node == node {
             junction.panel = updated
             junction.message = nil
+            if junction.lights != nil { await readLights(node, opening: false) }
         }
+    }
+
+    // What the lights do now, from the moment the player opens them.
+    func watchLights() {
+        guard let node = junction.panel?.node else { return }
+        enqueue { [self] in await readLights(node, opening: true) }
+    }
+
+    // Its queues and lights change while the town runs behind the panel.
+    private func followJunction(_ node: UInt32) async {
+        let updated = await worker.junction(node)
+        if junction.panel?.node == node, let updated { junction.panel = updated }
+        if junction.lights != nil { await readLights(node, opening: false) }
+    }
+
+    private func readLights(_ node: UInt32, opening: Bool) async {
+        let now = await worker.lights(node, opening: opening)
+        if junction.panel?.node == node, junction.lights != now { junction.lights = now }
     }
 
     func buildings(_ tool: BuildingTool) {
         clearStart()
         bar = .building(tool)
+    }
+
+    private func extendRow(of model: UInt32, _ stroke: Stroke, ended: Bool) {
+        if site != nil { site = nil }
+        if notice != nil { notice = nil }
+        // A row starts where the finger came down.
+        let draft = row ?? RowDraft(from: stroke.origin)
+        if row == nil { row = draft }
+        draft.path.append(stroke.point)
+        enqueue { [self] in
+            // Take what came meanwhile too.
+            let places = draft.take()
+            guard !places.isEmpty else { return }
+            let (latest, update) = try await worker.extendRow(places, model: model)
+            if row === draft, let latest {
+                objectWillChange.send()
+                draft.chips = latest.chips
+            }
+            guard let update else { return }
+            cue(.place)
+            await display(update)
+            choices = await worker.catalogue()
+        }
+        if ended { endRow() }
+    }
+
+    // What is up stays, and one undo takes the whole row away again.
+    private func endRow() {
+        row = nil
+        enqueue { [self] in
+            guard let words = await worker.endRow() else { return }
+            try await finishEdit(nil)
+            rowBuilt = words
+            AccessibilityNotification.Announcement(words).post()
+        }
     }
 
     private func buildingTouch(_ tool: BuildingTool, point: CGPoint, ended: Bool, request: Int) async throws {
@@ -1457,8 +1566,8 @@ final class Session: ObservableObject {
         }
     }
 
-    private func finishEdit(_ feedback: GameCue, junction node: UInt32? = nil) async throws {
-        cue(feedback)
+    private func finishEdit(_ feedback: GameCue?, junction node: UInt32? = nil) async throws {
+        if let feedback { cue(feedback) }
         try await display(worker.snapshot())
         if let node { await refreshJunction(node) }
         else { choices = await worker.catalogue() }
@@ -1489,6 +1598,8 @@ final class Session: ObservableObject {
     }
 
     func cancelTouch(navigating: Bool = false) {
+        rowBuilt = nil
+        if row != nil { endRow() }
         inspectedRemoval = nil
         if !navigating { interchangeDegrees = 0 }
         if roadMode.ramp { ramp = RampTool() }
@@ -1561,7 +1672,8 @@ final class Session: ObservableObject {
     private func replay(redo: Bool, while current: @escaping () -> Bool = { true }) {
         guard redo ? canRedo : canUndo, !junction.busy, !clipboard.busy else { return }
         if bar == .clipboard { clipboard.reset(pasting: clipboard.pasting) }
-        playing = false
+        // The town runs on behind the panel of a junction, also after an Undo.
+        if junction.panel == nil { playing = false }
         dismissInspection()
         cancelTouch()
         selection = nil

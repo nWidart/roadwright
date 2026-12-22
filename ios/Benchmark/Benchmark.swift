@@ -99,6 +99,10 @@ struct Benchmark {
             try benchmarkVehicleZoom(source)
             return
         }
+        if ProcessInfo.processInfo.environment["ROADWRIGHT_PREVIEWS"] == "1" {
+            try benchmarkPreviews(source)
+            return
+        }
         let store = TownStore(directory: root)
         // Advance the original fixture, never a player's local slot.
         let evening = root.appendingPathComponent("evening.json")

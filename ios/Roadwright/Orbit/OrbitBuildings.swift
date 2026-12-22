@@ -83,22 +83,12 @@ extension OrbitBuildings {
             return
         }
         guard let tool = session.buildingTool else { return }
-        session.site?.drawInfluences(in: ctx, zoom: zoom)
+        session.site?.drawSurroundings(in: ctx, zoom: zoom, overField: session.mapStudy.hasField, layer: session.overlay?.layer)
         if let source = session.selection {
             view.draw(source.plot, in: ctx, zoom: zoom, color: tool == .remove ? red : paint(0xffda4f))
         }
         guard let site = session.site, let plot = site.plot else { return }
         let color = site.allowed ? paint(0x2cc686) : red
-        if site.reach > 0 {
-            let center = CGPoint(x: CGFloat(plot.x), y: CGFloat(plot.y))
-            let radius = CGFloat(site.reach)
-            let area = CGRect(origin: center, size: .zero).insetBy(dx: -radius, dy: -radius)
-            ctx.setFillColor(color.withAlphaComponent(0.12).cgColor)
-            ctx.fillEllipse(in: area)
-            ctx.setLineWidth(1.5 / zoom)
-            ctx.setStrokeColor(paint(0x2b3350).withAlphaComponent(0.6).cgColor)
-            ctx.strokeEllipse(in: area)
-        }
         view.draw(plot, in: ctx, zoom: zoom, color: color)
     }
 

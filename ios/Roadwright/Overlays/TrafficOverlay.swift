@@ -83,7 +83,10 @@ struct TrafficOverlay {
     let filter: Int?
     var selected: Int?
     let survey: DemandSurvey?
-    let freight: FreightMap?
+    let freight: FreightLayer?
+    // Noise and air show as a field over the ground. The plots only take
+    // their colour while one group is open, or in a town with the old rules.
+    let hasField: Bool
 
     init(game: Game, layer: MapLayer, map: MapPaths, previous: TrafficOverlay?, filter: Int?, size: CGFloat) {
         self.layer = layer
@@ -91,7 +94,7 @@ struct TrafficOverlay {
         geometry = previous?.geometry ?? OverlayGeometry(game: game, layer: layer, map: map)
         let scale = layer.scale
         var demand: DemandSurvey?
-        var supply: FreightMap?
+        var supply: FreightLayer?
         switch layer {
         case .congestion: groups = game.trafficValues(layer: .congestion).map(scale.group)
         case .flow: groups = game.trafficValues(layer: .flow).map(scale.group)
@@ -102,9 +105,9 @@ struct TrafficOverlay {
             let field = layer == .access ? 0 : layer == .noise ? 1 : 2
             groups = stride(from: field, to: values.count, by: 3).map { scale.group(values[$0]) }
         case .logistics:
-            let data = game.freight()
+            let data = game.freightLinks()
             supply = data
-            groups = stride(from: 4, to: data.links.count, by: 5).map { scale.group(data.links[$0]) }
+            groups = data.links.map { Int($0.state) }
         case .demand, .live:
             let workers = game.workerTrips()
             if let previous, let survey = previous.survey, survey.size == size,
@@ -121,6 +124,7 @@ struct TrafficOverlay {
         }
         survey = demand
         freight = supply
+        hasField = layer.field != nil && game.generatedPlay()
         if let demand {
             counts = demand.counts
         } else {
@@ -132,11 +136,13 @@ struct TrafficOverlay {
             if let demand, let old = previous.survey {
                 let key = old.corridors[index].key
                 selected = demand.corridors.firstIndex { $0.key == key }
-            } else if groups.indices.contains(index), groups[index] == filter {
+            } else if groups.indices.contains(index), groups[index] == filter, previous.freight?.links[index].sameWay(as: supply?.links[index]) ?? true {
                 selected = index
             }
         }
     }
+
+    var coversLanes: Bool { layer == .congestion || layer == .flow || layer == .usage }
 
     func visible(_ i: Int) -> Bool {
         groups[i] >= 0 && (filter == nil || groups[i] == filter)
@@ -186,8 +192,8 @@ struct TrafficOverlay {
                 $0.union(CGRect(origin: $1.at, size: .zero))
             }
         } else if let freight {
-            let from = freight.links.point(i * 5), to = freight.links.point(i * 5 + 2)
-            box = CGRect(origin: from, size: .zero).union(CGRect(origin: to, size: .zero))
+            let link = freight.links[i]
+            box = CGRect(origin: link.from, size: .zero).union(CGRect(origin: link.to, size: .zero))
         } else {
             let p = position(i, lift: lift)
             return Camera(x: p.x, y: p.y, zoom: max(2, zoom))
@@ -223,6 +229,7 @@ struct TrafficOverlay {
             ctx.drawLevels([0], under: decks) { _ in drawFreight(freight, in: ctx, zoom: zoom) }
             return
         }
+        if hasField && filter == nil { return }
         if geometry.lines.isEmpty {
             ctx.drawLevels([0], under: decks) { _ in drawPlots(in: ctx, zoom: zoom) }
         } else {

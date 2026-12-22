@@ -3,8 +3,12 @@ import Foundation
 struct JunctionSelection {
     var hover: UInt32?
     var panel: JunctionView?
+    // Where the panel lies on the screen.
+    var sheet: CGRect?
     // A report that names a lane opens the lanes instead of the signs.
     var lanesFirst = false
+    // Only while the player looks at the lights.
+    var lights: LightsNow?
     var busy = false
     var message: String?
 
@@ -29,6 +33,12 @@ struct JunctionSelection {
         }
         return node
     }
+}
+
+// A junction and the panel that can cover it.
+struct JunctionSight: Equatable {
+    let site: JunctionPoint
+    let sheet: CGRect
 }
 
 extension JunctionView {
@@ -75,10 +85,24 @@ struct JunctionControl {
     static let stride = 6
     let kind: Int
     let point: CGPoint
+    // The way traffic goes past it, clockwise from the x axis.
+    let facing: CGFloat
 
     init(_ values: [Float], at i: Int) {
         kind = Int(values[i])
         point = values.point(i + 1)
+        facing = CGFloat(values[i + 3])
+    }
+
+    // The corners of a sign one unit across from its middle. The point of a
+    // triangle and a corner of a diamond show the way traffic goes.
+    static func corners(_ kind: Int, facing: CGFloat) -> [CGPoint] {
+        let sides = kind == 4 ? 3 : kind == 5 ? 8 : 4
+        let first = kind == 5 ? facing + .pi / 8 : facing
+        return (0..<sides).map { index in
+            let a = first + CGFloat(index) * 2 * .pi / CGFloat(sides)
+            return CGPoint(x: cos(a), y: sin(a))
+        }
     }
 }
 
@@ -97,6 +121,19 @@ extension SignalPhase {
 }
 
 extension Session {
+    // The panel leaves room above it on a screen that stands up, and beside it on
+    // a wide one. Nothing when it leaves neither.
+    var junctionSight: JunctionSight? {
+        guard bar == .junction, let node = junction.panel?.node, var sheet = junction.sheet,
+              let site = map?.snapshot.junctions.first(where: { $0.node == node }) else { return nil }
+        if sheet.minY < 150 {
+            guard sheet.minX > 100 else { return nil }
+            // No way out over the top, so the junction goes to the side.
+            sheet = CGRect(x: sheet.minX, y: -10_000, width: sheet.width, height: sheet.maxY + 10_000)
+        }
+        return JunctionSight(site: site, sheet: sheet)
+    }
+
     func previewJunction(_ choice: LayoutChoice) {
         guard let panel = junction.panel, !junction.busy,
               let site = map?.snapshot.junctions.first(where: { $0.node == panel.node }) else { return }

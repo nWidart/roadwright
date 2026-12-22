@@ -181,16 +181,19 @@ extension OrbitRoadChanges {
             }
             ctx.restoreGState()
         }
-        for road in session.roadPlan?.roads ?? [] {
+        let planned = session.plannedWork != nil
+        for road in planned ? [] : session.roadPlan?.roads ?? [] {
             let from = Double(road.heights.first ?? 0), to = Double(road.heights.last ?? 0)
             guard let path = view.road(road.line, from: from, to: to, heights: road.heights) else { continue }
             OrbitRoadOverlay.drawRoad(path, in: ctx, view: view, width: CGFloat(road.width),
                                       oneWay: road.oneWay, allowed: !failed)
         }
-        ctx.saveGState()
-        ctx.concatenate(ground)
-        session.roadPlan?.drawBuildingEffects(in: ctx, zoom: zoom)
-        ctx.restoreGState()
+        if !planned {
+            ctx.saveGState()
+            ctx.concatenate(ground)
+            session.roadPlan?.drawBuildingEffects(in: ctx, zoom: zoom)
+            ctx.restoreGState()
+        }
         if let pin = session.roadPlan?.anchor ?? session.roadPin {
             let p = view.point(CGPoint(x: CGFloat(pin.x), y: CGFloat(pin.y)), level: Double(pin.level))
             ctx.saveGState()

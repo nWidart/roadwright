@@ -21,7 +21,7 @@ struct HistoryButtons: View {
             ToolCaption(title: title, icon: icon)
                 .frame(width: 44, height: 48).contentShape(Rectangle())
         } else {
-            Image(systemName: icon)
+            Image(systemName: icon).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
     }

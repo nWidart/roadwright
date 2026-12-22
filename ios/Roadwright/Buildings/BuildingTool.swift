@@ -22,6 +22,11 @@ enum BuildingTool: Hashable {
 }
 
 extension BuildingSite {
+    // The limits to draw beside an open layer of the map.
+    func shownReach(_ layer: MapLayer?) -> [PlacingReach] {
+        (placing?.reach ?? []).filter { layer == .noise ? $0.noise : layer == .air ? !$0.noise : true }
+    }
+
     // Let the magnifier leave a clear view from the finger to each source.
     func sourceLines(from finger: CGPoint, screen: (CGPoint) -> CGPoint) -> [[CGPoint]] {
         sources.compactMap { source in

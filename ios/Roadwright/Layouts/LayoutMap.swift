@@ -4,6 +4,11 @@ import UIKit
 enum LayoutMap {
     static func draw(_ draft: LayoutPreview, in ctx: CGContext, zoom: CGFloat,
                      arrow: @escaping (RoadArrow) -> Void) {
+        // The map has drawn the finished look already. Only show where it fails.
+        if draft.finished != nil {
+            conflicts(draft.conflicts, in: ctx, zoom: zoom, radius: 7, cross: true)
+            return
+        }
         let color = draft.allowed ? paint(0x44dbad) : paint(0xf24b44)
         if let ring = draft.ring {
             let r = CGFloat(ring.radius)
@@ -71,15 +76,19 @@ enum LayoutMap {
                 }
             }
         }
+        Self.conflicts(conflicts, in: ctx, zoom: zoom, radius: arrow == nil ? 3 : 7, cross: arrow != nil)
+    }
+
+    private static func conflicts(_ conflicts: [Float], in ctx: CGContext, zoom: CGFloat, radius: CGFloat, cross: Bool) {
         for i in stride(from: 0, to: conflicts.count, by: 3) {
             let p = conflicts.point(i)
-            let radius: CGFloat = (arrow == nil ? 3 : 7) / zoom
+            let radius = radius / zoom
             ctx.setFillColor(paint(0xf24b44).cgColor)
             ctx.setStrokeColor(paint(0x2b3350).cgColor)
             ctx.setLineWidth(1.5 / zoom)
             ctx.addEllipse(in: CGRect(origin: p, size: .zero).insetBy(dx: -radius, dy: -radius))
             ctx.drawPath(using: .fillStroke)
-            if arrow != nil {
+            if cross {
                 let r = 3 / zoom
                 ctx.setStrokeColor(UIColor.white.cgColor)
                 ctx.setLineWidth(2 / zoom)

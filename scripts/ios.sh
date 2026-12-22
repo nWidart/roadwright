@@ -22,8 +22,10 @@ swiftc -Xcc "-fmodule-map-file=$out/roadwright_nativeFFI.modulemap" "$out/roadwr
   ios/Roadwright/Orbit/*.swift ios/Roadwright/TrafficView.swift ios/Roadwright/Shared/{HistoryButtons,MapMarks}.swift \
   ios/Roadwright/Map/Flat{Art,Scene,Painter,Tiles,Sheets,Traffic}.swift \
   ios/Roadwright/{MapPaths,Playback,VehiclePose,Session,Overlays/TrafficOverlay,Towns/TownStore,Towns/SavedTown,Towns/StartMap}.swift \
+  ios/Roadwright/Plans/*.swift \
+  ios/Roadwright/MapStudy/{MapHold,MapStudy,StudyArt,StudyPlaces}.swift \
   ios/Roadwright/Roads/Clipboard/ClipboardTool.swift \
-  ios/Roadwright/{Buildings/BuildingTool,Junctions/JunctionSelection,Roads/RoadTool,Roads/RoadPins,Layouts/LayoutTool}.swift \
+  ios/Roadwright/{Buildings/BuildingRow,Buildings/BuildingTool,Junctions/JunctionSelection,Roads/RoadTool,Roads/RoadPins,Layouts/LayoutTool}.swift \
   ios/Roadwright/Progression/{Daily,LevelGuide,StreetSketch}.swift \
   ios/Roadwright/Roads/Advanced/AdvancedRoads.swift \
   ios/Roadwright/Roads/Highways/Highway.swift \

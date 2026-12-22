@@ -68,21 +68,20 @@ struct BuildingCatalogue: View {
     }
 
     private var actions: some View {
-        HStack {
-            HistoryButtons(session: session)
-            Spacer()
+        CatalogueActions {
+            HStack(spacing: 4) { HistoryButtons(session: session) }
+            Spacer(minLength: 0)
             Button { pick(.move) } label: {
                 Label("Move", systemImage: "arrow.up.and.down.and.arrow.left.and.right")
                     .frame(minHeight: 44).contentShape(Rectangle())
             }
-            Spacer()
+            Spacer(minLength: 0)
             Button { pick(.remove) } label: {
                 Label("Remove", systemImage: "trash")
                     .frame(minHeight: 44).contentShape(Rectangle())
                     .foregroundStyle(Color(red: 0.72, green: 0.16, blue: 0.14))
             }
         }
-        .font(.subheadline.bold()).padding(.horizontal, 6)
     }
 }
 

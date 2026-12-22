@@ -23,7 +23,7 @@ final class OrbitMarkup: UIView {
 
     var bottomInset: CGFloat {
         if session.bar == .clipboard && !session.clipboard.pasting { return 154 }
-        return session.site?.allowed == true ? 140 : 125
+        return session.site?.allowed == true ? 125 + max(15, session.placingHeight - 28) : 125
     }
 
     func display(_ view: OrbitCamera, blend: CGFloat = 1) {
@@ -44,6 +44,13 @@ final class OrbitMarkup: UIView {
         guard let map = session.map else { return }
         let ground = OrbitHighway.ground(camera: camera, center: center)
         let inspection = OrbitInspection(camera: camera, center: center, map: map)
+        let study = session.mapStudy
+        if study.field != nil {
+            ctx.saveGState()
+            ctx.concatenate(ground)
+            study.drawField(in: ctx)
+            ctx.restoreGState()
+        }
         if let overlay = session.overlay {
             ctx.saveGState()
             if let survey = overlay.survey {
@@ -53,6 +60,7 @@ final class OrbitMarkup: UIView {
                 overlay.draw(in: ctx, zoom: camera.camera.zoom, lift: inspection.levelOffset)
             }
             ctx.restoreGState()
+            overlay.drawNames(in: ctx, view: bounds, ground: ground)
         }
         // Over the signs and the tools, as on the flat map.
         defer { site?.draw(in: ctx, metre: camera.camera.zoom) { camera.project($0, center: center) } }
@@ -65,6 +73,13 @@ final class OrbitMarkup: UIView {
             JunctionMap.controls(map.snapshot.signs, in: ctx, zoom: 1, project: projection.point)
             JunctionMap.controls(session.status?.lamps ?? [], in: ctx, zoom: 1, project: projection.point)
         }
+        // Over the signs, which would hide the number of a ring.
+        if !study.rings.isEmpty {
+            ctx.saveGState()
+            ctx.concatenate(ground)
+            study.drawRings(in: ctx, zoom: camera.camera.zoom, ground: ground, lift: inspection.levelOffset)
+            ctx.restoreGState()
+        }
         guard let tool = active else {
             if let detail = session.inspector.detail, let status = session.status {
                 detail.draw(in: ctx, status: status, zoom: 1, blend: blend, view: inspection)
@@ -72,6 +87,11 @@ final class OrbitMarkup: UIView {
             drawAreaPins(map.townPins, in: ctx, bounds: bounds, ground: ground)
             return
         }
+        // The finished look comes first, so the tools draw no road of their own.
+        ctx.saveGState()
+        ctx.concatenate(ground)
+        session.drawPlannedWork(in: ctx, zoom: camera.camera.zoom, lift: inspection.levelOffset)
+        ctx.restoreGState()
         switch tool {
         case .building, .clipboard:
             OrbitBuildings.draw(in: ctx, session: session, camera: camera, center: center)
@@ -94,6 +114,7 @@ final class OrbitMarkup: UIView {
             let zoom = camera.camera.zoom
             let color = paint(session.roadRefused ? 0xde4946 : 0xffd84d)
             if let plan = session.roadPlan {
+                guard plan.finished == nil else { return }
                 for road in plan.roads {
                     OrbitRoadOverlay.road(road.line, in: ctx, view: projection, width: CGFloat(road.width),
                                           oneWay: false, from: 0, to: 0, allowed: !session.roadRefused)

@@ -4,14 +4,16 @@ enum JunctionMap {
     // From farther away, signs would hide the roads.
     static func shows(_ values: [Float], zoom: CGFloat) -> Bool { zoom >= 0.85 && !values.isEmpty }
 
+    // Signs lie on the overhead map and turn with the traffic. On a map with
+    // a projection they stand upright.
     static func controls(_ values: [Float], in ctx: CGContext, zoom: CGFloat,
-                         project: (CGPoint, Double) -> CGPoint = { point, _ in point }) {
+                         project: ((CGPoint, Double) -> CGPoint)? = nil) {
         guard shows(values, zoom: zoom) else { return }
         let visible = ctx.boundingBoxOfClipPath.insetBy(dx: -10, dy: -10)
         for i in stride(from: 0, to: values.count, by: JunctionControl.stride) {
             let control = JunctionControl(values, at: i)
             let kind = control.kind
-            let position = project(control.point, Double(values[i + 4]))
+            let position = project?(control.point, Double(values[i + 4])) ?? control.point
             guard visible.contains(position), kind <= 7 else { continue }
             ctx.saveGState()
             ctx.translateBy(x: position.x, y: position.y)
@@ -31,19 +33,15 @@ enum JunctionMap {
                     ctx.fillEllipse(in: CGRect(x: -0.44, y: -0.44, width: 0.88, height: 0.88))
                 }
             } else {
-                let sides = kind == 4 ? 3 : kind == 5 ? 8 : 4
-                let offset = kind == 4 ? CGFloat.pi / 2 : kind == 5 ? CGFloat.pi / 8 : 0
+                let facing = project == nil ? control.facing : kind == 4 ? .pi / 2 : 0
                 let red = paint(0xd83a3a).cgColor
                 ctx.setFillColor(kind == 6 ? UIColor.systemYellow.cgColor : red)
-                let polygon = (0..<sides).map { index in
-                    let a = offset + CGFloat(index) * 2 * .pi / CGFloat(sides)
-                    return CGPoint(x: cos(a), y: sin(a))
-                }
+                let polygon = JunctionControl.corners(kind, facing: facing)
                 if kind == 4 {
                     // White with a red rim, like the sign beside the road.
                     ctx.setFillColor(UIColor.white.cgColor)
                     ctx.setStrokeColor(red)
-                    ctx.setLineWidth(0.45)
+                    ctx.setLineWidth(0.4)
                 }
                 ctx.addLines(between: polygon)
                 ctx.closePath()
