@@ -29,6 +29,7 @@ internal class EditError : Exception("The town changed. Try the edit again.")
 // wait for the disk.
 internal class Worker(private val store: TownStore, private val example: () -> ByteArray?) {
     private val thread = Dispatchers.Default.limitedParallelism(1)
+    private val reading = Dispatchers.IO.limitedParallelism(1)
     private var town: Town? = null
     // The town a sandbox replaced, while the sandbox is open.
     private var original: Town? = null
@@ -107,8 +108,9 @@ internal class Worker(private val store: TownStore, private val example: () -> B
     suspend fun raw(id: UUID): ByteArray = disk { store.raw(id) }
 
     // The list of towns asks this for each row. It does not hold up a step
-    // or a save.
-    suspend fun facts(slot: Slot): TownFacts? = withContext(Dispatchers.IO) { store.facts(slot) }
+    // or a save. It reads one town at a time, as a large one fills much of
+    // the memory.
+    suspend fun facts(slot: Slot): TownFacts? = withContext(reading) { store.facts(slot) }
 
     suspend fun setBackup(id: UUID, owner: UUID, enabled: Boolean): List<Slot> = disk {
         store.setBackup(id, owner, enabled)
