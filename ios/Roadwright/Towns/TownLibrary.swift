@@ -170,7 +170,7 @@ struct TownLibrary: View {
             } else {
                 Text("Unlimited buildings · Missions off").font(.subheadline)
             }
-            let size = session.saved ? session.store.bytes(slot) : nil
+            let size = session.store.bytes(slot)
             Text((size.map { savedTownSummary(people: Int(status.people), bytes: $0) } ?? "\(status.people) people")
                  + " · \(status.clock) · \(status.budgetLabel)")
                 .font(.subheadline).monospacedDigit()
