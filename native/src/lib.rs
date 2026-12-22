@@ -184,7 +184,8 @@ pub struct Status {
     /// Previous and current heights in metres, then grade in metres per metre,
     /// in positions order. Empty until the client enables orbit.
     pub orbit: PackedFloats,
-    /// Plot and paint IDs for people currently inside buildings.
+    /// Plot and paint IDs for people currently inside buildings. Empty until
+    /// the client calls enable_orbit.
     pub parked: Vec<u32>,
     pub targets: Vec<VehicleTarget>,
     /// For each vehicle that is on a raised road: its place in positions, then

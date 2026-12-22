@@ -179,7 +179,8 @@ Every other colour is in `colours` of `art.json`, by its name in `theme.ts`.
   made from `terrain`, `bridges` and `trees` of `TownMap`, so do not draw those.
   The trees keep off the `sidewalks` already.
 - `parked` of `street_life()` has the cars on the lots in view. `Status.parked`
-  has those of the whole town, in every step.
+  has those of the whole town, in every step, but it is empty until
+  `enable_orbit()`.
 
 **Layers.** Each picture is a square that repeats without a seam. It covers
 `metres` on a side, with a corner on the middle of the map (0, 0). For
