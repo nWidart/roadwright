@@ -361,8 +361,11 @@ class Transit {
         return Bounds(points.minOf { it.x }, points.minOf { it.y }, points.maxOf { it.x }, points.maxOf { it.y })
     }
 
-    internal fun refreshService(game: Game) {
-        lines = decodeTransit(game.busLines())
+    internal fun refreshService(game: Game) = refreshService(game, game.busLines())
+
+    // `text` is what `busLines` answered.
+    private fun refreshService(game: Game, text: String) {
+        lines = decodeTransit(text)
         budget = decodeTransit<BusBudget>(game.busFinances())
     }
 
@@ -372,13 +375,22 @@ class Transit {
         paths = lines.associate { it.id to transitJson.decodeFromString(routes, game.busPaths(it.id)) }
     }
 
+    // Show a page with what the town says now.
+    internal fun inspect(next: Page, game: Game) {
+        // The page of a line comes with all the lines.
+        if (next !is Page.Line) refreshService(game)
+        details(next, game)
+    }
+
     internal fun details(next: Page, game: Game) {
         page = next
         when (next) {
             is Page.Line -> {
                 focus = next.id
-                about = game.busLineNotes(next.id)
-                move = game.busMove(next.id)
+                val read = game.busLinePage(next.id)
+                refreshService(game, read.lines)
+                about = read.notes
+                move = read.step
             }
             is Page.Performance -> {
                 focus = next.id
@@ -415,10 +427,7 @@ class Transit {
                 refresh(game)
                 details(Page.Manager, game)
             }
-            is Request.Inspect -> {
-                refreshService(game)
-                details(request.page, game)
-            }
+            is Request.Inspect -> inspect(request.page, game)
             is Request.Tap -> return tap(request.stroke, game)
             Request.Preview -> preview(draft?.named(game), game)
             Request.Save -> return save(game)
@@ -473,8 +482,7 @@ class Transit {
         val nearby = stops.minByOrNull(::distance)?.takeIf { distance(it) <= 18 }
         if (draft == null && nearby != null) {
             placing = false
-            refreshService(game)
-            details(Page.Stop(nearby.id), game)
+            inspect(Page.Stop(nearby.id), game)
             return false
         }
         if (!editing) {

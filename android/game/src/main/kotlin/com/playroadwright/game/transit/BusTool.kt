@@ -229,10 +229,11 @@ class BusTool(private val session: Session) : Tool {
     override fun replayed(redo: Boolean, note: Any?) = request(Transit.Request.Open)
 
     // Keep the open page up to date while the town plays, about twice a
-    // second at every speed. The words of a line plan its route again.
+    // second at every speed. The words of a line plan its route again, so
+    // its page follows once a second, as on the web.
     override suspend fun stepping(from: Status, to: Status) {
         val page = transit.page ?: return
-        val pace = 5u * session.speed.rate.toUInt()
+        val pace = (if (page is Transit.Page.Line) 10u else 5u) * session.speed.rate.toUInt()
         if (from.tick / pace == to.tick / pace) return
         val live = transit.copy()
         try {

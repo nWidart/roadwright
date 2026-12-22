@@ -17,6 +17,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -304,6 +305,32 @@ class TransitCheck {
         assertEquals("0 waiting", bus.transit.stations.first().status)
         val frame = bus.transit.frame(1u)!!
         assertTrue(frame.minY <= 360.0 && frame.maxY >= 460.0)
+    }
+
+    // A line page plans its route again, which takes long in a large town.
+    @Test
+    fun `an open line page follows the town once a second`() = checking {
+        val session = session(store("Bus pace"))
+        session.load(Source.Import(shuttle.readBytes()))
+        session.settle()
+        session.play(Playback.Speed.FAST)
+        session.playing = false
+        session.buses()
+        session.settle()
+        val bus = session.tool as BusTool
+        val second = 10 * Playback.Speed.FAST.rate
+        session.step(second - (session.status!!.tick % second.toULong()).toInt())
+        session.buses(Transit.Request.Inspect(Transit.Page.Line(1u)))
+        session.settle()
+        val shown = bus.transit
+        assertNotNull(shown.about)
+        session.step(second / 2)
+        session.settle()
+        assertSame(shown, bus.transit)
+        session.step(second / 2)
+        session.settle()
+        assertNotSame(shown.lines, bus.transit.lines)
+        assertEquals(session.ask { it.busLineNotes(1u) }, bus.transit.about)
     }
 
     @Test
