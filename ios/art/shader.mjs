@@ -38,7 +38,7 @@ function parse(source) {
   assert(!plain.includes('#'), 'shader: cannot bake this use of #');
   const words = plain.match(/\d*\.\d+|\d+\.?|\w+|[-+*/<>=!]=|&&|\|\||\S/g);
   let at = 0;
-  const peek = (word, ahead = 0) => words[at + ahead] === word;
+  const peek = word => words[at] === word;
   const take = word => {
     if (word !== undefined) assert.equal(words[at], word, `shader: near ${words.slice(at - 5, at + 5).join(' ')}`);
     return words[at++];

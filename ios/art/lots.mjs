@@ -3,11 +3,9 @@
 import assert from 'node:assert/strict';
 import { Graphics } from 'pixi.js';
 import { drawBuildings } from '../../app/src/map/buildings.ts';
+import { looksBySeed } from './looks.mjs';
 import { filled } from './pixi.mjs';
 
-/** As many looks as the solid buildings of orbit.mjs have, by the same
- *  seeds, so that a home keeps its shape when the player tilts the map. */
-export const SEEDS = 8;
 /** The light always comes from the north west, so a pitched roof changes
  *  colour with the way the building faces. The web rounds how light a slope
  *  is to five steps. These ways to face, a pair of steps each, are all there
@@ -141,15 +139,9 @@ export function lots(catalogue, pavement, smallerSizes) {
       const [width, depth] = smaller.subarray(i, i + 2);
       if (!sizes.some(([w, d]) => w === width && d === depth)) sizes.push([width, depth]);
     }
-    const plots = sizes.map(([width, depth]) => {
-      const looks = [], seeds = [];
-      for (let seed = 0; seed < SEEDS; seed++) {
-        const key = JSON.stringify(look(model, { width, depth }, catalogue, pavement, seed));
-        const index = looks.indexOf(key);
-        seeds.push(index < 0 ? looks.push(key) - 1 : index);
-      }
-      return { width, depth, seeds, looks: looks.map(key => JSON.parse(key)) };
-    });
+    const plots = sizes.map(([width, depth]) => ({
+      width, depth, ...looksBySeed(seed => look(model, { width, depth }, catalogue, pavement, seed)),
+    }));
     return { plots };
   });
 }

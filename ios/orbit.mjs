@@ -5,6 +5,7 @@ import { writeFileSync } from 'node:fs';
 import { Faces } from '../app/src/map/faces.ts';
 import { vehicleBody } from '../app/src/map/vehicle-body.ts';
 import { drawBuildings } from '../app/src/map/buildings.ts';
+import { looksBySeed } from './art/looks.mjs';
 
 /** The app lays no soft shade on the ground round its buildings: leave it
  *  out of the bake. */
@@ -56,15 +57,8 @@ function buildingMesh(plot, catalogue, seed) {
 export function bakeOrbit(path, catalogue) {
   const lots = catalogue.map(({ width, depth }, model) => {
     const plot = new Float32Array([0, 0, 0, model, width, depth]);
-    const variants = [], seeds = [];
-    for (let seed = 0; seed < 8; seed++) {
-      const data = buildingMesh(plot, catalogue, seed);
-      const key = JSON.stringify(data);
-      let index = variants.indexOf(key);
-      if (index < 0) index = variants.push(key) - 1;
-      seeds.push(index);
-    }
-    return { width, depth, seeds, variants: variants.map(value => JSON.parse(value)) };
+    const { seeds, looks } = looksBySeed(seed => buildingMesh(plot, catalogue, seed));
+    return { width, depth, seeds, variants: looks };
   });
   const vehicles = [[4.5, 1.9], [6.5, 2.15], [10.5, 2.35], [10, 2.4]]
     .map(([length, width], kind) => mesh(vehicleBody(kind, length, width)));

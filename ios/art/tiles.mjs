@@ -134,10 +134,9 @@ function water() {
 function asphalt() {
   const shader = `${asphaltShader}
     void main() { gl_FragColor = asphalt(world, vec3(0.), vec3(1.), zoom); }`;
-  const { data, layer: made } = layer('asphalt', shader, null, {
+  return { plain: null, layers: [layer('asphalt', shader, null, {
     metres: 40, side: 520, set: {}, fades: 'fade',
-  });
-  return { plain: null, layers: [{ data, layer: made }] };
+  })] };
 }
 
 /** Takes the calls that the web game makes on a canvas, and paints. */

@@ -3,16 +3,10 @@
 // the build machine or in the app.
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { registerHooks } from 'node:module';
 import { dirname } from 'node:path';
+import './art/web.mjs';
 import { initSync } from '../app/src/pkg/sim_wasm.js';
 
-// Resolve the web game's extensionless TypeScript imports in Node.
-registerHooks({
-  resolve(path, context, next) {
-    return next(path.startsWith('.') && !/\.\w+$/.test(path) ? path + '.ts' : path, context);
-  },
-});
 const { drawBuildings, readCatalogue } = await import('../app/src/map/buildings.ts');
 initSync({ module: readFileSync(new URL('../app/src/pkg/sim_wasm_bg.wasm', import.meta.url)) });
 const catalogue = readCatalogue();
