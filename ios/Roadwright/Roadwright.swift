@@ -169,10 +169,11 @@ struct PlayView: View {
         }
         .sheet(isPresented: Binding(
             get: { session.transit.page != nil },
-            set: { if !$0 { session.transit.page = nil } }
+            set: { if !$0 { session.closeBusSheet() } }
         )) {
             BusManager(session: session)
         }
+        .modifier(LeaveSchedule(session: session, page: false))
         .fullScreenCover(isPresented: $session.planningAreas, onDismiss: {
             if landAfterAreas {
                 landAfterAreas = false

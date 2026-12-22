@@ -27,7 +27,7 @@ struct BusManager: View {
                 .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     if state.page != .manager {
-                        ToolbarItem(placement: .topBarLeading) { Button("Back", action: back) }
+                        ToolbarItem(placement: .topBarLeading) { Button("Back", action: session.leaveBusPage) }
                     }
                     if state.draft == nil {
                         ToolbarItem(placement: .topBarTrailing) {
@@ -47,6 +47,7 @@ struct BusManager: View {
                     }
                 }
         }
+        .modifier(LeaveSchedule(session: session, page: true))
         .tint(ink).disabled(state.busy).interactiveDismissDisabled(state.busy)
         .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
     }
@@ -81,16 +82,19 @@ struct BusManager: View {
             }
         }
     }
+}
 
-    private func back() {
-        switch state.page {
-        case .service: session.transit.page = nil
-        case .schedule:
-            let id = state.draft?.id ?? 0
-            session.transit.discard()
-            session.buses(.inspect(.line(id)))
-        case .report(let id): session.buses(.inspect(.line(id)))
-        default: session.buses(.inspect(.manager))
+// Asks before the changes to a schedule go: on its page after Back, or on the
+// map after a swipe took the page away.
+struct LeaveSchedule: ViewModifier {
+    @ObservedObject var session: Session
+    let page: Bool
+
+    func body(content: Content) -> some View {
+        let asks = session.transit.leaving && (session.transit.page != nil) == page
+        content.alert("Discard schedule changes?", isPresented: Binding(get: { asks }, set: { _ in })) {
+            Button("Discard changes", role: .destructive) { session.leaveSchedule() }
+            Button("Keep editing", role: .cancel) { session.keepSchedule() }
         }
     }
 }

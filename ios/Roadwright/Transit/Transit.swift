@@ -213,6 +213,8 @@ struct Transit {
     var draft: BusDraft?
     var quote: BusDraftNotes?
     var schedule: BusSchedule?
+    // The player leaves a schedule with changes and has to decide.
+    var leaving = false
     var placing = false
     var editing: Bool { placing || draft != nil }
     var page: Page?
@@ -352,6 +354,7 @@ struct Transit {
         plan = nil
         quote = nil
         schedule = nil
+        leaving = false
     }
 
     private mutating func saved(_ result: BusResult, _ game: Game) throws -> Bool {
@@ -449,6 +452,39 @@ extension Session {
     func editLine(_ line: BusLine, copy: Bool = false, page: Transit.Page? = nil) {
         buses(.draft(line: line.id, copy: copy, stop: nil, page: page))
     }
+
+    // Back on a page of the sheet.
+    func leaveBusPage() {
+        switch transit.page {
+        case .service: transit.page = nil
+        case .schedule: if transit.rescheduled { transit.leaving = true } else { leaveSchedule() }
+        case .report(let id): buses(.inspect(.line(id)))
+        default: buses(.inspect(.manager))
+        }
+    }
+
+    // A swipe took the sheet away. A schedule has nothing on the map to go on
+    // with, so the sheet returns to the line, or the map asks first.
+    func closeBusSheet() {
+        let schedule = transit.page == .schedule
+        let changed = transit.rescheduled
+        transit.page = nil
+        if changed { transit.leaving = true } else if schedule { leaveSchedule() }
+    }
+
+    func keepSchedule() {
+        transit.leaving = false
+        transit.page = .schedule
+    }
+
+    func leaveSchedule() {
+        guard let id = transit.draft?.id else { return }
+        transit.discard()
+        buses(.inspect(.line(id)))
+    }
+
+    // The hour on the town clock.
+    var hour: Int { Int(status?.clock.suffix(5).prefix(2) ?? "") ?? 12 }
 
     func showRoute(_ line: BusLine) {
         frame(transit.frame(line))
