@@ -10,23 +10,10 @@ struct TownPin: Decodable {
 enum Market: Int, Codable, CaseIterable {
     case local, food, craft, tools
 
-    var title: String {
-        switch self {
-        case .local: "Local shops"
-        case .food: "Food market"
-        case .craft: "Craft market"
-        case .tools: "Tool market"
-        }
-    }
-
-    var supply: String {
-        switch self {
-        case .local: "Shoppers choose nearby shops for everyday visits."
-        case .food: "Staff a shop and deliver food. Small shops also accept grain or fish."
-        case .craft: "Staff a medium or large shop and deliver copper goods."
-        case .tools: "Staff a large shop and deliver steel."
-        }
-    }
+    // Rust has the words, in the order of the markets.
+    private static let notes = areaMarkets()
+    var title: String { Self.notes[rawValue].name }
+    var supply: String { Self.notes[rawValue].supply }
 }
 
 // SIMD pairs encode as [x, y], the same layout as the web editor.
@@ -70,7 +57,24 @@ struct AreaReport: Decodable {
     var townID: UUID?
     let areas: [MapArea]
     let plots: [Plot]
-    let commutes, visits: [[CGPoint]]
+    // The workplace that the plan of a second town starts from.
+    let focus: CGPoint?
+    // Who crosses the border of each area, in the words of the web panel.
+    var notes: [AreaNotes] = []
+    // The blue ring of that plan on the map.
+    private var ring: [MapMark] = []
+
+    private enum CodingKeys: CodingKey { case plan, region, areas, plots, focus }
+
+    static func read(_ noted: NotedAreas) throws -> AreaReport {
+        var report = try JSONDecoder().decode(AreaReport.self, from: Data(noted.report.utf8))
+        report.notes = noted.notes
+        report.ring = report.focus.map { [MapMark(label: "Blue ring, for the plan of a second town", at: $0)] } ?? []
+        return report
+    }
+
+    // Paint without the ring. A new border takes the plan away.
+    func marks(painting: Bool) -> [MapMark] { painting ? [] : ring }
 
     func hit(_ p: CGPoint) -> MapArea? {
         areas.first { $0.parent != 0 && $0.contains(p) } ?? areas.first { $0.contains(p) }
@@ -99,24 +103,6 @@ struct AreaReport: Decodable {
             }
         }
         return result
-    }
-
-    // Workers in/out followed by admitted shoppers in/out, grouped by the other end.
-    func connections(_ area: MapArea) -> [String: [Int]] {
-        let parent = areas.first { $0.id == area.parent }
-        let others = areas.filter { $0.parent == 0 && $0.id != (parent?.id ?? area.id) }
-        var rows: [String: [Int]] = [:]
-        for (index, pairs) in [commutes, visits].enumerated() {
-            for pair in pairs where pair.count == 2 {
-                let out = area.contains(pair[0])
-                guard out != area.contains(pair[1]) else { continue }
-                let other = pair[out ? 1 : 0]
-                let name = others.first { $0.contains(other) }?.name
-                    ?? (parent?.contains(other) == true ? "Rest of town" : "Unassigned")
-                rows[name, default: [0, 0, 0, 0]][index * 2 + (out ? 1 : 0)] += 1
-            }
-        }
-        return rows
     }
 }
 

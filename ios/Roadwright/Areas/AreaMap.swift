@@ -110,6 +110,15 @@ final class AreaPlanner: ObservableObject {
         refresh(report, select: nil)
     }
 
+    var marks: [MapMark] { report.marks(painting: draft != nil) }
+    var ring: CGPoint? { marks.first?.at }
+
+    func showRing() {
+        guard let ring else { return }
+        // The scale of the web game. On a tilted map this is the middle too.
+        camera = Camera(x: ring.x, y: ring.y, zoom: 1.25)
+    }
+
     var selection: MapArea? { report.areas.first { $0.id == selected } }
 
     func refresh(_ next: AreaReport, select id: Int?) {
@@ -169,5 +178,14 @@ final class AreaPlanner: ObservableObject {
         }
         ctx.restoreGState()
         drawAreaPins(pins, in: ctx, bounds: bounds, ground: ground, markets: markets)
+        if let ring {
+            let at = ring.applying(ground)
+            let circle = CGRect(x: at.x - 11, y: at.y - 11, width: 22, height: 22)
+            for (color, width) in [(UIColor.white, 6.0), (paint(0x1555a4), 3.0)] {
+                ctx.setStrokeColor(color.cgColor)
+                ctx.setLineWidth(width)
+                ctx.strokeEllipse(in: circle)
+            }
+        }
     }
 }

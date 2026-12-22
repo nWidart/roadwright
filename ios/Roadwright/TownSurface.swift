@@ -50,6 +50,7 @@ final class MapView: UIView {
     private var displayedSketch: SuggestedStreet?
     private var displayedCamera: Camera?
     private var displayedBuses: Int?
+    private var siteMark: LandSiteMark?
     private var finger: CGPoint?
     private var lensSide: Magnifier.Side?
     private var backdrop: (map: MapPaths, camera: Camera, size: CGSize, image: UIImage)?
@@ -142,7 +143,11 @@ final class MapView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if ground.frame != bounds { displayedCamera = nil }
+        if ground.frame != bounds {
+            displayedCamera = nil
+            // The card may have moved before the map did.
+            displayedSheet = nil
+        }
         ground.frame = bounds
         canvas.frame = bounds
         overlay.frame = bounds
@@ -152,20 +157,21 @@ final class MapView: UIView {
         refresh()
     }
 
-    // Adjust once when the card appears or grows. Leave subsequent pans alone.
+    // Adjust once when the card appears or grows, or the phone turns. Leave
+    // subsequent pans alone.
     private func revealSelection() {
         let inspector = session.inspector
         guard displayedSheet != inspector.sheet else { return }
         displayedSheet = inspector.sheet
-        guard let frame = inspector.sheet, let detail = inspector.detail, let status = session.status,
-              let point = detail.building?.at ?? detail.position(in: status, blend: 1) ?? inspector.pickedPoint
-        else { return }
-        let camera = viewCamera
-        let next = camera.revealing(point, above: convert(frame, from: nil), center: midpoint)
+        guard let frame = inspector.sheet else { return }
+        let camera = viewCamera, center = midpoint
+        let next = session.revealing(camera, above: convert(frame, from: nil), center: center)
         guard next != camera else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self, self.session.inspector.request == inspector.request,
-                  self.displayedSheet == frame, self.fingers.isEmpty, self.viewCamera == camera else { return }
+                  self.displayedSheet == frame, self.midpoint == center, self.fingers.isEmpty,
+                  self.viewCamera == camera else { return }
+            if inspector.routeOnly { self.session.inspector.routeView = next }
             self.session.camera = next
         }
     }
@@ -182,7 +188,10 @@ final class MapView: UIView {
             revealSelection()
         }
         let playing = session.playing && !session.drawing
-        let labelled = buses != nil || session.map.map {
+        let site = planner == nil ? session.landSite : nil
+        let moved = siteMark?.site != site
+        if moved { siteMark = site.map(LandSiteMark.init) }
+        let labelled = buses != nil || site != nil || session.map.map {
             !$0.townPins.isEmpty || JunctionMap.shows($0.snapshot.signs, zoom: viewCamera.zoom)
         } ?? false
         labels.isHidden = !playing || !labelled
@@ -191,9 +200,11 @@ final class MapView: UIView {
         // On pause, draw the exact pose in the map again so the editing
         // tools and magnifier can draw on top of it.
         if !playing || traffic.isHidden || displayedMap !== session.map || displayedCamera != viewCamera
-            || displayedSketch != session.sketchedStreet || displayedBuses != buses {
+            || displayedSketch != session.sketchedStreet || displayedBuses != buses || moved {
             redraw()
         }
+        let camera = viewCamera
+        showMarks(planner?.marks ?? session.mapMarks) { camera.screen($0, center: midpoint) }
         ground.look()
         let highway = planner == nil && session.bar == .play && session.inspector.detail?.frame.road != nil
         ground.tap(highway ? session.inspector.pickedPoint : nil)
@@ -202,6 +213,10 @@ final class MapView: UIView {
         session.updateOverlayZoom(viewCamera.zoom)
         updateOverlay()
         traffic.update(playing: playing, moving: (session.status?.vehicles ?? 0) > 0)
+    }
+
+    private func drawSite(_ ctx: CGContext, camera: Camera, center: CGPoint) {
+        siteMark?.draw(in: ctx, metre: camera.zoom) { camera.screen($0, center: center) }
     }
 
     private func updateOverlay() {
@@ -391,6 +406,7 @@ final class MapView: UIView {
             drawAreaPins(paths.townPins, in: ctx, bounds: bounds, camera: c)
         }
         drawTools(ctx, camera: c, center: midpoint)
+        if labels.isHidden { drawSite(ctx, camera: c, center: midpoint) }
         if let finger, session.drawing, session.layoutChoice?.interchange != true {
             var insets = window?.safeAreaInsets ?? safeAreaInsets
             // Leave room for the toolbar, placement feedback and selection filters.
@@ -409,6 +425,7 @@ final class MapView: UIView {
             let zoomed = Camera(x: anchor.x, y: anchor.y, zoom: c.zoom * 1.8)
             drawMap(ctx, paths: paths, camera: zoomed, center: lens.center, inLens: true)
             drawTools(ctx, camera: zoomed, center: lens.center)
+            drawSite(ctx, camera: zoomed, center: lens.center)
             ctx.restoreGState()
             ctx.setStrokeColor(UIColor.white.cgColor)
             ctx.setLineWidth(6)
@@ -492,7 +509,7 @@ final class MapView: UIView {
     }
 
     // What stays over the traffic while the game plays. It changes only with
-    // the camera, the map and the buses.
+    // the camera, the map, the buses and the site that the land sheet marked.
     private func drawLabels(_ ctx: CGContext) {
         guard let paths = session.map else { return }
         let camera = viewCamera
@@ -501,6 +518,7 @@ final class MapView: UIView {
         drawOverTraffic(ctx, paths: paths, zoom: camera.zoom)
         ctx.restoreGState()
         drawAreaPins(paths.townPins, in: ctx, bounds: bounds, camera: camera)
+        drawSite(ctx, camera: camera, center: midpoint)
     }
 
     private func drawTraffic(_ ctx: CGContext, zoom: CGFloat, blend: CGFloat, alone: Bool) {

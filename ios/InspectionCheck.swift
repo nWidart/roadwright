@@ -51,7 +51,8 @@ extension Check {
         await session.waitForInput()
         let building = session.inspector.detail!.building!
         precondition(building.kind == "home" && !building.needs.isEmpty)
-        precondition(building.provisional)
+        let words = session.inspector.detail!.frame.building!
+        precondition(words.mood == .pending && session.inspector.detail!.summary == words.summary)
         // The card shows the building as the map does.
         let looks = session.map!.snapshot.orbit!.designs
         precondition(Set(looks).count > 1 && session.map!.lots.contains {
