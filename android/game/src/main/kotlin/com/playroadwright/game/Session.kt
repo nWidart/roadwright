@@ -433,6 +433,9 @@ class Session(
     // The size alone, which costs no reading.
     suspend fun size(slot: Slot): Long? = worker.size(slot)
 
+    // The map of a saved town and where the player left it, for its picture.
+    suspend fun look(slot: Slot): Pair<MapPaths, Camera?>? = worker.look(slot)
+
     fun export(id: UUID) {
         if (loading || sandbox) return
         enqueue {
