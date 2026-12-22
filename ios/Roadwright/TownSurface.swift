@@ -457,7 +457,6 @@ final class MapView: UIView {
         if traffic.isHidden && planner == nil {
             session.overlay?.draw(in: ctx, zoom: c.zoom, decks: ground.scene?.decks ?? [])
         }
-        JunctionMap.controls(paths.snapshot.signs, in: ctx, zoom: c.zoom)
         if session.bar == .buses { session.transit.draw(in: ctx, zoom: c.zoom) }
         if traffic.isHidden { drawTraffic(ctx, zoom: c.zoom, blend: 1, alone: false) }
     }
@@ -468,6 +467,8 @@ final class MapView: UIView {
         if let scene = ground.scene {
             FlatTraffic(ctx, zoom: zoom).draw(status, scene: scene, life: ground.life, blend: blend, alone: alone)
         }
+        // Signs and lamps stand over the roads and the vehicles of every level.
+        JunctionMap.controls(session.map?.snapshot.signs ?? [], in: ctx, zoom: zoom)
         JunctionMap.controls(status.lamps, in: ctx, zoom: zoom)
         session.inspector.detail?.draw(in: ctx, status: status, zoom: zoom, blend: blend)
     }
