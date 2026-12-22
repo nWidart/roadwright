@@ -1,6 +1,7 @@
 package com.playroadwright.game
 
 import com.playroadwright.game.feedback.Cue
+import com.playroadwright.game.feedback.GameFeedback
 import com.playroadwright.game.feedback.TownNews
 import com.playroadwright.game.inspection.Inspection
 import com.playroadwright.game.letters.LetterMark
@@ -78,33 +79,84 @@ class LettersCheck {
         TownNews(session) { view }
         session.load(Source.Import(river))
         session.settle()
-        // Homes grow by themselves only without the building cards, and only
-        // for jobs that nobody has.
-        session.enqueue {
-            session.change { game ->
+        session.offerJobs()
+        heard.clear()
+        session.growHome()
+        assertEquals(listOf(Cue.GROW), heard.filter { it == Cue.GROW })
+        view = Bounds(5e3, 5e3, 6e3, 6e3)
+        heard.clear()
+        session.growHome()
+        assertTrue(Cue.GROW !in heard)
+    }
+
+    // "Fit town" leaves the camera to the map, and so does a town that was
+    // saved without one.
+    @Test
+    fun `a home that grows is heard before the map has moved`() = checking {
+        val session = session(store("Growth unmoved"))
+        val heard = mutableListOf<Cue>()
+        session.cue = { heard += it }
+        val feedback = GameFeedback(FeedbackCheck.FakeSpeaker(null), FeedbackCheck.FakeDefaults())
+        TownNews(session, feedback)
+        session.load(Source.Import(river))
+        session.settle()
+        session.offerJobs()
+        session.camera = null
+        feedback.update(session, 400.0, 800.0)
+        heard.clear()
+        session.growHome()
+        assertEquals(listOf(Cue.GROW), heard.filter { it == Cue.GROW })
+    }
+
+    // The homes of another town grew earlier, so they are no news.
+    @Test
+    fun `a town with more grown homes opens in silence`() = checking {
+        val store = store("Growth switch")
+        val session = session(store)
+        session.load(Source.Import(river))
+        session.settle()
+        session.offerJobs()
+        session.growHome()
+        session.flush()
+        val grown = session.slots.single()
+        val heard = mutableListOf<Cue>()
+        session.cue = { heard += it }
+        TownNews(session) { Bounds(-1e4, -1e4, 1e4, 1e4) }
+        session.load(Source.Import(river))
+        session.settle()
+        assertEquals(0u, session.ask { it.grownHomes().count })
+        session.load(Source.Open(grown.id))
+        session.settle()
+        assertTrue(session.ask { it.grownHomes().count }!! > 0u)
+        session.step(1)
+        session.settle()
+        assertTrue(Cue.GROW !in heard)
+    }
+
+    // Homes grow by themselves only without the building cards, and only for
+    // jobs that nobody has.
+    private suspend fun Session.offerJobs() {
+        enqueue {
+            change { game ->
                 game.setFreeBuild(true)
                 game.allowAllBuildings()
                 val office = game.buildingCatalogue().indexOfFirst { it.name == "Small office" }.toUInt()
                 (300..600 step 40).count { game.buildingSite(146f, it.toFloat(), office, null, true).allowed } > 0
             }
         }
-        session.settle()
-        suspend fun grow() {
-            suspend fun homes() = session.ask { it.grownHomes().count }!!
-            val before = homes()
-            heard.clear()
-            repeat(100) {
-                session.step(200)
-                session.settle()
-                if (homes() > before) return
-            }
-            error("No home grew")
+        settle()
+    }
+
+    // Play until one more home has grown.
+    private suspend fun Session.growHome() {
+        suspend fun homes() = ask { it.grownHomes().count }!!
+        val before = homes()
+        repeat(100) {
+            step(200)
+            settle()
+            if (homes() > before) return
         }
-        grow()
-        assertEquals(listOf(Cue.GROW), heard.filter { it == Cue.GROW })
-        view = Bounds(5e3, 5e3, 6e3, 6e3)
-        grow()
-        assertTrue(Cue.GROW !in heard)
+        error("No home grew")
     }
 
     @Test

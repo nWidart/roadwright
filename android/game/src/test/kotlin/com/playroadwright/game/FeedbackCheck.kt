@@ -494,7 +494,7 @@ class FeedbackCheck {
         assertEquals("tick", Cue.TICK.sound)
     }
 
-    private class FakeDefaults : Defaults {
+    internal class FakeDefaults : Defaults {
         val values = mutableMapOf<String, String>()
         override fun string(key: String) = values[key]
         override fun set(key: String, value: String) {
@@ -502,7 +502,7 @@ class FeedbackCheck {
         }
     }
 
-    private class FakeTrack(override val file: String, val looping: Boolean) : Track {
+    internal class FakeTrack(override val file: String, val looping: Boolean) : Track {
         override var ready = true
         override var failed = false
         override var playing = false
@@ -527,7 +527,7 @@ class FeedbackCheck {
         }
     }
 
-    private class FakeSpeaker(private val bank: SoundBank?) : Speaker {
+    internal class FakeSpeaker(private val bank: SoundBank?) : Speaker {
         val played = mutableListOf<Pair<Voice, Float>>()
         val buzzes = mutableListOf<Haptic>()
         val tracks = mutableListOf<FakeTrack>()
