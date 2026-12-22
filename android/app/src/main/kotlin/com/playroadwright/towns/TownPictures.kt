@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.createBitmap
+import com.playroadwright.buildings.LocalLots
 import com.playroadwright.buildings.LotArt
 import com.playroadwright.game.MapPaths
 import com.playroadwright.game.Session
@@ -162,9 +163,8 @@ class TownPictures(
         val picture = createBitmap(WIDTH, HEIGHT)
         val scale = camera.zoom * WIDTH / wide
         val canvas = Canvas(picture)
-        canvas.drawColor(MapArtwork.GRASS)
         canvas.look(camera.copy(zoom = scale), WIDTH.toFloat(), HEIGHT.toFloat())
-        MapArtwork(lots).draw(canvas, MapShapes(paths), scale.toFloat(), scale.toFloat())
+        MapArtwork(lots).draw(canvas, lots.shapes.built(paths) ?: MapShapes(paths, lots), scale.toFloat(), scale.toFloat())
         return picture
     }
 
@@ -182,7 +182,7 @@ class TownPictures(
     private companion object {
         // Raise this when the map looks different, so that every picture is
         // drawn again.
-        const val ART = 1
+        const val ART = 2
         // The size of the web game's pictures.
         const val WIDTH = 224
         const val HEIGHT = 144
@@ -211,7 +211,7 @@ internal fun Pictured(
 
     @Composable
     fun Picture() {
-        Box(Modifier.size(84.dp, 54.dp).clip(RoundedCornerShape(10.dp)).background(Color(MapArtwork.GRASS))) {
+        Box(Modifier.size(84.dp, 54.dp).clip(RoundedCornerShape(10.dp)).background(Color(LocalLots.current.grass))) {
             // The name of the town says it all to a screen reader.
             image?.let { Image(it, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         }

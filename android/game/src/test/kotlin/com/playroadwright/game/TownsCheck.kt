@@ -51,6 +51,17 @@ class TownsCheck {
         assertNull(session.size(slot))
     }
 
+    // Its game closes again at once, so all of it must be there by then.
+    @Test
+    fun `the map for the picture of a saved town has its scenery`() = checking {
+        val store = store("Picture")
+        store.add(river)
+        val scenery = store.look(store.slots().first())!!.first.scenery
+        assertTrue(scenery.ready)
+        assertTrue(scenery.country.isNotEmpty() && scenery.roadside.isNotEmpty() && scenery.trees.isNotEmpty())
+        assertTrue(scenery.details!!.shelters.isEmpty())
+    }
+
     @Test
     fun checkTowns() = checking {
         assertEquals(StartMap.Seed(0u), StartMap.fromSeedText(" 0 "))
