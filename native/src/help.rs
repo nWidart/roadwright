@@ -342,7 +342,7 @@ const TOPICS: [(&str, &[Entry]); 6] = [
             (
                 All,
                 "Statistics",
-                "Open Town statistics from Layers or Town overview. Move the time control to compare the same half hour across all six charts.",
+                "Open Statistics from Layers or Town overview. Move the time control to compare the same half hour across all six charts.",
             ),
             (
                 All,
