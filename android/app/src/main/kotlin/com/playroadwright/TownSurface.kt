@@ -120,8 +120,12 @@ class MapView(
     // The town the map is named for, for a screen reader.
     private var namedFor: String? = null
     private var shapes: MapShapes? = null
-    // The last map that had all its paths filled for the magnifier.
-    private var laid: MapShapes? = null
+        set(value) {
+            if (value !== field) laid = false
+            field = value
+        }
+    // This map had all its paths filled for the magnifier.
+    private var laid = false
     // The map whose shapes are being built, and the work that builds them.
     private var building: MapPaths? = null
     private var work: Job? = null
@@ -243,8 +247,8 @@ class MapView(
         val status = session.status
         overview.update(shapes, camera)
         // The magnifier may open at any time now.
-        shapes?.takeIf { session.drawing && it !== laid }?.let { map ->
-            laid = map
+        shapes?.takeIf { session.drawing && !laid }?.let { map ->
+            laid = true
             scope?.launch(Dispatchers.Default) { map.lay() }
         }
         layers?.updateOverlayZoom(camera.zoom)
