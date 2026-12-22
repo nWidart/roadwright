@@ -56,21 +56,22 @@ data class BusLine(
     val colour: Int? = null,
     val paused: Boolean,
     val broken: Boolean,
-    val unfunded: Boolean,
     val stops: List<BusPoint>,
     val buses: List<Vehicle>,
     val waiting: List<Int>,
     val seats: Int,
-    val scheduled: Int,
     val periods: List<List<Int>>,
     val interval: UInt,
     val completed: Int,
 ) {
     @Serializable
-    data class Vehicle(val load: Int, val next: Int, val pos: BusPoint)
+    data class Vehicle(val load: Int, val pos: BusPoint)
 
     // How many ride on it now.
     val aboard: Int get() = buses.sumOf { it.load }
+
+    // Why it does not run, or null.
+    val halt: String? get() = if (paused) "Paused" else if (broken) "No route" else null
 }
 
 @Serializable
@@ -94,15 +95,10 @@ data class BusBudget(
 data class BusPlan(
     val problem: String? = null,
     val paths: List<List<BusPoint>>,
-    val demand: Int,
-    val connections: Int,
-    val gained: Int,
-    val lost: Int,
     val seconds: Double,
     val reach: Double,
     val legs: List<Double>,
     val times: List<Double>,
-    val shifts: List<Int>,
 )
 
 // Seconds of the simulation as time on the town clock: a second is six
@@ -187,9 +183,6 @@ data class BusDraft(
 
     private val schedule: ByteArray get() = hours.flatten().map { it.toByte() }.toByteArray()
 
-    // The edit that starts the line or saves its service.
-    val service: BusEdit.Service get() = BusEdit.Service(id, coordinates, schedule, interval)
-
     // What Rust words the notes from.
     val proposal: BusProposal get() = BusProposal(id, coordinates, schedule, interval)
 
@@ -206,6 +199,27 @@ data class BusDraft(
         periods = if (new.periods != old.periods) new.periods else periods,
         insertAt = if (new.insertAt != old.insertAt) new.insertAt else insertAt,
     )
+
+    // The same line all day, or in three to five periods. Each new period
+    // keeps the buses of the period it starts in.
+    fun divided(count: Int): BusDraft {
+        if (count == periods.size) return this
+        val starts = mapOf(3 to listOf(6, 16, 20), 4 to listOf(6, 10, 16, 20), 5 to listOf(6, 10, 16, 20, 23))
+        val most = maxOf(1, peak)
+        return copy(fleet = most, periods = starts[count].orEmpty().map { hour ->
+            val previous = periods.lastOrNull { it[0] <= hour } ?: periods.lastOrNull()
+            listOf(hour, previous?.get(1) ?: most)
+        })
+    }
+
+    // The hours at which period `i` can start, between the periods beside it.
+    fun startRange(i: Int): IntRange {
+        val first = if (i == 0) 0 else periods[i - 1][0] + 1
+        return first..(if (i + 1 == periods.size) 23 else periods[i + 1][0] - 1)
+    }
+
+    fun starting(i: Int, hour: Int): BusDraft =
+        copy(periods = periods.mapIndexed { k, period -> if (k == i) listOf(hour, period[1]) else period })
 
     // Set the buses of period `i`, or of the whole day.
     fun running(i: Int, buses: Int): BusDraft {
@@ -366,11 +380,14 @@ class Transit {
 
     fun stop(id: UInt): BusStop? = stops.firstOrNull { it.id == id }
 
+    // The lines that call at a stop.
+    fun users(stop: BusStop): List<BusLine> = lines.filter { stop.pos in it.stops }
+
     // Whether the map shows a stop. A line alone hides those that only other
     // lines use.
     fun shows(stop: BusStop): Boolean {
         if (!alone) return true
-        val users = lines.filter { stop.pos in it.stops }
+        val users = users(stop)
         return users.isEmpty() || users.any { it.id == focus }
     }
 
@@ -381,10 +398,8 @@ class Transit {
         return Bounds(points.minOf { it.x }, points.minOf { it.y }, points.maxOf { it.x }, points.maxOf { it.y })
     }
 
-    internal fun refreshService(game: Game) = refreshService(game, game.busLines())
-
-    // `text` is what `busLines` answered. One line has no others to hide.
-    private fun refreshService(game: Game, text: String) {
+    // One line has no others to hide.
+    private fun refreshService(game: Game, text: String = game.busLines()) {
         lines = decodeTransit(text)
         budget = decodeTransit<BusBudget>(game.busFinances())
         if (lines.size < 2) solo = false
@@ -440,25 +455,27 @@ class Transit {
     }
 
     // This is the answer to a request that began at `before`. Keep what the
-    // player changed since then, which `now` shows.
-    internal fun keep(before: Transit, now: Transit) {
+    // player changed since then, which `now` shows. Answers whether the draft
+    // was saved but stays open, as the player changed it since.
+    internal fun keep(before: Transit, now: Transit): Boolean {
         if (now.page != before.page) page = now.page
         if (now.placing != before.placing) placing = now.placing
         if (now.solo != before.solo) solo = now.solo
         if (now.order != before.order) order = now.order
-        val old = before.draft ?: return
-        val new = now.draft ?: return
-        draft = draft?.keeping(old, new)
-    }
-
-    // The draft is saved, but the player changed it since, as `now` shows.
-    // It stays open as a change to the saved line.
-    internal fun reopen(now: Transit) {
-        draft = now.draft?.copy(id = focus ?: return)
+        val old = before.draft ?: return false
+        val new = now.draft ?: return false
+        draft?.let {
+            draft = it.keeping(old, new)
+            return false
+        }
+        if (new == old) return false
+        // Now it is a change to the saved line.
+        draft = new.copy(id = focus ?: return false)
         page = now.page
         plan = now.plan
         notes = now.notes
         schedule = now.schedule
+        return true
     }
 
     // Answers whether the town changed. Only the session's worker calls
@@ -485,10 +502,6 @@ class Transit {
                 when (edit) {
                     is BusEdit.Place, is BusEdit.RenameStop -> details(Page.Stop(result.id), game)
                     is BusEdit.RemoveStop, is BusEdit.RemoveLine -> details(Page.Manager, game)
-                    is BusEdit.Service -> {
-                        focus = result.id
-                        page = null
-                    }
                     else -> details(Page.Line(result.id), game)
                 }
                 return true
@@ -499,7 +512,6 @@ class Transit {
 
     // The draft is done, and the lines are new.
     private fun settled(game: Game) {
-        draft = null
         placing = false
         preview(null, game)
         refresh(game)

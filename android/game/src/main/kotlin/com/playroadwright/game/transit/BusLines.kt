@@ -28,7 +28,7 @@ data class BusOrder(val column: BusColumn? = null, val up: Boolean = true) {
 
     fun sorted(lines: List<BusLine>): List<BusLine> {
         val column = column ?: return lines.sortedBy { it.id }
-        val order = if (column == BusColumn.NAME) Comparator<BusLine> { a, b -> compareNames(a.name, b.name) }
+        val order = if (column == BusColumn.NAME) byName(lines)
         else compareBy { column.of(it) }
         return lines.sortedWith((if (up) order else order.reversed()).thenBy { it.id })
     }
@@ -37,14 +37,15 @@ data class BusOrder(val column: BusColumn? = null, val up: Boolean = true) {
 private val runs = Regex("\\d+|\\D+")
 
 // Line 9 comes before Line 10.
-private fun compareNames(a: String, b: String): Int {
+private fun byName(lines: List<BusLine>): Comparator<BusLine> {
     val collator = Collator.getInstance().apply { strength = Collator.SECONDARY }
-    val left = runs.findAll(a).map { it.value }.toList()
-    val right = runs.findAll(b).map { it.value }.toList()
-    for ((one, other) in left.zip(right)) {
-        val both = if (one[0].isDigit() && other[0].isDigit()) one.toBigInteger().compareTo(other.toBigInteger())
-        else collator.compare(one, other)
-        if (both != 0) return both
+    val parts = lines.associate { line -> line.id to runs.findAll(line.name).map { it.value }.toList() }
+    return Comparator { a, b ->
+        val left = parts.getValue(a.id)
+        val right = parts.getValue(b.id)
+        left.zip(right).map { (one, other) ->
+            if (one[0].isDigit() && other[0].isDigit()) one.toBigInteger().compareTo(other.toBigInteger())
+            else collator.compare(one, other)
+        }.firstOrNull { it != 0 } ?: (left.size - right.size)
     }
-    return left.size - right.size
 }

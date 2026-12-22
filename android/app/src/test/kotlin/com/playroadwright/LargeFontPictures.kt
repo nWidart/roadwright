@@ -869,7 +869,7 @@ class LargeFontPictures : Pictures() {
 
     private fun Picture.runLine() {
         drawLine()
-        session.buses(Request.Change(bus.transit.draft!!.service))
+        session.buses(Request.Save)
         settle()
         step(300)
         session.buses()

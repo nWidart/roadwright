@@ -15,7 +15,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.playroadwright.caption
 import com.playroadwright.game.Session
@@ -25,14 +24,14 @@ import com.playroadwright.game.transit.Transit
 import com.playroadwright.game.transit.Transit.Page
 import com.playroadwright.game.transit.Transit.Request
 import com.playroadwright.game.transit.buses
+import com.playroadwright.heading
 import com.playroadwright.progression.ReportHeader
 import com.playroadwright.progression.ReportRow
 import com.playroadwright.progression.reportBody
 import com.playroadwright.progression.reportFootnote
 import com.playroadwright.shared.Glyph
-import com.playroadwright.towns.DialogButton
 import com.playroadwright.towns.TextInput
-import com.playroadwright.towns.TownDialog
+import com.playroadwright.towns.fieldEdge
 import uniffi.roadwright_native.BusEdit
 import uniffi.roadwright_native.BusStopBoard
 
@@ -40,7 +39,7 @@ import uniffi.roadwright_native.BusStopBoard
 @Composable
 internal fun BusStopPage(tool: BusTool, session: Session, transit: Transit, stop: BusStop) {
     val board = transit.board ?: return
-    val lines = transit.lines.filter { stop.pos in it.stops }
+    val lines = transit.users(stop)
     var name by rememberSaveable(stop.id) { mutableStateOf(stop.name) }
     var remove by rememberSaveable(stop.id) { mutableStateOf(false) }
     BusSection {
@@ -50,7 +49,7 @@ internal fun BusStopPage(tool: BusTool, session: Session, transit: Transit, stop
     }
     if (lines.isNotEmpty()) {
         BusSection {
-            ReportRow(board.waiting, board.transfers, style = reportBody.copy(fontWeight = FontWeight.Bold))
+            ReportRow(board.waiting, board.transfers, style = heading)
             for (visit in board.arrivals) {
                 for (queue in visit.queue) {
                     Row(
@@ -67,7 +66,7 @@ internal fun BusStopPage(tool: BusTool, session: Session, transit: Transit, stop
     }
     BusSection {
         BusAction("Show on map", Glyph.SCOPE) {
-            session.showStop(stop.pos)
+            session.showPlace(stop.pos)
             tool.closePage()
         }
         BusAction("Start line here", Glyph.TRANSIT_PLUS) { tool.startLine(from = stop) }
@@ -76,7 +75,7 @@ internal fun BusStopPage(tool: BusTool, session: Session, transit: Transit, stop
         }
     }
     BusSection("Stop name") {
-        TextInput(name, { name = it.take(BUS_NAME) }, "Stop name", Modifier.busField())
+        TextInput(name, { name = it.take(BUS_NAME) }, "Stop name", Modifier.fieldEdge())
         BusAction("Rename", enabled = name.isNotBlank() && name != stop.name) {
             session.buses(Request.Change(BusEdit.RenameStop(stop.id, name)))
         }
@@ -85,12 +84,8 @@ internal fun BusStopPage(tool: BusTool, session: Session, transit: Transit, stop
             if (lines.isEmpty()) "Available for any line." else "Remove from all lines first.", style = reportFootnote)
     }
     if (remove) {
-        TownDialog("Remove this stop?", { remove = false }) {
-            DialogButton("Cancel") { remove = false }
-            DialogButton("Remove stop", destructive = true) {
-                remove = false
-                session.buses(Request.Change(BusEdit.RemoveStop(stop.id)))
-            }
+        BusConfirm("Remove this stop?", "Remove stop", { remove = false }) {
+            session.buses(Request.Change(BusEdit.RemoveStop(stop.id)))
         }
     }
 }
@@ -111,7 +106,7 @@ private fun Arrivals(transit: Transit, board: BusStopBoard) {
         Visit(visit.line) {
             ReportRow(
                 "To ${visit.towards}", if (visit.starts) "Starts ${visit.time}" else visit.time,
-                style = reportBody.copy(fontWeight = FontWeight.Bold))
+                style = heading)
             BasicText("${visit.bus} · ${visit.seats} aboard", style = caption)
         }
     }

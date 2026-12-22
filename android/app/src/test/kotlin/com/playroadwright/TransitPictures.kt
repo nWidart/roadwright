@@ -120,23 +120,20 @@ class TransitPictures : Pictures() {
     // A line that has run for a few hours, and its page.
     @Test fun line() = picture("transport-line") {
         run()
-        session.buses(Request.Inspect(Page.Line(1u)))
-        settle()
+        show(Page.Line(1u))
     }
 
     @Test
     @Config(qualifiers = "+land")
     fun lineLandscape() = picture("transport-line-landscape") {
         run()
-        session.buses(Request.Inspect(Page.Line(1u)))
-        settle()
+        show(Page.Line(1u))
     }
 
     // Pause and Delete ask first.
     @Test fun pause() = picture("transport-pause") {
         run()
-        session.buses(Request.Inspect(Page.Line(1u)))
-        settle()
+        show(Page.Line(1u))
         reach("Pause line")
         click("Pause line")
         find("Confirm pause")
@@ -167,8 +164,7 @@ class TransitPictures : Pictures() {
     @Test fun pressure() = picture("transport-pressure") {
         open(playtest("level-10"))
         click("Transport")
-        session.buses(Request.Inspect(Page.Performance(1u)))
-        settle()
+        show(Page.Performance(1u))
         assertTrue(tool.transit.report!!.days.last().pressure.isNotEmpty())
         reach("How we count")
         find("Find stop")
@@ -178,8 +174,7 @@ class TransitPictures : Pictures() {
     // draws a bar.
     @Test fun firstDay() = picture("transport-first-day") {
         run()
-        session.buses(Request.Inspect(Page.Performance(1u)))
-        settle()
+        show(Page.Performance(1u))
         val report = tool.transit.report!!
         assertEquals(1, report.days.size)
         val figure = report.days[0].figures[0]
@@ -192,8 +187,7 @@ class TransitPictures : Pictures() {
     // One line on the map, whole, without the others.
     @Test fun alone() = picture("transport-alone") {
         network()
-        session.buses(Request.Inspect(Page.Line(1u)))
-        settle()
+        show(Page.Line(1u))
         tool.showAlone(true)
         click("Show on map")
         assertTrue(tool.transit.solo && tool.transit.page == null)
@@ -211,8 +205,7 @@ class TransitPictures : Pictures() {
     // A stop of the running line, with the next buses and who waits.
     @Test fun stop() = picture("transport-stop") {
         run()
-        session.buses(Request.Inspect(Page.Stop(tool.transit.stops[0].id)))
-        settle()
+        show(Page.Stop(tool.transit.stops[0].id))
         assertTrue(tool.transit.page is Page.Stop)
     }
 
@@ -221,8 +214,7 @@ class TransitPictures : Pictures() {
         open(playtest("level-10"))
         click("Transport")
         val queue = tool.transit.stops.firstNotNullOf { stop ->
-            session.buses(Request.Inspect(Page.Stop(stop.id)))
-            settle()
+            show(Page.Stop(stop.id))
             tool.transit.board!!.arrivals.firstNotNullOfOrNull { it.queue.firstOrNull() }
         }
         assertTrue(tool.transit.stops.any { queue.to == "To ${it.name}" })
@@ -240,8 +232,7 @@ class TransitPictures : Pictures() {
         assertTrue(town.game.removeRoad(cut.road, cut.revision))
         open(town.export())
         click("Transport")
-        session.buses(Request.Inspect(Page.Line(1u)))
-        settle()
+        show(Page.Line(1u))
         assertTrue(tool.transit.about!!.problem.isNotEmpty())
         click("Schedule")
         assertNull(tool.transit.draft)
@@ -255,6 +246,11 @@ class TransitPictures : Pictures() {
     }
 
     private val Picture.tool: BusTool get() = session.tool as BusTool
+
+    private fun Picture.show(page: Page) {
+        session.buses(Request.Inspect(page))
+        settle()
+    }
 
     // Drag the sheet up slowly until `label` shows. A quick drag flings it.
     private fun Picture.reach(label: String) {
@@ -289,8 +285,7 @@ class TransitPictures : Pictures() {
 
     private fun Picture.performed() {
         network()
-        session.buses(Request.Inspect(Page.Performance(1u)))
-        settle()
+        show(Page.Performance(1u))
         assertEquals(6, tool.transit.report?.days?.last()?.figures?.size)
     }
 
@@ -313,7 +308,7 @@ class TransitPictures : Pictures() {
     // Start the line and let it run until the morning.
     private fun Picture.run() {
         draw()
-        session.buses(Request.Change(tool.transit.draft!!.service))
+        session.buses(Request.Save)
         settle()
         assertNotNull(tool.transit.focus)
         step(300)

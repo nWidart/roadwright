@@ -30,7 +30,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.playroadwright.buildings.COPY
@@ -52,16 +51,14 @@ import com.playroadwright.ink
 import com.playroadwright.map.paint
 import com.playroadwright.progression.ReportRow
 import com.playroadwright.progression.ReportToggle
-import com.playroadwright.progression.reportBody
 import com.playroadwright.progression.reportFootnote
 import com.playroadwright.shared.Glyph
 import com.playroadwright.shared.windowHeight
 import com.playroadwright.shared.windowWidth
 import com.playroadwright.towns.CapsuleAction
 import com.playroadwright.towns.CapsuleRow
-import com.playroadwright.towns.DialogButton
 import com.playroadwright.towns.TextInput
-import com.playroadwright.towns.TownDialog
+import com.playroadwright.towns.fieldEdge
 import com.playroadwright.towns.danger
 import uniffi.roadwright_native.BusEdit
 import uniffi.roadwright_native.BusLineNotes
@@ -75,7 +72,7 @@ internal fun BusLinePage(tool: BusTool, session: Session, transit: Transit, line
     val about = transit.about ?: return
     val fit = routeFit()
     BusSection {
-        BasicText(about.status, style = reportBody.copy(fontWeight = FontWeight.Bold))
+        BasicText(about.status, style = heading)
         if (about.problem.isNotEmpty()) BusError(about.problem)
         if (about.unfunded.isNotEmpty()) BusError(about.unfunded)
         BusFigures(listOf("On board" to line.aboard, "Waiting" to line.waiting.sum(), "Completed" to line.completed))
@@ -119,7 +116,7 @@ private fun BusFigures(figures: List<Pair<String, Int>>) {
 @Composable
 private fun Fleet(tool: BusTool, session: Session, transit: Transit, line: BusLine, about: BusLineNotes) {
     BusSection("Fleet") {
-        BasicText(about.service, style = reportBody.copy(fontWeight = FontWeight.Bold))
+        BasicText(about.service, style = heading)
         ReportRow("Town fleet", about.townFleet)
         if (about.money.isNotEmpty()) ReportRow("This line", about.money)
         BusAction("Schedule", Glyph.TRANSIT_CLOCK, enabled = about.problem.isEmpty()) {
@@ -131,7 +128,7 @@ private fun Fleet(tool: BusTool, session: Session, transit: Transit, line: BusLi
             val parked = about.offDuty.getOrElse(i) { false }
             Row(
                 Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp).clickable(!parked, role = Role.Button) {
-                    session.camera = Camera(vehicle.pos.x, vehicle.pos.y, maxOf(2.0, session.camera?.zoom ?: 1.0))
+                    session.showPlace(vehicle.pos, 2.0)
                     tool.closePage()
                 }.alpha(if (parked) 0.6f else 1f),
                 verticalAlignment = Alignment.CenterVertically,
@@ -169,7 +166,7 @@ private fun Stops(session: Session, transit: Transit, line: BusLine, about: BusL
             }
             for (other in transit.lines) {
                 if (other.id == line.id || point !in other.stops) continue
-                val state = if (other.paused) " · Paused" else if (other.broken) " · No route" else ""
+                val state = other.halt?.let { " · $it" }.orEmpty()
                 Row(
                     Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
                         .clickable(role = Role.Button) { session.buses(Request.Inspect(Page.Line(other.id))) }
@@ -191,7 +188,7 @@ private fun Label(session: Session, line: BusLine) {
     var name by rememberSaveable(line.id, line.name) { mutableStateOf(line.name) }
     var tint by rememberSaveable(line.id, line.tint) { mutableIntStateOf(line.tint) }
     BusSection("Name and colour") {
-        TextInput(name, { name = it.take(BUS_NAME) }, "Line name", Modifier.busField())
+        TextInput(name, { name = it.take(BUS_NAME) }, "Line name", Modifier.fieldEdge())
         BusColours(tint) { tint = it }
         BusAction("Save details", enabled = name.isNotBlank() && (name != line.name || tint != line.tint)) {
             session.buses(Request.Change(BusEdit.Label(line.id, name, tint.toUByte())))
@@ -220,31 +217,15 @@ private fun LineControls(tool: BusTool, session: Session, line: BusLine, about: 
         BusAction("Copy line", Glyph.COPY) { tool.copyLine(line) }
         BusAction("Delete line", Glyph.TRASH, destructive = true) { ask = Ask.DELETE }
     }
-    val asked = ask ?: return
-    fun close() {
-        ask = null
-    }
-    val question = when (asked) {
-        Ask.PAUSE -> about.pauseQuestion
-        Ask.RESUME -> about.resumeQuestion
-        Ask.DELETE -> about.deleteQuestion
-    }
-    TownDialog(question, ::close) {
-        DialogButton("Cancel", action = ::close)
-        when (asked) {
-            Ask.PAUSE -> DialogButton("Confirm pause", destructive = true) {
-                close()
-                pause(true)
-            }
-            Ask.RESUME -> DialogButton("Confirm purchase", primary = true, enabled = !about.short) {
-                close()
-                pause(false)
-            }
-            Ask.DELETE -> DialogButton("Confirm deletion", destructive = true) {
-                close()
-                session.buses(Request.Change(BusEdit.RemoveLine(line.id)))
-            }
+    val close = { ask = null }
+    when (ask) {
+        Ask.PAUSE -> BusConfirm(about.pauseQuestion, "Confirm pause", close) { pause(true) }
+        Ask.RESUME ->
+            BusConfirm(about.resumeQuestion, "Confirm purchase", close, primary = true, enabled = !about.short) { pause(false) }
+        Ask.DELETE -> BusConfirm(about.deleteQuestion, "Confirm deletion", close) {
+            session.buses(Request.Change(BusEdit.RemoveLine(line.id)))
         }
+        null -> {}
     }
 }
 
@@ -276,16 +257,19 @@ internal fun routeFit(): (Bounds) -> Camera {
     val direction = LocalLayoutDirection.current
     val insets = WindowInsets.safeDrawing
     val scale = density.density
-    val room = Bounds(
-        insets.getLeft(density, direction) / scale + 24.0, insets.getTop(density) / scale + 72.0,
-        width - insets.getRight(density, direction) / scale - 24.0,
-        // `viewing` leaves room for the play bar. The bus bar has the clock
-        // and a line of words above it.
-        height - insets.getBottom(density) / scale - 90.0)
-    return { frame -> Camera.viewing(null, frame, null, width, height, room) }
+    // The insets move with the keyboard, so read them only when asked.
+    return { frame ->
+        val room = Bounds(
+            insets.getLeft(density, direction) / scale + 24.0, insets.getTop(density) / scale + 72.0,
+            width - insets.getRight(density, direction) / scale - 24.0,
+            // `viewing` leaves room for the play bar. The bus bar has the
+            // clock and a line of words above it.
+            height - insets.getBottom(density) / scale - 90.0)
+        Camera.viewing(null, frame, null, width, height, room)
+    }
 }
 
-// Bring a stop to the middle of the map, close enough to see it.
-internal fun Session.showStop(at: Point) {
-    camera = Camera(at.x, at.y, maxOf(1.5, camera?.zoom ?: 1.0))
+// Bring a stop or a bus to the middle of the map, close enough to see it.
+internal fun Session.showPlace(at: Point, closest: Double = 1.5) {
+    camera = Camera(at.x, at.y, maxOf(closest, camera?.zoom ?: 1.0))
 }

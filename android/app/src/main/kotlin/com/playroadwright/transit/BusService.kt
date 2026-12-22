@@ -7,13 +7,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -45,18 +43,20 @@ import com.playroadwright.game.transit.Transit
 import com.playroadwright.game.transit.Transit.Request
 import com.playroadwright.game.transit.busDuration
 import com.playroadwright.game.transit.buses
+import com.playroadwright.game.towns.hour
 import com.playroadwright.heading
 import com.playroadwright.ink
 import com.playroadwright.largeFont
 import com.playroadwright.paper
+import com.playroadwright.progression.ReportButton
 import com.playroadwright.progression.reportBody
 import com.playroadwright.progression.reportFootnote
 import com.playroadwright.roads.RoadSegments
 import com.playroadwright.shared.Divider
 import com.playroadwright.shared.Glyph
 import com.playroadwright.shared.GlyphImage
-import com.playroadwright.sun
 import com.playroadwright.towns.TextInput
+import com.playroadwright.towns.fieldEdge
 import com.playroadwright.towns.danger
 import uniffi.roadwright_native.CoverageChange
 
@@ -66,9 +66,8 @@ import uniffi.roadwright_native.CoverageChange
 internal fun BusService(tool: BusTool, session: Session, transit: Transit, draft: BusDraft) {
     val plan = transit.plan
     val notes = transit.notes
-    val routed = plan != null && plan.problem == null && draft.stops.size >= 2
     BusSection("Name and colour") {
-        TextInput(draft.name.orEmpty(), { tool.schedule(draft.copy(name = it.take(BUS_NAME))) }, "Line name", Modifier.busField())
+        TextInput(draft.name.orEmpty(), { tool.schedule(draft.copy(name = it.take(BUS_NAME))) }, "Line name", Modifier.fieldEdge())
         BusColours(draft.colour) { tool.schedule(draft.copy(colour = it)) }
     }
     BusSection("Stops · ${draft.stops.size}") {
@@ -76,7 +75,7 @@ internal fun BusService(tool: BusTool, session: Session, transit: Transit, draft
         if (notes != null && notes.reach.isNotEmpty()) {
             BasicText(
                 listOf(notes.reach, notes.transfer).filter { it.isNotEmpty() }.joinToString(" · "),
-                style = reportBody.copy(fontWeight = FontWeight.Bold))
+                style = heading)
             BasicText(
                 notes.coverage,
                 style = reportBody.copy(color = if (notes.coverageChange == CoverageChange.LOSS) danger else ink))
@@ -99,7 +98,7 @@ internal fun BusService(tool: BusTool, session: Session, transit: Transit, draft
         BusPicker(
             "Periods", listOf(0, 3, 4, 5), draft.periods.size,
             { if (it == 0) "All day" else "$it periods" },
-        ) { count -> tool.schedule(periodsFor(draft, count)) }
+        ) { count -> tool.schedule(draft.divided(count)) }
         var byGap by rememberSaveable { mutableStateOf(false) }
         BusPicker("Set by", listOf(false, true), byGap, { if (it) "Gap" else "Buses" }) { byGap = it }
         for (i in draft.hours.indices) Period(tool, draft, i, transit, byGap)
@@ -115,53 +114,35 @@ internal fun BusService(tool: BusTool, session: Session, transit: Transit, draft
         }
     }
     val schedule = transit.schedule
-    if (plan != null && schedule != null && routed) {
-        // The clock reads "Day 3 07:12".
-        val hour = session.status?.clock?.substringAfterLast(' ')?.substringBefore(':')?.toIntOrNull() ?: 0
+    if (plan != null && plan.problem == null && schedule != null && draft.stops.size >= 2) {
+        val hour = session.status?.hour ?: 0
         BusTimetable(
             tool, draft, plan, schedule, hour, draft.stops.mapIndexed { i, p -> transit.stop(p)?.name ?: "Stop ${i + 1}" })
     }
-}
-
-// The periods for "All day" or three to five periods. Each new period
-// keeps the buses of the period it starts in.
-private fun periodsFor(draft: BusDraft, count: Int): BusDraft {
-    if (count == draft.periods.size) return draft
-    val starts = mapOf(3 to listOf(6, 16, 20), 4 to listOf(6, 10, 16, 20), 5 to listOf(6, 10, 16, 20, 23))
-    val old = draft.periods
-    val fleet = maxOf(1, draft.peak)
-    val periods = starts[count].orEmpty().map { hour ->
-        val previous = old.lastOrNull { it[0] <= hour } ?: old.lastOrNull()
-        listOf(hour, previous?.get(1) ?: fleet)
-    }
-    return draft.copy(fleet = fleet, periods = periods)
 }
 
 // One period: its name, when it starts, its buses and the gap between them.
 // The stepper changes the buses or the gap, and the other one follows.
 @Composable
 private fun Period(tool: BusTool, draft: BusDraft, i: Int, transit: Transit, byGap: Boolean) {
-    val periods = draft.periods
     val count = draft.hours[i][1]
     // Rust still words the draft before the last press for a moment.
     val steps = transit.schedule?.periods?.takeIf { it.size == draft.hours.size }?.get(i)
     val name = steps?.label ?: "Period ${i + 1}"
     val note = transit.notes?.periods?.getOrNull(i)
     val every = if (count == 0) "Off" else note?.every ?: "—"
-    val buses = if (count == 1) "1 bus" else "$count buses"
     @Composable
     fun Words(modifier: Modifier = Modifier) = Column(modifier) {
-        BasicText(name, style = reportBody.copy(fontWeight = FontWeight.Bold))
-        BasicText(if (byGap) buses else if (count == 0) every else "Every $every", style = caption)
+        BasicText(name, style = heading)
+        BasicText(if (byGap) busCount(count) else if (count == 0) every else "Every $every", style = caption)
         if (note?.atLimit == true) BasicText("At limit", style = caption.copy(color = danger, fontWeight = FontWeight.Bold))
     }
     @Composable
     fun Hour() {
-        val hour = periods.getOrNull(i)?.get(0) ?: return
-        val start = if (i == 0) 0 else periods[i - 1][0] + 1
-        val end = if (i + 1 == periods.size) 23 else periods[i + 1][0] - 1
-        BusSteps("Start of ${name.lowercase()}", "%02d:00".format(hour), hour > start, hour < end) { step ->
-            tool.schedule(draft.copy(periods = periods.mapIndexed { k, row -> if (k == i) listOf(hour + step, row[1]) else row }))
+        val hour = draft.periods.getOrNull(i)?.get(0) ?: return
+        val room = draft.startRange(i)
+        BusSteps("Start of ${name.lowercase()}", "%02d:00".format(hour), hour > room.first, hour < room.last) { step ->
+            tool.schedule(draft.starting(i, hour + step))
         }
     }
     @Composable
@@ -175,7 +156,7 @@ private fun Period(tool: BusTool, draft: BusDraft, i: Int, transit: Transit, byG
     }
     // The words go above the two steppers, which leave them too little room
     // beside. One service all day has a single stepper.
-    if (largeFont() || periods.isNotEmpty()) {
+    if (largeFont() || draft.periods.isNotEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Words()
             FlowRow(
@@ -194,17 +175,11 @@ private fun Period(tool: BusTool, draft: BusDraft, i: Int, transit: Transit, byG
     }
 }
 
-// A value with a minus and a plus, as the iOS Stepper.
-@Composable
-internal fun BusStepper(title: String, value: Int, range: IntRange, shown: String = "$value", change: (Int) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        BasicText(title, Modifier.weight(1f), style = reportBody)
-        BusSteps(title, shown, value > range.first, value < range.last) { change(value + it) }
-    }
-}
+internal fun busCount(buses: Int) = if (buses == 1) "1 bus" else "$buses buses"
 
-// Minus and plus, with the value between them. Each button reads the
-// value too, so a screen reader says the new one after each press.
+// Minus and plus, with the value between them, as the iOS Stepper. Each
+// button reads the value too, so a screen reader says the new one after
+// each press.
 @Composable
 internal fun BusSteps(label: String, value: String, down: Boolean, up: Boolean, step: (Int) -> Unit) {
     Row(
@@ -300,12 +275,9 @@ internal fun BusPurchase(session: Session, transit: Transit, draft: BusDraft) {
                         BasicText(price, style = caption.copy(color = if (notes.short) danger else ink))
                     }
                 }
-                BasicText(
-                    if (draft.id == 0u) "Start line" else "Save changes",
-                    Modifier.defaultMinSize(minHeight = 44.dp).background(sun, CircleShape)
-                        .clickable(notes.canSave, role = Role.Button) { session.buses(Request.Save) }
-                        .alpha(if (notes.canSave) 1f else 0.45f).padding(horizontal = 16.dp, vertical = 12.dp),
-                    style = heading.copy(fontSize = 14.sp))
+                ReportButton(if (draft.id == 0u) "Start line" else "Save changes", enabled = notes.canSave) {
+                    session.buses(Request.Save)
+                }
             }
         }
     }

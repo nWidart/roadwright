@@ -19,7 +19,7 @@ private val pin = Glyph(
 private val clock = Glyph(ring(12f, 12f, 8.5f), floatArrayOf(12f, 7f, 12f, 12f, 15.5f, 14f))
 private val pause = Glyph(floatArrayOf(8.5f, 5f, 8.5f, 19f), floatArrayOf(15.5f, 5f, 15.5f, 19f))
 
-// The Transport button of the play bar and the lines of the manager.
+// The Transport button of the play bar, and a line that runs.
 val Glyph.Companion.TRANSIT_BUS: Glyph get() = bus
 
 // A new line.

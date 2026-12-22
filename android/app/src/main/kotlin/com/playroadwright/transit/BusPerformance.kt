@@ -30,9 +30,6 @@ import com.playroadwright.caption
 import com.playroadwright.game.Session
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.transit.BusTool
-import com.playroadwright.game.transit.Transit.Page
-import com.playroadwright.game.transit.Transit.Request
-import com.playroadwright.game.transit.buses
 import com.playroadwright.heading
 import com.playroadwright.ink
 import com.playroadwright.progression.ReportDisclosure
@@ -58,12 +55,13 @@ internal fun BusPerformance(tool: BusTool, session: Session, report: BusReport) 
     }
     BusSection("Performance") {
         BasicText(report.summary, style = reportFootnote)
-        if (today > 0) BusStepper(day.title, shown, report.days.indices, "${day.day}", ::choose)
-        for ((i, sum) in day.money.withIndex()) {
-            if (i < day.money.lastIndex) ReportRow(sum.title, sum.value)
-            else ReportRow(
-                sum.title, sum.value,
-                style = reportBody.copy(fontWeight = FontWeight.Bold, color = if (sum.loss) danger else ink))
+        if (today > 0) Row(verticalAlignment = Alignment.CenterVertically) {
+            BasicText(day.title, Modifier.weight(1f), style = reportBody)
+            BusSteps(day.title, "${day.day}", shown > 0, shown < today) { choose(shown + it) }
+        }
+        for (sum in day.money.dropLast(1)) ReportRow(sum.title, sum.value)
+        day.money.lastOrNull()?.let {
+            ReportRow(it.title, it.value, style = heading.copy(color = if (it.loss) danger else ink))
         }
         for (note in listOf(day.moneyNote, day.trips, report.rules)) {
             if (note.isNotEmpty()) BasicText(note, style = reportFootnote)
@@ -84,14 +82,14 @@ internal fun BusPerformance(tool: BusTool, session: Session, report: BusReport) 
                     BasicText(stop.detail, style = reportFootnote)
                 }
                 BusLink("Find stop") {
-                    session.showStop(Point(stop.x.toDouble(), stop.y.toDouble()))
+                    session.showPlace(Point(stop.x.toDouble(), stop.y.toDouble()))
                     tool.closePage()
                 }
             }
         }
     }
     BusSection {
-        ReportDisclosure({ BasicText("How we count", this, style = reportBody.copy(fontWeight = FontWeight.Bold)) }) {
+        ReportDisclosure({ BasicText("How we count", this, style = heading) }) {
             for (text in report.guide) BasicText(text, style = reportFootnote)
         }
     }

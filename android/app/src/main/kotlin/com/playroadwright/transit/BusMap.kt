@@ -9,6 +9,7 @@ import androidx.core.graphics.withTranslation
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.transit.BusLine
 import com.playroadwright.game.transit.BusPlan
+import com.playroadwright.game.transit.BusStop
 import com.playroadwright.game.transit.Transit
 import com.playroadwright.game.transit.tint
 import com.playroadwright.map.INK
@@ -39,6 +40,7 @@ internal class BusMap {
         textAlign = Paint.Align.CENTER
     }
     private var transit = Transit()
+    private var stops = emptyList<BusStop>()
     // The routes as paths, made again only when Rust sends new ones.
     private var lineSource: Map<UInt, List<List<Point>>>? = null
     private var linePaths = emptyMap<UInt, Path>()
@@ -46,6 +48,7 @@ internal class BusMap {
     private var planPath: Path? = null
 
     fun read(next: Transit) {
+        if (next !== transit) stops = next.stops.filter(next::shows)
         transit = next
         if (next.paths !== lineSource) {
             lineSource = next.paths
@@ -88,8 +91,8 @@ internal class BusMap {
             val reach = (state.plan?.reach ?: 100.0).toFloat()
             for (p in route) circle(canvas, p, reach * zoom, paint(tone, 0.08f), paint(tone, 0.45f), 1f, zoom)
         }
-        for (stop in state.stops) {
-            if (stop.pos !in route && state.shows(stop)) circle(canvas, stop.pos, 6f, Color.WHITE, STOP_EDGE, 2.5f, zoom)
+        for (stop in stops) {
+            if (stop.pos !in route) circle(canvas, stop.pos, 6f, Color.WHITE, STOP_EDGE, 2.5f, zoom)
         }
         for ((index, point) in route.withIndex()) {
             circle(canvas, point, 11f, accent, Color.WHITE, 2f, zoom)

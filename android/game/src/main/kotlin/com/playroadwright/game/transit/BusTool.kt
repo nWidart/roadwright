@@ -70,7 +70,7 @@ class BusTool(private val session: Session) : Tool {
         }
         busy = true
         session.enqueue {
-            // The player changed the draft while it was saved.
+            // A draft that stays open needs its plan again.
             var more = false
             try {
                 if (session.tool !== this) return@enqueue
@@ -83,9 +83,7 @@ class BusTool(private val session: Session) : Tool {
                     // The town did not change: a page, a preview, a tap or a
                     // refused edit.
                 }
-                next.keep(before, transit)
-                more = request == Transit.Request.Save && changed && transit.draft != before.draft
-                if (more) next.reopen(transit)
+                more = next.keep(before, transit)
                 if (session.tool === this) transit = next
                 session.cue(if (next.problem != null) Cue.REFUSED else if (changed) Cue.PLACE else Cue.CHOOSE)
             } finally {

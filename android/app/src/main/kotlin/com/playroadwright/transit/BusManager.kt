@@ -1,7 +1,6 @@
 package com.playroadwright.transit
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,6 +59,8 @@ import com.playroadwright.roads.RoadSegments
 import com.playroadwright.shared.Glyph
 import com.playroadwright.shared.GlyphImage
 import com.playroadwright.towns.CapsuleAction
+import com.playroadwright.towns.DialogButton
+import com.playroadwright.towns.TownDialog
 import com.playroadwright.towns.danger
 
 // The sheet of the bus tool: the lines and stops, a line and how it did, a
@@ -203,21 +204,19 @@ private fun LineList(tool: BusTool, session: Session, transit: Transit) {
     }
     for (line in order.sorted(transit.lines)) {
         val figures = BusColumn.entries.drop(1).map { it to it.of(line) }
-        val state = if (line.paused) "Paused" else if (line.broken) "No route" else null
         Row(
             Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
                 .clickable(role = Role.Button) { session.buses(Request.Inspect(Page.Line(line.id))) }
                 .clearAndSetSemantics {
-                    contentDescription = listOfNotNull(
-                        line.name, state, *figures.map { (column, value) -> "${column.title} $value" }.toTypedArray(),
-                    ).joinToString(", ")
+                    val words = figures.map { (column, value) -> "${column.title} $value" }
+                    contentDescription = (listOfNotNull(line.name, line.halt) + words).joinToString(", ")
                 },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LineBadge(line)
             Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                 BasicText(line.name, style = heading)
-                state?.let { BasicText(it, style = caption) }
+                line.halt?.let { BasicText(it, style = caption) }
                 if (stacked) {
                     for ((column, value) in figures) BasicText("${column.title} $value", style = caption)
                 }
@@ -253,12 +252,26 @@ internal fun BusSection(title: String? = null, content: @Composable ColumnScope.
     }
 }
 
-// The edge of a text field, which is as white as the card it is on.
-internal fun Modifier.busField() = border(1.dp, ink.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
-
 // Something is wrong with the line, the draft or its price.
 @Composable
 internal fun BusError(text: String) = BasicText(text, style = reportBody.copy(color = danger))
+
+// A question before something happens that costs money or takes away.
+@Composable
+internal fun BusConfirm(
+    question: String,
+    button: String,
+    close: () -> Unit,
+    primary: Boolean = false,
+    enabled: Boolean = true,
+    action: () -> Unit,
+) = TownDialog(question, close) {
+    DialogButton("Cancel", action = close)
+    DialogButton(button, primary, destructive = !primary, enabled = enabled) {
+        close()
+        action()
+    }
+}
 
 // A row that does one thing, as a button in an iOS list.
 @Composable
@@ -276,7 +289,7 @@ internal fun BusAction(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         glyph?.let { GlyphImage(it, size = 18.dp, colour = if (destructive) danger else ink) }
-        BasicText(title, style = reportBody.copy(color = if (destructive) danger else ink, fontWeight = FontWeight.Bold))
+        BasicText(title, style = heading.copy(color = if (destructive) danger else ink))
     }
 }
 

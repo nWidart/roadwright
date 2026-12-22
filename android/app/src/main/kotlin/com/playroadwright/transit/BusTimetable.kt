@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -93,14 +94,11 @@ internal fun BusTimetable(tool: BusTool, draft: BusDraft, plan: BusPlan, schedul
 @Composable
 private fun HourBars(schedule: BusSchedule, clock: Int, chosen: Int?, choose: (Int) -> Unit) {
     val most = maxOf(1u, schedule.hours.maxOf { it.demand }).toFloat()
+    fun PointerInputScope.pick(x: Float) = choose((x / size.width * 24).toInt().coerceIn(0, 23))
     Row(
         Modifier.fillMaxWidth().height(96.dp)
-            .pointerInput(Unit) { detectTapGestures { choose((it.x / size.width * 24).toInt().coerceIn(0, 23)) } }
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures { change, _ ->
-                    choose((change.position.x / size.width * 24).toInt().coerceIn(0, 23))
-                }
-            }
+            .pointerInput(Unit) { detectTapGestures { pick(it.x) } }
+            .pointerInput(Unit) { detectHorizontalDragGestures { change, _ -> pick(change.position.x) } }
             .clearAndSetSemantics {
                 contentDescription = "Demand by hour"
                 stateDescription = schedule.hours[chosen ?: 0].reading
@@ -137,7 +135,7 @@ private fun ServiceStrip(draft: BusDraft, schedule: BusSchedule, clock: Int) {
             // A moment ago the draft had other periods.
             val count = draft.hours.getOrNull(period.toInt())?.get(1) ?: 0
             BasicText(
-                if (count == 0) "Off" else if (hours < 4) "$count" else if (count == 1) "1 bus" else "$count buses",
+                if (count == 0) "Off" else if (hours < 4) "$count" else busCount(count),
                 Modifier.weight(hours.toFloat())
                     .background(
                         if (period == schedule.hours[clock].period) sun else ink.copy(alpha = 0.08f), RoundedCornerShape(5.dp))

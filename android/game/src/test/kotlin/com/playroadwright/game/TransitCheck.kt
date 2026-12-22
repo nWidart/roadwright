@@ -15,6 +15,7 @@ import com.playroadwright.game.transit.buses
 import java.io.File
 import java.util.UUID
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -72,7 +73,7 @@ class TransitCheck {
         demand[2] = 8
         rush = rush.matched(demand, seconds = 100.0)
         assertEquals(listOf(listOf(6, 1), listOf(12, 1), listOf(19, 2)), rush.periods)
-        assertTrue(game.changeBus(draft.service).problem.isEmpty())
+        assertTrue(game.saveBusLine(draft.proposal, draft.name!!, draft.colour.toUByte()).problem.isEmpty())
         buses.refresh(game)
         assertEquals(draft.periods, buses.lines[0].periods)
         assertEquals(3, buses.stops.size)
@@ -122,15 +123,22 @@ class TransitCheck {
         assertTrue(bus.transit.problem != null && bus.transit.draft?.stops?.size == 1)
         tap(460.0)
         assertTrue(bus.transit.plan?.paths?.size == 2 && bus.transit.stops.isEmpty())
-        val draft = bus.transit.draft!!.copy(fleet = 6)
-        session.buses(Transit.Request.Change(draft.service))
+        bus.schedule(bus.transit.draft!!.copy(fleet = 6))
+        session.buses(Transit.Request.Save)
         session.settle()
         assertTrue(bus.transit.problem != null && session.status?.budget == cash)
         assertTrue(bus.transit.stops.isEmpty() && bus.transit.draft != null)
-        session.buses(Transit.Request.Change(bus.transit.draft!!.copy(fleet = 1).service))
+        bus.schedule(bus.transit.draft!!.copy(fleet = 1))
+        session.buses(Transit.Request.Save)
         session.settle()
         assertTrue(session.status!!.budget == cash - 800 && session.saved)
         assertTrue(bus.transit.lines.size == 1 && bus.transit.draft == null)
+        // A refused edit leaves the town as it was, and says why.
+        val town = session.ask { it.save() }!!
+        session.buses(Transit.Request.Change(BusEdit.RemoveStop(bus.transit.stops[0].id)))
+        session.settle()
+        assertEquals("Remove this stop from its lines first.", bus.transit.problem)
+        assertContentEquals(town, session.ask { it.save() })
         val reopened = store.open(slot.id)
         val saved = Transit()
         saved.refresh(reopened.game)
@@ -189,7 +197,7 @@ class TransitCheck {
         // Back asks first, and keeps the draft.
         assertTrue(session.back())
         assertTrue(bus.discarding && bus.transit.draft != null && session.tool === bus)
-        session.buses(Transit.Request.Change(bus.transit.draft!!.service))
+        session.buses(Transit.Request.Save)
         session.settle()
         assertNull(bus.transit.draft)
         assertFalse(bus.discarding)
@@ -402,12 +410,8 @@ class TransitCheck {
     @Test
     fun `a line alone on the map keeps its stops and those of no line`() {
         val at = List(4) { Point(it * 100.0, 0.0) }
-        fun line(id: Int, vararg stops: Int) = BusLine(
-            id.toUInt(), "Line $id", null, paused = false, broken = false, unfunded = false,
-            stops = stops.map { at[it] }, buses = emptyList(), waiting = emptyList(), seats = 12, scheduled = 0,
-            periods = emptyList(), interval = 10u, completed = 0)
         val transit = Transit().apply {
-            lines = listOf(line(1, 0, 1), line(2, 1, 2))
+            lines = listOf(line(1, stops = at.take(2)), line(2, stops = at.subList(1, 3)))
             stops = at.mapIndexed { i, pos -> BusStop(i.toUInt(), "Stop $i", pos) }
             focus = 1u
         }
@@ -421,10 +425,6 @@ class TransitCheck {
 
     @Test
     fun `the line list sorts by name and by figure`() {
-        fun line(id: Int, name: String, buses: Int, load: Int, waiting: Int, paused: Boolean = false) = BusLine(
-            id.toUInt(), name, null, paused, broken = false, unfunded = false, stops = emptyList(),
-            buses = List(buses) { BusLine.Vehicle(load, 0, Point(0.0, 0.0)) }, waiting = listOf(waiting, 1),
-            seats = 12, scheduled = 0, periods = emptyList(), interval = 10u, completed = 0)
         val lines = listOf(
             line(1, "Line 10", 2, 1, 4), line(2, "line 9", 3, 0, 4), line(3, "Airport", 6, 0, 0, paused = true))
         fun ids(order: BusOrder) = order.sorted(lines).map { it.id.toInt() }
@@ -485,4 +485,13 @@ class TransitCheck {
         session.settle()
         assertTrue(bus.transit.draft == null && !bus.discarding)
     }
+
+    // A line with buses that all carry `load`.
+    private fun line(
+        id: Int, name: String = "Line $id", buses: Int = 0, load: Int = 0, waiting: Int = 0, paused: Boolean = false,
+        stops: List<Point> = emptyList(),
+    ) = BusLine(
+        id.toUInt(), name, null, paused, broken = false, stops = stops,
+        buses = List(buses) { BusLine.Vehicle(load, Point(0.0, 0.0)) }, waiting = listOf(waiting, 1),
+        seats = 12, periods = emptyList(), interval = 10u, completed = 0)
 }
