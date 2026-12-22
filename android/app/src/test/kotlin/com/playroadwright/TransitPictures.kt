@@ -10,6 +10,7 @@ import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.Stroke
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.game.towns.Town
+import com.playroadwright.game.overlays.MapLayer
 import com.playroadwright.game.transit.BusTool
 import com.playroadwright.game.transit.Transit.Page
 import com.playroadwright.game.transit.Transit.Request
@@ -41,6 +42,37 @@ class TransitPictures : Pictures() {
     @Test
     @Config(qualifiers = "+land")
     fun draftLandscape() = picture("transport-draft-landscape") { draw() }
+
+    // Where people want to go, under the route while it takes shape.
+    @Test fun draftDemand() = picture("transport-draft-demand") { drawOverDemand() }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-port-xhdpi", fontScale = 2f)
+    fun draftDemandNarrow() = picture("transport-draft-demand-narrow") { drawOverDemand() }
+
+    @Test
+    @Config(qualifiers = "+land")
+    fun draftDemandLandscape() = picture("transport-draft-demand-landscape") { drawOverDemand() }
+
+    private fun Picture.drawOverDemand() {
+        draw()
+        click("Bus demand")
+        assertEquals(MapLayer.DEMAND, model.progress.layers.shownLayer)
+        assertTrue(tool.transit.draft != null)
+    }
+
+    // The statistics lead to how the first line did, day by day.
+    @Test fun fromStatistics() = picture("transport-from-statistics") {
+        network()
+        session.stopDrawing()
+        settle()
+        click("Map layers")
+        click("Statistics")
+        waitFor("Average trip time")
+        find("Bus performance").second.config[SemanticsActions.OnClick].action!!()
+        settle()
+        assertTrue(tool.transit.page is Page.Performance)
+    }
 
     // Back asks before it throws the route away.
     @Test fun discard() = picture("transport-discard") {

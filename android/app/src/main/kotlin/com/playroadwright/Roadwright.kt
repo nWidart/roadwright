@@ -104,6 +104,7 @@ import com.playroadwright.shared.rememberFold
 import com.playroadwright.shared.underSheet
 import com.playroadwright.shared.windowHeight
 import com.playroadwright.study.SpokenMap
+import com.playroadwright.transit.LocalMapLayers
 
 val ink = Color(paint(INK))
 val paper = Color(0xFFFFFCF5)
@@ -253,7 +254,9 @@ private fun PlayScreen(model: PlayModel) {
                             if (tool == null) {
                                 PlayBar(model, ready, wide)
                             } else {
-                                ToolBar(session, partners.of(tool), sheets, wide)
+                                CompositionLocalProvider(LocalMapLayers provides model.progress.layers) {
+                                    ToolBar(session, partners.of(tool), sheets, wide)
+                                }
                             }
                         }
                     }
