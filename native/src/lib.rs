@@ -35,6 +35,7 @@ mod street_life;
 mod theme;
 mod transit;
 mod words;
+pub use areas::{AreaBorder, AreaMarketNotes, AreaNotes, area_markets};
 pub use buildings::{BuildingChoice, BuildingSite, BuildingTarget, Plot};
 pub use clipboard::{ClipboardPreview, ClipboardTarget};
 pub use environment::{

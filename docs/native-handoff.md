@@ -399,6 +399,8 @@ names what a phone should stop reading in a numbered town.
 | `inspect(…).noise_route` | Points of the observed freight route. Offer "Show freight route" and "Show letter" when it is not empty | `inspection/inspector.ts` | Letter details, inspection map |
 | `ResidentLetter` | New: quote, pin_note, progress | `inspection/letters.ts` | Letter details. Old: "N of M quick drives" |
 | `area_report()` | The JSON already has arrivals, busVisits and focus. They are null without the rules of numbered maps | `progress/areas.ts` | Area details: an Arrivals column, shop visits by bus, "Show blue ring" |
+| `area_notes()` | `AreaNotes` for each saved area: id, borders, no_borders, bus_visits, note. Each border has a name and a row for each count, "3 in · 2 out". Read it together with `area_report()` | `progress/areas.ts` | Area details, "Across the border". Old: counts and texts built from the raw report |
+| `area_markets()` | `AreaMarketNotes`: name, supply, in the order of the market numbers in `area_report()` | `progress/region.ts`, `areas.ts` | Speciality menu and area details. Old: the market texts on the phones |
 | `default_bus_fleet()`, `bus_draft_notes(draft)` | `BusDraftNotes`: stops, reach, transfer, coverage, coverage_change, periods, limit, schedule, no_service, service, wait, advice, break_even, fare, peak, fleet, fleet_in_schedule, payment, payment_on_save, short, can_save, can_use_schedule. The draft is a `BusProposal` | `transit/finance.ts`, `timetable.ts`, `buses.ts`, `schedule.ts` | Bus planner and schedule |
 | `bus_line_notes(id)` | `BusLineNotes`: status, problem, unfunded, service, town_fleet, money, tip, buses, off_duty, times, round_trip, direct_reach, transfer_reach, resume, short, pause_question, delete_question, resume_question | `transit/manager.ts` | Line manager |
 | `bus_line_page(id)` | `BusLinePage`: lines, notes, step. The same as `bus_lines()`, `bus_line_notes(id)` and `bus_move(id)`, from one look at the lines. Use it for a line page that stays open, and no more than once a second: it plans the route again | `transit/buses.ts` | Line manager |
@@ -412,10 +414,8 @@ names what a phone should stop reading in a numbered town.
 | `grown_homes()` | `GrownHomes`: count, x, y | `map/scene.ts` | The sound of a home that grew by itself |
 | `help_topics(numbered, tilt, query)` | `HelpTopic`: title, entries. `HelpEntry`: name, detail. The words are for a finger, and fit the names on the phones | `help.ts` | Help |
 
-The phones still write the four market texts of the area report. Copy them from
-`supply` in `progress/areas.ts`. For letter sounds, compare the writers in
-`ResidentMail.open` and the texts in `thanks` with the last look. The first look
-after a load is not news.
+For letter sounds, compare the writers in `ResidentMail.open` and the texts in
+`thanks` with the last look. The first look after a load is not news.
 
 ## Delivery and acceptance
 
