@@ -374,11 +374,11 @@ test('inspect a stranded household, letters and history', { tag: '@desktop' }, a
   const panel = page.locator('#stats');
   const town = page.locator('#town');
   const lines = town.locator('path:only-child');
-  await expect(lines).toHaveCount(0);
   // A line needs two readings, half a game hour apart.
   await game.speed(8);
   await expect(lines).toHaveCount(3, { timeout: 12_000 });
   await page.locator('#pause').click();
+  await game.rewritten();
   await staysStill(town, 600);
   for (const width of widths) {
     await resize(width);

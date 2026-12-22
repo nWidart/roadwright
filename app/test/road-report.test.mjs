@@ -16,7 +16,7 @@ test('daily evidence prioritises repairs and rechecks the peak before opening la
       focus() {},
       scrollIntoView() {},
     }),
-    querySelector: () => ({ hidden: false, click() {}, after(node) { panel = node; } }),
+    querySelector: () => ({ hidden: false, append(node) { panel = node; } }),
   };
   const report = {
     recent: true,
