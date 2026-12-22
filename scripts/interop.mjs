@@ -12,7 +12,8 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { initSync, Sim } from '../app/src/pkg/sim_wasm.js';
-import { generatedPlay, readFile, townFile } from '../app/src/towns/file.ts';
+import { readFile, townFile } from '../app/src/towns/file.ts';
+import { openTown } from '../ios/open-town.mjs';
 import { builder } from '../tools/landscape/layout.mjs';
 
 initSync({ module: readFileSync(new URL('../app/src/pkg/sim_wasm_bg.wasm', import.meta.url)) });
@@ -180,18 +181,11 @@ const makers = {
   },
 };
 
-// Open a save by the rules that its map says, as the web session does.
-function load(town) {
-  const sim = Sim.load(town.game);
-  sim.set_generated_play(generatedPlay(town.map, false));
-  return sim;
-}
-
 // What each phone reads through its own app code right after Import.
 // The phones write the same fields: see ios/Interop and InteropCheck.kt.
 function summary(text) {
   const { town, name } = readFile(text);
-  const sim = load(town);
+  const sim = openTown(town);
   const { numbers, challenge } = JSON.parse(sim.mission_card());
   const scenario = sim.scenario_name();
   // The map titles of ios/Roadwright/Towns/StartMap.swift.
@@ -223,7 +217,7 @@ const withoutNulls = (value) => JSON.parse(JSON.stringify(value, (_, field) => f
 // The web game's own copy of a town, opened as the web session opens one.
 function open(text) {
   const { town } = readFile(text);
-  const sim = load(town);
+  const sim = openTown(town);
   if (town.designs) sim.restore_designs(Int32Array.from(town.designs));
   if (town.boarding?.length) sim.restore_boarding(Uint32Array.from(town.boarding));
   return sim;

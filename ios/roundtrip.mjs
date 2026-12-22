@@ -6,6 +6,7 @@ import { generatedPlay, townFile, readFile } from '../app/src/towns/file.ts';
 import { departures } from '../app/src/transit/timetable.ts';
 import { letterTowns } from '../app/browser/letter-towns.mjs';
 import { builder } from '../tools/landscape/layout.mjs';
+import { openTown } from './open-town.mjs';
 import { survey } from '../app/src/map/demand-survey.ts';
 import { TownHistory } from '../app/src/progress/history.ts';
 import { classify, layers, liveModes, supplierBands } from '../app/src/map/overlay-bands.ts';
@@ -31,13 +32,6 @@ for (const part of only ?? []) assert(parts.includes(part), 'No part is called '
 const has = (part) => !only || only.includes(part);
 const [input, output, bundle] = args.filter((arg) => !arg.startsWith('--'));
 
-// Open a town as the web game does. The file says which rules it plays by.
-function opened(town) {
-  const sim = Sim.load(town.game);
-  sim.set_generated_play(generatedPlay(town.map, false));
-  return sim;
-}
-
 function walk(sim, steps) {
   for (let i = 0; i < steps; i++) sim.step();
 }
@@ -47,7 +41,7 @@ function walk(sim, steps) {
 // waits for the first delivery to a shop, so where the shop stands along the
 // street sets the step.
 function levelAtMidnight(map, morning) {
-  const copy = (sim) => opened({ map, game: sim.save() });
+  const copy = (sim) => openTown({ map, game: sim.save() });
   const day = (sim) => sim.last_day()[0];
   walk(morning, 2300);
   const night = copy(morning);
@@ -100,7 +94,7 @@ function numberedTowns() {
       layout.develop(built = sim.city_level());
       if (built === 1) {
         // Step a copy, so the later towns grow as if nobody looked.
-        const morning = opened({ map, game: sim.save() });
+        const morning = openTown({ map, game: sim.save() });
         morning.step();
         write('first', morning);
         const evening = levelAtMidnight(map, morning);
@@ -172,7 +166,7 @@ if (!output) {
   }
   if (has('survey')) {
     const native = JSON.parse(readFileSync(output + '.survey', 'utf8'));
-    const millbrook = opened(readFile(readFileSync(input + '.bus', 'utf8')).town);
+    const millbrook = openTown(readFile(readFileSync(input + '.bus', 'utf8')).town);
     const history = new TownHistory(millbrook, steps_per_day());
     for (let i = 0; i < 2000; i++) {
       millbrook.step();
@@ -344,7 +338,7 @@ if (output && has('goals')) {
   const towns = JSON.parse(readFileSync(input + '.goals', 'utf8'));
   const played = JSON.parse(readFileSync(output + '.goals.json', 'utf8'));
   for (const [part, file] of Object.entries(towns)) {
-    const web = opened(readFile(file).town);
+    const web = openTown(readFile(file).town);
     assert.equal(web.generated_play(), true);
     for (let i = 0; i < 1000; i++) web.step();
     const { town } = readFile(played[part]);
