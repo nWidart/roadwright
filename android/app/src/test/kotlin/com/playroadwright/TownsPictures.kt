@@ -1,10 +1,12 @@
 package com.playroadwright
 
 import androidx.compose.ui.semantics.SemanticsProperties
+import com.playroadwright.game.Session
 import com.playroadwright.game.Source
 import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.viewing
+import com.playroadwright.game.playback.Playback
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.game.towns.Slot
 import com.playroadwright.help.showHelp
@@ -17,6 +19,9 @@ import java.nio.file.Files
 import java.time.Duration
 import java.util.UUID
 import kotlin.math.abs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,6 +32,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
+import uniffi.roadwright_native.Status
 import uniffi.roadwright_native.townFileNotes
 
 // The menu, the town library, new games, copies and the sandbox.
@@ -307,6 +313,40 @@ class TownsPictures : Pictures() {
         waitFor(size())
         step(1)
         find(size())
+    }
+
+    // An autosave of a town that plays fast lands after the next step, so the
+    // town is never as it was saved. The size follows each save all the same.
+    @Test fun townsPlayingFacts() = app {
+        open(playtest("level-5"))
+        savedGames()
+        val file = saved(session.slots[0])
+        fun size() = townFileNotes(null, file.length().toULong()).size + " on this device"
+        val before = size()
+        waitFor(before)
+        session.step((100uL - session.status!!.tick % 100uL).toInt() + 1)
+        settle()
+        val last = session.status!!.tick + 1000uL
+        // One more step is queued before each autosave begins.
+        session.watch(object : Session.Watcher {
+            override fun shown(previous: Status?, status: Status) {
+                if (session.playing && status.tick % 100uL == 0uL) session.step(1)
+            }
+        })
+        val states = mutableListOf<Boolean>()
+        session.play(Playback.Speed.FASTEST)
+        val playing = CoroutineScope(Dispatchers.Main).launch {
+            session.play { deadline ->
+                states += session.saved
+                if (session.status!!.tick >= last) session.playing = false
+                deadline
+            }
+        }
+        Picture.run("the town to play") { playing.isCompleted }
+        settle()
+        assertTrue(states.none { it } && !session.saved)
+        assertNotEquals(before, size())
+        waitFor(size())
     }
 
     // Nobody has read this town, but it is no broken save.

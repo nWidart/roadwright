@@ -152,10 +152,9 @@ private fun ActiveTown(model: PlayModel, slot: Slot) {
         derivedStateOf { session.status?.let { "${it.people} people · ${it.clock} · ${it.budgetLabel}" } }
     }
     val line = summary ?: return
-    // Read again after each save. The last size shows until then, even while
-    // the town plays on.
+    // Read again after each save. The last size shows until then.
     val size by produceState<String?>(null, slot.file) {
-        snapshotFlow { session.saved }.collect {
+        snapshotFlow { session.saves }.collect {
             session.size(slot)?.let { value = townFileNotes(null, it.toULong()).size }
         }
     }
