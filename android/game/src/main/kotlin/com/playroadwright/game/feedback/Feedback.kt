@@ -42,7 +42,8 @@ class CueGate {
             Cue.TICK -> 0.18
             Cue.REFUSED -> 0.35
             Cue.GROW -> 4.0
-            Cue.UNLOCK -> 0.5
+            Cue.UNLOCK, Cue.THANKS -> 0.5
+            Cue.LETTER -> 0.4
             else -> 0.06
         }
         if (now - (last[cue] ?: Double.NEGATIVE_INFINITY) < gap) return false
@@ -135,7 +136,7 @@ val Cue.haptic: Haptic?
         Cue.PLACE, Cue.ROAD_BUILT, Cue.UPGRADE, Cue.DEMOLISH -> Haptic.IMPACT
         Cue.REFUSED -> Haptic.WARNING
         Cue.UNLOCK -> Haptic.SUCCESS
-        Cue.TOOL, Cue.CLOSE, Cue.PAUSE, Cue.GROW -> null
+        Cue.TOOL, Cue.CLOSE, Cue.PAUSE, Cue.GROW, Cue.LETTER, Cue.THANKS -> null
     }
 
 // What the app keeps between launches, as iOS keeps it in UserDefaults.

@@ -10,6 +10,7 @@ mod areas;
 mod buildings;
 mod clipboard;
 mod environment;
+mod help;
 mod inspection;
 mod junctions;
 mod land;
@@ -39,6 +40,7 @@ pub use environment::{
     BuildingPotential, FieldGround, FieldMode, FieldPicture, FieldPlace, FieldProposal,
     building_potential, field_covers,
 };
+pub use help::{HelpEntry, HelpTopic, help_topics};
 pub use inspection::{
     BuildingMood, BuildingNotes, BusReach, DrivePace, InspectedRoad, InspectionFrame,
     InspectionRequest, PanelFact, PersonNotes, VehicleTarget,
@@ -75,12 +77,15 @@ pub use roads::{RoadChoice, RoadRemoval, road_catalogue};
 pub use scenery::{
     Coat, CoatKind, LotLook, Roadside, SceneryVersion, StandingTrees, Texture, lot_look,
 };
-pub use sounds::{StreetSound, StreetVoice};
+pub use sounds::{GrownHomes, StreetSound, StreetVoice};
 pub use statistics::TownReading;
 pub use transit::{
-    BusArrivalNotes, BusDraftNotes, BusEdit, BusLineNotes, BusProposal, BusQueue, BusResult,
-    BusStopBoard, BusStopNotes, CoverageChange, IdleLine, PeriodNotes,
+    BusArrivalNotes, BusDraftNotes, BusEdit, BusFigure, BusHour, BusLineNotes, BusLinePage,
+    BusMoney, BusMove, BusPeriodSteps, BusProposal, BusQueue, BusReport, BusReportDay, BusResult,
+    BusSchedule, BusStopBoard, BusStopNotes, BusTarget, CoverageChange, IdleLine, NewBusLine,
+    PeriodNotes, StopPressure,
 };
+pub use words::{TownFileNotes, town_file_notes};
 
 #[derive(uniffi::Object)]
 pub struct Game(Mutex<Session>);

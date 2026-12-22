@@ -395,10 +395,17 @@ names what a phone should stop reading in a numbered town.
 | `ResidentLetter` | New: quote, pin_note, progress | `inspection/letters.ts` | Letter details. Old: "N of M quick drives" |
 | `area_report()` | The JSON already has arrivals, busVisits and focus. They are null without the rules of numbered maps | `progress/areas.ts` | Area details: an Arrivals column, shop visits by bus, "Show blue ring" |
 | `default_bus_fleet()`, `bus_draft_notes(draft)` | `BusDraftNotes`: stops, reach, transfer, coverage, coverage_change, periods, limit, schedule, no_service, service, wait, advice, break_even, fare, peak, fleet, fleet_in_schedule, payment, payment_on_save, short, can_save, can_use_schedule. The draft is a `BusProposal` | `transit/finance.ts`, `timetable.ts`, `buses.ts`, `schedule.ts` | Bus planner and schedule |
-| `bus_line_notes(id)` | `BusLineNotes`: status, problem, unfunded, service, town_fleet, money, tip, buses, times, round_trip, resume, short, pause_question, delete_question, resume_question | `transit/manager.ts` | Line manager |
+| `bus_line_notes(id)` | `BusLineNotes`: status, problem, unfunded, service, town_fleet, money, tip, buses, off_duty, times, round_trip, direct_reach, transfer_reach, resume, short, pause_question, delete_question, resume_question | `transit/manager.ts` | Line manager |
+| `bus_line_page(id)` | `BusLinePage`: lines, notes, step. The same as `bus_lines()`, `bus_line_notes(id)` and `bus_move(id)`, from one look at the lines. Use it for a line page that stays open, and no more than once a second: it plans the route again | `transit/buses.ts` | Line manager |
 | `bus_stop_notes()`, `bus_stop_board(id)` | `BusStopNotes`: id, name, x, y, lines, status. `BusStopBoard`: unassigned, arrivals, idle, waiting, transfers, summary, summary_status | `transit/arrivals.ts`, `stops.ts` | Stop list, stop details, stop card on the map |
 | `bus_history(id)`, `bus_lines()`, `bus_plan(…)` | The JSON already has every field of the six charts, stop pressure, peak loads and shopping trips. A test keeps them | `transit/performance.ts`, `schedule.ts` | Bus performance, schedule |
+| `bus_report(id)` | `BusReport`: summary, days, rules, guide. `BusReportDay`: day, title, partial, money, money_note, trips, figures, recording, pressure, no_pressure. The first six figures are the charts | `transit/performance.ts` | Bus performance. Old: texts built from `bus_history` |
+| `bus_schedule(draft)` | `BusSchedule`: periods, hours, legend, no_demand. Each period has its label and what plus, minus and a longer gap change it to. The draft is a `BusProposal` | `transit/schedule.ts` | Periods and demand chart of the schedule |
+| `new_bus_line(copy)`, `save_bus_line(draft, name, colour)`, `bus_move(id)` | `NewBusLine`: name, colour. Pass the number of a line to copy it, or 0. `BusMove`: bus, targets, wait | `transit/buses.ts`, `manager.ts` | New line, copy line, saving a draft, moving a bus |
 | `street_voice(left, top, right, bottom)` | `StreetVoice`: sound (Door, Steps, Mill), pan | `audio/street.ts` | Street sounds |
+| `town_file_notes(people, bytes)` | `TownFileNotes`: people, size. Pass no people for a file that nobody can read | `towns/library.ts` | Saved games: "12 people · 34 KB" |
+| `grown_homes()` | `GrownHomes`: count, x, y | `map/scene.ts` | The sound of a home that grew by itself |
+| `help_topics(numbered, tilt, query)` | `HelpTopic`: title, entries. `HelpEntry`: name, detail. The words are for a finger, and fit the names on the phones | `help.ts` | Help |
 
 The phones still write the four market texts of the area report. Copy them from
 `supply` in `progress/areas.ts`. For letter sounds, compare the writers in

@@ -4,9 +4,11 @@ import com.playroadwright.game.towns.ClassicMap
 import com.playroadwright.game.towns.Slot
 import com.playroadwright.game.towns.StartMap
 import com.playroadwright.game.towns.Town
+import com.playroadwright.game.towns.TownFacts
 import com.playroadwright.game.towns.TownStore
 import com.playroadwright.game.towns.suggestedName
 import com.playroadwright.game.towns.text
+import java.io.RandomAccessFile
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -23,6 +25,32 @@ import kotlinx.serialization.json.jsonPrimitive
 
 // Ports ios/TownsCheck.swift.
 class TownsCheck {
+    // The list of towns shows who lives in a town and the size of its file,
+    // even when the town would not open.
+    @Test
+    fun `a saved town tells its people and its size`() = checking {
+        val store = store("Facts")
+        val session = session(store)
+        session.load(Source.Import(river))
+        session.settle()
+        val slot = session.slots.single()
+        val file = store.directory.resolve("${slot.file.text}.json")
+        assertEquals(TownFacts(session.status!!.people, file.length()), session.facts(slot))
+        assertEquals(file.length(), session.size(slot))
+        file.writeText("{}")
+        assertEquals(TownFacts(null, 2), session.facts(slot))
+        // A town can grow larger than a file that the app imports. This list
+        // does not read it, and the last one would not even fit in memory.
+        for (size in listOf(TownStore.IMPORT_LIMIT + 1L, TownStore.LIMIT.toLong(), 3L shl 30)) {
+            RandomAccessFile(file, "rw").use { it.setLength(size) }
+            assertEquals(TownFacts(null, size, read = false), session.facts(slot))
+            assertEquals("", session.facts(slot)?.notes?.people)
+        }
+        file.delete()
+        assertNull(session.facts(slot))
+        assertNull(session.size(slot))
+    }
+
     @Test
     fun checkTowns() = checking {
         assertEquals(StartMap.Seed(0u), StartMap.fromSeedText(" 0 "))

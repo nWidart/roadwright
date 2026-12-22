@@ -1,6 +1,8 @@
 //! How a line runs and who comes to a stop, in words. See
 //! `app/src/transit/manager.ts`, `arrivals.ts` and `stops.ts`.
+use super::BusMove;
 use super::planning::{Line, Plan, Quote, daily_cost, gap};
+use super::service::bus_move;
 use crate::Game;
 use crate::money::Finances;
 use crate::words::{count, dollars, duration, signed};
@@ -50,10 +52,15 @@ pub struct BusLineNotes {
     /// For each bus: "To stop 2", "At stop 1", "Finishing trip" or "Off duty".
     /// Empty while paused.
     pub buses: Vec<String>,
+    /// Whether each of those buses is off duty, so there is nothing to look at.
+    pub off_duty: Vec<bool>,
     /// For each stop: "+12 min" from the first one.
     pub times: Vec<String>,
     /// "≈ 1 h 20 min" or "No route".
     pub round_trip: String,
+    /// How many workers it reaches: "12", and "+3" with one change.
+    pub direct_reach: String,
+    pub transfer_reach: String,
     /// "To resume · Buy 2 · $500 now · $90 left", when that costs money.
     pub resume: String,
     /// There is too little money to resume.
@@ -63,6 +70,41 @@ pub struct BusLineNotes {
     /// Ask this before a line resumes. Empty when it resumes without a
     /// purchase, and then there is nothing to ask.
     pub resume_question: String,
+}
+
+/// All that the open page of a line reads from the town, from one look at the
+/// lines.
+#[derive(Debug, PartialEq, uniffi::Record)]
+pub struct BusLinePage {
+    /// The same text as `bus_lines`.
+    pub lines: String,
+    /// None once the line is gone.
+    pub notes: Option<BusLineNotes>,
+    /// None when no other line can take a bus of this one.
+    pub step: Option<BusMove>,
+}
+
+/// What each bus does, and whether it is off duty.
+fn bus_states(line: &Line) -> Vec<(String, bool)> {
+    if line.paused {
+        return Vec::new();
+    }
+    let buses = line.buses.iter().enumerate();
+    let state = buses.map(|(i, bus)| {
+        let finishing = i as u32 >= line.scheduled;
+        let off_duty = line.broken || (finishing && !bus.moving && bus.load == 0);
+        let state = if off_duty {
+            "Off duty".into()
+        } else if finishing {
+            "Finishing trip".into()
+        } else if bus.moving {
+            format!("To stop {}", bus.next + 1)
+        } else {
+            format!("At stop {}", bus.at + 1)
+        };
+        (state, off_duty)
+    });
+    state.collect()
 }
 
 fn line_notes(sim: &Sim, line: &Line) -> BusLineNotes {
@@ -86,6 +128,7 @@ fn line_notes(sim: &Sim, line: &Line) -> BusLineNotes {
         };
         format!("{action} {}?{after}", line.name)
     };
+    let (buses, off_duty) = bus_states(line).into_iter().unzip();
     let state = if line.paused {
         "Paused".into()
     } else if plan.problem.is_some() {
@@ -122,30 +165,16 @@ fn line_notes(sim: &Sim, line: &Line) -> BusLineNotes {
         } else {
             "Edit or pause this line to free buses for another route.".into()
         },
-        buses: if line.paused {
-            Vec::new()
-        } else {
-            let buses = line.buses.iter().enumerate();
-            let state = buses.map(|(i, bus)| {
-                let finishing = i as u32 >= line.scheduled;
-                if line.broken || (finishing && !bus.moving && bus.load == 0) {
-                    "Off duty".into()
-                } else if finishing {
-                    "Finishing trip".into()
-                } else if bus.moving {
-                    format!("To stop {}", bus.next + 1)
-                } else {
-                    format!("At stop {}", bus.at + 1)
-                }
-            });
-            state.collect()
-        },
+        buses,
+        off_duty,
         times: (0..line.stops.len())
             .map(|i| match plan.times.get(i) {
                 Some(&time) if time > 0. => format!("+{}", duration(time)),
                 _ => String::new(),
             })
             .collect(),
+        direct_reach: plan.demand.to_string(),
+        transfer_reach: format!("+{}", plan.connections),
         round_trip: if plan.problem.is_some() {
             "No route".into()
         } else {
@@ -380,6 +409,21 @@ impl Game {
         let lines = Line::read(sim);
         let line = lines.iter().find(|line| line.id == id)?;
         Some(line_notes(sim, line))
+    }
+
+    /// The lines, with what `bus_line_notes` and `bus_move` say about one. A
+    /// page that stays open calls this one, because all three take their time
+    /// in a large town.
+    pub fn bus_line_page(&self, id: u32) -> BusLinePage {
+        let sim = &self.0.lock().unwrap().sim;
+        let text = sim.bus_lines();
+        let lines = Line::parse(&text);
+        let line = lines.iter().find(|line| line.id == id);
+        BusLinePage {
+            notes: line.map(|line| line_notes(sim, line)),
+            step: bus_move(&lines, id),
+            lines: text,
+        }
     }
 
     /// The list of stops.

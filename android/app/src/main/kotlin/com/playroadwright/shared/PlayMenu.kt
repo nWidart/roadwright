@@ -33,6 +33,8 @@ import com.playroadwright.caption
 import com.playroadwright.game.feedback.Cue
 import com.playroadwright.game.towns.Slot
 import com.playroadwright.heading
+import com.playroadwright.help.HELP
+import com.playroadwright.help.showHelp
 import com.playroadwright.ink
 import com.playroadwright.paper
 import com.playroadwright.progression.ProgressGlyphs
@@ -80,8 +82,8 @@ fun SavedGamesButton(model: PlayModel) {
         style = heading)
 }
 
-// The menu above the play bar, as on iOS: the town, saved games and
-// settings, then practice. Add a row with one `MenuRow` line where it
+// The menu above the play bar, as on iOS: the town, saved games,
+// settings and help, then practice. Add a row with one `MenuRow` line where it
 // belongs. It closes when a tool opens, a town starts to load or a card
 // opens, and with system Back. In a short window it takes the room of
 // the level, the balance and the card, and scrolls what does not fit. A
@@ -127,6 +129,7 @@ fun PlayMenu(model: PlayModel, modifier: Modifier = Modifier) {
         }
         if (!session.sandbox) MenuRow(model, "Saved games", Glyph.FOLDER) { showTowns(model) }
         MenuRow(model, "Settings", Glyph.GEAR) { showSettings(model) }
+        MenuRow(model, "Help", Glyph.HELP) { showHelp(model) }
     }
 
     @Composable

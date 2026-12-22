@@ -27,6 +27,15 @@ pub struct StreetVoice {
     pub pan: f32,
 }
 
+/// The homes that the town has put up by itself.
+#[derive(Debug, PartialEq, uniffi::Record)]
+pub struct GrownHomes {
+    pub count: u32,
+    /// Where the last one stands.
+    pub x: f32,
+    pub y: f32,
+}
+
 /// The voice of the open building nearest to the middle of the view.
 fn voice(sim: &Sim, left: f32, top: f32, right: f32, bottom: f32) -> Option<StreetVoice> {
     let (cx, cy) = ((left + right) / 2., (top + bottom) / 2.);
@@ -66,6 +75,18 @@ impl Game {
         bottom: f32,
     ) -> Option<StreetVoice> {
         voice(&self.0.lock().unwrap().sim, left, top, right, bottom)
+    }
+
+    /// A higher count than at the last look is a home to hear, if the player
+    /// can see it. Ask when `Status.buildings` changes, and once after a load:
+    /// the first look is not news.
+    pub fn grown_homes(&self) -> GrownHomes {
+        let grown = self.0.lock().unwrap().sim.homes_grown();
+        GrownHomes {
+            count: grown[0] as u32,
+            x: grown[1],
+            y: grown[2],
+        }
     }
 }
 

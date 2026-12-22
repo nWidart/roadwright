@@ -60,6 +60,9 @@ class BusPartner(private val tool: BusTool) : ToolPartner {
     // The manager as the sheet host shows it. The model keeps this
     // partner, so a turn of the phone still knows the sheet as its own.
     private var sheet: (@Composable () -> Unit)? = null
+    // The page went first, so the sheet that goes with it must not close a
+    // page that opened since.
+    private var leaving = false
 
     override fun read() = map.read(tool.transit)
 
@@ -134,7 +137,7 @@ class BusPartner(private val tool: BusTool) : ToolPartner {
     private fun managerSheet(session: Session, sheets: Sheets): @Composable () -> Unit = {
         BusManager(tool, session)
         DisposableEffect(Unit) {
-            onDispose { if (sheets.shown !== sheet) tool.closePage() }
+            onDispose { if (sheets.shown !== sheet && !leaving) tool.closePage() }
         }
     }
 
@@ -145,6 +148,7 @@ class BusPartner(private val tool: BusTool) : ToolPartner {
         val content = sheet ?: managerSheet(session, sheets).also { sheet = it }
         val open = tool.transit.page != null
         LaunchedEffect(open) {
+            leaving = !open
             if (open && sheets.shown !== content) sheets.show(content = content)
             if (!open && sheets.shown === content) sheets.close()
         }

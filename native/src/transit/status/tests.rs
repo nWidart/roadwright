@@ -67,7 +67,7 @@ fn a_running_line_a_paused_line_and_a_cut_line_have_their_own_words() {
     let said = game.bus_line_notes(1).unwrap();
     assert!(said.status.starts_with("2 stops · ≈ every "), "{said:?}");
     assert_eq!(said.service, "2 of 2 scheduled");
-    assert_eq!(said.buses.len(), 2);
+    assert_eq!((said.buses.len(), said.off_duty), (2, vec![false; 2]));
     let known = |bus: &String| bus.starts_with("To stop ") || bus.starts_with("At stop ");
     assert!(said.buses.iter().all(known), "{:?}", said.buses);
     assert!(said.times[0].is_empty() && said.times[1].starts_with('+'));
@@ -97,6 +97,34 @@ fn a_running_line_a_paused_line_and_a_cut_line_have_their_own_words() {
     assert_eq!(said.status, "2 stops · No route");
     assert_eq!(said.round_trip, "No route");
     assert!(game.bus_line_notes(2).is_none());
+}
+
+#[test]
+fn a_bus_is_off_duty_when_there_is_nothing_left_to_look_at() {
+    let buses = json!([
+        { "load": 0, "next": 1, "at": 0, "moving": true },
+        { "load": 0, "next": 1, "at": 1, "moving": false },
+        { "load": 3, "next": 0, "at": 1, "moving": false },
+        { "load": 0, "next": 0, "at": 0, "moving": false },
+    ]);
+    let states = |change: Value| {
+        let mut change = change;
+        change["buses"] = buses.clone();
+        bus_states(&line(change))
+    };
+    let said = |state: &str, off_duty| (state.to_string(), off_duty);
+    assert_eq!(
+        states(json!({ "scheduled": 2 })),
+        [
+            said("To stop 2", false),
+            said("At stop 2", false),
+            said("Finishing trip", false),
+            said("Off duty", true),
+        ]
+    );
+    let broken = states(json!({ "scheduled": 4, "broken": true }));
+    assert!(broken.iter().all(|bus| *bus == said("Off duty", true)));
+    assert!(states(json!({ "paused": true })).is_empty());
 }
 
 #[test]
@@ -188,4 +216,25 @@ fn the_raw_reports_keep_every_field_the_web_shows() {
         &read(game.bus_arrivals(1))[0],
         "line bus towards seconds here starts queue",
     );
+}
+
+#[test]
+fn a_line_page_says_what_its_three_parts_say() {
+    let game = shuttle();
+    let other = game.change_bus(BusEdit::Service {
+        id: 0,
+        stops: vec![130., 460., 130., 360.],
+        periods: vec![0, 1],
+        interval: 10,
+    });
+    assert_eq!(other.id, 2, "{}", other.problem);
+    game.advance(100);
+    let page = game.bus_line_page(1);
+    assert_eq!(page.lines, game.bus_lines());
+    assert_eq!(page.notes, game.bus_line_notes(1));
+    assert_eq!(page.step, game.bus_move(1));
+    assert!(page.notes.is_some() && page.step.is_some());
+
+    let gone = game.bus_line_page(9);
+    assert_eq!((gone.notes, gone.step), (None, None));
 }

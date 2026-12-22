@@ -6,6 +6,7 @@ import com.playroadwright.game.towns.Slot
 import com.playroadwright.game.towns.Town
 import com.playroadwright.game.towns.TownError
 import com.playroadwright.game.towns.TownError.Reason
+import com.playroadwright.game.towns.TownFacts
 import com.playroadwright.game.towns.TownStore
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -28,6 +29,7 @@ internal class EditError : Exception("The town changed. Try the edit again.")
 // wait for the disk.
 internal class Worker(private val store: TownStore, private val example: () -> ByteArray?) {
     private val thread = Dispatchers.Default.limitedParallelism(1)
+    private val reading = Dispatchers.IO.limitedParallelism(1)
     private var town: Town? = null
     // The town a sandbox replaced, while the sandbox is open.
     private var original: Town? = null
@@ -104,6 +106,15 @@ internal class Worker(private val store: TownStore, private val example: () -> B
     suspend fun slots(): List<Slot> = disk { store.slots() }
 
     suspend fun raw(id: UUID): ByteArray = disk { store.raw(id) }
+
+    // The list of towns asks this for each row. It does not hold up a step
+    // or a save. It reads one town at a time, as a large one fills much of
+    // the memory.
+    suspend fun facts(slot: Slot): TownFacts? = withContext(reading) { store.facts(slot) }
+
+    suspend fun size(slot: Slot): Long? = withContext(reading) { store.size(slot) }
+
+    suspend fun look(slot: Slot): Pair<MapPaths, Camera?>? = withContext(reading) { store.look(slot) }
 
     suspend fun setBackup(id: UUID, owner: UUID, enabled: Boolean): List<Slot> = disk {
         store.setBackup(id, owner, enabled)
