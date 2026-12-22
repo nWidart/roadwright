@@ -1,3 +1,4 @@
+import Combine
 import CoreGraphics
 import Foundation
 
@@ -227,7 +228,21 @@ extension Check {
         precondition(session.visibleCommutes == nil)
         await play(4800) { session.visibleCommutes != nil }
         precondition(session.visibleCommutes != nil)
-        session.commutes = .dismissed
+
+        // Close the banner while a read of the same comparison runs. The
+        // session sets the layer just before it asks for the comparison, so
+        // this close lands before the answer does.
+        session.showLayer(.flow)
+        await session.waitForInput()
+        let closing = session.$overlay.dropFirst().sink { _ in
+            Task { @MainActor in session.commutes = .dismissed }
+        }
+        session.setFreeBuild(true)
+        await session.waitForInput()
+        closing.cancel()
+        session.showLayer(nil)
+        await session.waitForInput()
+        precondition(session.visibleCommutes == nil, "A closed banner returns with a late read")
         await play(120)
         precondition(session.visibleCommutes == nil)
 
