@@ -49,10 +49,11 @@ export class Vitals {
     const queued = this.sim.queued_vehicles();
     const vitals: Vital[] = [
       { title: 'Happiness', key: 'happiness', layer: 'mood',
-        value: happy < 0 ? 'No residents' : `${Math.round(happy * 100)}%`, note: left ? `${left} moved out, bored, in the last day` : undefined },
+        value: happy < 0 ? '–' : `${Math.round(happy * 100)}%`,
+        note: left ? `${left} moved out, bored, in the last day` : happy < 0 ? 'No residents' : undefined },
       { title: 'Average trip', key: 'trips', layer: 'traffic',
-        value: drive < 0 ? 'No completed trips' : `${Math.round(drive)} s`,
-        note: commute < 0 ? undefined : `${commute.toFixed(1)}× empty-road time` },
+        value: drive < 0 ? '–' : `${Math.round(drive)} s`,
+        note: drive < 0 ? 'No completed trips' : commute < 0 ? undefined : `${commute.toFixed(1)}× empty-road time` },
       { title: 'On the road', key: 'vehicles', layer: 'usage',
         value: `${this.sim.vehicle_count()} cars`, note: queued ? `${queued} in queues` : undefined },
       { title: 'Jobs filled', layer: 'access',
