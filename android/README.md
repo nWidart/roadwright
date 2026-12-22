@@ -1146,11 +1146,12 @@ ends placing a stop, or closes the tool.
 For developers: [BusTool](game/src/main/kotlin/com/playroadwright/game/transit/BusTool.kt) is the
 tool. It keeps [Transit](game/src/main/kotlin/com/playroadwright/game/transit/Transit.kt), what
 Rust says about lines and stops, and the draft, as the iOS session does.
-Rust words the pages: `bus_line_notes`, `bus_report`, `bus_stop_board`,
+Rust words the pages: `bus_line_page`, `bus_report`, `bus_stop_board`,
 `bus_draft_notes` and `bus_schedule`. Every request goes through
 `session.change`, since a tap may place a stop. Bus edits are ones Rust's Undo cannot take back. Undo and Redo of
 roads start the manager again. The tool follows the town through
-`Tool.stepping`, so an open page stays current. The
+`Tool.stepping`, so an open page stays current. The page of a line plans
+its route again, so it follows only once a second. The
 [partner](app/src/main/kotlin/com/playroadwright/transit/BusPartner.kt) draws the lines and
 fills the bar, and shows the [manager](app/src/main/kotlin/com/playroadwright/transit/BusManager.kt)
 in the shared sheet while the tool has a page. `TransitCheck` ports the
