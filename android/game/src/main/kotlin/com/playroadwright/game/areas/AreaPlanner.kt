@@ -90,6 +90,13 @@ class AreaPlanner internal constructor(private val session: Session) : Tool {
         fit(only = id)
     }
 
+    // Where the plan of a second town begins. Hidden while painting.
+    val ring: Point? get() = report?.focus.takeIf { draft == null }
+
+    fun showRing() {
+        ring?.let { camera = Camera(it.x, it.y, RING_ZOOM) }
+    }
+
     // What went wrong with the last save, in Rust's words, until the
     // player has read it.
     var problem by mutableStateOf<String?>(null)
@@ -142,6 +149,9 @@ class AreaPlanner internal constructor(private val session: Session) : Tool {
     override val busy: Boolean get() = applying
 }
 
+// The scale that shows the ring, in points a metre, as on the web.
+private const val RING_ZOOM = 1.25
+
 // Open Towns & districts. Nothing opens while a town loads.
 fun Session.planAreas(): AreaPlanner = AreaPlanner(this).also {
     open(it)
@@ -183,7 +193,7 @@ private suspend fun Session.writeAreas(edit: AreaEdit): AreaReport {
 
 private suspend fun Session.readAreas(): AreaReport {
     val revision = map?.snapshot?.revision ?: throw EditError()
-    return ask { game -> AreaReport.decode(game.areaReport()).also { it.town = game; it.revision = revision } }
+    return ask { game -> AreaReport.decode(game.areaReport(), game.areaNotes()).also { it.town = game; it.revision = revision } }
         ?: throw EditError()
 }
 

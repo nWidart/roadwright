@@ -5,7 +5,9 @@ import com.playroadwright.game.map.Point
 import kotlin.math.floor
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import uniffi.roadwright_native.AreaNotes
 import uniffi.roadwright_native.Game
+import uniffi.roadwright_native.areaMarkets
 
 // The towns and districts of a map, as the web game keeps them. Ported
 // from the iOS AreaReport.
@@ -14,12 +16,17 @@ import uniffi.roadwright_native.Game
 @Serializable
 data class TownPin(val id: Long, val name: String, val x: Double, val y: Double)
 
-// What the shops of an area sell. iOS calls it Market.
-enum class AreaMarket(val title: String, val supply: String) {
-    LOCAL("Local shops", "Shoppers choose nearby shops for everyday visits."),
-    FOOD("Food market", "Staff a shop and deliver food. Small shops also accept grain or fish."),
-    CRAFT("Craft market", "Staff a medium or large shop and deliver copper goods."),
-    TOOLS("Tool market", "Staff a large shop and deliver steel."),
+// What the shops of an area sell, in the order that Rust numbers them. Rust
+// writes the names and the rules. iOS calls it Market.
+enum class AreaMarket {
+    LOCAL, FOOD, CRAFT, TOOLS;
+
+    val title: String get() = words[ordinal].name
+    val supply: String get() = words[ordinal].supply
+
+    private companion object {
+        val words by lazy { areaMarkets() }
+    }
 }
 
 // One square of the plan, counted in cells of AREA_CELL_METRES from the
@@ -54,9 +61,10 @@ class AreaReport(
     val region: List<Settlement>,
     val areas: List<MapArea>,
     val plots: List<Plot>,
-    // Home and work of every worker, then home and shop of every visit.
-    val commutes: List<List<Point>>,
-    val visits: List<List<Point>>,
+    // Where the plan of a second town begins: a blue ring on the map.
+    val focus: Point? = null,
+    // Who crosses the border of each area, in Rust's words.
+    val notes: List<AreaNotes> = emptyList(),
 ) {
     class Plot(
         val pos: Point,
@@ -121,25 +129,6 @@ class AreaReport(
         return result
     }
 
-    // Workers in and out, then admitted shoppers in and out, by the other end.
-    fun connections(area: MapArea): Map<String, List<Int>> {
-        val parent = areas.firstOrNull { it.id == area.parent }
-        val others = areas.filter { it.parent == 0L && it.id != (parent?.id ?: area.id) }
-        val rows = mutableMapOf<String, IntArray>()
-        for ((index, pairs) in listOf(commutes, visits).withIndex()) {
-            for (pair in pairs) {
-                if (pair.size != 2) continue
-                val out = area.contains(pair[0])
-                if (out == area.contains(pair[1])) continue
-                val other = pair[if (out) 1 else 0]
-                val name = others.firstOrNull { it.contains(other) }?.name
-                    ?: if (parent?.contains(other) == true) "Rest of town" else "Unassigned"
-                rows.getOrPut(name) { IntArray(4) }[index * 2 + if (out) 1 else 0] += 1
-            }
-        }
-        return rows.mapValues { it.value.toList() }
-    }
-
     companion object {
         private val json = Json {
             ignoreUnknownKeys = true
@@ -147,12 +136,11 @@ class AreaReport(
         }
 
         // Read the report that Rust's areaReport writes.
-        fun decode(text: String): AreaReport = json.decodeFromString<AreaReportFile>(text).let { file ->
+        fun decode(text: String, notes: List<AreaNotes> = emptyList()): AreaReport = json.decodeFromString<AreaReportFile>(text).let { file ->
             AreaReport(
                 file.plan, file.region, file.areas.map { it.area() },
                 file.plots.map { Plot(it.pos.point(), it.kind, it.places, it.taken, it.noise, it.air, it.open) },
-                file.commutes.map { pair -> pair.map { it.point() } },
-                file.visits.map { pair -> pair.map { it.point() } })
+                file.focus?.point(), notes)
         }
 
         // Write a plan as Rust's setAreas reads it.
@@ -166,8 +154,7 @@ private class AreaReportFile(
     val region: List<AreaReport.Settlement> = emptyList(),
     val areas: List<AreaFile> = emptyList(),
     val plots: List<PlotFile> = emptyList(),
-    val commutes: List<List<List<Double>>> = emptyList(),
-    val visits: List<List<List<Double>>> = emptyList(),
+    val focus: List<Double>? = null,
 )
 
 @Serializable

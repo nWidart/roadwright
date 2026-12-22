@@ -128,18 +128,50 @@ class AreaCheck {
          "plots":[
           {"pos":[5,1],"kind":"home","taken":4,"places":6,"noise":1,"air":0,"open":false},
           {"pos":[6,2],"kind":"shop","taken":2,"places":3,"noise":0,"air":0,"open":true},
-          {"pos":[25,0],"kind":"shop","taken":1,"places":4,"noise":0,"air":0,"open":true}],
-         "commutes":[[[0,0],[25,0]],[[50,0],[0,0]],[[1,1],[2,2]]],
-         "visits":[[[0,0],[50,0]],[[-1,0],[0,0]]]}
+          {"pos":[25,0],"kind":"shop","taken":1,"places":4,"noise":0,"air":0,"open":true}]}
         """
         val report = AreaReport.decode(data)
         val town = report.totals(report.areas[0])
         assertTrue(town.residents == 4 && town.exposed == 1 && town.homes == 1)
         assertTrue(town.jobs == 3 && town.places == 7 && town.shops == 2 && town.open == 1)
         assertEquals(1, report.totals(report.areas[1]).open)
-        val rows = report.connections(report.areas[1])
-        assertTrue(rows["East"] == listOf(1, 0, 0, 1) && rows["Rest of town"] == listOf(0, 1, 0, 0))
-        assertEquals(listOf(0, 0, 1, 0), rows["Unassigned"])
+        assertNull(report.focus)
+        assertEquals("Tool market", report.areas[2].market.title)
+    }
+
+    // A made-up town counts arrivals and bus visits, and shows where a
+    // second town could begin.
+    @Test
+    fun `the report of a made-up town has arrivals, bus visits and a ring`() = checking {
+        val session = session(store("towns"))
+        session.load(Source.Import(grown("day-12")))
+        session.settle()
+        val planner = session.planAreas()
+        session.settle()
+        val focus = assertNotNull(planner.report?.focus)
+        assertTrue(planner.report!!.notes.isEmpty())
+        planner.showRing()
+        assertTrue(planner.camera?.x == focus.x && planner.camera?.y == focus.y)
+        // The box around half of the town.
+        val draft = AreaDraft(planner.report!!, parent = 0)
+        draft.brush = AreaDraft.Brush.BOX
+        draft.begin(Point(-600.0, -600.0))
+        draft.move(Point(50.0, 600.0))
+        draft.finish()
+        planner.draft = draft
+        assertNull(planner.ring)
+        planner.apply()
+        session.settle()
+        // People drive to work, and the session counts them as they arrive.
+        session.stopDrawing()
+        session.step(2400)
+        session.settle()
+        val report = session.areaReport()
+        val notes = report.notes.single { it.id.toLong() == report.areas.single().id }
+        assertEquals(listOf("Jobs", "Arrivals", "Visits"), notes.borders.single().counts.map { it.label })
+        assertEquals("Unassigned", notes.borders.single().name)
+        assertTrue(notes.borders.single().counts.none { it.value == "0 in · 0 out" })
+        assertTrue(notes.busVisits.startsWith("Shop visits by bus · 0 of "))
     }
 }
 

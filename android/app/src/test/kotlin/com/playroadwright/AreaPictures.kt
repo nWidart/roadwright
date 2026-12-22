@@ -92,6 +92,43 @@ class AreaPictures : Pictures() {
         click("Regional report, markets and area statistics")
     }
 
+    // A made-up town, half of it named West, as a day of drives to work goes by.
+    private fun Picture.west() {
+        play("day-12")
+        openPlanner()
+        val draft = AreaDraft(planner.report!!, parent = 0)
+        draft.brush = AreaDraft.Brush.BOX
+        draft.begin(Point(-600.0, -600.0))
+        draft.move(Point(50.0, 600.0))
+        draft.finish()
+        draft.area = draft.area.copy(name = "West")
+        planner.draft = draft
+        planner.apply()
+        settle()
+        click("Done")
+        step(1200)
+        openPlanner()
+        click("Regional report, markets and area statistics")
+        waitFor("Show blue ring")
+    }
+
+    @Test fun crossing() = picture("areas-crossing") { west() }
+
+    @Test
+    @Config(fontScale = 2f)
+    fun crossingLarge() = picture("areas-crossing-largest-font") {
+        west()
+        scrollTo { it.startsWith("Shop visits by bus") }
+    }
+
+    // The place for a second town, from the plan in the report.
+    @Test fun ring() = picture("areas-ring") {
+        west()
+        click("Show blue ring")
+        assertNull(model.sheets.shown)
+        assertEquals(planner.report!!.focus!!.x, planner.camera!!.x, 0.0)
+    }
+
     // The pictures leave out the menu, a window of its own. Choosing from
     // it frames the area.
     @Test fun picker() = app {

@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.playroadwright.game.areas.AreaMarket
@@ -35,6 +36,7 @@ import com.playroadwright.towns.DialogButton
 import com.playroadwright.towns.TextInput
 import com.playroadwright.towns.TownDialog
 import com.playroadwright.towns.danger
+import uniffi.roadwright_native.AreaNotes
 
 // The sheet of the planner: the name and speciality of the draft, or the
 // report of the selected area and the region. Ported from the iOS
@@ -55,7 +57,15 @@ fun AreaDetails(planner: AreaPlanner, close: () -> Unit) {
     ReportSheet(title, "Done", close) {
         val plan = report.plan
         if (draft == null && (selection?.parent ?: 0L) == 0L && plan != null) {
-            Section("Plan a second town") { BasicText(plan, style = reportBody) }
+            Section("Plan a second town") {
+                BasicText(plan, style = reportBody)
+                if (report.focus != null) {
+                    ReportButton("Show blue ring") {
+                        planner.showRing()
+                        close()
+                    }
+                }
+            }
         }
         if (draft != null) {
             val area = draft.area
@@ -105,7 +115,7 @@ fun AreaDetails(planner: AreaPlanner, close: () -> Unit) {
                 }
             }
             Totals(planner, report, selection)
-            Connections(report, selection)
+            report.notes.firstOrNull { it.id.toLong() == selection.id }?.let { Connections(it) }
             Region(report, showTown)
         }
     }
@@ -149,21 +159,16 @@ private fun Totals(planner: AreaPlanner, report: AreaReport, area: MapArea) {
 }
 
 @Composable
-private fun Connections(report: AreaReport, area: MapArea) {
-    val rows = remember(report, area) { report.connections(area) }
-    Section(
-        "Across the border",
-        "Workers reflect current job assignments. Visits count shoppers admitted in the last 24 game hours, grouped by home. Visits are recorded only while the map has named areas.",
-    ) {
-        if (rows.isEmpty()) BasicText("No cross-border jobs or shop visits yet.", style = reportBody)
-        for (name in rows.keys.sorted()) {
-            val values = rows.getValue(name)
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                BasicText(name, style = heading)
-                ReportRow("Workers", "${values[0]} in · ${values[1]} out")
-                ReportRow("Visits", "${values[2]} in · ${values[3]} out")
+private fun Connections(notes: AreaNotes) {
+    Section("Across the border", notes.note) {
+        if (notes.noBorders.isNotEmpty()) BasicText(notes.noBorders, style = reportBody)
+        for (border in notes.borders) {
+            Column(Modifier.semantics(mergeDescendants = true) { }, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                BasicText(border.name, style = heading)
+                for (count in border.counts) ReportRow(count.label, count.value)
             }
         }
+        if (notes.busVisits.isNotEmpty()) BasicText(notes.busVisits, style = reportBody)
     }
 }
 
