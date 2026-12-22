@@ -39,6 +39,9 @@ extension Check {
         session.commutes.receive(slower)
         precondition(session.visibleCommutes == nil)
         session.commutes.receive(nil)
+        session.commutes.receive(slower)
+        precondition(session.visibleCommutes == nil)
+        session.commutes = .waiting
         let quicker = CommuteSample(count: 4, before: 42, after: 31, faster: 3)
         session.commutes.receive(quicker)
         precondition(session.visibleCommutes == quicker)

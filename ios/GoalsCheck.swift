@@ -212,6 +212,23 @@ extension Check {
         session.commutes = .dismissed
         await play(120)
         precondition(session.visibleCommutes == nil)
+
+        // The people compared so far can all move away. That is no new edit.
+        let homes = session.map!.snapshot.buildings
+        for home in stride(from: 0, to: homes.count, by: 6) where homes[home + 3] == 0 {
+            guard await session.roadReport()?.repair?.matched != 0 else { break }
+            session.buildings(.remove)
+            session.touch(Stroke(CGPoint(x: CGFloat(homes[home]), y: CGFloat(homes[home + 1])), zoom: 1), ended: true)
+            await session.waitForInput()
+            session.removeSelected()
+            await session.waitForInput()
+            session.stopDrawing()
+        }
+        let gone = await session.roadReport()!.repair!
+        precondition(gone.matched == 0 && gone.missing >= 3)
+        await play(4800) { session.visibleCommutes != nil }
+        let others = await session.roadReport()!.repair!
+        precondition(others.matched >= 3 && session.visibleCommutes == nil, "A closed banner returns without an edit")
         await edit(-300)
         precondition(session.visibleCommutes == nil)
         await play(4800) { session.visibleCommutes != nil }

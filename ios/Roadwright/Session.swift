@@ -220,9 +220,9 @@ private actor Worker {
         return TrafficOverlay(game: game, layer: layer, map: map, previous: previous, filter: filter, size: size)
     }
 
-    func commuteSample() -> CommuteSample? {
-        guard let game = town?.game else { return nil }
-        return game.generatedPlay() ? game.roadReport()?.repair?.sample : game.commuteSample()
+    func commutes() -> (sample: CommuteSample?, edits: UInt32) {
+        guard let game = town?.game else { return (nil, 0) }
+        return (game.generatedPlay() ? game.roadReport()?.repair?.sample : game.commuteSample(), game.roadEdits())
     }
 
     func roadReport() -> RoadReport? { town?.game.roadReport() }
@@ -319,6 +319,8 @@ final class Session: ObservableObject {
         }
     }
     @Published var commutes = CommuteFeedback.waiting
+    // The road edits up to the last sample. Rust counts them.
+    private var roadEdits: UInt32 = 0
     @Published var daily: DailyNotice?
     @Published var goalHelp = GoalHelp()
     @Published var camera: Camera? {
@@ -567,7 +569,11 @@ final class Session: ObservableObject {
         if loading {
             commutes = .waiting
         } else if let previous = status?.tick, commutes.needsSample(from: previous, to: frame.tick) {
-            let sample = await worker.commuteSample()
+            let (sample, edits) = await worker.commutes()
+            if edits != roadEdits {
+                roadEdits = edits
+                commutes = .waiting
+            }
             commutes.receive(sample)
         }
         if let changed { map = changed }
