@@ -169,7 +169,7 @@ private fun TownOverview(
             if (top != OverviewTop.ROADS) changes()
             if (top != OverviewTop.TRAFFIC) traffic(current)
         }
-        LandButton(progress, sheets, missions = current.mission != null, back = reopen)
+        LandButton(progress, sheets, back = reopen)
         val mission = current.mission
         if (mission != null && card != null) {
             MissionCard(card, take)
@@ -258,7 +258,7 @@ private fun Results(town: TownProgress) {
 
 // The way to the map tiles, in a town that has land to unlock.
 @Composable
-private fun LandButton(progress: Progress, sheets: Sheets, missions: Boolean, back: () -> Unit) {
+private fun LandButton(progress: Progress, sheets: Sheets, back: () -> Unit) {
     val map = progress.session.map ?: return
     if (!map.locked) return
     ReportLink("Map tiles", ProgressGlyphs.TILES, Modifier.reportCard(), map.landSummary) {

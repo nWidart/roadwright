@@ -250,7 +250,8 @@ class Inspection(internal val session: Session) : Session.Watcher {
         if (inspector.routeOnly) return showing(detail.frame.noiseRoute, camera, center, sheet)
         val status = session.status ?: return camera
         // A letter is about its pin, wherever its writer is now.
-        val point = pickedLetter?.pin ?: detail.building?.point ?: detail.position(status, 1f) ?: inspector.pickedPoint ?: return camera
+        val point = pickedLetter?.pin ?: detail.building?.point ?: detail.position(status, 1f)
+            ?: inspector.pickedPoint ?: return camera
         return camera.revealing(point, sheet, center)
     }
 

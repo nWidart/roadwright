@@ -193,8 +193,8 @@ class LandScouting internal constructor(private val session: Session) : Session.
     private suspend fun read(tile: LandTile?) {
         val (offer, card) = session.ask { game ->
             val offer = game.landOffer()
-            val relief = (offer as? LandOffer.Relief)?.scout
-            offer to if (relief != null && (tile == null || tile == relief.tile)) relief else tile?.let { game.scoutTile(it.x, it.y) }
+            val relief = (offer as? LandOffer.Relief)?.scout?.takeIf { tile == null || tile == it.tile }
+            offer to (relief ?: tile?.let { game.scoutTile(it.x, it.y) })
         } ?: return
         guide = (offer as? LandOffer.Site)?.site
         scout = card

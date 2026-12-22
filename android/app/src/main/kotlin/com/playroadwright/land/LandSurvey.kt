@@ -36,7 +36,6 @@ import com.playroadwright.caption
 import com.playroadwright.game.MapPaths
 import com.playroadwright.game.Session
 import com.playroadwright.game.land.LandTile
-import com.playroadwright.game.land.landSummary
 import com.playroadwright.heading
 import com.playroadwright.paper
 import com.playroadwright.progression.Pill
@@ -62,19 +61,9 @@ internal fun LandSurvey(session: Session, map: MapPaths, missions: Boolean, seco
     val land = session.land
     val scout = land.scout
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            GlyphImage(ProgressGlyphs.TILES, size = 18.dp)
-            BasicText(map.landSummary, Modifier.weight(1f), style = heading)
-            BasicText("${map.snapshot.unlocked.size / 2} owned", style = reportBody)
-        }
+        LandTotals(map)
         land.opened?.let { opened ->
-            Row(
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
-            ) {
-                GlyphImage(ProgressGlyphs.DONE, size = 18.dp)
-                ReportHeader("Tile ${opened.tile.coordinates} unlocked")
-            }
+            Unlocked(opened.tile.coordinates)
             if (opened.swapped && session.canUndo) {
                 Pill("Undo the exchange", primary = false, enabled = !land.busy, action = land::undoExchange)
             }
@@ -120,7 +109,9 @@ private fun ScoutCard(session: Session, scout: LandScout) {
                 style = reportBody.copy(color = danger))
         }
         scout.relief?.let { relief ->
-            Notice(relief.title, relief.text) { Pill(relief.button, primary = true, enabled = !land.busy) { land.advance(scout) } }
+            Notice(relief.title, relief.text) {
+                Pill(relief.button, primary = true, enabled = !land.busy) { land.advance(scout) }
+            }
         }
         // An older map may offer one mine and no survey.
         if (scout.balance.isNotEmpty()) {
@@ -142,7 +133,9 @@ private fun ScoutCard(session: Session, scout: LandScout) {
                 }
             }
             BasicText(scout.balance, style = reportBody)
-            if (scout.unlock.isNotEmpty()) UnlockButton(scout.unlock, risky = scout.warning != null, !land.busy) { land.buy(scout) }
+            if (scout.unlock.isNotEmpty()) {
+                UnlockButton(scout.unlock, risky = scout.warning != null, !land.busy) { land.buy(scout) }
+            }
         }
     }
 }

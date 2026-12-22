@@ -27,7 +27,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.playroadwright.game.MapPaths
 import com.playroadwright.game.feedback.Cue
@@ -54,14 +57,15 @@ import kotlinx.coroutines.launch
 // Open the map tiles, also from the window of a level that gave a token.
 // The card of a scouted tile needs the height of the screen.
 fun showLand(progress: Progress, sheets: Sheets, done: () -> Unit = sheets::close) =
-    sheets.show("Map tiles", tall = true) { LandExpansion(progress, progress.missions, sheets, done) }
+    sheets.show("Map tiles", tall = true) { LandExpansion(progress, sheets, done) }
 
 // Spend tile tokens on land next to the town. `done` closes the page:
 // back to the overview when it opened from there. A numbered town scouts
 // its tiles in LandSurvey.kt. Ported from the iOS LandExpansion.
 @Composable
-private fun LandExpansion(progress: Progress, missions: Boolean, sheets: Sheets, done: () -> Unit) {
+private fun LandExpansion(progress: Progress, sheets: Sheets, done: () -> Unit) {
     val session = progress.session
+    val missions = progress.missions
     val map = session.map ?: return
     val land = session.land
     // The card of a tile outlasts a turn of the phone, but not a new visit.
@@ -155,16 +159,9 @@ private fun Details(
 ) {
     val radius = map.tileRadius
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            GlyphImage(ProgressGlyphs.TILES, size = 18.dp)
-            BasicText(map.landSummary, Modifier.weight(1f), style = heading)
-            BasicText("${map.snapshot.unlocked.size / 2} owned", style = reportBody)
-        }
+        LandTotals(map)
         if (opened != null && selection == null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                GlyphImage(ProgressGlyphs.DONE, size = 18.dp)
-                ReportHeader("Tile ${opened.name(radius)} unlocked")
-            }
+            Unlocked(opened.name(radius))
             if (secondTown) BasicText(SECOND_TOWN, style = reportBody)
         }
         if (map.snapshot.unlockable.isNotEmpty()) {
@@ -184,6 +181,26 @@ private fun Details(
             }
         }
     }
+}
+
+// The tokens and the tiles that the town has.
+@Composable
+internal fun LandTotals(map: MapPaths) = Row(
+    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+) {
+    GlyphImage(ProgressGlyphs.TILES, size = 18.dp)
+    BasicText(map.landSummary, Modifier.weight(1f), style = heading)
+    BasicText("${map.snapshot.unlocked.size / 2} owned", style = reportBody)
+}
+
+// Says which tile the town just got, aloud too.
+@Composable
+internal fun Unlocked(tile: String) = Row(
+    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+) {
+    GlyphImage(ProgressGlyphs.DONE, size = 18.dp)
+    ReportHeader("Tile $tile unlocked")
 }
 
 internal const val SECOND_TOWN =

@@ -135,9 +135,10 @@ class AreaReport(
             encodeDefaults = true
         }
 
-        // Read the report that Rust's areaReport writes.
-        fun decode(text: String, notes: List<AreaNotes> = emptyList()): AreaReport = json.decodeFromString<AreaReportFile>(text).let { file ->
-            AreaReport(
+        // Read the report that Rust writes, with its notes.
+        fun decode(text: String, notes: List<AreaNotes> = emptyList()): AreaReport {
+            val file = json.decodeFromString<AreaReportFile>(text)
+            return AreaReport(
                 file.plan, file.region, file.areas.map { it.area() },
                 file.plots.map { Plot(it.pos.point(), it.kind, it.places, it.taken, it.noise, it.air, it.open) },
                 file.focus?.point(), notes)
