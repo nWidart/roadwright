@@ -1,5 +1,6 @@
 package com.playroadwright
 
+import android.graphics.Canvas
 import android.os.Build
 import android.os.Looper
 import android.os.SystemClock
@@ -13,6 +14,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.AnnotatedString
+import androidx.core.graphics.createBitmap
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -186,6 +188,24 @@ class Picture(val activity: MainActivity) : AutoCloseable {
             (fromX + (toX - fromX) * t) * density to (fromY + (toY - fromY) * t) * density
         })
 
+    // Hold a finger still on the map until the magnifier shows, run `body`
+    // and lift the finger.
+    fun hold(x: Float, y: Float, body: () -> Unit) {
+        settle()
+        val root = activity.window.decorView
+        val down = SystemClock.uptimeMillis()
+        fun send(action: Int) {
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x * density, y * density, 0)
+            root.dispatchTouchEvent(event)
+            event.recycle()
+            frames(Duration.ofMillis(250))
+        }
+        send(MotionEvent.ACTION_DOWN)
+        body()
+        send(MotionEvent.ACTION_CANCEL)
+        settle()
+    }
+
     // Tap the middle of what Compose shows with this text or description,
     // such as "Play" or "Playback speed".
     fun click(label: String) {
@@ -285,6 +305,19 @@ class Picture(val activity: MainActivity) : AutoCloseable {
         check(!file.exists()) { "Two pictures are named $name" }
         captureScreenRoboImage(file.path)
     }
+
+    // The colour the screen shows at this point, as 0xAARRGGBB.
+    fun colour(x: Double, y: Double): Int {
+        val root = activity.window.decorView
+        val picture = createBitmap(1, 1)
+        val canvas = Canvas(picture)
+        canvas.translate(-(x * density).toFloat(), -(y * density).toFloat())
+        root.draw(canvas)
+        return picture.getPixel(0, 0)
+    }
+
+    // The view that draws the tool and the magnifier.
+    val scene: SceneView get() = activity.window.decorView.all().filterIsInstance<SceneView>().single()
 
     // The view that draws the map. Compose makes it in its first frame.
     internal val overview: OverviewView?
