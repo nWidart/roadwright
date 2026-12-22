@@ -19,7 +19,7 @@ struct TownOverview: View {
     @AppStorage("showLevelHints") private var showHints = true
     @State private var town: TownProgress?
     @State private var glance: TownGlance?
-    @State private var queue: QueueAdvice?
+    @State private var queue = QueueReview()
     @State private var survey: MapPaths?
     @State private var roads: RoadReport?
     @State private var next: [NewUnlock] = []
@@ -54,7 +54,7 @@ struct TownOverview: View {
                     VStack(alignment: .leading, spacing: 14) {
                         // Let large text scroll away with the rest.
                         if typeSize.isAccessibilitySize { now }
-                        if let queue { QueueCard(queue: queue, review: review).id("queue") }
+                        if let queue = queue.current(on: session.map) { QueueCard(queue: queue, review: review).id("queue") }
                         if !goalsOnly {
                             numbers(town)
                             if !town.scenario.isEmpty { scenario(town) }
@@ -91,11 +91,11 @@ struct TownOverview: View {
         .task(id: session.map.map(ObjectIdentifier.init)) {
             let map = session.map
             await session.waitForInput()
-            if page == .roads { roadsOpen = true }
-            // Sample the queue once, never on every clock refresh.
-            let advice = goalsOnly ? nil : await session.queueAdvice()
-            guard !Task.isCancelled, session.map === map else { return }
-            queue = advice
+            if queue.unread && !goalsOnly, let map {
+                let advice = await session.queueAdvice()
+                guard !Task.isCancelled, session.map === map else { return }
+                queue.set(advice, on: map)
+            }
             await session.refreshReport {
                 let progress = await session.townProgress()
                 let numbers = goalsOnly ? nil : await session.townGlance()
@@ -117,13 +117,16 @@ struct TownOverview: View {
             case .step(let step):
                 if step == .reviewTraffic, let advice = await session.queueAdvice() {
                     guard !Task.isCancelled else { return }
-                    queue = advice
+                    queue.set(advice, on: request.map)
                     reviews += 1
                     return
                 }
                 if await session.follow(step, on: request.map, compactHeight: height == .compact) { dismiss() }
             }
         }
+        .onAppear { roadsOpen = page == .roads }
+        // Another town has its own queue.
+        .onChange(of: session.loading) { _, loading in if loading { queue = QueueReview() } }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .onChange(of: session.error) { _, error in if error != nil { dismiss() } }
     }

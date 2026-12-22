@@ -116,6 +116,26 @@ extension Check {
         session.stopDrawing()
         let notes = try await session.accounts().notes!
         precondition(!notes.days.last!.comparison.isEmpty && !notes.days.last!.attendance.isEmpty)
+        await checkQueueReview(session, town: towns.queue)
+    }
+
+    // The town makes a new map when a home grows and when it levels up. The
+    // queue in the overview stays until the player edits something.
+    @MainActor
+    private static func checkQueueReview(_ session: Session, town: String) async {
+        session.load(.restore(Data(town.utf8)))
+        await session.waitForInput()
+        await play(session, for: 60)
+        let map = session.map!
+        var queue = QueueReview()
+        precondition(queue.unread)
+        queue.set(await session.queueAdvice()!, on: map)
+        await play(session, for: 6000) { session.map !== map }
+        precondition(session.map !== map, "No home grew")
+        precondition(!queue.unread && queue.current(on: session.map) != nil, "Growth takes the queue away")
+        session.setFreeBuild(true)
+        await session.waitForInput()
+        precondition(queue.current(on: session.map) == nil, "An edit leaves the queue of before")
     }
 
     // A number of the overview shows its layer and closes the menu. The same

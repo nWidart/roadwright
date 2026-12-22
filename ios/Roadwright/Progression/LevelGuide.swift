@@ -41,6 +41,23 @@ struct GuideMoment: Equatable {
     static func == (a: Self, b: Self) -> Bool { a.map === b.map && a.tick == b.tick }
 }
 
+// The longest queue, for the overview. Read it once on opening. Only an edit
+// by the player takes it away: a home that grows gives a new map too, and must
+// not move the rows below the queue while a finger is on its way to them.
+struct QueueReview {
+    private var advice: QueueAdvice?
+    // It goes up with each edit, and only then.
+    private var revision: UInt32?
+    var unread: Bool { revision == nil }
+
+    mutating func set(_ advice: QueueAdvice?, on map: MapPaths) {
+        self.advice = advice
+        revision = map.snapshot.revision
+    }
+
+    func current(on map: MapPaths?) -> QueueAdvice? { map?.snapshot.revision == revision ? advice : nil }
+}
+
 // What the player did with the help on the map. A street sketch belongs to
 // one survey of the town, so any edit takes it away.
 struct GoalHelp {
