@@ -143,7 +143,11 @@ final class MapView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if ground.frame != bounds { displayedCamera = nil }
+        if ground.frame != bounds {
+            displayedCamera = nil
+            // The card may have moved before the map did.
+            displayedSheet = nil
+        }
         ground.frame = bounds
         canvas.frame = bounds
         overlay.frame = bounds
@@ -153,18 +157,20 @@ final class MapView: UIView {
         refresh()
     }
 
-    // Adjust once when the card appears or grows. Leave subsequent pans alone.
+    // Adjust once when the card appears or grows, or the phone turns. Leave
+    // subsequent pans alone.
     private func revealSelection() {
         let inspector = session.inspector
         guard displayedSheet != inspector.sheet else { return }
         displayedSheet = inspector.sheet
         guard let frame = inspector.sheet else { return }
-        let camera = viewCamera
-        let next = session.revealing(camera, above: convert(frame, from: nil), center: midpoint)
+        let camera = viewCamera, center = midpoint
+        let next = session.revealing(camera, above: convert(frame, from: nil), center: center)
         guard next != camera else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self, self.session.inspector.request == inspector.request,
-                  self.displayedSheet == frame, self.fingers.isEmpty, self.viewCamera == camera else { return }
+                  self.displayedSheet == frame, self.midpoint == center, self.fingers.isEmpty,
+                  self.viewCamera == camera else { return }
             if inspector.routeOnly { self.session.inspector.routeView = next }
             self.session.camera = next
         }

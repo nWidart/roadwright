@@ -114,9 +114,11 @@ final class OrbitView: MTKView {
     private func move(to next: Camera, from current: OrbitCamera, for inspector: Inspector,
                       then: @escaping (inout Inspector) -> Void = { _ in }) {
         guard next != current.camera else { return }
+        let center = midpoint
         DispatchQueue.main.async { [weak self] in
             guard let self, self.session.inspector.request == inspector.request,
-                  self.displayedSheet == inspector.sheet, self.fingers.isEmpty, self.camera == current,
+                  self.displayedSheet == inspector.sheet, self.midpoint == center, self.fingers.isEmpty,
+                  self.camera == current,
                   !self.session.inspector.following else { return }
             then(&self.session.inspector)
             self.session.camera = next
@@ -197,6 +199,8 @@ final class OrbitView: MTKView {
         if markup.frame != bounds {
             markup.frame = bounds
             pins.frame = bounds
+            // The card may have moved before the map did.
+            displayedSheet = nil
             if edit != nil || planner?.draft?.cursor != nil { endEdit() }
         }
         if let map = session.map { revealSelection(map) }
