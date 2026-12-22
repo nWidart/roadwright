@@ -592,6 +592,7 @@ class LargeFontPictures : Pictures() {
     @Test fun land() = picture("progress-land-largest-font") {
         levelTwo()
         clickStart("Expand map")
+        waitForTag("Land picture")
         click("Tile B4")
     }
 

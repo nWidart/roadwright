@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.createBitmap
 import com.playroadwright.buildings.LocalLots
@@ -134,7 +135,7 @@ private fun Terrain(map: MapPaths, modifier: Modifier) {
             }.asImageBitmap()
         }
     }
-    picture?.let { Image(it, null, modifier) }
+    picture?.let { Image(it, null, modifier.testTag("Land picture")) }
 }
 
 // The side of the picture, in pixels.

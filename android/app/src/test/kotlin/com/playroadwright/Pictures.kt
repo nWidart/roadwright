@@ -165,11 +165,11 @@ class Picture(val activity: MainActivity) : AutoCloseable {
         // A town that plays steps by the real clock, which no two runs share.
         session.playing = false
         settle()
-        var left = steps
-        while (left > 0) {
-            val now = minOf(left, UShort.MAX_VALUE.toInt())
-            session.step(now)
-            left -= now
+        // A few at a time, so that a busy machine still ends each wait.
+        for (part in (1..steps).chunked(100)) {
+            session.step(part.size)
+            val queue = main.launch { session.waitForInput() }
+            run("the town to step") { queue.isCompleted }
         }
         settle()
     }
@@ -244,6 +244,18 @@ class Picture(val activity: MainActivity) : AutoCloseable {
         settle()
     }
 
+    // Wait for a part of the screen that shows no text.
+    fun waitForTag(tag: String) {
+        run("the $tag") {
+            windows().flatMap { it.all() }.filterIsInstance<ViewRootForTest>().any { compose ->
+                compose.updateSemanticsForTest()
+                compose.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false)
+                    .any { it.config.getOrNull(SemanticsProperties.TestTag) == tag }
+            }
+        }
+        settle()
+    }
+
     // What shows this text or description now, and the view that holds
     // it, without waiting for the town. A test can read its state.
     fun find(label: String): Pair<View, SemanticsNode> {
@@ -300,6 +312,10 @@ class Picture(val activity: MainActivity) : AutoCloseable {
     @OptIn(ExperimentalRoborazziApi::class)
     fun take(name: String) {
         require(Regex("[a-z0-9-]+").matches(name)) { "Name pictures with lower-case letters, digits and dashes: $name" }
+        settle()
+        // The first draw asks for sprites in the size it needs. Wait for them.
+        val root = activity.window.decorView
+        root.draw(Canvas(createBitmap(root.width, root.height)))
         settle()
         val file = File(property("roadwright.shots"), "$name.png")
         check(!file.exists()) { "Two pictures are named $name" }
