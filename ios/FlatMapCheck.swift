@@ -47,6 +47,7 @@ func checkFlatMap(_ game: Game) throws {
     checkEdit(game, map, reading, art)
     checkVehicles(game.advance(steps: 0), map, reading, art)
     checkParking(map, reading, art)
+    try checkGrownHome(art)
 }
 
 private func checkGrid() {
@@ -193,6 +194,46 @@ private func checkParking(_ map: MapPaths, _ reading: FlatReading, _ art: FlatAr
     let start = arriving.cars(at: 50, in: everywhere)[0].point, end = arriving.cars(at: 60, in: everywhere)[0].point
     precondition(hypot(start.x - road.x, start.y - road.y) < 0.01 && hypot(end.x - bay.x, end.y - bay.y) < 3)
     precondition(arriving.cars(at: 100, in: CGRect(x: 9_000, y: 9_000, width: 10, height: 10)).isEmpty)
+}
+
+// A home that people put up themselves is no edit. Those who live there have
+// a place to park all the same.
+private func checkGrownHome(_ art: FlatArt) throws {
+    let game = try Town(id: UUID(), data: Data(contentsOf: URL(fileURLWithPath: "target/mobile/Placed.json"))).game
+    game.allowAllBuildings()
+    game.setFreeBuild(on: true)
+    // People move here for work.
+    let office = game.buildingCatalogue().first { $0.name == "Large office" }!
+    let land = MapPaths(game).overview
+    let built = stride(from: land.minY, to: land.maxY, by: 10).contains { y in
+        stride(from: land.minX, to: land.maxX, by: 10).contains { x in
+            game.buildingSite(x: Float(x), y: Float(y), model: office.model, source: nil, commit: true).allowed
+        }
+    }
+    precondition(built, "No room for an office")
+    var life = FlatLife(), last: FlatReading?
+    func look() -> FlatScene {
+        last = FlatReading(MapPaths(game), after: last)
+        let scene = FlatScene(MapPaths(game), last!, art: art)
+        let streets = game.streetLife(left: -10_000, top: -10_000, right: 10_000, bottom: 10_000)
+        life.update(streets, scene: scene, edits: game.sceneryVersion().edits)
+        return scene
+    }
+    let before = look(), version = game.sceneryVersion()
+    var steps = 0
+    while game.sceneryVersion().buildings == version.buildings {
+        _ = game.advance(steps: 10)
+        steps += 10
+        precondition(steps < 20_000, "No home grew: \(game.progression().growth)")
+    }
+    let after = look()
+    precondition(after.edits == before.edits, "The home counts as an edit")
+    let old = Set(before.parking.map(\.plot))
+    let homes = after.parking.filter { !old.contains($0.plot) }
+    precondition(homes.count == 1 && homes[0].bays.count > 0)
+    let bay = homes[0].bays.point(0), now = Double(game.advance(steps: 0).tick) / 10 + 10
+    precondition(!life.cars(at: now, in: CGRect(origin: bay, size: .zero).insetBy(dx: -8, dy: -8)).isEmpty,
+                 "Nobody parks at a home that grew")
 }
 
 // A road is a row of points, speed, width and speed at the end, then x, y.

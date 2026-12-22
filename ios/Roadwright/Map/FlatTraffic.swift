@@ -173,7 +173,7 @@ struct FlatLife {
     // the stops of the town.
     private var queues: [UInt32: Int] = [:]
     // What this was made from.
-    private var look: (life: StreetLife, edits: UInt32)?
+    private var look: (life: StreetLife, scene: FlatScene)?
 
     // False if everyone is where they were. `edits` is the state of the town
     // that the look saw. The stops and lots of another state are not those of
@@ -181,10 +181,11 @@ struct FlatLife {
     @discardableResult
     mutating func update(_ life: StreetLife, scene: FlatScene, edits: UInt32) -> Bool {
         guard edits == scene.edits else { return false }
-        if let look, look.edits == edits, look.life.parked == life.parked, look.life.arrivals == life.arrivals,
+        if let look, look.scene === scene, look.life.parked == life.parked, look.life.arrivals == life.arrivals,
            look.life.queues == life.queues { return false }
-        if look?.edits != edits { parking.setLots(lots: scene.parking) }
-        look = (life, edits)
+        // A home that grows by itself brings a lot, and is no edit.
+        if look?.scene !== scene { parking.setLots(lots: scene.parking) }
+        look = (life, scene)
         queues = [:]
         for stop in scene.shelters where life.queues.indices.contains(Int(stop.index)) {
             queues[stop.id] = Int(life.queues[Int(stop.index)])
