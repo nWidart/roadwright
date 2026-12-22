@@ -170,11 +170,11 @@ test.describe('Desktop controls', { tag: '@desktop' }, () => {
     // leave the guide where it can be read, even under a letter.
     const guide = page.locator('#guide');
     const last = page.locator('#mission-goals').getByRole('button', { name: 'Map tiles' });
-    const goalsScroll = async () => {
+    const goalsScroll = async (goal = last) => {
       await expect(guide).toBeInViewport({ ratio: 1 });
-      await expect(last).not.toBeInViewport();
-      await last.scrollIntoViewIfNeeded();
-      await expect(last).toBeInViewport();
+      await expect(goal).not.toBeInViewport();
+      await goal.scrollIntoViewIfNeeded();
+      await expect(goal).toBeInViewport({ ratio: 1 });
       await expect(guide).toBeInViewport({ ratio: 1 });
     };
     await page.setViewportSize({ width: 1024, height: 700 });
@@ -189,7 +189,8 @@ test.describe('Desktop controls', { tag: '@desktop' }, () => {
     await page.addStyleTag({ content: '#letters-button[hidden] { display: inline-flex !important }' });
     await page.locator('#letters-button').evaluate(letters => { letters.textContent = '1 letter'; });
     await game.shot('smallest-desktop-letter');
-    await goalsScroll();
+    // The list is down to one goal at a time.
+    await goalsScroll(page.locator('#mission-goals .m-row').last());
   });
 
   test('the cards keep their width when the goals fold or the guide goes', async ({ page, game, map }) => {

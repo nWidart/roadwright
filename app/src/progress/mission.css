@@ -114,7 +114,8 @@
   #goal-cards:has(#guide:not([hidden])) > * { flex: none; }
   #goal-cards:has(#guide:not([hidden])) > #mission-card:has(#mission-goals:not([hidden])) {
     flex: 0 1 auto;
-    /* The heading and one goal. */
+    /* The heading and one goal without a button. Any more would push the
+       guide out of the smallest window while a letter waits. */
     min-height: 4.25rem;
   }
   #goal-cards:has(#guide:not([hidden])) #mission-goals {
