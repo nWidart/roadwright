@@ -122,9 +122,13 @@ The overhead map is in [Map](Roadwright/Map):
   pictures, which other threads paint. A pan or pinch only moves and
   stretches them. Once the fingers rest, the view is painted at the new
   zoom. An edit repaints only the squares that it changes.
+- [FlatSheets](Roadwright/Map/FlatSheets.swift) says which squares to paint
+  and to keep: the view and one square around it, and the whole town at one
+  modest sharpness. A square takes a megabyte, so the rest goes at once.
 - [FlatTraffic](Roadwright/Map/FlatTraffic.swift) draws vehicles, parked cars
   and people who wait at a stop over the ground on each frame. Below zoom 2 a
   vehicle is a plain box in its own colour. Parked cars show from zoom 0.65.
+  Where a deck passes over, it clears their place to show the deck below.
 
 The native tools live in [Roads](Roadwright/Roads),
 [Layouts](Roadwright/Layouts), [Buildings](Roadwright/Buildings) and
