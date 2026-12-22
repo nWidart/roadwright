@@ -52,7 +52,8 @@ internal fun SignalStatus(session: Session, lights: LightsNow) {
     val words = @Composable { modifier: Modifier ->
         Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             GlyphImage(lights.stage.glyph, size = 24.dp, colour = lights.stage.colour)
-            BasicText(lights.current, style = heading)
+            // The seconds stay with their unit.
+            BasicText(lights.current.replace(" s left", "\u00A0s\u00A0left"), style = heading)
         }
     }
     val clock = @Composable { PlaybackControls(session, enabled = !session.loading) }

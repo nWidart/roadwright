@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -25,6 +26,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotateRad
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -70,7 +72,10 @@ internal fun JunctionDiagram(
     link: ((JunctionLane) -> Unit)? = null,
     choose: ((JunctionLane) -> Unit)? = null,
 ) {
-    BoxWithConstraints(modifier.clip(RoundedCornerShape(18.dp)).background(GRASS)) {
+    // Kept as a picture of its own: the town goes on behind the panel, and
+    // would have every curve drawn again at each frame of its traffic.
+    val still = Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    BoxWithConstraints(modifier.then(still).clip(RoundedCornerShape(18.dp)).background(GRASS)) {
         val center = Offset(maxWidth.value / 2, maxHeight.value / 2)
         val width = minOf(17f, 74f / (junction.lanes.maxOfOrNull { it.count.toInt() } ?: 1) / 2)
         val radius = minOf(center.x, center.y) - 25
