@@ -122,7 +122,7 @@ private fun Fleet(tool: BusTool, session: Session, transit: Transit, line: BusLi
         BasicText(about.service, style = reportBody.copy(fontWeight = FontWeight.Bold))
         ReportRow("Town fleet", about.townFleet)
         if (about.money.isNotEmpty()) ReportRow("This line", about.money)
-        BusAction("Schedule", Glyph.TRANSIT_CLOCK) {
+        BusAction("Schedule", Glyph.TRANSIT_CLOCK, enabled = about.problem.isEmpty()) {
             tool.startLine(line)
             tool.review()
         }

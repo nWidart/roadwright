@@ -11,6 +11,7 @@ import com.playroadwright.game.transit.buses
 import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -228,6 +229,22 @@ class TransitPictures : Pictures() {
         reach("Show on map")
         waitFor(queue.to)
         assertThrows(IllegalStateException::class.java) { find("To ${queue.to}") }
+    }
+
+    // The roads no longer join the stops, so there is no service to set.
+    @Test fun broken() = picture("transport-broken") {
+        val town = Town.open(UUID.randomUUID(), activity.assets.open("River.json").use { it.readBytes() })
+        val stops = listOf(130f, 360f, 130f, 460f)
+        assertEquals("", town.game.changeBus(BusEdit.Service(0u, stops, byteArrayOf(0, 1), 10u)).problem)
+        val cut = town.game.roadRemoval(130f, 410f, 6f)!!
+        assertTrue(town.game.removeRoad(cut.road, cut.revision))
+        open(town.export())
+        click("Transport")
+        session.buses(Request.Inspect(Page.Line(1u)))
+        settle()
+        assertTrue(tool.transit.about!!.problem.isNotEmpty())
+        click("Schedule")
+        assertNull(tool.transit.draft)
     }
 
     // Place a stop on its own.
