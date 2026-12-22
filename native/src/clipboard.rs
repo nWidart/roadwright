@@ -151,8 +151,7 @@ impl Game {
         else {
             return false;
         };
-        state.end_row();
-        state.sim.copy_area(ax, ay, bx, by, roads, buildings, cut)
+        (state.edit()).copy_area(ax, ay, bx, by, roads, buildings, cut)
     }
 
     pub fn place_area(&self, id: u64) -> bool {
@@ -160,7 +159,6 @@ impl Game {
         let Some(ClipboardTarget::Paste { x, y }) = state.confirmed(id) else {
             return false;
         };
-        state.end_row();
-        state.sim.paste_area(x, y)
+        state.edit().paste_area(x, y)
     }
 }

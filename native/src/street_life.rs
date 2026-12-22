@@ -5,7 +5,8 @@
 //! map/parking.ts.
 use crate::{Game, PackedFloats};
 use serde::Deserialize;
-use sim_wasm::Sim;
+use sim::lanes::Arrows;
+use sim_wasm::{EXIT_LEFT, EXIT_RIGHT, MERGE_LEFT, MERGE_RIGHT, Sim};
 use std::collections::HashSet;
 
 /// Lower than this, in levels, a road is drawn on the ground.
@@ -104,17 +105,13 @@ pub struct StreetLife {
     pub time: f32,
 }
 
-const LEFT: u32 = 1;
-const AHEAD: u32 = 2;
-const RIGHT: u32 = 4;
-const EXIT_LEFT: u32 = 8;
-const EXIT_RIGHT: u32 = 16;
-const MERGE_LEFT: u32 = 32;
-const MERGE_RIGHT: u32 = 64;
+const LEFT: u8 = Arrows::LEFT.0;
+const AHEAD: u8 = Arrows::AHEAD.0;
+const RIGHT: u8 = Arrows::RIGHT.0;
 
 /// The shapes that make the arrow of a lane, along it and across it to the
 /// right, in lengths of the arrow.
-fn arrow(bits: u32) -> Vec<Vec<(f64, f64)>> {
+fn arrow(bits: u8) -> Vec<Vec<(f64, f64)>> {
     if bits & (MERGE_LEFT | MERGE_RIGHT) != 0 {
         // A lane that ends bends toward its neighbour.
         let side = if bits & MERGE_LEFT != 0 { -1. } else { 1. };
@@ -183,7 +180,7 @@ fn arrow(bits: u32) -> Vec<Vec<(f64, f64)>> {
 fn trace(into: &mut Vec<f32>, row: &[f32; 10]) {
     const LENGTH: f64 = 3.4;
     let &[_, x, y, dx, dy, bits, speed, height, _, grade] = row;
-    let bits = bits as u32;
+    let bits = bits as u8;
     if bits == 0 {
         return;
     }

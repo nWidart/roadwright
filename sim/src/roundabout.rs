@@ -46,7 +46,7 @@ const ASLANT: f32 = PI / 4.0;
 /// at most. Each time it may reach the ends of more roads.
 const MOST_GROWTHS: usize = 6;
 /// Speed limit on the ring, m/s, unless every road that joins it is slower.
-const RING_SPEED: f32 = 30.0 / 3.6;
+pub const RING_SPEED: f32 = 30.0 / 3.6;
 /// How far apart the points at which the ground under the ring is checked
 /// are, m.
 const GROUND_STEP: f32 = 4.0;

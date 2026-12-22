@@ -90,8 +90,7 @@ impl Game {
     pub fn change_bus(&self, edit: BusEdit) -> BusResult {
         use BusEdit::*;
         let mut state = self.0.lock().unwrap();
-        state.end_row();
-        let sim = &mut state.sim;
+        let sim = state.edit();
         let changed = |ok: bool, id: u32, msg: &str| ok.then_some(id).ok_or_else(|| msg.to_owned());
         let result = match edit {
             Place { x, y } if valid_point(x, y, 1.) => sim.try_place_bus_stop(x, y),

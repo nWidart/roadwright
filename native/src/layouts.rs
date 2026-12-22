@@ -99,7 +99,7 @@ pub(super) fn roads(sim: &Sim) -> Vec<LayoutRoad> {
 fn interchange(sim: &Sim, shape: usize, angle: f32) -> Vec<String> {
     let (name, note) = (INTERCHANGES[shape], sim.preview_note());
     if sim.preview_buildable() {
-        let fit = if note == "On highway" {
+        let fit = if sim.interchange_aligned() {
             "On highway · Through lanes connected".into()
         } else {
             note + " · Open ends · Aim at a highway to align"
@@ -111,7 +111,7 @@ fn interchange(sim: &Sim, shape: usize, angle: f32) -> Vec<String> {
     } else {
         format!("{:.0}°", angle.to_degrees().rem_euclid(360.))
     };
-    if note.contains("still locked") {
+    if sim.interchange_locked() {
         let level = sim.interchange_unlocks_at();
         let locked = format!("Preview only · Unlocks at City Level {level}");
         return vec![name.into(), locked, heading];
@@ -258,8 +258,7 @@ impl Game {
             return false;
         }
         let Placement { x, y, build, .. } = state.layout.take().unwrap();
-        state.end_row();
-        let sim = &mut state.sim;
+        let sim = state.edit();
         match build {
             Build::Parallel { spacing, speed } => sim.parallel_build(x, y, spacing, speed),
             Build::Turn { shape, reach } => sim.turn_lanes_build(x, y, reach, shape),

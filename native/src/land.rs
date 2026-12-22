@@ -79,7 +79,7 @@ pub struct LandRelief {
 }
 
 /// The card of one tile. A text is empty where the web shows none.
-#[derive(Debug, PartialEq, uniffi::Record)]
+#[derive(Debug, Default, PartialEq, uniffi::Record)]
 pub struct LandScout {
     pub x: i32,
     pub y: i32,
@@ -203,15 +203,8 @@ fn scout(sim: &Sim, tile: Tile, route: Option<Route>) -> Option<LandScout> {
         level: sim.city_level(),
         title: format!("Tile {}", name(tile)),
         relief: route.map(|route| relief(route, left)),
-        terrain: String::new(),
-        sites_note: String::new(),
-        sites: Vec::new(),
-        warning: None,
-        swaps: Vec::new(),
         tokens: left,
-        owed: 0,
-        balance: String::new(),
-        unlock: String::new(),
+        ..LandScout::default()
     };
     let Some(advice) = advice else {
         return Some(card);
@@ -277,8 +270,7 @@ impl Game {
         if state.sim.edit_revision() != revision || state.sim.city_level() != level {
             return "The town changed. Scout the tile again.".into();
         }
-        state.end_row();
-        if !change(&mut state.sim) {
+        if !change(state.edit()) {
             return "Tile unavailable. Scout the map again.".into();
         }
         state.cancel();

@@ -351,9 +351,9 @@ pub(super) fn objective(
         return step;
     }
     if !status.all_placed
-        && let Some(index) = sim.deck_counts().iter().position(|&n| n > 0)
+        && let Some(card) = super::next_card(sim)
     {
-        let mut step = place(Model::ALL[index]);
+        let mut step = place(Model::ALL[card as usize]);
         if status.level == 2 {
             step.text
                 .push_str(" Each new building needs a completed trip.");

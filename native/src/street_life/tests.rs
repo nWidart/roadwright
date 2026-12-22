@@ -2,7 +2,7 @@ use super::*;
 use crate::{BusEdit, classic_town, restore};
 
 /// One row of `turn_arrows` on the ground, pointing down and to the right.
-fn row(bits: u32) -> [f32; 10] {
+fn row(bits: u8) -> [f32; 10] {
     [0., 10., 20., 0.6, 0.8, bits as f32, 14., 0., -1., 0.]
 }
 
@@ -217,6 +217,7 @@ fn a_home_that_grows_makes_the_details_stale() {
     let mill = sim::catalogue::Model::SteelMill.index() as u32;
     assert!(game.building_site(535., 515., mill, None, true).allowed);
     let details = game.map_details();
+    let scenery = game.scenery_version();
     let mut status = game.advance(0);
     assert_eq!(details.buildings, status.buildings);
     for _ in 0..200 {
@@ -231,4 +232,8 @@ fn a_home_that_grows_makes_the_details_stale() {
     assert_eq!(now.revision, details.revision);
     assert_eq!(now.buildings, status.buildings);
     assert_ne!(now.parking_plots, details.parking_plots);
+    // The trees tell the same, and the roads did not change.
+    let trees = game.standing_trees().version;
+    assert_eq!(trees.roads, scenery.roads);
+    assert_eq!(trees.buildings, status.buildings);
 }

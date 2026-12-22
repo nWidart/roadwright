@@ -114,13 +114,16 @@ pub struct FinanceNotes {
 }
 
 fn warning(forecast: f64, relief: f64) -> String {
-    let relieved = "Upkeep is reduced if needed to leave $80 for repairs.";
+    let relieved = format!(
+        "Upkeep is reduced if needed to leave {} for repairs.",
+        dollars(budget::FLOOR.into())
+    );
     if forecast < 0. {
         format!(
             "Running costs exceed expected income. Review quiet bus periods and wide roads. {relieved}"
         )
     } else if relief > 0. {
-        relieved.into()
+        relieved
     } else {
         String::new()
     }

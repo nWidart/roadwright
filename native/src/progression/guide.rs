@@ -1,6 +1,6 @@
 //! The goal card of the web game, ready to lay out. The choices and the words
 //! are those of `guide()` and `refresh()` in `app/src/progress/mission.ts`.
-use super::{JunctionDelay, NextStep};
+use super::{JunctionDelay, NextStep, next_card};
 use crate::words::{percent, whole_percent};
 use sim::town::{Journey, MissionStatus, Model};
 use sim_wasm::Sim;
@@ -159,14 +159,8 @@ fn place(model: Model) -> GuideStep {
     })
 }
 
-/// The web picks the first card that is left.
-fn next_card(sim: &Sim) -> Option<GuideStep> {
-    let model = sim.deck_counts().iter().position(|&n| n > 0)? as u32;
-    Some(step(NextStep::Place { model }))
-}
-
-fn needs_blocks(status: &MissionStatus) -> bool {
-    status.level == 1 && status.all_placed && status.challenge.as_ref().is_some_and(|c| !c.done)
+fn place_next(sim: &Sim) -> Option<GuideStep> {
+    next_card(sim).map(|model| step(NextStep::Place { model }))
 }
 
 fn title(journey: &Journey) -> GuideItem {
@@ -262,7 +256,8 @@ fn first_steps(sim: &Sim, status: &MissionStatus) -> Option<Vec<GuideItem>> {
         items.extend(journey.map(trip).unwrap_or_default());
         return Some(items);
     }
-    if journey.is_some() || !needs_blocks(status) {
+    let needs_blocks = status.all_placed && status.challenge.as_ref().is_some_and(|c| !c.done);
+    if journey.is_some() || !needs_blocks {
         return None;
     }
     Some(vec![if sim.first_resident().is_empty() {
@@ -328,7 +323,7 @@ fn guide(sim: &Sim, status: &MissionStatus) -> Vec<GuideItem> {
     }
     let arrived = journey.is_some_and(|j| j.state == "arrived");
     if status.unplaced_count > 0 {
-        if let Some(card) = next_card(sim) {
+        if let Some(card) = place_next(sim) {
             items.push(main_button(
                 format!("Place {} more", status.unplaced_count),
                 card,
@@ -408,7 +403,7 @@ fn requirements(
         goal(
             status.all_placed,
             placed,
-            (!status.all_placed).then(|| next_card(sim)).flatten(),
+            (!status.all_placed).then(|| place_next(sim)).flatten(),
         ),
         goal(
             status.all_new_active,
@@ -439,7 +434,7 @@ fn requirements(
         });
     }
     rows.extend(challenge);
-    let flow_ok = flow_ok(status);
+    let flow_ok = status.flow_met();
     rows.push(measured_goal(
         status.measured,
         flow_ok,
@@ -470,7 +465,7 @@ fn requirements(
     let standing = status.placed_count > 0;
     rows.push(measured_goal(
         standing,
-        satisfied(status),
+        status.satisfied(),
         format!(
             "{} building satisfaction",
             whole_percent(status.target_satisfaction)
@@ -503,21 +498,13 @@ fn requirements(
     rows
 }
 
-fn flow_ok(status: &MissionStatus) -> bool {
-    status.measured && status.traffic_flow >= status.target_flow
-}
-
-fn satisfied(status: &MissionStatus) -> bool {
-    status.placed_count > 0 && status.satisfaction >= status.target_satisfaction
-}
-
 pub(super) fn card(sim: &Sim, status: &MissionStatus, worst: Option<&JunctionDelay>) -> GoalCard {
     let challenge = status.challenge.as_ref();
     let mut goals = vec![
         status.all_placed,
         status.all_new_active,
-        flow_ok(status),
-        satisfied(status),
+        status.flow_met(),
+        status.satisfied(),
     ];
     goals.extend(challenge.map(|c| c.done));
     let goal_count = goals.len() as u32;

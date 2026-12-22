@@ -7,8 +7,8 @@ use crate::{
     theme::{BUILDABLE, BUS_SIGN, NOISY, REFUSED},
     words::{count, dollars, signed},
 };
-use sim::graph::LANE_WIDTH;
-use sim_wasm::Sim;
+use sim::{graph::LANE_WIDTH, roundabout::RING_SPEED};
+use sim_wasm::{Sim, road_style};
 
 /// Colours as 0xRRGGBB, from map/road-plans.ts.
 const PLAN: u32 = 0x43d9ff;
@@ -770,9 +770,8 @@ impl FinishedPlan {
 
     /// The ring of a roundabout, which the editor plans apart from the roads.
     pub(crate) fn ring(plan: &sim::roundabout::Plan, chips: Vec<String>, allowed: bool) -> Self {
-        let small = plan.size != sim::roundabout::Size::ALL[2];
         let (x, y, radius) = (plan.centre.x, plan.centre.y, plan.radius);
-        let width = plan.size.lanes().width();
+        let lanes = plan.size.lanes();
         // Traffic goes round against the clock on a map where y grows down.
         let points: Vec<_> = (0..=96)
             .flat_map(|i| {
@@ -787,8 +786,8 @@ impl FinishedPlan {
         let mut ring = road(
             points,
             heights,
-            width,
-            [30. / 3.6, 0., 0., f32::from(small)],
+            lanes.width(),
+            road_style(lanes, RING_SPEED),
         );
         ring.outline = if allowed { PLAN } else { REFUSED };
         Self {

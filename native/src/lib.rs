@@ -140,6 +140,12 @@ impl Session {
         self.clear_preview();
     }
 
+    /// The town, for an edit that keeps the preview until it is done.
+    fn edit(&mut self) -> &mut Sim {
+        self.end_row();
+        &mut self.sim
+    }
+
     /// Before a preview. It leaves an open row of buildings alone.
     fn clear_preview(&mut self) {
         self.draft = None;
@@ -509,8 +515,7 @@ impl Game {
         let Some(speed) = state.speed() else {
             return false;
         };
-        state.end_row();
-        let built = state.sim.road_click(x, y, reach, assisted, straight, speed);
+        let built = (state.edit()).road_click(x, y, reach, assisted, straight, speed);
         state.cancel();
         built
     }

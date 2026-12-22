@@ -11,10 +11,10 @@ use std::collections::HashSet;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 // The low three bits are the ordinary junction arrows in sim::lanes.
-const EXIT_LEFT: u8 = 8;
-const EXIT_RIGHT: u8 = 16;
-const MERGE_LEFT: u8 = 32;
-const MERGE_RIGHT: u8 = 64;
+pub const EXIT_LEFT: u8 = 8;
+pub const EXIT_RIGHT: u8 = 16;
+pub const MERGE_LEFT: u8 = 32;
+pub const MERGE_RIGHT: u8 = 64;
 const FLOATS_PER_LANE: usize = 10;
 
 #[wasm_bindgen]

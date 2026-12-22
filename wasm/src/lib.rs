@@ -50,6 +50,7 @@ mod traffic;
 mod transit;
 mod upgrades;
 
+pub use arrows::{EXIT_LEFT, EXIT_RIGHT, MERGE_LEFT, MERGE_RIGHT};
 pub use catalogue::{
     floats_per_vehicle, freight_load_time, growth_slows_at, growth_stops_at, lane_width,
     model_count, model_facts, model_key, model_kind, model_name, model_placement, model_reach,
@@ -58,6 +59,7 @@ pub use catalogue::{
     road_type_speed, set_tuning, step_seconds, steps_per_day, vehicle_length,
 };
 pub use junctions::{LightPlan, TurnLanesPreview};
+pub use preview::road_style;
 use surfaces::{junction_patches, road_markings};
 
 /// Values in the frame buffer for each vehicle: x, y, previous x, previous y,

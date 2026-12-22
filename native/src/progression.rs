@@ -112,6 +112,12 @@ impl From<town::LevelUp> for LevelReward {
     }
 }
 
+/// The model of the first card that is left, as the web picks it.
+fn next_card(sim: &Sim) -> Option<u32> {
+    let card = sim.deck_counts().iter().position(|&n| n > 0)?;
+    Some(card as u32)
+}
+
 fn mission(
     sim: &Sim,
     status: town::MissionStatus,
@@ -125,11 +131,7 @@ fn mission(
         // Prefer the same card as Next step, even when other models remain.
         unplaced_model: match objective.map(|o| &o.action) {
             Some(&NextStep::Place { model }) => Some(model),
-            _ if !status.all_placed => sim
-                .deck_counts()
-                .iter()
-                .position(|&n| n > 0)
-                .map(|i| i as u32),
+            _ if !status.all_placed => next_card(sim),
             _ => None,
         },
         inactive: status
@@ -265,8 +267,7 @@ impl Game {
         if state.sim.edit_revision() != revision {
             return false;
         }
-        state.end_row();
-        if !state.sim.unlock_tile(x, y) {
+        if !state.edit().unlock_tile(x, y) {
             return false;
         }
         state.cancel();
