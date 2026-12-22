@@ -210,11 +210,7 @@ final class MapView: UIView {
 
     private func showMarks() {
         let camera = viewCamera
-        let marks = planner?.marks ?? siteMark.map { [MapMark(label: $0.site.label, at: $0.site.point)] }
-            ?? session.inspector.detail?.marks ?? []
-        showMarks(marks.map {
-            MapMark(label: $0.label, at: camera.screen($0.at, center: midpoint))
-        })
+        showMarks(planner?.marks ?? session.mapMarks) { camera.screen($0, center: midpoint) }
     }
 
     private func drawSite(_ ctx: CGContext, camera: Camera, center: CGPoint) {

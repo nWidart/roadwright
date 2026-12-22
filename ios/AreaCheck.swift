@@ -108,6 +108,7 @@ func checkAreaNotes(root: URL, input: String) async throws {
     // The plan of a second town starts from a workplace that the ring marks.
     precondition(bare.plan?.contains("Food market") == true && bare.notes.isEmpty)
     precondition(bare.plots.contains { $0.pos == bare.focus && $0.kind == "shop" && $0.taken > 0 })
+    precondition(bare.marks(painting: false).map(\.at) == [bare.focus!] && bare.marks(painting: true).isEmpty)
     let areas = [("West", -22, -9), ("East", -6, 18)].enumerated().map { index, area in
         var town = MapArea(id: index + 1, parent: 0, name: area.0)
         for x in area.1..<area.2 { for y in -8..<9 { town.cells.insert(AreaCell(x, y)) } }
@@ -123,7 +124,7 @@ func checkAreaNotes(root: URL, input: String) async throws {
     }
     await session.waitForInput()
     let report = try await session.areaReport()
-    precondition(report.focus == nil && report.notes.map(\.id) == [1, 2])
+    precondition(report.marks(painting: false).isEmpty && report.notes.map(\.id) == [1, 2])
     let west = report.notes[0].borders.first { $0.name == "East" }!, east = report.notes[1].borders.first { $0.name == "West" }!
     precondition(west.counts.map(\.label) == ["Jobs", "Arrivals", "Visits"] && report.notes[0].busVisits.contains("bus"))
     for (here, there) in zip(west.counts, east.counts) {

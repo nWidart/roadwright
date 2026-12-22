@@ -272,6 +272,10 @@ extension Session {
 }
 
 extension Session {
+    // What VoiceOver finds on the map. Both maps ask at every traffic frame, so
+    // the lists are made before.
+    var mapMarks: [MapMark] { (landSite == nil ? inspector.detail?.marks : land.mark?.marks) ?? [] }
+
     // The camera that brings what is inspected out from under the card at
     // `sheet`, on the flat map.
     func revealing(_ camera: Camera, above sheet: CGRect, center: CGPoint) -> Camera {

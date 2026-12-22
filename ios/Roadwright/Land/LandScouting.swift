@@ -74,6 +74,13 @@ struct LandScouting {
     struct Mark {
         let site: LandSite
         let revision: UInt32?
+        let marks: [MapMark]
+
+        init(_ site: LandSite, revision: UInt32?) {
+            self.site = site
+            self.revision = revision
+            marks = [MapMark(label: site.label, at: site.point)]
+        }
     }
     var mark: Mark?
 }
@@ -167,7 +174,7 @@ extension Session {
     func locate(_ site: LandSite) {
         if bar == .menu { toggleMenu() }
         dismissInspection()
-        land.mark = .init(site: site, revision: landRevision)
+        land.mark = .init(site, revision: landRevision)
         focus(site.point, above: 60)
         saveCamera()
     }

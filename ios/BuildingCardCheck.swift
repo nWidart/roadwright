@@ -109,7 +109,7 @@ extension Check {
         let resident = session.inspector.detail!
         precondition(resident.frame.noiseRoute.count >= 4 && resident.frame.usual.count >= 4)
         precondition(resident.dashes.boundingBox == resident.frame.usual.path(0, resident.frame.usual.count / 2).boundingBox)
-        precondition(session.inspector.detail!.marks.isEmpty)
+        precondition(session.mapMarks.isEmpty)
         session.inspector.toggleRoute()
         precondition(!session.inspector.routeOnly)
 
@@ -120,7 +120,7 @@ extension Check {
         precondition(session.pickedLetter?.writer == letter.writer)
         precondition(session.inspector.detail!.dashes.boundingBox == route.path(0, route.count / 2).boundingBox)
 
-        precondition(session.inspector.detail!.marks.map(\.at) == [route.point(0), route.point(route.count - 2)])
+        precondition(session.mapMarks.map(\.at) == [route.point(0), route.point(route.count - 2)])
 
         let center = CGPoint(x: 180, y: 400)
         // The card moves off the pin, not off the writer.
@@ -163,5 +163,6 @@ extension Check {
         let other = await session.card(home)
         bare.receive(other, for: bare.request!)
         precondition(!bare.routeOnly && bare.expanded && session.inspector.letterWriter == nil)
+        precondition(session.mapMarks.isEmpty)
     }
 }

@@ -61,14 +61,20 @@ struct AreaReport: Decodable {
     let focus: CGPoint?
     // Who crosses the border of each area, in the words of the web panel.
     var notes: [AreaNotes] = []
+    // The blue ring of that plan on the map.
+    private var ring: [MapMark] = []
 
     private enum CodingKeys: CodingKey { case plan, region, areas, plots, focus }
 
     static func read(_ noted: NotedAreas) throws -> AreaReport {
         var report = try JSONDecoder().decode(AreaReport.self, from: Data(noted.report.utf8))
         report.notes = noted.notes
+        report.ring = report.focus.map { [MapMark(label: "Blue ring, for the plan of a second town", at: $0)] } ?? []
         return report
     }
+
+    // Paint without the ring. A new border takes the plan away.
+    func marks(painting: Bool) -> [MapMark] { painting ? [] : ring }
 
     func hit(_ p: CGPoint) -> MapArea? {
         areas.first { $0.parent != 0 && $0.contains(p) } ?? areas.first { $0.contains(p) }

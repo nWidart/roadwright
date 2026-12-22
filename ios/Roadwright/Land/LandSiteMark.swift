@@ -5,6 +5,7 @@ import UIKit
 struct LandSiteMark {
     let site: LandSite
     private let lines: [NSAttributedString]
+    private let widths: [CGFloat]
     private let size: CGSize
 
     init(_ site: LandSite) {
@@ -14,7 +15,8 @@ struct LandSiteMark {
             NSAttributedString(string: $0, attributes: [.font: font, .foregroundColor: UIColor.white])
         }
         let sizes = lines.map { $0.size() }
-        size = CGSize(width: ceil(sizes.map(\.width).max() ?? 0), height: ceil(sizes.first?.height ?? 0))
+        widths = sizes.map(\.width)
+        size = CGSize(width: ceil(widths.max() ?? 0), height: ceil(sizes.first?.height ?? 0))
     }
 
     // Draw in points, with `metre` points to a metre.
@@ -46,7 +48,7 @@ struct LandSiteMark {
         ctx.addPath(CGPath(roundedRect: box, cornerWidth: 8, cornerHeight: 8, transform: nil))
         ctx.fillPath()
         for (i, line) in lines.enumerated() {
-            line.draw(at: CGPoint(x: at.x - line.size().width / 2, y: box.minY + 4 + CGFloat(i) * size.height))
+            line.draw(at: CGPoint(x: at.x - widths[i] / 2, y: box.minY + 4 + CGFloat(i) * size.height))
         }
     }
 }
