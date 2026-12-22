@@ -1,0 +1,310 @@
+//! Short readings of the map: what stands under a finger that holds still,
+//! what drivers made of a new road, and where they lose the most time.
+//! Follows inspection/map-tip.ts, map/road-notes.ts and map/lost-time.ts.
+use crate::{
+    Game,
+    inspection::commutes,
+    street_life::{BusShelter, shelters},
+    theme::LONG_DELAYS,
+    transit::stop_board,
+    words::held_up,
+};
+use serde::Deserialize;
+use sim_wasm::Sim;
+
+#[derive(Clone, Copy, PartialEq, uniffi::Enum)]
+pub enum ReadingLayer {
+    None,
+    Demand,
+    Traffic,
+    Congestion,
+    Usage,
+    Logistics,
+    Access,
+    Noise,
+    Air,
+    Mood,
+}
+
+impl ReadingLayer {
+    fn key(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Demand => "demand",
+            Self::Traffic => "traffic",
+            Self::Congestion => "congestion",
+            Self::Usage => "usage",
+            Self::Logistics => "logistics",
+            Self::Access => "access",
+            Self::Noise => "noise",
+            Self::Air => "air",
+            Self::Mood => "mood",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "lowercase")]
+pub enum ReadingKind {
+    /// Draw `line` as a closed outline.
+    Building,
+    /// Draw `line` as a wide band down the road, `width` metres across.
+    Road,
+    /// Draw a circle `width` metres across round the one point of `line`.
+    Junction,
+    /// Draw `line` as a closed outline.
+    Stop,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "lowercase")]
+pub enum ReadingTone {
+    Neutral,
+    Good,
+    Warn,
+    Bad,
+}
+
+/// The simulation writes those of buildings and roads as JSON.
+#[derive(Clone, Debug, PartialEq, Deserialize, uniffi::Record)]
+pub struct MapReading {
+    pub kind: ReadingKind,
+    pub title: String,
+    pub detail: String,
+    pub status: String,
+    pub tone: ReadingTone,
+    /// x and y pairs in map metres.
+    pub line: Vec<f32>,
+    /// Levels above the ground, one for each point. Empty on the ground.
+    #[serde(default)]
+    pub levels: Vec<f32>,
+    pub width: f32,
+}
+
+/// With the demand layer open a building says how its workers travel.
+fn demand(sim: &Sim, x: f32, y: f32, reading: &mut MapReading) {
+    let &[x, y, ..] = sim.building_at(x, y).as_slice() else {
+        return;
+    };
+    let ([none, change, direct], [walk, drive, bus]) = commutes(sim, x, y);
+    let all = none + change + direct;
+    if all == 0 {
+        reading.status = "No assigned commutes".into();
+        reading.tone = ReadingTone::Neutral;
+        return;
+    }
+    reading.detail = format!("Now · Walk {walk} · Drive {drive} · Bus {bus}");
+    reading.status = format!("Bus reach · {} of {all} workers", direct + change);
+    reading.tone = if none > 0 {
+        ReadingTone::Bad
+    } else if change > 0 {
+        ReadingTone::Warn
+    } else {
+        ReadingTone::Good
+    };
+}
+
+/// Farther out than this the web draws no shelters.
+const SHELTER_ZOOM: f64 = 0.55;
+
+/// The corners of a shelter with a little room for the finger. It stays at
+/// least 18 screen points long.
+fn outline(site: &BusShelter, zoom: f64) -> Vec<f32> {
+    let [x, y, u, v] = [site.kerb_x, site.kerb_y, site.along_x, site.along_y].map(f64::from);
+    let scale = (18. / (86. * zoom)).max(0.1);
+    let pad = (3. / zoom).min(1.);
+    let (w, h) = (43. * scale + pad, 25. * scale + pad);
+    [(-w, -h), (w, -h), (w, pad), (-w, pad)]
+        .iter()
+        .flat_map(|(a, b)| [(x + a * u - b * v) as f32, (y + a * v + b * u) as f32])
+        .collect()
+}
+
+fn inside(outline: &[f32], x: f32, y: f32) -> bool {
+    let points = outline.as_chunks::<2>().0;
+    let sides = points.iter().zip(points.iter().cycle().skip(1));
+    let turns: Vec<_> = sides
+        .map(|(a, b)| (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]))
+        .collect();
+    !turns.is_empty() && (turns.iter().all(|t| *t >= 0.) || turns.iter().all(|t| *t <= 0.))
+}
+
+fn stop_reading(sim: &Sim, x: f32, y: f32, zoom: f64) -> Option<MapReading> {
+    if zoom < SHELTER_ZOOM {
+        return None;
+    }
+    let (id, line) = shelters(sim)
+        .iter()
+        .map(|site| (site.id, outline(site, zoom)))
+        .find(|(_, outline)| inside(outline, x, y))?;
+    let (title, board) = stop_board(sim, id)?;
+    Some(MapReading {
+        kind: ReadingKind::Stop,
+        title,
+        detail: board.summary,
+        status: board.summary_status,
+        tone: ReadingTone::Neutral,
+        line,
+        levels: Vec::new(),
+        width: 0.,
+    })
+}
+
+/// What drivers made of a road built not long ago.
+#[derive(Debug, PartialEq, uniffi::Record)]
+pub struct RoadNote {
+    /// The middle of the road, in map metres.
+    pub x: f32,
+    pub y: f32,
+    pub text: String,
+    /// It fades out at the end of its time.
+    pub opacity: f32,
+}
+
+#[derive(Debug, PartialEq, uniffi::Record)]
+pub struct RoadNotes {
+    /// Oldest first. Centre each label over its point, 9 points above it.
+    /// Go from the newest to the oldest and leave out a label that would
+    /// cover a plot of `TownMap.buildings`, a label already placed, or the
+    /// controls. Only the phone knows how large a label is.
+    pub notes: Vec<RoadNote>,
+    /// Show none below this zoom, in screen points a metre.
+    pub least_zoom: f32,
+    /// Below 0.5 points a metre show at most this many, and none that
+    /// crosses the edge of the screen.
+    pub most_far_out: u32,
+    /// Hide them while the player builds.
+    pub hide_while_building: bool,
+}
+
+fn said_once(places: &[f32], notes: Vec<String>) -> Vec<RoadNote> {
+    let places = places.as_chunks::<3>().0;
+    notes
+        .iter()
+        .enumerate()
+        .zip(places)
+        // The same words over many roads say nothing more.
+        .filter(|((i, said), _)| !notes[i + 1..].contains(said))
+        .map(|((_, said), &[x, y, left])| RoadNote {
+            x,
+            y,
+            text: said.clone(),
+            opacity: (left * 5.).min(1.),
+        })
+        .collect()
+}
+
+/// One of the junctions where drivers lose the most time.
+#[derive(Debug, PartialEq, uniffi::Record)]
+pub struct LostTimeRing {
+    pub x: f32,
+    pub y: f32,
+    /// The level of the junction. Draw the ring on that deck.
+    pub level: f32,
+    /// Seconds that drivers lose there each minute.
+    pub lost: f32,
+    /// How much of the ring to fill, from 0 to 1, clockwise from the top.
+    pub share: f32,
+    /// The colour of the filled part, 0xRRGGBB.
+    pub colour: u32,
+    /// 1 for the worst. It is the number on the ring.
+    pub rank: u32,
+    /// `Worst junction`.
+    pub name: String,
+    /// `4 cars held up`.
+    pub label: String,
+}
+
+fn rings(worst: &[f32]) -> Vec<LostTimeRing> {
+    const NAMES: [&str; 3] = [
+        "Worst junction",
+        "Second worst junction",
+        "Third worst junction",
+    ];
+    // As if ten cars stood there all the time.
+    const FULL: f32 = 600.;
+    worst
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(NAMES)
+        .zip(1..)
+        .map(|((&[x, y, level, lost], name), rank)| {
+            let share = (lost / FULL).min(1.);
+            LostTimeRing {
+                x,
+                y,
+                level,
+                lost,
+                share,
+                colour: match share {
+                    s if s < 0.5 => LONG_DELAYS[0],
+                    s if s < 1. => LONG_DELAYS[1],
+                    _ => LONG_DELAYS[2],
+                },
+                rank,
+                name: name.into(),
+                label: held_up(lost),
+            }
+        })
+        .collect()
+}
+
+#[uniffi::export]
+impl Game {
+    /// What the web shows for a finger held still on a point: after 450 ms,
+    /// then again each second while it stays. `zoom` is the screen points in
+    /// a metre. Buses are not here: ask it only when no bus is under the
+    /// finger. It leaves the picked building or car alone.
+    pub fn map_reading(
+        &self,
+        x: f32,
+        y: f32,
+        zoom: f32,
+        layer: ReadingLayer,
+    ) -> Option<MapReading> {
+        if !crate::valid_point(x, y, 1.) || !zoom.is_finite() || zoom <= 0. {
+            return None;
+        }
+        let state = self.0.lock().unwrap();
+        let sim = &state.sim;
+        if let Some(reading) = stop_reading(sim, x, y, zoom.into()) {
+            return Some(reading);
+        }
+        let raw = sim.building_hover(x, y, layer.key());
+        if !raw.is_empty() {
+            let mut reading: MapReading = serde_json::from_str(&raw).ok()?;
+            if layer == ReadingLayer::Demand {
+                demand(sim, x, y, &mut reading);
+            }
+            return Some(reading);
+        }
+        serde_json::from_str(&sim.street_hover(x, y, (6. / zoom).min(12.), layer.key())).ok()
+    }
+
+    /// The labels on new roads. Read them about once a second.
+    pub fn road_notes(&self) -> RoadNotes {
+        let mut state = self.0.lock().unwrap();
+        let sim = &mut state.sim;
+        let generated = sim.generated_play();
+        let places = sim.new_roads();
+        RoadNotes {
+            notes: if sim.buildings().is_empty() {
+                Vec::new()
+            } else {
+                said_once(&places, sim.new_road_notes())
+            },
+            least_zoom: if generated { 0.25 } else { 0.5 },
+            most_far_out: if generated { 2 } else { 0 },
+            hide_while_building: generated,
+        }
+    }
+
+    /// The three worst junctions, worst first. Read them about once a second.
+    pub fn lost_time_rings(&self) -> Vec<LostTimeRing> {
+        rings(&self.0.lock().unwrap().sim.worst_junctions(3))
+    }
+}
+
+#[cfg(test)]
+mod tests;

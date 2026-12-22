@@ -13,7 +13,8 @@ build() {
 
   # A resource removed from the Xcode target won't cause a compile error.
   local app="target/ios-build/Build/Products/$configuration-$sdk/Roadwright.app"
-  for file in Roadwright River.json Orbit.json Assets.car Audio/wind.wav PrivacyInfo.xcprivacy; do
+  for file in Roadwright River.json Orbit.json Assets.car Audio/wind.wav MapArt/{art,lots}.json \
+    MapArt/{grass,meadow,field,water,asphalt}.png PrivacyInfo.xcprivacy; do
     if [[ ! -s "$app/$file" ]]; then
       echo "Missing or empty file: $app/$file" >&2
       exit 1

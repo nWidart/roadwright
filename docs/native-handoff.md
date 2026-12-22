@@ -98,6 +98,181 @@ unverified.
   the previous one. Save during play and on backgrounding. Resume pending
   work on launch or reconnect. A network failure must never block local play.
 
+### Layers and previews through the bridge
+
+Read these from Rust and draw them. Do not work the figures or the words out
+again in Swift or Kotlin. Positions are map metres with y pointing down, and
+heights are in levels: multiply by `MapDetails.level_height` for metres.
+Colours are `0xRRGGBB`. An empty text or `None` means that there is nothing to
+show. A client that never calls one of these pays nothing for it.
+[Flat map art](#flat-map-art) says in what order to paint all of the map, and
+[when to read each thing again](#when-to-read-again).
+
+| Export | Record, fields and units | Web source | Phone view |
+| --- | --- | --- | --- |
+| `freight_links()` | `FreightLayer`: `title`, `total`, `hint`, `grouped`, `focused`; `states` with `name`, `colour`, `count`, `alpha`; `links` with the two ends and the control point of a curve, its middle, `state` (a place in `states`) and `caption`. `inspect` picks the focused building. | `map/logistics.ts` | Logistics layer: iOS `OverlayView`, Android `OverlayPainter` |
+| `environment_field(left, top, right, bottom, mode, proposal)` | `FieldPicture`: `ground` (`left`, `top`, `side`, m), `pixels` a side, `rgba` bytes with alpha multiplied in, `hint`, `revision`. `None` under the old rules. Do not call it while the layer is off. | `map/environment-field.ts` | Noise and air layers, and the building tool |
+| `environment_revision(mode)` | A number. Paint again when it is not `FieldPicture.revision`, or when `field_covers(ground, …)` says no for the visible part. | `map/environment.ts` | The same |
+| `emissions_now(x, y)` | A text for the building at a point | `inspection/building-panel.ts` | Building card |
+| `building_potential(model)` | `air` and `noise` strength, `air_radius` and `noise_radius` in m | `tools/influences.ts` | Building catalogue |
+| `map_reading(x, y, zoom, layer)` | `MapReading`: `kind`, `title`, `detail`, `status`, `tone`, `line` (x, y pairs to outline), `levels`, `width` in m. `layer` is a `ReadingLayer`. `zoom` is screen points for each metre. Show it after a hold of 450 ms and read it again each second. | `inspection/map-tip.ts` | A bubble on the map |
+| `road_notes()` | `RoadNotes`: `notes` with `x`, `y`, `text`, `opacity`; `least_zoom`, `most_far_out`, `hide_while_building`. Place the newest first. Leave out a label that would cover a plot of `TownMap.buildings`, another label or the controls. | `map/road-notes.ts` | A label on the map |
+| `lost_time_rings()` | Up to three `LostTimeRing`: `x`, `y`, `level`, `lost`, `share` 0 to 1, `colour`, `rank`, `name`, `label` | `map/lost-time.ts` | Traffic and congestion layers |
+| `finished` in `StreetTarget`, `StreetPreview`, `LayoutPreview`, `RoadPlan` and `ClipboardPreview` | `FinishedPlan`: `roads` (line, a height for each point, `width` m, `speed` m/s, lanes and edges), `slips`, `turns`, `bus_lanes`, `bridges`, `ruler`, `marks`, `width_bar` at a moving end, `buildings` with their `effect`, `pass`, `chips`, `level`. An end with a bar has no mark. A preview that is refused has it too. | `tools/preview.ts`, `map/road-plans.ts` | Every road tool that shows a plan |
+| `BuildingSite.placing` | `PlacingNotes`: `chips` with `text` and `tone`; `reach` circles with `radius` in m and `noise` | `tools/construction.ts`, `tools/influences.ts` | Building tool |
+| `place_in_row(x, y, model)`, `end_building_row()` | `BuildingRow`: `built`, `placed`, `chips`, `remaining`. The whole drag is one undo step. A preview or a running town leaves the row open, and any other edit ends it. The second call gives the closing words. | `tools/construction.ts` | Building tool |
+| `map_details()` | `MapDetails`: `arrows` (for each shape its count of points, 1 light or 0 dark paint, deck, then x, y, height), `directions` with a `road` and its `arrows`, `raised`, `raised_junctions`, `level_height`, `sidewalks`, `sidewalk_width`, `parking_plots`, `shelters`. Read it off the main thread. Paint light arrows in `PAPER` at 94% and dark ones in `INK` at 57%. | `map/lanes.ts`, `map/decks.ts`, `map/clearing.ts`, `transit/shelters.ts` | The town map |
+| `highway_at(x, y)` | The `road` of one of the `directions` | `tools/editor.ts` | Road tool: show all with the road or junction tool, or else the touched one |
+| `closed_buildings()` | Places in `TownMap.buildings`. Empty for now, as no building closes by itself any more. | `map/scene.ts` | The town map, in grey |
+| `street_life(left, top, right, bottom)` | `StreetLife`: `parked` (plot, paint), `arrivals` (plot, paint, class, x, y, heading, time), `queues` by `BusShelter.index`, `time` in s. `waiting_places()` gives the seats and coats of the tilted view. The flat map draws `people` of `art.json` instead. | `map/parking.ts`, `transit/shelters.ts` | The town map, only while lots or shelters show |
+| `Status.raised`, after `enable_raised_traffic()` | For each vehicle off the ground: its place in `positions`, then its previous and current height. Blend the two heights as you blend the positions, then draw the vehicle on that deck. | `map/scene.ts` | iOS vehicle layer, Android `TrafficView` |
+| `open_lights(node)`, `lights_now(node)` | `LightsNow`: `current`, `stage`, `left` s, `cycle`, `sample`, `sample_seconds`; `phases` with `active`, `status`, `turns`, `queue`, `green`, `used` 0 to 100, `share`, `before`. Call the first when the panel opens, then the second while it is open. | `junctions/lights-dialog.ts`, `junctions/signal-readings.ts` | `SignalControls` |
+| `JunctionView.state` | A sentence: default, changed by the player, or `No automatic turn at 25°…` | `junctions/junction-panel.ts` | `JunctionPanel` |
+
+On an M3 Max, a release build of Alderhaven with 1,630 vehicles sends
+258 floats in `Status.raised`, against 8,150 in `positions`. `street_life` for
+400 by 800 m takes about 0.1 ms. `map_details` takes about 10 ms, so read it
+only after a change. A new field takes 0.3 ms for air and 3 to 5 ms for noise.
+
+## Flat map art
+
+`scripts/ios.sh` and `scripts/android.sh` run [map-art.mjs](../ios/map-art.mjs),
+which runs the web map's own drawing code and shaders in Node and writes down
+what they paint. The result is the folder `MapArt` in both apps. What depends
+on the town comes from [scenery.rs](../native/src/scenery.rs) instead. All
+lengths are metres on the map, angles are radians, colours are whole numbers
+of the form 0xRRGGBB, and `zoom` is points per metre, as in the browser.
+
+Paint from the ground up, in the order of this table.
+
+| What | File or export | Format | Web source | How to draw it |
+| --- | --- | --- | --- | --- |
+| Grass and meadow | `ground.grass` in `art.json`, `grass*.png`, `meadow*.png` | Colour and layers | `map/grass.ts` | Fill the screen with the colour, then lay the layers. |
+| Fields, water, mountains | `Game.country()` | Coats | `map/fields.ts`, `map/water.ts`, `map/scenery.ts` | Lay the coats in order. Never changes. |
+| Verges, bridges over water | `Game.roadside()` | Coats | `map/roadside.ts`, `map/roads.ts` | Lay its `coats` in order. |
+| Lots and buildings | `lots.json`, `lot_look(design, facing)` | Fills for each look | `map/buildings.ts`, `map/lots.ts` | See below. The web paints the ground of every lot under the roads and the building over the cars. A lot has no fill over the road, so one picture does. |
+| Roads and lines | `Game.map()`, `roads` in `art.json` | Colours, widths, dashes | `map/road-paint.ts`, `map/roads.ts` | Stroke every road `kerb` wider on each side in INK, then the surfaces, then the `markings` in order. Paint faster roads over slower ones. |
+| Asphalt | `ground.asphalt`, `asphalt.png` | Layers, no colour | `map/asphalt.ts` | Lay it inside the road surface, under the lines. |
+| Lane arrows | `arrows` in `map_details()`, then `directions` | Shapes with their deck | `map/lanes.ts` | Only those with deck 0. |
+| Traffic and congestion layers | `traffic_lanes()`, `traffic_values(layer)` | | `map/traffic.ts` | Over the arrows and under the vehicles, on the ground. |
+| Vehicles | `vehicles` in `art.json` | Coats of shapes | `map/cars.ts` | Those on the ground. The middle of the front bumper is at 0, 0, driving along x. Use `kinds[class].looks[paint % looks.length]`. Below zoom `detailFrom`, draw a plain `length` by `width` box in the `far` colour. |
+| Parked cars | `parked` and `arrivals` in `street_life()`, `bays` in `lots.json` | As vehicles | `map/parking.ts` | After the moving vehicles. |
+| Closed workplaces | `closed_buildings()` | Places in `TownMap.buildings` | `map/scene.ts` | Fill the whole plot, with the cars on it, with `CLOSED` at an alpha of 0.7. |
+| Noise and air, freight | `environment_field(…)`, `freight_links()` | | `map/environment.ts`, `map/logistics.ts` | Only while the layer is on. |
+| Trees | `trees` in `art.json`, `Game.standing_trees()` | Coats of shapes for a crown of radius 1 | `map/scenery.ts` | Lay one coat over every tree before the next coat. Put it at the tree, moved by `x`, `y` times the radius. Turn a `poly` by the tree's turn, but not that offset. |
+| Rings and road plans on the ground | `lost_time_rings()`, `finished` of a preview | | `map/lost-time.ts`, `map/road-plans.ts` | The parts on the ground. |
+| Raised roads | `raised`, `raised_junctions` in `map_details()`, `raised` in `roads.surfaces` | Surfaces and lines with a height for each point | `map/decks.ts` | One level at a time from the lowest: shadow, pillars, deck, lines, then what belongs to that level: its arrows and directions, its traffic layer, its vehicles from `Status.raised`, its rings and its road plans. The exporter does not bake the shadow and the pillars. `raised` in `art.json` has the colour of the surface at level 1, then 2. |
+| Bus shelters | `shelters` in `map_details()` and in `art.json`, `queues` in `street_life()` | Coats of shapes | `transit/shelters.ts` | Put 0, 0 at `kerb_x`, `kerb_y`, and x along `along_x`, `along_y`. Draw from zoom `shownFrom`, at least `leastWidth` points wide. Then lay `people[i]` for each person who waits. |
+| Signs and lights, selection, marks of a preview | `signs` in `Game.map()`, `Status.lamps`, `finished` of a preview | | `junctions/signs.ts`, `tools/preview.ts` | Last, over everything. |
+
+Every other colour is in `colours` of `art.json`, by its name in `theme.ts`.
+
+**Two exports with the same data.** Use the first of each pair on the flat map.
+
+- `raised`, `raised_junctions`, `level_height`, `sidewalks`, `sidewalk_width`
+  and `parking_plots` of `map_details()` are the same as in `OrbitMap`, which
+  only a tilted view needs.
+- `raised` of `map_details()` has a height for each point. `TownMap.surfaces`
+  has the same roads with a level at each end: paint all of those as the
+  ground roads, and the raised ones again over the trees, as the web does.
+- `country()`, `roadside()` and `standing_trees()` are ready to paint. They are
+  made from `terrain`, `bridges` and `trees` of `TownMap`, so do not draw those.
+  The trees keep off the `sidewalks` already.
+- `parked` of `street_life()` has the cars on the lots in view. `Status.parked`
+  has those of the whole town, in every step, but it is empty until
+  `enable_orbit()`.
+
+**Layers.** Each picture is a square that repeats without a seam. It covers
+`metres` on a side, with a corner on the middle of the map (0, 0). For
+`fade: [from, to]`, lay it at an alpha of
+`low + (1 - low) * smoothstep(from, to, zoom)`, and skip it at 0. When the
+picture has a `far` version, use that when a pixel of the screen covers a
+metre or more. Pictures are right up to zoom 8, the nearest the phones go.
+
+**Coats from Rust.** `kind` says how to read `shapes`, as written beside
+`CoatKind`. Paint the whole coat as one path, so that parts that overlap are
+no darker. With a `texture`, lay the layers of that ground inside the same
+path (stroke a `Line` with the picture), turned by `angle` about 0, 0. `alpha`
+is for the colour and the texture together. A large town has about 0.8
+million numbers in `roadside()` and takes some 50 ms, so read it off the main
+thread and leave the verges out when the camera is far away.
+
+**Shapes in `art.json`.** Each coat has a `fill`, or a `stroke` and a `width`,
+and an `alpha`. A shape is a `box` of x, y, width and height with corners of
+radius `round`, an `oval` of x, y and two radii, or a `poly` of x, y pairs.
+Lines have a `cap` and a `join`. A `dash` gives the length drawn and the length
+left out, from `start` metres along the line. Ink on a road is `light` when
+`surfaces` gives the light `ink` for its speed.
+
+From far away the kerb is too thin to see. Under it, stroke an outline of
+`farKerb.width` on each side in INK, at an alpha that goes evenly from 0 at
+zoom `farKerb.none` to 1 at `farKerb.full`.
+
+**Lots.** Each model has `plots`: first the size of the catalogue, then every
+smaller size that the game gives farms, mines and harbours on tight land. Take
+the plot whose `width` and `depth` are those of the building, and do not scale
+it, as a drive and a parking bay keep their size. Only when no size matches, as
+in an old save after someone retuned the sizes, take the closest plot (the
+least difference in width and depth together) and scale it to the building.
+`lot_look` turns the saved design into a place in the plot's `seeds`, which
+gives a place in `looks`, by the same rule as the tilted map on iOS. The
+entrance is at the bottom, the middle at 0, 0. Turn the picture by the facing
+less a quarter turn. Lay `fills` in order. The light always comes from the
+north west, so a pitched roof has five colours instead of a `colour`: take
+`front[look.front]` or `side[look.side]`, from what `lot_look` gives. A fill
+with `fall` is a shadow: move it by that much on the map, after turning. A
+polygon of three numbers is a disc of x, y and radius. `bays`, `heading`,
+`loading` and `loadingHeading` say where vehicles stand.
+
+### When to read again
+
+One rule holds for all that the map draws. Four counts say what changed. They
+only go up, also with an undo, and count for one `Game`.
+
+| Count | Where to see it | Goes up |
+| --- | --- | --- |
+| Edits | `scenery_version().edits` | With each edit, undo and redo, also one that moves nothing on the map |
+| Roads | `scenery_version().roads` | When a road is laid, changed or removed |
+| Buildings | `scenery_version().buildings` and `Status.buildings`, the same number | When a building goes up, comes down or turns. Homes grow without an edit |
+| Level | `Status.level` | When the town reaches a new level. That adds tokens to `TownMap.tiles`, and no other count goes up |
+
+| Reading | Read it again when these go up | What it was made from |
+| --- | --- | --- |
+| `country()` | Never: once for each `Game` | |
+| `roadside()` | Roads | Its `roads` |
+| `standing_trees()` | Roads or buildings | Its `version.roads` and `version.buildings` |
+| `map()` | Edits, buildings or level | Its `revision` and `building_changes`, and the level that you kept |
+| `map_details()` | Edits or buildings | Its `revision` and `buildings` |
+| `closed_buildings()` | Buildings, together with `map()` | The buildings that you kept |
+| `street_life()` | After each batch of steps, while lots or shelters show | Its `time` |
+
+1. Ask for `scenery_version()` after every edit, undo and redo, and after every
+   batch of steps. It is cheap. The batch itself returns `Status.level`.
+2. Start the readings that the table names, away from the main thread. Run one
+   reading of each at a time. Two results do not say all that they were made
+   from. Before you start `map()`, keep the latest `Status.level`. Before you
+   start `closed_buildings()`, keep the latest `scenery_version().buildings`.
+3. When a result arrives, compare what it was made from with the latest counts:
+   `revision` with `edits`, `building_changes` with `buildings`, and the rest
+   with the count of the same name. If they differ, drop it and start again.
+   Drop it too when the player has opened another town since.
+
+`TownMap.buildings` is the list of the buildings, not a count.
+`closed_buildings()` and `parking_plots` go by the place of a building in that
+list. Use them only with a `map()` whose `building_changes` is the count of
+buildings that they were made from.
+
+The tests keep the two sides together.
+[native-scenery.test.mjs](../app/test/native-scenery.test.mjs) fails when the
+web's rules for the country or the roadside change. Port the change to
+`native/src/scenery`, then run that test with `UPDATE=1`. Changes to colours,
+textures and shapes need no work: build the apps again.
+
+Left out, since they follow the road and do not repeat: wheel tracks, gutters,
+drains and road studs. The water keeps still, with one direction of ripples
+for each river. The web picks from more building designs than the eight
+that are baked.
+
 ## The save contract
 
 There are three different identifiers. A local slot identifies a town on this
@@ -191,6 +366,44 @@ use JSON export and import for the same transfer.
   **Release** when requested. It publishes the web build and changelog.
   Native signing, beta distribution and store submission need separate
   release jobs. Record the shared Rust commit and save format in each build.
+
+## Goals, land and money through the bridge
+
+A numbered town follows the rules of the web's generated maps. The bridge
+exports these rules once, with the web's words, so a phone only draws them.
+An empty text means that the web shows nothing there. "Old" in the last column
+names what a phone should stop reading in a numbered town.
+
+| Export | Record fields | Web source | Phone screen |
+| --- | --- | --- | --- |
+| `Game.generated(seed)`, `generated_play()`, `restore(bytes, generated)`, `open_town(…, generated)` | The flag is not in the save. Pass true when `map` is a number, false for `hamlet` and scenarios. The default is false. | `towns/file.ts`, `session.ts`, `town-check.ts` | New game, town store, import check |
+| `progression().card` | `GoalCard`: badge, ready, crossing, goals, goal_count, summary, targets, guide, rows, other_rows | `progress/mission.ts` | Goal card. Old: `objective`, which is None there, and texts built from `mission` |
+| `progression().mission.challenge` | tally and done are now the web's from the start of a level. The bridge no longer holds them back until trips are measured. Level 2 still says "Pending" before a day with shifts has ended. The rows of `card` have the words to show, such as "Waiting for trips" | `progress/mission.ts` | Goal card |
+| `suggest_street()` | `SuggestedStreet`: from_x, from_y, to_x, to_y, length, cost, label | `progress/street.ts`, `city.ts` | Goal card, "Preview a street" |
+| `progression().day_report`, `Midnight.report` | `DayReport`: day, workers, on_time, operating, deliveries, buses, relief, missed, record, title, attendance, paid, note | `progress/pay.ts` | Midnight banner, town overview. Old: `last_day`, `Midnight.result`, `Midnight.worst` and the "$X after $Y upkeep" text |
+| `progression().pay_record`, `pay_rules` | Texts | `progress/pay.ts` | Town overview |
+| `road_report()` | `RoadReport`: repair, counts, users, queues, loads, change | `progress/road-report.ts` | Traffic results. Old: `commute_sample()` and `comparison` |
+| `finance_notes()` | `FinanceNotes`: week_title, week, warning, days, forecast, rules | `progress/finances.ts`, `card.ts` | Town accounts, beside `accounts` |
+| `upkeep` | Daily upkeep in dollars on `StreetPreview`, `RoadPlan`, `LayoutPreview`, `ClipboardPreview` and `RoadRemoval`. `FinishedPlan.chips` says "+$N/day upkeep" after the price already. Write it from this field only where there are no such chips: `RoadRemoval`, and the brush and lane removal of `RoadPlan` | `pay.ts` | Every priced preview |
+| `scout_tile(x, y)`, `land_offer()` | `LandScout`: revision, level, title, relief, terrain, sites_note, sites, warning, swaps, tokens, owed, balance, unlock. `LandOffer`: Relief or Site | `progress/land.ts`, `tiles.ts` | Land expansion. Old: "Unlocking land is permanent." |
+| `buy_tile(…)`, `advance_land(…)`, `exchange_tile(…)` | Pass back revision and level from the card. They return an empty text, or the reason for a refusal | `progress/land.ts` | Land expansion. Old: `unlock_tile`, which does not see a level up |
+| `refusal()` | Why the last `undo` or `redo` returned false. Empty when there was nothing to take back | `tools/editor.ts` | Undo and redo buttons |
+| `level_up_window(reward)`, `next_unlocks()` | `LevelUpWindow`: kicker, title, money, expand, second_town, goals, buildings, unlocks, pick_tools | `progress/deck.ts`, `unlocks.ts` | Level-up window, "next level" text. Old: `LevelReward.unlocks` and `buildings` |
+| `inspect(…).building` | `BuildingNotes`: summary, score, mood, score_label, verdict, reason, products, capacity, emissions, facts, people | `inspection/building-panel.ts` | Building details. Old: texts built from the raw report |
+| `bus_reach(x, y)` | `BusReach`: access, commuting | `building-panel.ts` | Building details while Bus demand is on |
+| `inspect(…).noise_route` | Points of the observed freight route. Offer "Show freight route" and "Show letter" when it is not empty | `inspection/inspector.ts` | Letter details, inspection map |
+| `ResidentLetter` | New: quote, pin_note, progress | `inspection/letters.ts` | Letter details. Old: "N of M quick drives" |
+| `area_report()` | The JSON already has arrivals, busVisits and focus. They are null without the rules of numbered maps | `progress/areas.ts` | Area details: an Arrivals column, shop visits by bus, "Show blue ring" |
+| `default_bus_fleet()`, `bus_draft_notes(draft)` | `BusDraftNotes`: stops, reach, transfer, coverage, coverage_change, periods, limit, schedule, no_service, service, wait, advice, break_even, fare, peak, fleet, fleet_in_schedule, payment, payment_on_save, short, can_save, can_use_schedule. The draft is a `BusProposal` | `transit/finance.ts`, `timetable.ts`, `buses.ts`, `schedule.ts` | Bus planner and schedule |
+| `bus_line_notes(id)` | `BusLineNotes`: status, problem, unfunded, service, town_fleet, money, tip, buses, times, round_trip, resume, short, pause_question, delete_question, resume_question | `transit/manager.ts` | Line manager |
+| `bus_stop_notes()`, `bus_stop_board(id)` | `BusStopNotes`: id, name, x, y, lines, status. `BusStopBoard`: unassigned, arrivals, idle, waiting, transfers, summary, summary_status | `transit/arrivals.ts`, `stops.ts` | Stop list, stop details, stop card on the map |
+| `bus_history(id)`, `bus_lines()`, `bus_plan(…)` | The JSON already has every field of the six charts, stop pressure, peak loads and shopping trips. A test keeps them | `transit/performance.ts`, `schedule.ts` | Bus performance, schedule |
+| `street_voice(left, top, right, bottom)` | `StreetVoice`: sound (Door, Steps, Mill), pan | `audio/street.ts` | Street sounds |
+
+The phones still write the four market texts of the area report. Copy them from
+`supply` in `progress/areas.ts`. For letter sounds, compare the writers in
+`ResidentMail.open` and the texts in `thanks` with the last look. The first look
+after a load is not news.
 
 ## Delivery and acceptance
 

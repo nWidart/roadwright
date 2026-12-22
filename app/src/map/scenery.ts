@@ -212,14 +212,19 @@ export class Trees {
   private near = new Grid<number>(TREE_BLOCK);
   /** The revision of the clearing when the trees were last tested. */
   private revision = -1;
+  private layer: Graphics;
+  /** x, y and the radius of the crown of each tree. */
+  private trees: Float32Array;
+  private clearing: Clearing;
+  private forest?: Solids;
 
-  constructor(
-    private layer: Graphics,
-    /** x, y and the radius of the crown of each tree. */
-    private trees: Float32Array,
-    private clearing: Clearing,
-    private forest?: Solids,
-  ) {
+  // Node bakes the crowns for the phones, and cannot read fields that are
+  // declared among the arguments.
+  constructor(layer: Graphics, trees: Float32Array, clearing: Clearing, forest?: Solids) {
+    this.layer = layer;
+    this.trees = trees;
+    this.clearing = clearing;
+    this.forest = forest;
     this.stands = new Uint8Array(trees.length / 3);
     for (let at = 0; at < trees.length; at += 3) this.near.add(at, [trees[at], trees[at + 1]], trees[at + 2] + TREE_ROOM);
   }

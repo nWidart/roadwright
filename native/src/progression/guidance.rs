@@ -10,7 +10,7 @@ pub struct Objective {
     pub action: NextStep,
 }
 
-#[derive(uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum NextStep {
     Road,
     Place { model: u32 },
@@ -118,8 +118,8 @@ fn place(model: Model) -> Objective {
             "Add a shop so residents can work and visit.".into(),
         ),
         Model::Farm => (
-            "Find soil for a farm".into(),
-            "Place a farm on fertile soil. Trucks need a route to the shops.".into(),
+            "Find green farmland".into(),
+            "Place a farm on green farmland. Trucks need a route to the shops.".into(),
         ),
         _ => {
             let name = model.spec().name.to_lowercase();
@@ -178,7 +178,7 @@ fn scenario(sim: &Sim, name: &str, status: &MissionStatus, tally: &str) -> Objec
             ),
             "river" => (
                 "Bridge the river",
-                "Join both streets with a two-way bridge. Tap a street end on each bank, then Done.",
+                "Connect the two banks. A street over water makes a bridge automatically. Tap a street end on each bank, then Done.",
             ),
             "freight" => (
                 "Connect the farms",
@@ -186,7 +186,7 @@ fn scenario(sim: &Sim, name: &str, status: &MissionStatus, tally: &str) -> Objec
             ),
             _ => (
                 "Connect the offices",
-                "Link both housing streets to the northern offices. Try splitting the morning rush.",
+                "Link both housing streets to the offices up north. Try splitting the morning rush.",
             ),
         };
         return tip(hint, text, NextStep::Road);
@@ -204,7 +204,7 @@ fn scenario(sim: &Sim, name: &str, status: &MissionStatus, tally: &str) -> Objec
         return tip(
             hint,
             format!(
-                "{state} Run the clock. Farm deliveries to shops at least 250 m west count on arrival ({tally})."
+                "{state} Run the clock. Farm deliveries to shops at least 250 m west of the farms count on arrival ({tally})."
             ),
             NextStep::Run,
         );
@@ -351,9 +351,9 @@ pub(super) fn objective(
         return step;
     }
     if !status.all_placed
-        && let Some(index) = sim.deck_counts().iter().position(|&n| n > 0)
+        && let Some(card) = super::next_card(sim)
     {
-        let mut step = place(Model::ALL[index]);
+        let mut step = place(Model::ALL[card as usize]);
         if status.level == 2 {
             step.text
                 .push_str(" Each new building needs a completed trip.");

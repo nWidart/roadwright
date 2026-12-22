@@ -55,7 +55,7 @@ const vertex = `
   }
 `;
 
-const fragment = `
+export const fragment = `
   precision highp float;
   uniform float uTime;
   in vec4 flow;

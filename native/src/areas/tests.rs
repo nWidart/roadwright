@@ -48,3 +48,24 @@ fn rejected_or_stale_edits_leave_the_plan_and_history_alone() {
     assert_eq!(game.map().revision, revision + 1);
     assert!(game.undo() && !game.undo());
 }
+
+#[test]
+fn the_report_of_a_numbered_town_has_arrivals_bus_visits_and_the_second_town() {
+    use serde_json::Value;
+    let read = |game: &crate::Game| -> Value { serde_json::from_str(&game.area_report()).unwrap() };
+    let game = crate::Game::generated(0);
+    crate::generated_tests::settle(&game);
+    game.advance(5000);
+    let report = read(&game);
+    let arrivals = report["arrivals"].as_array().unwrap();
+    assert!(!arrivals.is_empty(), "someone reached work today");
+    assert_eq!(arrivals[0][0].as_array().unwrap().len(), 2);
+    assert!(report["busVisits"].is_array() && report["visits"].is_array());
+    // The ring has a place on the map while the report has a plan for it.
+    if !report["plan"].is_null() {
+        assert!(report.get("focus").is_some());
+    }
+    let older = read(&classic_town(None).unwrap());
+    assert!(older["arrivals"].is_null() && older["busVisits"].is_null());
+    assert!(older.get("focus").is_none_or(Value::is_null));
+}

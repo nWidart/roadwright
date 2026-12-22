@@ -50,6 +50,7 @@ mod traffic;
 mod transit;
 mod upgrades;
 
+pub use arrows::{EXIT_LEFT, EXIT_RIGHT, MERGE_LEFT, MERGE_RIGHT};
 pub use catalogue::{
     floats_per_vehicle, freight_load_time, growth_slows_at, growth_stops_at, lane_width,
     model_count, model_facts, model_key, model_kind, model_name, model_placement, model_reach,
@@ -57,6 +58,8 @@ pub use catalogue::{
     road_group_name, road_type_count, road_type_group, road_type_lanes, road_type_name,
     road_type_speed, set_tuning, step_seconds, steps_per_day, vehicle_length,
 };
+pub use junctions::{LightPlan, TurnLanesPreview};
+pub use preview::road_style;
 use surfaces::{junction_patches, road_markings};
 
 /// Values in the frame buffer for each vehicle: x, y, previous x, previous y,
@@ -328,7 +331,7 @@ pub struct Sim {
     /// with.
     laid: Option<Laid>,
     /// Paths of the last preview, read by the browser immediately after planning.
-    turn_lanes: Option<junctions::TurnLanesPreview>,
+    turn_lanes: Option<TurnLanesPreview>,
 }
 
 impl Default for Sim {
@@ -905,6 +908,12 @@ impl Sim {
             .iter()
             .flat_map(|row| [row[10] * metres, row[7] * metres, row[13] * metres])
             .collect()
+    }
+
+    /// Previous and current heights in levels, in vehicle_positions order.
+    pub fn vehicle_levels(&self) -> impl Iterator<Item = [f32; 2]> {
+        let rows = self.frame.as_chunks::<FLOATS_PER_VEHICLE>().0;
+        rows.iter().map(|row| [row[10], row[7]])
     }
 
     pub fn vehicle_positions(&self) -> Vec<f32> {

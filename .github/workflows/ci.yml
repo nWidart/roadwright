@@ -27,7 +27,7 @@ jobs:
       pull-requests: read
     outputs:
       rust: ${{ steps.filter.outputs.rust == 'true' || steps.filter.outputs.types == 'true' }}
-      app: ${{ steps.filter.outputs.app }}
+      app: ${{ steps.filter.outputs.app == 'true' || steps.filter.outputs.shaders == 'true' }}
       ios: ${{ steps.filter.outputs.ios == 'true' || steps.filter.outputs.mobile_web == 'true' }}
       android: ${{ steps.filter.outputs.android == 'true' || steps.filter.outputs.mobile_web == 'true' }}
       mac: ${{ steps.mac.outputs.runner }}
@@ -61,9 +61,13 @@ jobs:
           # Match any included path unless an exclusion also matches it.
           predicate-quantifier: some-with-excludes
           filters: |
-            # The Rust tests check this file against the serialized reports.
+            # The Rust tests check the first file against the serialized
+            # reports. The phones' library reads its colours from the second.
             types:
-              - 'app/src/panel-types.ts'
+              - 'app/src/{panel-types,theme}.ts'
+            # The app's tests run the web's shaders with this.
+            shaders:
+              - 'ios/art/shader.mjs'
             rust:
               - '**'
               - '!**/*.md'
@@ -74,8 +78,8 @@ jobs:
               - '!**/*.md'
               - '!{docs,.claude,.agents,ios,android}/**'
               - '!scripts/{ios,build-ios,android,build-android,android-shots}.sh'
-            # Both mobile builds run npm run wasm and the audio, buildings
-            # and roundtrip exporters in ios/. Include their web imports,
+            # Both mobile builds run npm run wasm and the audio, buildings,
+            # map art and roundtrip exporters in ios/. Include their web imports,
             # including indirect imports, and the files they read from disk.
             mobile_web:
               - 'app/package{,-lock}.json'
@@ -83,11 +87,13 @@ jobs:
               - 'app/browser/letter-towns.mjs'
               - 'app/src/audio/{effects,environment-sounds,score-pieces,score-sound}.ts'
               - 'app/src/map/{architecture,buildings,demand-survey,draw,faces,lots,overlay-bands,vehicle-body}.ts'
+              - 'app/src/map/{asphalt,cars,fields,grass,land,noise,picking,projection,roads}.ts'
+              - 'app/src/map/{scenery,solids,strips,vehicles,water}.ts'
               - 'app/src/progress/history.ts'
               - 'app/src/theme.ts'
               - 'app/src/towns/file.ts'
               - 'app/src/towns/playtests/**'
-              - 'app/src/transit/timetable.ts'
+              - 'app/src/transit/{shelters,stop-model,timetable}.ts'
             ios:
               - '**'
               - '!**/*.md'

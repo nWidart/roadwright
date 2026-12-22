@@ -136,6 +136,18 @@ pub struct MissionStatus {
     pub hold_progress: f32,
 }
 
+impl MissionStatus {
+    /// Traffic flows as well as the level asks.
+    pub fn flow_met(&self) -> bool {
+        self.measured && self.traffic_flow >= self.target_flow
+    }
+
+    /// The buildings are as content as the level asks.
+    pub fn satisfied(&self) -> bool {
+        self.placed_count > 0 && self.satisfaction >= self.target_satisfaction
+    }
+}
+
 /// Notice emitted once when the city levels up, so the UI can celebrate it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LevelUp {
@@ -412,11 +424,10 @@ impl Town {
         }
         let status = self.mission_status(world);
         let met = status.all_placed
-            && status.challenge.is_none_or(|goal| goal.done)
-            && status.measured
+            && status.challenge.as_ref().is_none_or(|goal| goal.done)
             && status.all_new_active
-            && status.traffic_flow >= status.target_flow
-            && status.satisfaction >= status.target_satisfaction;
+            && status.flow_met()
+            && status.satisfied();
         if met {
             self.mission_hold += DT;
             if self.mission_hold >= LEVEL_HOLD_SECONDS {

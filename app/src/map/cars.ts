@@ -17,7 +17,7 @@ const TRUCK_WIDTH = 2.35;
 /** Pixels per metre of the vehicle textures. */
 const SHARPNESS = 14;
 /** Zoom, in pixels per metre, from which vehicles draw with detail. */
-const DETAIL_ZOOM = 2.0;
+export const DETAIL_ZOOM = 2.0;
 
 const VAN_COLORS = [0xf4f7fb, 0xe8f4f8, 0xfff3d6, 0xe3f6e8];
 const TRUCK_COLORS = [0xe89b3c, 0xd96b43, 0x7b8ea8, 0xc7a354, 0x5c9ead];

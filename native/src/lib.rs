@@ -9,36 +9,78 @@ mod accounts;
 mod areas;
 mod buildings;
 mod clipboard;
+mod environment;
 mod inspection;
 mod junctions;
+mod land;
 mod layouts;
 mod letters;
+mod lights;
+mod money;
 mod overlays;
 mod packed;
+mod placing;
+mod previews;
 mod progression;
+mod readings;
+mod reports;
 mod road_edits;
 mod roads;
+mod scenery;
+mod sounds;
 mod statistics;
+mod street_life;
+mod theme;
 mod transit;
+mod words;
 pub use buildings::{BuildingChoice, BuildingSite, BuildingTarget, Plot};
 pub use clipboard::{ClipboardPreview, ClipboardTarget};
-pub use inspection::{InspectedRoad, InspectionFrame, InspectionRequest, VehicleTarget};
+pub use environment::{
+    BuildingPotential, FieldGround, FieldMode, FieldPicture, FieldPlace, FieldProposal,
+    building_potential, field_covers,
+};
+pub use inspection::{
+    BuildingMood, BuildingNotes, BusReach, DrivePace, InspectedRoad, InspectionFrame,
+    InspectionRequest, PanelFact, PersonNotes, VehicleTarget,
+};
 pub use junctions::{
     JunctionEdit, JunctionLane, JunctionPoint, JunctionView, SignalMovement, SignalPhase,
 };
+pub use land::{LandOffer, LandRelief, LandScout, LandSite, LandSwap, LandWarning};
 pub use layouts::{LayoutChoice, LayoutPreview, LayoutRoad, RingPreview, layout_catalogue};
 pub use letters::{LetterThanks, ResidentLetter, ResidentMail};
-pub use overlays::{FreightMap, TrafficLanes, TrafficLayer, park_radius};
-pub use packed::PackedFloats;
-pub use progression::{
-    CommuteSample, DayResult, JunctionDelay, LevelReward, Midnight, MissionChallenge,
-    MissionProgress, NextStep, Objective, SatisfactionLoss, TownProgress, TripWait,
+pub use money::{DayNotes, FinanceNotes};
+pub use overlays::{
+    FreightLayer, FreightLink, FreightMap, FreightState, TrafficLanes, TrafficLayer, park_radius,
 };
+pub use packed::PackedFloats;
+pub use placing::{BuildingRow, ChipTone, PlacingChip, PlacingNotes, PlacingReach};
+pub use previews::{
+    AffectedBuilding, BuildingEffect, FinishedPlan, PlannedBusLane, PlannedRoad, PlannedSlip,
+    PlannedTurn, WidthBar,
+};
+pub use progression::{
+    CommuteSample, DayResult, GoalCard, GoalRow, GoalTone, GuideAction, GuideItem, GuideStep,
+    JunctionDelay, LevelReward, LevelUpWindow, Midnight, MissionChallenge, MissionProgress,
+    NewBuilding, NewTool, NewUnlock, NextStep, Objective, SatisfactionLoss, SuggestedStreet,
+    TownProgress, TripWait,
+};
+pub use readings::{
+    LostTimeRing, MapReading, ReadingKind, ReadingLayer, ReadingTone, RoadNote, RoadNotes,
+};
+pub use reports::{DayLink, DayNote, DayReport, QueuePeak, RoadRepair, RoadReport};
 pub use road_edits::{ChangedRoad, ProjectedTool, RoadEdit, RoadPin, RoadPlan};
 pub use roads::options::{StreetOptions, StreetStart};
 pub use roads::{RoadChoice, RoadRemoval, road_catalogue};
+pub use scenery::{
+    Coat, CoatKind, LotLook, Roadside, SceneryVersion, StandingTrees, Texture, lot_look,
+};
+pub use sounds::{StreetSound, StreetVoice};
 pub use statistics::TownReading;
-pub use transit::{BusEdit, BusResult};
+pub use transit::{
+    BusArrivalNotes, BusDraftNotes, BusEdit, BusLineNotes, BusProposal, BusQueue, BusResult,
+    BusStopBoard, BusStopNotes, CoverageChange, IdleLine, PeriodNotes,
+};
 
 #[derive(uniffi::Object)]
 pub struct Game(Mutex<Session>);
@@ -53,6 +95,11 @@ struct Session {
     draft: Option<Draft>,
     layout: Option<layouts::Placement>,
     clipboard_preview: Option<clipboard::Pending>,
+    refusal: String,
+    environment: environment::Environment,
+    row: Option<placing::Row>,
+    raised_traffic: bool,
+    lights: Option<lights::Before>,
 }
 
 fn valid_point(x: f32, y: f32, reach: f32) -> bool {
@@ -77,7 +124,31 @@ struct Draft {
 }
 
 impl Session {
+    /// Keep the reason now. A later preview writes its own in the same place.
+    fn note_refusal(&mut self, refused: bool) {
+        self.refusal = if refused {
+            self.sim.build_note()
+        } else {
+            String::new()
+        };
+    }
+
+    /// Before an edit. An open row of buildings ends first, so that undo
+    /// takes the two back in order.
     fn cancel(&mut self) {
+        self.end_row();
+        self.clear_preview();
+    }
+
+    /// The town, to change it. An open row of buildings ends first. The
+    /// preview stays, for an edit that builds what it shows.
+    fn edit(&mut self) -> &mut Sim {
+        self.end_row();
+        &mut self.sim
+    }
+
+    /// Before a preview. It leaves an open row of buildings alone.
+    fn clear_preview(&mut self) {
         self.draft = None;
         self.layout = None;
         self.clipboard_preview = None;
@@ -113,9 +184,14 @@ pub struct Status {
     /// Previous and current heights in metres, then grade in metres per metre,
     /// in positions order. Empty until the client enables orbit.
     pub orbit: PackedFloats,
-    /// Plot and paint IDs for people currently inside buildings.
+    /// Plot and paint IDs for people currently inside buildings. Empty until
+    /// the client calls enable_orbit.
     pub parked: Vec<u32>,
     pub targets: Vec<VehicleTarget>,
+    /// For each vehicle that is on a raised road: its place in positions, then
+    /// its previous and current height in levels. The rest are on the ground.
+    /// Empty until the client calls enable_raised_traffic.
+    pub raised: PackedFloats,
 }
 
 #[derive(uniffi::Record)]
@@ -166,7 +242,11 @@ pub struct TownMap {
     pub tiles: Vec<f32>,
     pub unlocked: Vec<i32>,
     pub unlockable: Vec<i32>,
+    /// The `edits` of the `SceneryVersion` it was made from.
     pub revision: u32,
+    /// The `buildings` of the `SceneryVersion` it was made from. The list of
+    /// the buildings has that name here.
+    pub building_changes: u32,
     pub junctions: Vec<JunctionPoint>,
     pub signs: Vec<f32>,
     pub orbit: Option<OrbitMap>,
@@ -181,6 +261,9 @@ pub struct StreetTarget {
     pub snapped: bool,
     pub allowed: bool,
     pub note: String,
+    /// The bar at a slip road, and what the start would join.
+    #[uniffi(default = None)]
+    pub finished: Option<FinishedPlan>,
 }
 
 #[derive(uniffi::Enum)]
@@ -211,6 +294,13 @@ pub struct StreetPreview {
     pub allowed: bool,
     pub note: String,
     pub cost: i32,
+    /// The change in the daily upkeep, in dollars. Zero if it stays the same.
+    #[uniffi(default = 0)]
+    pub upkeep: i32,
+    /// How it will look and what the web says about it. Nothing when there
+    /// is no road to draw.
+    #[uniffi(default = None)]
+    pub finished: Option<FinishedPlan>,
 }
 
 impl Game {
@@ -225,6 +315,11 @@ impl Game {
             draft: None,
             layout: None,
             clipboard_preview: None,
+            refusal: String::new(),
+            environment: Default::default(),
+            row: None,
+            raised_traffic: false,
+            lights: None,
         }))
     }
 }
@@ -234,6 +329,21 @@ impl Game {
     #[uniffi::constructor]
     pub fn new(seed: u32) -> Self {
         Self::with(Sim::made_up(seed))
+    }
+
+    /// A fresh regular town on a numbered map, with the web game's rules for
+    /// such towns. Pass `generated` when opening its save later.
+    #[uniffi::constructor]
+    pub fn generated(seed: u32) -> Self {
+        let mut sim = Sim::generated(seed);
+        sim.set_generated_play(true);
+        Self::with(sim)
+    }
+
+    /// Whether this town plays by the rules of regular numbered maps. A
+    /// scenario or a town with all tools never does.
+    pub fn generated_play(&self) -> bool {
+        self.0.lock().unwrap().sim.generated_play()
     }
 
     /// Call before map or advance to include 3D data for this game.
@@ -248,9 +358,11 @@ impl Game {
                 || state.layout.is_some()
                 || state.clipboard_preview.is_some())
         {
-            state.cancel();
+            // The town runs on under a drag, as on the web: the row stays open.
+            state.clear_preview();
         }
         let orbit_enabled = state.orbit_enabled;
+        let raised_traffic = state.raised_traffic;
         let Session { sim, history, .. } = &mut *state;
         let mail = letters::Survey::before(sim);
         let mut midnight = None;
@@ -297,6 +409,11 @@ impl Game {
             } else {
                 PackedFloats::default()
             },
+            raised: if raised_traffic {
+                street_life::raised(sim)
+            } else {
+                PackedFloats::default()
+            },
         }
     }
 
@@ -334,6 +451,7 @@ impl Game {
             unlocked: sim.unlocked_tiles(),
             unlockable: sim.unlockable_tiles(),
             revision: sim.edit_revision(),
+            building_changes: sim.building_changes(),
             signs: sim.road_signs(),
             junctions: sim
                 .junction_targets()
@@ -404,21 +522,35 @@ impl Game {
         let Some(speed) = state.speed() else {
             return false;
         };
-        let built = state.sim.road_click(x, y, reach, assisted, straight, speed);
+        let built = (state.edit()).road_click(x, y, reach, assisted, straight, speed);
         state.cancel();
         built
     }
 
+    /// After false, `refusal` says why.
     pub fn undo(&self) -> bool {
         let mut state = self.0.lock().unwrap();
         state.cancel();
-        state.sim.undo()
+        let done = state.sim.undo();
+        let refused = !done && state.sim.can_undo();
+        state.note_refusal(refused);
+        done
     }
 
+    /// After false, `refusal` says why.
     pub fn redo(&self) -> bool {
         let mut state = self.0.lock().unwrap();
         state.cancel();
-        state.sim.redo()
+        let done = state.sim.redo();
+        let refused = !done && state.sim.can_redo();
+        state.note_refusal(refused);
+        done
+    }
+
+    /// Why the last undo or redo did not happen. Empty when it did, or when
+    /// there was nothing to take back.
+    pub fn refusal(&self) -> String {
+        self.0.lock().unwrap().refusal.clone()
     }
 
     pub fn scenario_name(&self) -> String {
@@ -448,11 +580,26 @@ pub fn classic_town(scenario: Option<String>) -> Option<Arc<Game>> {
     Some(Arc::new(Game::with(sim)))
 }
 
-#[uniffi::export]
-pub fn restore(bytes: Vec<u8>) -> Option<Arc<Game>> {
-    Sim::from_bytes(&bytes)
-        .ok()
-        .map(|sim| Arc::new(Game::with(sim)))
+/// The save does not say which rules a town plays by. Pass `generated` for a
+/// numbered map outside the sandbox, as `generatedPlay` in the web game does.
+#[uniffi::export(name = "restore", default(generated = false))]
+pub fn restore_town(bytes: Vec<u8>, generated: bool) -> Option<Arc<Game>> {
+    let sim = load(&bytes, generated)?;
+    Some(Arc::new(Game::with(sim)))
+}
+
+/// What the phones get when they leave `generated` out.
+#[cfg(test)]
+fn restore(bytes: Vec<u8>) -> Option<Arc<Game>> {
+    restore_town(bytes, false)
+}
+
+fn load(bytes: &[u8], generated: bool) -> Option<Sim> {
+    let mut sim = Sim::from_bytes(bytes).ok()?;
+    if generated {
+        sim.set_generated_play(true);
+    }
+    Some(sim)
 }
 
 #[uniffi::export]
@@ -461,15 +608,18 @@ pub fn save_version() -> u32 {
 }
 
 /// Try the next five seconds on a disposable town before opening the original.
-#[uniffi::export]
+/// Both copies play by the same rules. See `restore_town` for
+/// `generated`.
+#[uniffi::export(default(generated = false))]
 pub fn open_town(
     bytes: Vec<u8>,
     people: u32,
     designs: Vec<i32>,
     boarding: Vec<u32>,
+    generated: bool,
 ) -> Option<Arc<Game>> {
     std::panic::catch_unwind(|| {
-        let mut trial = Sim::from_bytes(&bytes).ok()?;
+        let mut trial = load(&bytes, generated)?;
         if trial.glance()[0] as u32 != people {
             return None;
         }
@@ -477,7 +627,7 @@ pub fn open_town(
             trial.step();
         }
         drop(trial);
-        let mut sim = Sim::from_bytes(&bytes).ok()?;
+        let mut sim = load(&bytes, generated)?;
         sim.restore_designs(&designs);
         sim.restore_boarding(&boarding);
         Some(Arc::new(Game::with(sim)))
@@ -488,3 +638,6 @@ pub fn open_town(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod generated_tests;

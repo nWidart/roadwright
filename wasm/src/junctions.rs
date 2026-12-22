@@ -900,7 +900,7 @@ pub struct TurnLanesPreview {
     /// As `turn_lanes_roads` and `turn_lanes_lanes` give them.
     pub roads: Vec<f32>,
     pub widths: Vec<f32>,
-    styles: Vec<f32>,
+    pub styles: Vec<f32>,
     pub one_way: Vec<bool>,
     pub lanes: Vec<f32>,
 }

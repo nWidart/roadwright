@@ -28,13 +28,17 @@ crate::save::saved!(Land {
 });
 
 impl Land {
+    fn left_of(&self, award: u32) -> u32 {
+        award.saturating_sub(self.debt)
+    }
+
     pub(super) fn repay(&mut self, award: u32) -> u32 {
-        let paid = self.debt.min(award);
-        self.debt -= paid;
+        let left = self.left_of(award);
+        self.debt -= award - left;
         self.borrowed.clear();
         self.claimed = 0;
         self.permit = None;
-        award - paid
+        left
     }
 }
 
@@ -209,6 +213,16 @@ impl Town {
             return survey.dry_site(tiles, model);
         }
         None
+    }
+
+    /// The tokens that the player keeps from a level award, once it has paid
+    /// back an advance.
+    pub fn tokens_left_of(&self, award: u32) -> u32 {
+        if self.generated_play() {
+            self.land.left_of(award)
+        } else {
+            award
+        }
     }
 
     /// Never issue a spendable token. Buy only the verified route, using

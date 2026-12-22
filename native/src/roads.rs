@@ -25,6 +25,9 @@ pub struct RoadRemoval {
     pub line: Vec<f32>,
     pub width: f32,
     pub refund: i32,
+    /// The change in the daily upkeep, in dollars. Zero if it stays the same.
+    #[uniffi(default = 0)]
+    pub upkeep: i32,
     pub lost_access: u32,
     pub auxiliary_lane: bool,
 }
@@ -62,14 +65,13 @@ impl Game {
         if !valid_point(x, y, reach) {
             return None;
         }
-        let state = self.0.lock().unwrap();
-        let sim = &state.sim;
+        let sim = &mut self.0.lock().unwrap().sim;
         let road = u32::try_from(sim.road_at(x, y, reach)).ok()?;
         removal(sim, road)
     }
 
     pub fn road_removal_by_id(&self, road: u32) -> Option<RoadRemoval> {
-        removal(&self.0.lock().unwrap().sim, road)
+        removal(&mut self.0.lock().unwrap().sim, road)
     }
 
     pub fn remove_road(&self, road: u32, revision: u32) -> bool {
@@ -78,6 +80,8 @@ impl Game {
             return false;
         }
         state.cancel();
+        // The end of a row of buildings counts as an edit of its own.
+        let revision = state.sim.edit_revision();
         // Demolish checks that the segment is live. A zero refund is valid in free build.
         state.sim.demolish(road);
         state.sim.edit_revision() != revision
@@ -151,16 +155,18 @@ pub(super) fn carriageways(lines: &[f32]) -> Option<(Vec<f32>, Vec<Vec<f32>>)> {
     Some((pins, paths))
 }
 
-fn removal(sim: &sim_wasm::Sim, road: u32) -> Option<RoadRemoval> {
+fn removal(sim: &mut sim_wasm::Sim, road: u32) -> Option<RoadRemoval> {
     if !sim.live_road(road) {
         return None;
     }
+    let refund = sim.demolish_gives(road);
     Some(RoadRemoval {
         road,
         revision: sim.edit_revision(),
         line: sim.road_line(road),
         width: sim.road_width(road),
-        refund: sim.demolish_gives(road),
+        refund,
+        upkeep: sim.upkeep_change(-refund),
         lost_access: sim.demolish_access_loss(road),
         auxiliary_lane: sim.removes_auxiliary_lane(road),
     })

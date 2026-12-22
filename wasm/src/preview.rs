@@ -12,7 +12,7 @@ use sim::graph::{Graph, LANE_WIDTH, Lanes, SegmentId};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Keep the width and direction format used by native clients separate.
-pub(super) fn road_style(lanes: Lanes, speed: f32) -> [f32; 4] {
+pub fn road_style(lanes: Lanes, speed: f32) -> [f32; 4] {
     [
         speed,
         lanes.shift(),

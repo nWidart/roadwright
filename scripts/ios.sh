@@ -42,6 +42,8 @@ if [[ $profile == release ]]; then
 fi
 node ios/audio.mjs "$out/Audio"
 node ios/buildings.mjs "$out/Buildings.xcassets" "$out/Orbit.json"
+node --test ios/art/art.test.mjs
+node ios/map-art.mjs "$out/MapArt"
 node ios/roundtrip.mjs "$out/Placed.json"
 DYLD_LIBRARY_PATH="$PWD/target/debug" "$out/roundtrip" "$out/Placed.json" "$out/Edited.json"
 node ios/roundtrip.mjs "$out/Placed.json" "$out/Edited.json" "$out/River.json"

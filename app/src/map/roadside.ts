@@ -645,7 +645,7 @@ const vertex = `
     gl_Position = vec4((uProjectionMatrix * screen).xy, 0.985 + 0.01 * min(aEdge.x / 4.0, 1.0), 1.0);
   }
 `;
-const fragment = `
+export const fragment = `
   precision highp float;
   in vec3 edge;
   in vec2 world;

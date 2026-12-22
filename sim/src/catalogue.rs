@@ -406,6 +406,39 @@ impl Model {
         )
     }
 
+    /// The smaller sizes such a building may get where the full one does not
+    /// fit, in the order to try them. None for any other building. The phones
+    /// bake a picture of each.
+    pub fn smaller_sizes(self) -> impl Iterator<Item = Vec2> {
+        // Progressively smaller width/depth shapes sorted roughly by area
+        // so extractors hug tight coastlines, meadows, and mountain edges.
+        const SCALES: [(f32, f32); 18] = [
+            (1.0, 0.88),
+            (0.88, 1.0),
+            (0.88, 0.88),
+            (1.0, 0.76),
+            (0.76, 1.0),
+            (0.88, 0.76),
+            (0.76, 0.88),
+            (1.0, 0.64),
+            (0.64, 1.0),
+            (0.76, 0.76),
+            (0.88, 0.64),
+            (0.64, 0.88),
+            (1.0, 0.52),
+            (0.52, 1.0),
+            (0.76, 0.60),
+            (0.60, 0.76),
+            (0.62, 0.62),
+            (0.50, 0.50),
+        ];
+        let base = self.size();
+        let scales = if self.is_flexible() { &SCALES[..] } else { &[] };
+        scales
+            .iter()
+            .map(move |(w, d)| Vec2::new((base.x * w).round(), (base.y * d).round()))
+    }
+
     /// Whether this building employs workers.
     pub fn has_jobs(self) -> bool {
         self.spec().kind != Kind::Residential && self.spec().places > 0
@@ -550,6 +583,22 @@ const fn highway(name: &'static str, lanes: Lanes, speed: u32, area: Area) -> Ro
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_buildings_that_need_a_kind_of_land_come_in_smaller_sizes() {
+        for model in Model::ALL {
+            let full = model.size();
+            let sizes: Vec<_> = model.smaller_sizes().collect();
+            assert_eq!(sizes.is_empty(), !model.is_flexible());
+            assert!(
+                sizes
+                    .iter()
+                    .all(|size| size.cmple(full).all() && *size != full)
+            );
+        }
+        let farm: Vec<_> = Model::Farm.smaller_sizes().take(2).collect();
+        assert_eq!(farm, [Vec2::new(64., 42.), Vec2::new(56., 48.)]);
+    }
 
     #[test]
     fn roads_come_in_groups_each_kind_once_and_narrowest_first() {

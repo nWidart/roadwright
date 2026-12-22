@@ -5,6 +5,8 @@ use sim::{
 };
 use sim_wasm::Sim;
 
+use crate::words::dollars;
+
 #[derive(uniffi::Record)]
 pub struct ResidentMail {
     pub open: Vec<ResidentLetter>,
@@ -27,6 +29,44 @@ pub struct ResidentLetter {
     pub needed: u32,
     pub quick_limit: f32,
     pub reward: u32,
+    /// The words of the letter alone, in quotes.
+    #[uniffi(default = "")]
+    pub quote: String,
+    /// What the pin marks. Empty for a letter with live advice in `help`.
+    #[uniffi(default = "")]
+    pub pin_note: String,
+    /// How many good trips answer the letter, by the rules of this town. It
+    /// replaces the sentence that the phones make of `quick` and `needed`.
+    /// Empty for a letter with live advice.
+    #[uniffi(default = "")]
+    pub progress: String,
+}
+
+fn quote(said: &str) -> String {
+    let words = said.split_once(": ").map_or(said, |(_, words)| words);
+    let mut letters = words.chars();
+    let first: String = letters
+        .next()
+        .into_iter()
+        .flat_map(char::to_uppercase)
+        .collect();
+    format!("“{first}{}”", letters.as_str())
+}
+
+fn progress(quick: u32, generated: bool, free: bool) -> String {
+    let pays = if free {
+        String::new()
+    } else {
+        format!(" and pay {}", dollars(FOR_A_LETTER.into()))
+    };
+    let answer = format!("{QUICK_DRIVES} in a row answer the letter{pays}.");
+    if generated {
+        format!(
+            "{quick} of {QUICK_DRIVES} reliable trips to work. Drive, walk or ride. Leave by shift start and arrive on time within twice the reference time. Missed service breaks the run. {answer}"
+        )
+    } else {
+        format!("{quick} of {QUICK_DRIVES} quick drives to work. {answer}")
+    }
 }
 
 #[derive(uniffi::Record)]
@@ -68,6 +108,18 @@ impl Survey {
                 let pin = letter.pin();
                 let commute = help.is_empty();
                 open.push(ResidentLetter {
+                    quote: quote(&letter.said()),
+                    pin_note: match (commute, letter.at_the_drive) {
+                        (false, _) => "",
+                        (true, true) => "The pin is where they wait to pull out of their drive.",
+                        (true, false) => "The pin is where they lose the most time.",
+                    }
+                    .into(),
+                    progress: if commute {
+                        progress(letter.quick, sim.generated_play(), sim.free_build())
+                    } else {
+                        String::new()
+                    },
                     writer: letter.writer.to_bits().get().to_string(),
                     said: letter.said(),
                     help,

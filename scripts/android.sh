@@ -50,6 +50,8 @@ target/debug/bindings generate -n -l kotlin -o "$out/kotlin" "target/debug/$libr
 npm --prefix app run wasm
 rm -rf "$out/android/assets"
 node ios/buildings.mjs "$out/android/assets/lots.json"
+node --test ios/art/art.test.mjs
+node ios/map-art.mjs "$out/android/assets/MapArt"
 node ios/audio.mjs "$out/android/assets/Audio"
 
 # The game module runs on this machine against the library built above.

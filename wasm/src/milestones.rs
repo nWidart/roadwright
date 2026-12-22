@@ -22,6 +22,21 @@ impl Sim {
         self.town.mission_status(&self.world)
     }
 
+    /// The status with the details that only the mission card shows. Keep the
+    /// plot colours of this visit, so the map does not survey the town again.
+    pub fn mission_survey(&self) -> town::MissionStatus {
+        let mut effects = Vec::new();
+        let status = self.town.mission_survey(&self.world, Some(&mut effects));
+        self.effects
+            .replace(Some((self.world.tick(), self.edit_revision, effects)));
+        status
+    }
+
+    /// The tile tokens that the player keeps from a level award.
+    pub fn tokens_left_of(&self, award: u32) -> u32 {
+        self.town.tokens_left_of(award)
+    }
+
     pub fn take_level_reward(&mut self) -> Option<town::LevelUp> {
         self.town.take_level_up()
     }
@@ -277,10 +292,7 @@ impl Sim {
 
     /// The UI reads one survey so the totals, reasons and pins agree.
     pub fn mission_card(&self) -> String {
-        let mut effects = Vec::new();
-        let status = self.town.mission_survey(&self.world, Some(&mut effects));
-        self.effects
-            .replace(Some((self.world.tick(), self.edit_revision, effects)));
+        let status = self.mission_survey();
         let card = MissionCard {
             numbers: mission_numbers(&status),
             badge: status.next_badge,

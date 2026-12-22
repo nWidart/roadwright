@@ -95,8 +95,13 @@ impl Sim {
         plan
     }
 
+    /// Its roads need tools that a higher level opens.
+    pub fn interchange_locked(&self) -> bool {
+        !self.is_unlocked(Unlock::Motorway) || !self.is_unlocked(Unlock::Elevation)
+    }
+
     fn interchange_cost(&self, plan: &Plan, shown: &mut Shown) -> Result<i32, String> {
-        if !self.is_unlocked(Unlock::Motorway) || !self.is_unlocked(Unlock::Elevation) {
+        if self.interchange_locked() {
             return Err("Motorway interchanges are still locked".into());
         }
         if let Some(problem) = plan.problem {

@@ -1,5 +1,6 @@
 //! Translate the web editor's lane previews into top-down paths.
 use super::{ChangedRoad, Game, RoadPin, RoadPlan, valid_point};
+use crate::{previews::bus_lanes, theme::BUS_SIGN};
 use sim::graph::LANE_WIDTH;
 use sim_wasm::Sim;
 
@@ -17,25 +18,16 @@ fn strip(line: Vec<f32>, one_way: bool) -> ChangedRoad {
     }
 }
 
-pub(super) fn paint(sim: &mut Sim, path: &[f32], reach: f32) -> Option<Vec<ChangedRoad>> {
-    sim.bus_lane_preview(path, reach);
-    let data = sim.preview_bus_lanes();
-    let mut rest = data.as_slice();
-    let mut roads = Vec::new();
-    while let Some((&count, points)) = rest.split_first() {
-        let (points, tail) = points.split_at_checked(count as usize * 3)?;
-        let line = points
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .flat_map(|&[x, y, _height]| [x, y])
-            .collect();
-        let mut road = strip(line, true);
-        road.heights = points.as_chunks::<3>().0.iter().map(|p| p[2]).collect();
-        roads.push(road);
-        rest = tail;
-    }
-    Some(roads)
+pub(super) fn paint(sim: &mut Sim, path: &[f32], reach: f32) -> (Vec<ChangedRoad>, Option<bool>) {
+    let reserve = sim.bus_lane_preview(path, reach);
+    let roads = bus_lanes(sim, BUS_SIGN)
+        .into_iter()
+        .map(|lane| ChangedRoad {
+            heights: lane.heights,
+            ..strip(lane.points, true)
+        })
+        .collect();
+    (roads, reserve)
 }
 
 pub(super) fn lane(plan: &mut RoadPlan, data: &[f32], a: f32, b: f32, reach: f32, bus: bool) {

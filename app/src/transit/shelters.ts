@@ -15,9 +15,13 @@ interface Site extends Kerb {
 
 // Draw in decimetres with the front edge on the kerb, facing the street.
 const HALF = 43, DEPTH = 25;
+/** Zoom, in pixels per metre, from which shelters show. */
+export const SHOWN_FROM = 0.55;
+/** The least width of a flat shelter on the screen, in pixels. */
+export const LEAST_WIDTH = 18;
 const trim = { color: INK, width: 1.4 };
 
-function shelter() {
+export function shelter() {
   const g = new Graphics();
   g.roundRect(-41, -23, 86, 25, 3).fill({ color: INK, alpha: 0.26 });
   g.roundRect(-HALF, -DEPTH, 86, 25, 2).fill(0xe4ddca).stroke(trim);
@@ -40,7 +44,7 @@ function shelter() {
   return g;
 }
 
-function passengers(g: Graphics, count: number) {
+export function passengers(g: Graphics, count: number) {
   g.clear();
   for (let i = 0; i < count; i++) {
     const x = seats[i], y = i < 4 ? -12 : -9;
@@ -100,7 +104,10 @@ export class BusShelters {
   private zoom = 0;
   private layout = '';
 
-  constructor(private map: Container, webgl: boolean) {
+  private map: Container;
+
+  constructor(map: Container, webgl: boolean) {
+    this.map = map;
     if (webgl) {
       this.structures = this.layer.addChild(new Solids());
       this.riders = this.layer.addChild(new Solids());
@@ -109,7 +116,7 @@ export class BusShelters {
 
   refresh(sim: Sim, view: Projection, frames: number) {
     const zoom = this.map.scale.x;
-    this.layer.visible = zoom >= 0.55;
+    this.layer.visible = zoom >= SHOWN_FROM;
     if (!this.layer.visible) return;
     let changed = false;
     if (this.roads !== sim.road_changes() || this.edit !== sim.edit_revision() || this.buildings !== sim.building_changes()) {
@@ -141,7 +148,7 @@ export class BusShelters {
       if (this.structures && this.riders) this.structures.visible = this.riders.visible = solid;
       this.zoom = zoom;
       // Keep the bench readable at neighbourhood scale without covering traffic.
-      const scale = solid ? 0.1 : Math.max(0.1, 18 / (2 * HALF * zoom));
+      const scale = solid ? 0.1 : Math.max(0.1, LEAST_WIDTH / (2 * HALF * zoom));
       for (const site of this.sites) {
         site.body.scale.set(scale);
         site.bounds = footprint(site, scale, Math.min(1, 3 / zoom), view);

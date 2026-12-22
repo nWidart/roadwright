@@ -1,7 +1,7 @@
 import { Container, FillGradient, Graphics, Matrix, type Texture } from 'pixi.js';
 import { INK, ROAD_COLOURS, roadColour } from '../theme';
 import { KERB, eachLine, polyline } from './draw';
-import { drawMarkings } from './roads';
+import { FAR_KERB, drawMarkings } from './roads';
 
 const AREA = 800;
 
@@ -85,7 +85,7 @@ export class RoadPaint {
   private paint({ surfaces, junctions, lines }: Paint) {
     const kerbs = this.kerbs.addChild(new Graphics());
     const distant = this.distantKerbs.addChild(new Graphics());
-    const outlines = [[kerbs, KERB, INK], [distant, 3 * KERB, 0xffffff]] as const;
+    const outlines = [[kerbs, KERB, INK], [distant, FAR_KERB, 0xffffff]] as const;
     const markings = this.markings.addChild(new Graphics());
     const tapers = this.tapers.addChild(new Graphics());
     const surfacesByColour = new Map(ROAD_COLOURS.map(color =>

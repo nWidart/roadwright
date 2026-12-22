@@ -156,6 +156,16 @@ pub fn model_size(model: usize) -> Vec<f32> {
     model_number(model).map_or(Vec::new(), |model| model.size().to_array().to_vec())
 }
 
+/// The width and the depth of each smaller plot that the game gives a model
+/// on tight land, m. Empty for a model that always has its full size.
+#[wasm_bindgen]
+pub fn model_smaller_sizes(model: usize) -> Vec<f32> {
+    let sizes = model_number(model)
+        .into_iter()
+        .flat_map(Model::smaller_sizes);
+    sizes.flat_map(|size| size.to_array()).collect()
+}
+
 pub(super) fn model_number(model: usize) -> Option<Model> {
     Model::ALL.get(model).copied()
 }

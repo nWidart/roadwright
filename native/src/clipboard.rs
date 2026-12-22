@@ -1,6 +1,6 @@
 //! Keep the clipboard in the shared editor. Only the last preview may be
 //! confirmed, and only while the town still matches what the player saw.
-use super::{Game, LayoutRoad, Plot, Session, layouts, valid_point};
+use super::{FinishedPlan, Game, LayoutRoad, Plot, Session, layouts, previews::Said, valid_point};
 
 #[cfg(test)]
 mod tests;
@@ -28,10 +28,17 @@ pub struct ClipboardPreview {
     pub note: String,
     /// Negative for the refund on Cut.
     pub cost: i32,
+    /// The change in the daily upkeep, in dollars. Zero if it stays the same.
+    #[uniffi(default = 0)]
+    pub upkeep: i32,
     pub segments: u32,
     pub buildings: u32,
     pub roads: Vec<LayoutRoad>,
     pub plots: Vec<Plot>,
+    /// How a paste will look and what the web says about it. Nothing for a
+    /// box, whose roads and plots stand already.
+    #[uniffi(default = None)]
+    pub finished: Option<FinishedPlan>,
 }
 
 pub(super) struct Pending {
@@ -54,7 +61,7 @@ impl Session {
 impl Game {
     pub fn preview_clipboard(&self, target: ClipboardTarget) -> Option<ClipboardPreview> {
         let mut state = self.0.lock().unwrap();
-        state.cancel();
+        state.clear_preview();
         state.next_id += 1;
         let id = state.next_id;
         let sim = &mut state.sim;
@@ -99,6 +106,7 @@ impl Game {
             id,
             allowed,
             cost: sim.preview_cost(),
+            upkeep: sim.upkeep_change(sim.preview_cost()),
             note: if allowed {
                 String::new()
             } else {
@@ -108,6 +116,17 @@ impl Game {
             buildings,
             roads,
             plots,
+            finished: match target {
+                ClipboardTarget::Paste { .. } => {
+                    let said = if allowed {
+                        "Tap Paste to confirm".into()
+                    } else {
+                        sim.preview_note()
+                    };
+                    FinishedPlan::read(sim, Said::Paste(said), None)
+                }
+                ClipboardTarget::Box { .. } => None,
+            },
         };
         if allowed {
             state.clipboard_preview = Some(Pending {
@@ -132,7 +151,7 @@ impl Game {
         else {
             return false;
         };
-        state.sim.copy_area(ax, ay, bx, by, roads, buildings, cut)
+        (state.edit()).copy_area(ax, ay, bx, by, roads, buildings, cut)
     }
 
     pub fn place_area(&self, id: u64) -> bool {
@@ -140,6 +159,6 @@ impl Game {
         let Some(ClipboardTarget::Paste { x, y }) = state.confirmed(id) else {
             return false;
         };
-        state.sim.paste_area(x, y)
+        state.edit().paste_area(x, y)
     }
 }
