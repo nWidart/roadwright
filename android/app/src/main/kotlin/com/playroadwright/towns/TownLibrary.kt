@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -135,7 +136,7 @@ private fun ColumnScope.Library(model: PlayModel, current: Slot?, newGame: () ->
     if (others.isNotEmpty()) {
         Headline("On this device", Modifier.padding(top = 8.dp))
         if (current == null) Body("If a town won’t open, use its share button to recover the original file.")
-        for (slot in others) SavedTown(model, slot)
+        for (slot in others) key(slot.id) { SavedTown(model, slot) }
     } else if (!signedIn) {
         Body("New games and imports are saved separately on this device.", faint = true)
     }
@@ -233,12 +234,14 @@ private fun SavedTown(model: PlayModel, slot: Slot) {
     }
 }
 
-// What the file of a town says, read again after each save.
+// What the file of a town says. The open town is read again after each
+// save, and another one only when it has a new file.
 @Composable
 private fun townFacts(model: PlayModel, slot: Slot): TownFileNotes? {
     val session = model.session
-    val notes by produceState<TownFileNotes?>(null, slot, session.saved) {
-        session.facts(slot)?.let { value = townFileNotes(it.people, it.bytes.toULong()) }
+    val saved = session.saved || slot.id != session.slots.firstOrNull()?.id
+    val notes by produceState<TownFileNotes?>(null, slot.file, saved) {
+        if (saved) session.facts(slot)?.let { value = townFileNotes(it.people, it.bytes.toULong()) }
     }
     return notes
 }

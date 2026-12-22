@@ -19,6 +19,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
+import uniffi.roadwright_native.townFileNotes
 
 // The menu, the town library, new games, copies and the sandbox.
 class TownsPictures : Pictures() {
@@ -200,6 +201,27 @@ class TownsPictures : Pictures() {
         assertTrue(folder.isFile && folder.delete())
         model.pictures.take()
         Picture.run("the picture") { folder.list().orEmpty().toList() == listOf("${session.slots[0].id}.webp") }
+    }
+
+    // A save reads the file of the open town again, and no other.
+    @Test fun townsSavedFacts() = app {
+        savedTowns()
+        val id = session.slots[1].file.toString()
+        val file = activity.filesDir.resolve("towns").listFiles()!!.single { it.name.startsWith(id, ignoreCase = true) }
+        val people = Regex("\"people\": ?(\\d+)").find(file.readText())!!.groupValues[1].toUInt()
+        val facts = townFileNotes(people, file.length().toULong()).let { "${it.people} · ${it.size}" }
+        waitFor(facts)
+        file.writeText("{}")
+        step(1)
+        assertFalse(session.saved)
+        session.save()
+        settle()
+        assertTrue(session.saved)
+        repeat(20) {
+            Picture.frames(Duration.ofMillis(16))
+            Thread.sleep(10)
+        }
+        find(facts)
     }
 
     @Test fun townsRename() = picture("towns-rename") {
