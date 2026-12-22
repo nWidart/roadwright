@@ -20,8 +20,7 @@ val ResidentLetter.guidance: String
     get() = when {
         help.isNotEmpty() -> help
         !hasStretch -> "The usual route is broken. The pin marks home for now."
-        atDrive -> "The wait starts here, pulling out of the driveway."
-        else -> "The pin marks the slowest part of the drive."
+        else -> pinNote
     }
 
 val LetterThanks.home: Point get() = Point(homeX.toDouble(), homeY.toDouble())

@@ -22,6 +22,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.yield
+import uniffi.roadwright_native.BuildingMood
 import uniffi.roadwright_native.InspectionRequest
 import uniffi.roadwright_native.Status
 import uniffi.roadwright_native.StreetShape
@@ -57,7 +58,7 @@ class InspectionCheck {
         session.settle()
         val building = inspection.inspector.detail!!.building!!
         assertTrue(building.kind == "home" && building.needs.isNotEmpty())
-        assertTrue(building.provisional)
+        assertEquals(BuildingMood.PENDING, inspection.inspector.detail!!.frame.building!!.mood)
         inspection.inspectPerson(building.people.first().id)
         session.settle()
         assertTrue(inspection.inspector.detail!!.frame.marks.size >= 6)

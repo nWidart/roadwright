@@ -9,8 +9,10 @@ import com.playroadwright.game.buildings.BuildingTool
 import com.playroadwright.game.buildings.buildings
 import com.playroadwright.game.feedback.Cue
 import com.playroadwright.game.letters.Letters
+import com.playroadwright.game.letters.pin
 import com.playroadwright.game.letters.readMark
 import com.playroadwright.game.letters.receiveLetters
+import com.playroadwright.game.letters.selectedLetter
 import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.Stroke
@@ -29,7 +31,7 @@ import uniffi.roadwright_native.Status
 class InspectionDetail(val frame: InspectionFrame) {
     val building: BuildingReport? = if (frame.report.isEmpty()) null else BuildingReport.read(frame.report)
     val title: String = building?.name ?: frame.note.substringBefore("\n")
-    val summary: String? = building?.occupancy ?: frame.note.split("\n", limit = 3).getOrNull(1)
+    val summary: String? = frame.building?.summary ?: frame.note.split("\n", limit = 3).getOrNull(1)
 
     val canFollow: Boolean get() = frame.vehicle != null || frame.marks.isNotEmpty()
 
@@ -78,12 +80,20 @@ data class Inspector(
     val following: Boolean = false,
     val expanded: Boolean = false,
     val people: Boolean = false,
+    // The map shows the freight route that a noise letter is about, with
+    // the letter folded away.
+    val routeOnly: Boolean = false,
 ) {
     fun received(result: InspectionDetail?, id: UUID): Inspector = when {
         request != id -> this
         result == null -> Inspector()
+        // The letter comes back when its route is gone.
+        routeOnly && result.frame.noiseRoute.isEmpty() -> copy(detail = result).opened(true)
         else -> copy(detail = result, expanded = expanded || detail == null && result.frame.road != null)
     }
+
+    // Unfold the details, or fold them away.
+    fun opened(on: Boolean) = copy(expanded = on, routeOnly = routeOnly && !on)
 
     // Only a moving subject needs a new frame at every tick.
     fun needsRefresh(from: ULong, to: ULong): Boolean {
@@ -108,6 +118,8 @@ class Inspection(internal val session: Session) : Session.Watcher {
     var inspector by mutableStateOf(Inspector())
     var letters by mutableStateOf(Letters())
         internal set
+    // The order of the people on the card of the last building.
+    private var order by mutableStateOf(PeopleOrder())
 
     init {
         session.watch(this)
@@ -136,12 +148,22 @@ class Inspection(internal val session: Session) : Session.Watcher {
         session.enqueue {
             if (inspector.request != id) return@enqueue
             val detail = session.ask { game -> game.inspect(request)?.let(::InspectionDetail) }
-            inspector = inspector.received(detail, id)
+            receive(detail, id)
             if (inspector.request != id) return@enqueue
             detail?.frame?.writer?.let { letters = letters.copy(lastWriter = it) }
             session.cue(Cue.LOOK)
         }
     }
+
+    private fun receive(detail: InspectionDetail?, id: UUID) {
+        inspector = inspector.received(detail, id)
+        if (inspector.request != id) return
+        val building = detail?.building ?: return
+        order = order.next(building.id, detail.frame.building?.people.orEmpty().map { it.id })
+    }
+
+    // Who lives or works in the building on the card.
+    fun people(detail: InspectionDetail): List<PersonRow> = detail.people(order)
 
     fun dismiss() {
         closeThanks()
@@ -200,7 +222,9 @@ class Inspection(internal val session: Session) : Session.Watcher {
     fun toggleFollowing() {
         if (inspector.detail?.canFollow != true) return
         val following = !inspector.following
-        inspector = inspector.copy(following = following, expanded = inspector.expanded && !following)
+        inspector = inspector.copy(
+            following = following, expanded = inspector.expanded && !following,
+            routeOnly = inspector.routeOnly && !following)
         if (following) followSelection()
     }
 
@@ -223,9 +247,29 @@ class Inspection(internal val session: Session) : Session.Watcher {
     // `sheet`, in points of the map view.
     fun revealing(camera: Camera, center: Point, sheet: Bounds): Camera {
         val detail = inspector.detail ?: return camera
+        if (inspector.routeOnly) return showing(detail.frame.noiseRoute, camera, center, sheet)
         val status = session.status ?: return camera
-        val point = detail.building?.point ?: detail.position(status, 1f) ?: inspector.pickedPoint ?: return camera
+        // A letter is about its pin, wherever its writer is now.
+        val pin = selectedLetter?.takeIf { it.writer == inspector.letterWriter }?.pin
+        val point = pin ?: detail.building?.point ?: detail.position(status, 1f) ?: inspector.pickedPoint ?: return camera
         return camera.revealing(point, sheet, center)
+    }
+
+    // Where the map went to show a freight route. It fits the route again as
+    // the card folds, until the player moves the map.
+    private var routeView: Camera? = null
+
+    // Show the route behind a noise letter alone, or the letter again.
+    fun toggleRoute() {
+        if (inspector.detail?.frame?.noiseRoute.isNullOrEmpty()) return
+        routeView = null
+        inspector = if (inspector.routeOnly) inspector.opened(true)
+            else inspector.copy(routeOnly = true, expanded = false, following = false)
+    }
+
+    private fun showing(route: List<Float>, camera: Camera, center: Point, sheet: Bounds): Camera {
+        if (routeView != null && routeView != camera) return camera
+        return camera.showing(route, sheet, center).also { routeView = it }
     }
 
     // The card for the steps under way, with the pick it answers. It shows
@@ -246,7 +290,7 @@ class Inspection(internal val session: Session) : Session.Watcher {
     }
 
     override fun shown(previous: Status?, status: Status) {
-        answer?.let { (id, detail) -> inspector = inspector.received(detail, id) }
+        answer?.let { (id, detail) -> receive(detail, id) }
         answer = null
         status.mail?.let { receiveLetters(it, previous?.tick) }
         followSelection()

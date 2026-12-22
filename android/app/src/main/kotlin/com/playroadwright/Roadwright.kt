@@ -225,7 +225,7 @@ private fun PlayScreen(model: PlayModel) {
                     // An open menu takes that room first.
                     Box(if (model.menu) Modifier else Modifier.weight(1f, fill = false)) {
                         CompositionLocalProvider(LocalRoadEditSheets provides sheets) {
-                            InspectionCards(inspection, Modifier.covering(covers))
+                            InspectionCards(inspection, Modifier.covering(covers), model.progress.layers)
                         }
                     }
                 }
