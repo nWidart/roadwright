@@ -26,7 +26,10 @@ mod transit;
 mod words;
 pub use buildings::{BuildingChoice, BuildingSite, BuildingTarget, Plot};
 pub use clipboard::{ClipboardPreview, ClipboardTarget};
-pub use inspection::{InspectedRoad, InspectionFrame, InspectionRequest, VehicleTarget};
+pub use inspection::{
+    BuildingMood, BuildingNotes, BusReach, DrivePace, InspectedRoad, InspectionFrame,
+    InspectionRequest, PanelFact, PersonNotes, VehicleTarget,
+};
 pub use junctions::{
     JunctionEdit, JunctionLane, JunctionPoint, JunctionView, SignalMovement, SignalPhase,
 };

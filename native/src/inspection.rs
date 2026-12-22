@@ -1,5 +1,7 @@
 //! Inspect without making an edit or changing the clock.
+mod building;
 use super::{Game, valid_point};
+pub use building::{BuildingMood, BuildingNotes, BusReach, DrivePace, PanelFact, PersonNotes};
 
 #[derive(Clone, Copy, uniffi::Enum)]
 pub enum VehicleTarget {
@@ -74,6 +76,12 @@ pub struct InspectionFrame {
     pub usual_levels: Vec<f32>,
     /// Row in this step's vehicle positions, including buses at stops.
     pub vehicle: Option<u32>,
+    /// The words of the web panel for `report`.
+    pub building: Option<BuildingNotes>,
+    /// The freight route that a noise letter is about, from supplier to buyer.
+    /// While it is not empty, draw it in place of `usual`, with a mark at each
+    /// end, and offer to show it alone.
+    pub noise_route: Vec<f32>,
 }
 
 #[uniffi::export]
@@ -106,13 +114,16 @@ impl Game {
             sim.deselect();
             return None;
         };
+        let report = sim.inspect_building();
         Some(InspectionFrame {
             road: sim
                 .inspected_road()
                 .map(|(id, segment)| InspectedRoad::new(id, segment)),
             writer: sim.inspected_writer(),
             note,
-            report: sim.inspect_building(),
+            building: building::notes(sim, &report),
+            noise_route: sim.inspect_noise_route(),
+            report,
             route: sim.inspect_route(),
             usual: sim.inspect_usual_way(),
             marks: sim.inspect_marks(),

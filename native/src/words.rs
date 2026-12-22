@@ -25,12 +25,16 @@ pub(crate) fn signed(amount: f64) -> String {
     format!("{sign}{}", dollars(amount))
 }
 
-/// A share as a percentage with one decimal. JavaScript rounds an exact half
-/// up, Rust rounds it to the even digit.
-pub(crate) fn percent(share: f32) -> String {
-    let value = f64::from(share) * 100.;
+/// A number with one decimal. JavaScript rounds an exact half up, Rust rounds
+/// it to the even digit.
+pub(crate) fn tenths(value: f64) -> String {
     let half = value * 4. % 4. == 1.;
-    format!("{:.1}%", if half { value + 0.01 } else { value })
+    format!("{:.1}", if half { value + 0.01 } else { value })
+}
+
+/// A share as a percentage with one decimal.
+pub(crate) fn percent(share: f32) -> String {
+    format!("{}%", tenths(f64::from(share) * 100.))
 }
 
 /// A share as a whole percentage.
