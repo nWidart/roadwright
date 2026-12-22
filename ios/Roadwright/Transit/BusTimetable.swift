@@ -5,6 +5,8 @@ struct BusTimetable: View {
     @Binding var draft: BusDraft
     let plan: BusPlan
     let schedule: BusSchedule
+    // The hour on the town clock.
+    let now: Int
     let names: [String]
     @State private var reverse = false
     @State private var hour: Int?
@@ -18,7 +20,9 @@ struct BusTimetable: View {
             Text(hour.flatMap { schedule.hours.indices.contains($0) ? schedule.hours[$0].reading : nil }
                  ?? (empty ? schedule.noDemand : schedule.legend))
             if !empty { chart }
-            if !draft.periods.isEmpty {
+            if draft.periods.isEmpty {
+                Text("Choose 3 to 5 periods to match buses to demand.").font(.footnote)
+            } else {
                 Button("Match demand") {
                     draft.matchDemand(schedule.hours.map { Int($0.demand) }, seconds: plan.seconds)
                 }
@@ -65,12 +69,14 @@ struct BusTimetable: View {
         .frame(height: min(220, chartHeight))
     }
 
+    // The hours of the period that runs now stand out.
     private func bar(_ i: Int) -> some ChartContent {
         let start = Double(i) + 0.1
         let reading = schedule.hours[i]
         return RectangleMark(xStart: .value("Hour", start), xEnd: .value("Hour", start + 0.8),
                              yStart: .value("Demand", 0.0), yEnd: .value("Demand", Double(reading.demand)))
             .foregroundStyle(Color(paint(busColours[i == hour ? 2 : draft.colour])))
+            .opacity(i == hour || reading.period == schedule.hours[now].period ? 1 : 0.45)
             .accessibilityLabel(reading.reading)
     }
 

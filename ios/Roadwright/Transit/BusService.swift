@@ -23,7 +23,7 @@ struct BusService: View {
             }
             service
             if running, let plan = state.plan, let schedule = state.schedule {
-                BusTimetable(draft: $draft, plan: plan, schedule: schedule,
+                BusTimetable(draft: $draft, plan: plan, schedule: schedule, now: session.hour,
                              names: draft.stops.enumerated().map { state.stop($1)?.name ?? "Stop \($0 + 1)" })
             }
         }
@@ -145,8 +145,7 @@ struct BusService: View {
     private func period(_ i: Int, _ steps: BusPeriodSteps, _ notes: PeriodNotes) -> some View {
         let count = draft.hours[i][1]
         let buses = "\(count) \(count == 1 ? "bus" : "buses")"
-        // One service all day needs a bus.
-        let least: UInt32 = draft.periods.isEmpty ? 1 : 0
+        let now = state.schedule?.hours[session.hour].period
         let up = byGap ? steps.longer : steps.more
         let down = byGap ? steps.more : steps.fewer
         func set(_ count: UInt32?) -> (() -> Void)? {
@@ -159,6 +158,7 @@ struct BusService: View {
                 Picker("\(steps.label) from", selection: $draft.periods[i][0]) {
                     ForEach(first...last, id: \.self) { Text(String(format: "%02d:00", $0)).tag($0) }
                 }
+                if now == UInt32(i) { Text("Running now").font(.footnote.bold()) }
             }
             Stepper(onIncrement: set(up), onDecrement: set(down)) {
                 VStack(alignment: .leading) {

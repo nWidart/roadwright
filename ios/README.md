@@ -297,10 +297,13 @@ Tap **Schedule** on a line, or use **Service** under **Review**. Choose all
 day or three to five periods. Set each period by its buses or by the gap
 between them. **At limit** means that more buses would not come more often,
 because of the minimum gap. Set zero buses to turn service off for one period.
-Tap a bar of **Hourly demand** to read its trips and peak load. **Match
-demand** uses each period’s busiest hour, using nearby shifts until there are
-recorded trips. **Projected times** lists every trip of the day. The line
-reserves its peak fleet. Daily cost follows scheduled hours.
+A line needs a bus in at least one. **Running now** marks the period of the
+town clock, and its hours stand out under **Hourly demand**. Tap a bar there
+to read its trips and peak load. With three periods or more, **Match demand**
+uses each period’s busiest hour, using nearby shifts until there are recorded
+trips. **Projected times** lists every trip of the day. The line
+reserves its peak fleet. Daily cost follows scheduled hours. **Back**, or a
+swipe down, returns to the line and asks before it discards a change.
 
 ## Explore the map and town statistics
 
