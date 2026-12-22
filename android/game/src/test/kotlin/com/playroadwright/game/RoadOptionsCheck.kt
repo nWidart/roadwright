@@ -2,6 +2,8 @@ package com.playroadwright.game
 
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.Stroke
+import com.playroadwright.game.overlays.MapLayer
+import com.playroadwright.game.overlays.OverlayGeometry
 import com.playroadwright.game.roads.RoadOptions
 import com.playroadwright.game.roads.StreetTool
 import com.playroadwright.game.roads.allTools
@@ -15,6 +17,8 @@ import com.playroadwright.game.roads.showsRoadHeights
 import com.playroadwright.game.roads.street
 import com.playroadwright.game.roads.streetHint
 import com.playroadwright.game.roads.summary
+import com.playroadwright.game.towns.Town
+import java.util.UUID
 import kotlin.math.cos
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -115,6 +119,7 @@ class RoadOptionsCheck {
         session.export(session.slots[0].id)
         session.settle()
         output(".ramps.json").writeBytes(session.document!!)
+        checkLevelWithoutRoads(session.document!!)
         session.clearStart()
         session.settle()
         assertTrue(session.start == null && !session.options.flipped && !session.options.continuing)
@@ -178,5 +183,17 @@ class RoadOptionsCheck {
         session.settle()
         assertTrue(session.start?.y == 590.0 && !session.options.continuing)
         assertEquals(built, session.map!!.snapshot.roads)
+    }
+
+    // Without the ramp that ends on level 1, the map layer still has the
+    // one to level 2 on that level.
+    private fun checkLevelWithoutRoads(town: ByteArray) {
+        val game = Town.open(UUID.randomUUID(), town).game
+        val road = game.roadRemoval(510f, 680f, 4f)!!
+        assertTrue(game.removeRoad(road.road, road.revision))
+        val map = MapPaths(game.map())
+        val decks = OverlayGeometry(game, MapLayer.CONGESTION, map).decks
+        assertEquals(listOf(2, 0, 1), decks.map { it.size })
+        assertEquals(2, decks[2].maxOf { maxOf(map.roads[it].from, map.roads[it].to) })
     }
 }

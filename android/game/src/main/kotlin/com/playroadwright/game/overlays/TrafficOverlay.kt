@@ -24,7 +24,8 @@ class OverlayGeometry(game: Game, layer: MapLayer, val map: MapPaths) {
     }
 
     val lines: List<Line>
-    // The lines of each level, from the ground up.
+    // The lines of each level, from the ground up. A level without a road
+    // has an empty list.
     val decks: List<List<Int>>
     val buildings: List<Float> = map.snapshot.buildings
     // The model of a park, whose reach the happiness layer shows.
@@ -58,7 +59,8 @@ class OverlayGeometry(game: Game, layer: MapLayer, val map: MapPaths) {
                 levels = emptyList()
             }
         }
-        decks = levels.indices.groupBy { levels[it] }.toSortedMap().values.toList()
+        val byLevel = levels.indices.groupBy { levels[it].toInt() }
+        decks = (0..(byLevel.keys.maxOrNull() ?: -1)).map { byLevel[it].orEmpty() }
     }
 }
 
