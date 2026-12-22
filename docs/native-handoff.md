@@ -132,6 +132,78 @@ On an M3 Max, a release build of Alderhaven with 1,630 vehicles sends
 400 by 800 m takes about 0.1 ms. `map_details` takes about 10 ms, so read it
 only after a change. A new field takes 0.3 ms for air and 3 to 5 ms for noise.
 
+## Flat map art
+
+`scripts/ios.sh` and `scripts/android.sh` run [map-art.mjs](../ios/map-art.mjs),
+which runs the web map's own drawing code and shaders in Node and writes down
+what they paint. The result is the folder `MapArt` in both apps. What depends
+on the town comes from [scenery.rs](../native/src/scenery.rs) instead. All
+lengths are metres on the map, angles are radians, colours are whole numbers
+of the form 0xRRGGBB, and `zoom` is points per metre, as in the browser.
+
+Paint from the ground up, in the order of this table.
+
+| What | File or export | Format | Web source | How to draw it |
+| --- | --- | --- | --- | --- |
+| Grass and meadow | `ground.grass` in `art.json`, `grass*.png`, `meadow*.png` | Colour and layers | `map/grass.ts` | Fill the screen with the colour, then lay the layers. |
+| Fields, water, mountains | `Game.country()` | Coats | `map/fields.ts`, `map/water.ts`, `map/scenery.ts` | Lay the coats in order. Never changes: read once for each town. |
+| Verges, bridges over water | `Game.roadside()` | Coats | `map/roadside.ts`, `map/roads.ts` | Lay the coats in order. Read again when a road changes. |
+| Building lots | `lots.json`, `lot_look(design, facing)` | Fills for each look | `map/buildings.ts`, `map/lots.ts` | See below. The web paints the ground of every lot under the roads and the building over the cars. A lot has no fill over the road, so one picture does. |
+| Roads and lines | `roads` in `art.json` | Colours, widths, dashes | `map/road-paint.ts`, `map/roads.ts` | Stroke every road `kerb` wider on each side in INK, then the surfaces, then the `markings` in order. Paint faster roads over slower ones. |
+| Asphalt | `ground.asphalt`, `asphalt.png` | Layers, no colour | `map/asphalt.ts` | Lay it inside the road surface, under the lines. |
+| Vehicles | `vehicles` in `art.json` | Coats of shapes | `map/cars.ts` | The middle of the front bumper is at 0, 0, driving along x. Use `kinds[class].looks[paint % looks.length]`. Below zoom `detailFrom`, draw a plain `length` by `width` box in the `far` colour. |
+| Trees | `trees` in `art.json`, `Game.standing_trees()` | Coats of shapes for a crown of radius 1 | `map/scenery.ts` | Lay one coat over every tree before the next coat. Put it at the tree, moved by `x`, `y` times the radius. Turn a `poly` by the tree's turn, but not that offset. Read again when a road or a building changes. |
+| Bus shelters | `shelters` in `art.json` | Coats of shapes | `transit/shelters.ts` | The kerb is at 0, 0 and x runs along it. Draw from zoom `shownFrom`, at least `leastWidth` points wide. Then lay `people[i]` for each person who waits. |
+| Every other colour | `colours` in `art.json` | By the name in the theme | `theme.ts` | |
+
+**Layers.** Each picture is a square that repeats without a seam. It covers
+`metres` on a side, with a corner on the middle of the map (0, 0). For
+`fade: [from, to]`, lay it at an alpha of
+`low + (1 - low) * smoothstep(from, to, zoom)`, and skip it at 0. When the
+picture has a `far` version, use that when a pixel of the screen covers a
+metre or more. Pictures are right up to zoom 8, the nearest the phones go.
+
+**Coats from Rust.** `kind` says how to read `shapes`, as written beside
+`CoatKind`. Paint the whole coat as one path, so that parts that overlap are
+no darker. With a `texture`, lay the layers of that ground inside the same
+path (stroke a `Line` with the picture), turned by `angle` about 0, 0. `alpha`
+is for the colour and the texture together. A large town has about 0.8
+million numbers in `roadside()` and takes some 50 ms, so read it off the main
+thread and leave the verges out when the camera is far away.
+
+**Shapes in `art.json`.** Each coat has a `fill`, or a `stroke` and a `width`,
+and an `alpha`. A shape is a `box` of x, y, width and height with corners of
+radius `round`, an `oval` of x, y and two radii, or a `poly` of x, y pairs.
+Lines have a `cap`. A `dash` gives the length drawn and the length left out,
+from `start` metres along the line. Ink on a road is `light` when `surfaces`
+gives the light `ink` for its speed.
+
+From far away the kerb is too thin to see. Under it, stroke an outline of
+`farKerb.width` on each side in INK, at an alpha that goes evenly from 0 at
+zoom `farKerb.none` to 1 at `farKerb.full`.
+
+**Lots.** `lot_look` turns the saved design into a place in the lot's `seeds`,
+which gives a place in `looks`, by the same rule as the tilted map on iOS. The
+entrance is at the bottom, the middle at 0, 0. Turn the picture by the facing
+less a quarter turn. Lay `fills` in order. A fill with `colours` has one for
+each eighth of a turn: use `turn`, because the light always comes from the
+north west. A fill with `fall` is a shadow: move it by that much on the map,
+after turning. A polygon of three numbers is a disc of x, y and radius. Some
+towns have plots smaller than the catalogue: scale the picture to the plot,
+and give discs the smaller of the two scales. `bays`, `heading`, `loading` and
+`loadingHeading` say where vehicles stand.
+
+The tests keep the two sides together.
+[native-scenery.test.mjs](../app/test/native-scenery.test.mjs) fails when the
+web's rules for the country or the roadside change. Port the change to
+`native/src/scenery`, then run that test with `UPDATE=1`. Changes to colours,
+textures and shapes need no work: build the apps again.
+
+Left out, since they follow the road and do not repeat: wheel tracks, gutters,
+drains and road studs. The water keeps still, with one direction of ripples
+for each river. The web picks from more building designs than the eight
+that are baked.
+
 ## The save contract
 
 There are three different identifiers. A local slot identifies a town on this

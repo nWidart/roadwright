@@ -109,6 +109,9 @@ and zoom. If Metal cannot start, the game keeps the overhead view.
 shapes into an Xcode asset catalogue. Run `scripts/ios.sh` after changing
 the artwork. The picker, placement preview and town all use one image per
 model. Individual roof and garden variations are still saved for the web game.
+[map-art.mjs](map-art.mjs) bakes the rest of the web's flat map into the
+`MapArt` folder. [Flat map art](../docs/native-handoff.md#flat-map-art) says
+how to draw it.
 
 The native tools live in [Roads](Roadwright/Roads),
 [Layouts](Roadwright/Layouts), [Buildings](Roadwright/Buildings) and

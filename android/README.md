@@ -44,7 +44,10 @@ changing Rust, the building art or the sounds. The bindings, libraries and
 assets go under `target/mobile`. Keep them together and out of Git.
 
 The building art is one file, `lots.json`: the filled shapes of every
-building, for the app to draw. The sounds are the ones the iOS app ships.
+building, for the app to draw. The `MapArt` folder holds the ground, trees,
+vehicles and every look of each building from the web's flat map. [Flat map
+art](../docs/native-handoff.md#flat-map-art) says how to draw them. The
+sounds are the ones the iOS app ships.
 Songs are compressed with `afconvert` on a Mac and with `ffmpeg` elsewhere,
 so install `ffmpeg` on Linux. The two do not sound quite the same. Set
 `ROADWRIGHT_FFMPEG=1` to hear the `ffmpeg` songs from a Mac.
