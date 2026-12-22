@@ -35,7 +35,7 @@ pub struct AreaMarketNotes {
 
 /// Who crosses the border between an area and one other place.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
-pub struct AreaBorder {
+pub struct AreaBorderNotes {
     /// Another town, "Rest of town" or "Unassigned".
     pub name: String,
     /// A row each: "Jobs", then "3 in · 2 out".
@@ -46,7 +46,7 @@ pub struct AreaBorder {
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AreaNotes {
     pub id: u32,
-    pub borders: Vec<AreaBorder>,
+    pub borders: Vec<AreaBorderNotes>,
     /// What to say in place of `borders` when there are none.
     pub no_borders: String,
     /// How many shoppers came by bus. Empty without the rules of numbered
@@ -149,7 +149,7 @@ fn notes(report: &Report, area: &Area) -> AreaNotes {
         .into(),
         borders: rows
             .into_iter()
-              .map(|((_, name), counts)| AreaBorder {
+            .map(|((_, name), counts)| AreaBorderNotes {
                 name: name.into(),
                 counts: columns
                     .iter()

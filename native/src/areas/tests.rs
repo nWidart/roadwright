@@ -93,7 +93,7 @@ fn crossings(numbered: bool) -> Vec<AreaNotes> {
 }
 
 fn lines(notes: &AreaNotes) -> Vec<String> {
-    let line = |border: &AreaBorder| {
+    let line = |border: &AreaBorderNotes| {
         let counts = border.counts.iter();
         let counts: Vec<_> = counts.map(|c| format!("{} {}", c.label, c.value)).collect();
         format!("{}: {}", border.name, counts.join(", "))
