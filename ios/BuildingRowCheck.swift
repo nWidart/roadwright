@@ -3,13 +3,14 @@ import Foundation
 // A finger that slides along a road puts up a row. One that rests first aims
 // a single building.
 @MainActor
-func checkBuildingRow(store: TownStore) async throws {
+func checkBuildingRow(store: TownStore, input: Data) async throws {
     let session = Session(store: store)
     // The sandbox opens over a town, and has every building.
-    session.load(.example)
+    session.load(.restore(input))
     await session.waitForInput()
     session.load(.sandbox)
     await session.waitForInput()
+    precondition(session.sandbox && session.error == nil)
     session.playing = false
     let model = UInt32(session.choices.firstIndex { $0.kind == 0 && $0.available }!)
     // The sandbox starts with one street. Slide beside it.
