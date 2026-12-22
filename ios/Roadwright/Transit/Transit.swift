@@ -226,6 +226,24 @@ struct Transit {
     private var turn = 0
     private var planned = ContinuousClock.now
 
+    init() {}
+
+    // Open the tool again. The line on its own and the routes in sight stay.
+    init(reopening old: Transit) {
+        solo = old.solo
+        paths = old.paths
+        notes = old.notes
+    }
+
+    // The schedule on screen is not the one the line has.
+    var rescheduled: Bool {
+        guard page == .schedule, let draft, let line = line(draft.id) else { return false }
+        return draft.proposal != BusDraft(line).proposal
+    }
+
+    // What happens to the fleet on a save. The schedule has its own words.
+    var fleetNote: String { (page == .schedule ? quote?.fleetInSchedule : quote?.fleet) ?? "" }
+
     func line(_ id: UInt32) -> BusLine? { lines.first { $0.id == id } }
     func stop(_ point: CGPoint) -> BusStop? { stops.first { $0.pos == point } }
 
@@ -246,6 +264,7 @@ struct Transit {
     mutating func refreshService(_ game: Game) throws {
         lines = try decode(game.busLines())
         budget = try decode(game.busFinances()) as BusBudget
+        if lines.count < 2 { solo = false }
     }
 
     private mutating func describeStops(_ game: Game) {

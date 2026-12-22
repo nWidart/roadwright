@@ -865,7 +865,7 @@ final class Session: ObservableObject {
     func buses(_ request: Transit.Request) {
         guard !loading, !transit.busy else { return }
         if case .open = request {
-            transit = Transit()
+            transit = bar == .buses ? Transit(reopening: transit) : Transit()
             bar = .buses
         }
         guard bar == .buses else { return }

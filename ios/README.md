@@ -278,7 +278,8 @@ waiting. Choose the same order again to reverse it. The stops below show who
 waits there, or that no line uses them.
 
 Choose a line for its details. **Show route** fits the whole route on the
-map, and **Show only this line** hides the others. **Fleet** says what each
+map, and **Show only this line** hides the others, also as you move from line
+to line. **Fleet** says what each
 bus does. Tap one to find it, or move the last bus to another line once it
 is empty. **Copy line** starts a new line with the same stops and schedule.
 A line asks before it pauses, before it resumes when that costs money, and
