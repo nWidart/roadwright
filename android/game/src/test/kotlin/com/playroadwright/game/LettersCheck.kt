@@ -102,10 +102,16 @@ class LettersCheck {
         session.settle()
         session.offerJobs()
         session.camera = null
+        session.shown = Camera(130.0, 400.0, 0.5)
         feedback.update(session, 400.0, 800.0)
         heard.clear()
         session.growHome()
         assertEquals(listOf(Cue.GROW), heard.filter { it == Cue.GROW })
+        // The map fits what is built, which may be far from the first tile.
+        session.shown = Camera(5e3, 5e3, 0.5)
+        heard.clear()
+        session.growHome()
+        assertTrue(Cue.GROW !in heard)
     }
 
     // The homes of another town grew earlier, so they are no news.

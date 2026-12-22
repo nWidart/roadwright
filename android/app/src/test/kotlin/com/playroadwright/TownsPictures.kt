@@ -2,6 +2,10 @@ package com.playroadwright
 
 import androidx.compose.ui.semantics.SemanticsProperties
 import com.playroadwright.game.Source
+import com.playroadwright.game.map.Bounds
+import com.playroadwright.game.map.Point
+import com.playroadwright.game.map.viewing
+import com.playroadwright.game.towns.Camera
 import com.playroadwright.game.towns.Slot
 import com.playroadwright.help.showHelp
 import com.playroadwright.progression.LevelHints
@@ -11,6 +15,7 @@ import java.io.IOException
 import java.nio.file.Files
 import java.time.Duration
 import java.util.UUID
+import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -56,6 +61,33 @@ class TownsPictures : Pictures() {
         click("Fit town")
         assertNull(session.camera)
         assertFalse(model.menu)
+    }
+
+    // The sounds of the town come from what the map shows. This town has
+    // streets and buildings beyond its first tile, and the map fits them all.
+    @Test fun fitTownView() = app {
+        open(playtest("level-25"))
+        session.fitTown()
+        settle()
+        val metrics = activity.resources.displayMetrics
+        val wide = metrics.widthPixels / metrics.density.toDouble()
+        val high = metrics.heightPixels / metrics.density.toDouble()
+        val paths = session.map!!
+        fun Camera.shows(at: Point): Boolean =
+            abs(at.x - x) <= wide / zoom / 2 && abs(at.y - y) <= high / zoom / 2
+        val homes = paths.lots.map { Point(it.bounds.midX, it.bounds.midY) }
+        val tile = Camera.viewing(null, null, paths.snapshot.tiles, wide, high, Bounds.EMPTY)
+        assertFalse(homes.all(tile::shows))
+        assertNull(session.camera)
+        assertTrue(homes.all(session.viewed!!::shows))
+        // Building on does not move the map, so the sounds stay with it.
+        val before = session.viewed
+        session.camera = Camera(1.0, 2.0, 3.0)
+        settle()
+        assertEquals(Camera(1.0, 2.0, 3.0), session.viewed)
+        session.fitTown()
+        settle()
+        assertEquals(before, session.viewed)
     }
 
     // Every topic of Help, and what a search leaves of them.

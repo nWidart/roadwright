@@ -14,9 +14,7 @@ import uniffi.roadwright_native.Status
 // screen, or null before the app has shown it.
 class TownNews(private val session: Session, private val view: () -> Bounds?) : Session.Watcher {
     constructor(session: Session, feedback: GameFeedback) : this(session, {
-        feedback.screen?.let { (width, height) ->
-            session.map?.camera(session.camera, width, height)?.sees(width, height)
-        }
+        feedback.screen?.let { (width, height) -> session.viewed?.sees(width, height) }
     })
 
     private var homes: GrownHomes? = null

@@ -6,7 +6,6 @@ import com.playroadwright.game.VehiclePose
 import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.MIN_ZOOM
 import com.playroadwright.game.map.Point
-import com.playroadwright.game.map.viewing
 import com.playroadwright.game.towns.Camera
 import kotlin.math.hypot
 import kotlin.math.max
@@ -224,7 +223,7 @@ class Atmosphere(
         soundtrack(mix)
         val level = mix.volume * mix.environment
         if (level <= 0) return
-        val camera = map.camera(session.camera, width, height)
+        val camera = session.viewed ?: return
         val x = camera.x
         val y = camera.y
         val zoom = max(MIN_ZOOM, camera.zoom)
@@ -294,11 +293,6 @@ class Atmosphere(
         const val TRIES = 3
     }
 }
-
-// Where the player looks. A town opens without a camera of its own, and
-// loses it with "Fit town", until the player moves the map.
-internal fun MapPaths.camera(moved: Camera?, width: Double, height: Double): Camera =
-    moved ?: Camera.viewing(null, null, snapshot.tiles, width, height, Bounds.EMPTY)
 
 // The part of the map on a screen of this size in dp.
 internal fun Camera.sees(width: Double, height: Double): Bounds {
