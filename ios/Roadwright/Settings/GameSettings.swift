@@ -21,7 +21,7 @@ struct GameSettings: View {
                         heading("Sound & haptics")
                         FeedbackSettings(feedback: feedback)
                     }
-                    if !session.sandbox && session.status != nil {
+                    if session.hasFreeBuild {
                         VStack(alignment: .leading, spacing: 10) {
                             heading("This town")
                             FreeBuildSetting(session: session)

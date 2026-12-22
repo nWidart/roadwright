@@ -6,8 +6,10 @@ extension Check {
         let store = TownStore(directory: root)
         let original = try store.add(input)
         let session = Session(store: store)
+        precondition(!session.hasFreeBuild, "Settings offers Free build without a town")
         session.load(.resume)
         await session.waitForInput()
+        precondition(session.hasFreeBuild)
         let slot = session.slots[0]
         session.setFreeBuild(true)
         await session.waitForInput()
@@ -59,6 +61,7 @@ extension Check {
         await session.waitForInput()
         let before = try store.raw(original.id)
         precondition(session.sandbox && session.status?.freeBuild == true && session.camera == nil)
+        precondition(!session.hasFreeBuild, "Settings offers Free build in the sandbox")
         precondition(session.cameraSave == nil)
         session.camera = view
         session.saveCamera()
@@ -79,7 +82,7 @@ extension Check {
         precondition(session.sandbox && session.slots == [slot, copy] && session.status?.freeBuild == true)
         session.load(.exitSandbox)
         await session.waitForInput()
-        precondition(!session.sandbox && session.camera == view && session.canUndo)
+        precondition(!session.sandbox && session.hasFreeBuild && session.camera == view && session.canUndo)
         precondition(session.status?.budget == 2760 && session.status?.freeBuild == false)
         precondition((try? store.raw(original.id)) == before)
         precondition((try? store.slots()) == [slot, copy])

@@ -715,8 +715,11 @@ final class Session: ObservableObject {
         }
     }
 
+    // The sandbox is always free, and without a town there is nothing to switch.
+    var hasFreeBuild: Bool { !sandbox && status != nil }
+
     func setFreeBuild(_ on: Bool) {
-        guard !loading, !sandbox, !drawing, status != nil else { return }
+        guard hasFreeBuild, !loading, !drawing else { return }
         enqueue { [self] in
             try await display(worker.setFreeBuild(on))
             try await persist()
