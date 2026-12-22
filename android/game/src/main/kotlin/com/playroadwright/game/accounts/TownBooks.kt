@@ -5,7 +5,7 @@ import uniffi.roadwright_native.FinanceNotes
 import uniffi.roadwright_native.Game
 
 // The accounts with the words that go with them, read at one moment.
-class TownBooks(val accounts: Accounts, val notes: FinanceNotes, private val generated: Boolean) {
+data class TownBooks(val accounts: Accounts, val notes: FinanceNotes, private val generated: Boolean) {
     fun notes(day: Accounts.Statement): DayNotes? = notes.days.firstOrNull { it.day.toInt() == day.day }
 
     // What keeps the balance low, for the day on show.
@@ -18,7 +18,7 @@ class TownBooks(val accounts: Accounts, val notes: FinanceNotes, private val gen
         val a = day.activity
         return listOf(
             AccountEntry("Daily grant", day.base),
-            AccountEntry(ON_TIME_WORKERS, day.workers),
+            AccountEntry("On-time workers", day.workers, notes(day)?.attendance.orEmpty()),
             AccountEntry("Residential tax", day.assessment.residential),
             AccountEntry("Commercial tax", day.assessment.commercial),
             AccountEntry("Deliveries and tolls", a.deliveries + day.toll),
@@ -37,10 +37,8 @@ class TownBooks(val accounts: Accounts, val notes: FinanceNotes, private val gen
     // every town the shorter list.
     fun today(): List<AccountEntry> = activity(accounts.today, split = generated && accounts.days.isNotEmpty())
 
-    // The rows of a day in an old save that has no statement.
-    fun activity(a: Accounts.Activity): List<AccountEntry> = activity(a, generated)
-
-    private fun activity(a: Accounts.Activity, split: Boolean) =
+    // The rows of today, or of a day in an old save that has no statement.
+    fun activity(a: Accounts.Activity, split: Boolean = generated): List<AccountEntry> =
         listOf(AccountEntry("Deliveries", a.deliveries)) + transit(a, split) +
             AccountEntry("Bus service", -a.costs) + rewards(a, split) + building(a)
 
@@ -56,11 +54,12 @@ class TownBooks(val accounts: Accounts, val notes: FinanceNotes, private val gen
         listOf(AccountEntry("Roads after refunds", -a.roads), AccountEntry("Bus purchases", -a.purchases))
 
     companion object {
-        const val ON_TIME_WORKERS = "On-time workers"
-
         fun read(game: Game) = TownBooks(Accounts.read(game), game.financeNotes(), game.generatedPlay())
     }
 }
+
+// What an edit costs, and what it adds to the daily upkeep.
+fun price(cost: Int, upkeep: Int): String = dollars(cost, signed = false) + upkeepNote(upkeep)
 
 // What an edit adds to the daily upkeep, to say after its price. Nothing
 // when the upkeep stays as it was.

@@ -69,7 +69,7 @@ internal fun AccountHistory(books: TownBooks, selected: Accounts.Statement?, sel
             val net = previous.net
             if (activity != null && net != null) {
                 AccountRows(books.activity(activity) + AccountEntry("Midnight pay", previous.earned))
-                AccountTotal("Cash change", net)
+                AccountTotal("Cash change", dollars(net))
             }
             BasicText("This save has no detailed statements. The next one arrives at midnight.", style = reportFootnote)
         } else {
@@ -84,16 +84,11 @@ internal fun AccountHistory(books: TownBooks, selected: Accounts.Statement?, sel
 private fun Statement(books: TownBooks, day: Accounts.Statement) {
     val notes = books.notes(day)
     ReportHeader(notes?.title ?: "Day ${day.day}")
-    for (entry in books.operating(day)) {
-        ReportRow(entry.title, dollars(entry.amount))
-        if (entry.title == TownBooks.ON_TIME_WORKERS && !notes?.attendance.isNullOrEmpty()) {
-            BasicText(notes.attendance, style = reportFootnote)
-        }
-    }
-    AccountTotal("Operating result", day.operating)
+    AccountRows(books.operating(day))
+    AccountTotal("Operating result", dollars(day.operating))
     if (!notes?.comparison.isNullOrEmpty()) BasicText(notes.comparison, style = reportFootnote)
     AccountRows(books.other(day))
-    AccountTotal("Cash change", day.net)
+    AccountTotal("Cash change", dollars(day.net))
 }
 
 // Operating or Cash change, as the iOS segmented picker.

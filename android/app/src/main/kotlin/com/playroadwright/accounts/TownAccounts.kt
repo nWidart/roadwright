@@ -106,7 +106,7 @@ private fun Today(books: TownBooks) {
     Column(Modifier.reportCard(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ReportHeader("Today so far")
         AccountRows(books.today())
-        AccountTotal("Cash change so far", report.todayNet)
+        AccountTotal("Cash change so far", dollars(report.todayNet))
         if (!report.free) {
             BasicText(
                 "Taxes, commuter income and upkeep settle at midnight.",
@@ -128,7 +128,7 @@ private fun Forecast(books: TownBooks) {
             ReportRow("Fares and transit funding", dollars(f.transit))
             ReportRow("Scheduled buses", dollars(-f.service))
             ReportRow("Road upkeep", dollars(-f.assessment.maintenance))
-            AccountTotal("Operating result", f.operating)
+            AccountTotal("Operating result", dollars(f.operating))
         }
         BasicText(books.notes.forecast, style = reportFootnote)
         ReportDisclosure({ BasicText("What changes the balance?", this, style = reportHeadline) }) {
@@ -139,18 +139,15 @@ private fun Forecast(books: TownBooks) {
 
 @Composable
 internal fun AccountRows(entries: List<AccountEntry>) {
-    for (entry in entries) ReportRow(entry.title, dollars(entry.amount))
+    for (entry in entries) {
+        ReportRow(entry.title, dollars(entry.amount))
+        if (entry.note.isNotEmpty()) BasicText(entry.note, style = reportFootnote)
+    }
 }
 
 // A sum under its rows, with a line above it.
 @Composable
-internal fun AccountTotal(title: String, amount: Int) = AccountTotal(title, dollars(amount))
-
-@Composable
-private fun AccountTotal(title: String, amount: Double) = AccountTotal(title, dollars(amount))
-
-@Composable
-private fun AccountTotal(title: String, amount: String) {
+internal fun AccountTotal(title: String, amount: String) {
     Divider()
     ReportRow(title, amount, style = heading)
 }

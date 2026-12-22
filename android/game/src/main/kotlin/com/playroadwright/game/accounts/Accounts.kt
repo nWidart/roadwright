@@ -107,7 +107,8 @@ data class Accounts(
     }
 }
 
-data class AccountEntry(val title: String, val amount: Int)
+// One row of the accounts, with a note to show under it.
+data class AccountEntry(val title: String, val amount: Int, val note: String = "")
 
 // All daily bars meet at zero, even when every day made a loss. In points.
 class AccountScale(values: List<Int>) {

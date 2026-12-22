@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import com.playroadwright.game.EditError
 import com.playroadwright.game.Session
 import com.playroadwright.game.accounts.dollars
+import com.playroadwright.game.accounts.price
 import com.playroadwright.game.accounts.upkeepNote
 import com.playroadwright.game.feedback.Cue
 import com.playroadwright.game.map.Bounds
@@ -229,7 +230,7 @@ class ClipboardTool(private val session: Session) : Tool {
                 val contents = contents.orEmpty()
                 if (draft == null) return Hint("$contents · Tap or drag to preview")
                 return if (draft.allowed)
-                    Hint("$contents · ${dollars(draft.cost, signed = false)}${upkeepNote(draft.upkeep)}")
+                    Hint("$contents · ${price(draft.cost, draft.upkeep)}")
                 else Hint(draft.note, refused = true)
             }
             return Hint(

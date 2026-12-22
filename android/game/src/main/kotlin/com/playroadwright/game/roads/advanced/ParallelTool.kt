@@ -4,8 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.playroadwright.game.Session
-import com.playroadwright.game.accounts.dollars
-import com.playroadwright.game.accounts.upkeepNote
+import com.playroadwright.game.accounts.price
 import com.playroadwright.game.feedback.Cue
 import com.playroadwright.game.map.Stroke
 import com.playroadwright.game.tools.Hint
@@ -76,6 +75,6 @@ class ParallelTool(private val session: Session, override val road: RoadChoice, 
         get() {
             val draft = preview ?: return Hint(session.notice ?: "Tap beside a ground road · Slide to switch sides")
             if (!draft.allowed) return Hint(draft.note, true)
-            return Hint("${draft.note} · ${dollars(draft.cost, signed = false)}${upkeepNote(draft.upkeep)}")
+            return Hint("${draft.note} · ${price(draft.cost, draft.upkeep)}")
         }
 }

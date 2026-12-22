@@ -19,6 +19,11 @@ import uniffi.roadwright_native.Game
 
 // Ports ios/AccountsCheck.swift.
 class AccountsCheck {
+    // A day with something in every row.
+    private val activity = Accounts.Activity(
+        deliveries = 3, letters = 150, grants = 100, fares = 6, funding = 9, costs = 60, purchases = 800,
+        roads = -20)
+
     @Test
     fun checkAccounts() = checking {
         val mixed = AccountScale(listOf(-30, 0, 60))
@@ -83,9 +88,6 @@ class AccountsCheck {
     @Test
     fun `the rows of a day are those of the web`() {
         val accounts = Accounts.read(Game.generated(7u))
-        val activity = Accounts.Activity(
-            deliveries = 3, letters = 150, grants = 100, fares = 6, funding = 9, costs = 60, purchases = 800,
-            roads = -20)
         val day = Accounts.Statement(
             day = 2, free = false, activity = activity, assessment = Accounts.Assessment(4, 5, 6), base = 80,
             workers = 12, toll = 1, relief = 7, operating = 54, net = -469)
@@ -115,9 +117,6 @@ class AccountsCheck {
     // town tells them apart from the next day on.
     @Test
     fun `the first day has the short rows of the web`() {
-        val activity = Accounts.Activity(
-            deliveries = 3, letters = 150, grants = 100, fares = 6, funding = 9, costs = 60, purchases = 800,
-            roads = -20)
         val accounts = Accounts.read(Game.generated(7u)).copy(today = activity)
         assertTrue(accounts.days.isEmpty())
         val notes = Game.generated(7u).financeNotes()

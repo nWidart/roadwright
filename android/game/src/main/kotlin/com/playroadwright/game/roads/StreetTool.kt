@@ -5,8 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.playroadwright.game.EditError
 import com.playroadwright.game.Session
-import com.playroadwright.game.accounts.dollars
-import com.playroadwright.game.accounts.upkeepNote
+import com.playroadwright.game.accounts.price
 import com.playroadwright.game.feedback.Cue
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.Stroke
@@ -224,7 +223,7 @@ class StreetTool(private val session: Session, choice: RoadChoice = roads[0], pa
             preview?.let { draft ->
                 val roads = if (options.assisted) session.map?.snapshot?.roads.orEmpty() else emptyList()
                 val text = draft.feedback(roads)
-                return if (draft.allowed) Hint("$text · ${dollars(draft.cost, signed = false)}${upkeepNote(draft.upkeep)}") else Hint(text, true)
+                return if (draft.allowed) Hint("$text · ${price(draft.cost, draft.upkeep)}") else Hint(text, true)
             }
             session.notice?.let { return Hint(it) }
             val level = target?.level ?: options.level
