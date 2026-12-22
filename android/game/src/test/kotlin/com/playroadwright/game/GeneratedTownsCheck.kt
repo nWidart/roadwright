@@ -48,7 +48,8 @@ class GeneratedTownsCheck {
         assertTrue(rules(), "Open")
 
         // The sandbox opens every tool, and that alone turns these rules
-        // off. How it makes its map cannot show: both ways make one land.
+        // off. For this seed a sandbox and a campaign get the same land, so
+        // this does not tell which of the two ways made the map.
         session.load(Source.Sandbox)
         session.settle()
         assertFalse(rules(), "Sandbox")
