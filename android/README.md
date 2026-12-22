@@ -764,7 +764,10 @@ Tap **Menu** at the start of the play bar. **Town overview** opens the
 town, its goals and its traffic results; a goal step taken there closes
 the menu too. **Fit town** brings the whole
 town back on screen. **Saved games** opens **Towns**, the towns on this
-phone. **Settings** holds **Sound & haptics** and **Cloud saves**. **All-tools copy** and **Start sandbox**
+phone. **Settings** holds **Sound & haptics** and **Cloud saves**. **Help**
+explains every tool and rule in the web game's words, told for a finger.
+Search it for a tool or a word like "bridge". **Show hints again** there
+brings back the hints beside the level. **All-tools copy** and **Start sandbox**
 sit below, under **Practice**. System Back closes the menu.
 
 In **Towns**, the current town shows first: Resume, the save button,
@@ -780,6 +783,12 @@ the system file saver, or sends it to another app. Either way it is the
 file exactly as the phone keeps it, so a town that will not open can
 still be recovered. If the last town will not open at launch, the bar
 offers **Saved games** in place of the clock.
+
+Each town shows a small picture, how many people live there and how big
+its file is. The app draws the picture of the open town when Towns opens
+and when you leave the app, so a town you have not opened yet has none.
+The pictures stay on this phone: they are in no backup, no cloud save and
+no exported file.
 
 **Save a copy** saves the current town under a new name and keeps
 autosaving the original. **All-tools copy** saves a copy with every
@@ -807,7 +816,11 @@ it. The worker keeps the town the sandbox replaced. The screens are in
 with one `MenuRow` line, and a part of the settings sheet with one entry
 in `settingsSections`. [TownFiles](app/src/main/kotlin/com/playroadwright/towns/TownFiles.kt)
 holds the file picker and saver for as long as the activity shows, so a
-turn of the phone keeps their answer. The checks are
+turn of the phone keeps their answer.
+[TownPictures](app/src/main/kotlin/com/playroadwright/towns/TownPictures.kt)
+draws and keeps the pictures of the towns, and `TownStore.facts` reads the
+people and the size. [Help](app/src/main/kotlin/com/playroadwright/help/HelpSheet.kt)
+takes its text from `help_topics` in Rust, which iOS shows too. The checks are
 [TownsCheck](game/src/test/kotlin/com/playroadwright/game/TownsCheck.kt) and
 [SandboxCheck](game/src/test/kotlin/com/playroadwright/game/SandboxCheck.kt), and the pictures
 [TownsPictures](app/src/test/kotlin/com/playroadwright/TownsPictures.kt).
@@ -1116,11 +1129,11 @@ line keeps its peak fleet, and the daily cost follows the scheduled hours.
 **Waiting** to sort the lines, and again to turn the order round. A line's
 page shows what each bus does, today's cost and result, and who waits at
 each stop. **Show on map** fits the whole route between the bars, and
-**Show only this line** hides the others. **Copy line** starts a new line
+**Show only this line** hides the others. **Schedule** changes its service. **Copy line** starts a new line
 with the same stops and service. Pausing a line, deleting it and buying
 buses to resume it each ask first. Deleting a line keeps its stops.
 
-**Performance** has six charts for up to seven days, with the money of the
+**Bus performance** has six charts for up to seven days, with the money of the
 chosen day. **Stop pressure** lists the stops with full buses or long
 waits, and **Find stop** shows one on the map. **How we count** explains
 the figures. Tap a stop on the map or in the manager to see the next
