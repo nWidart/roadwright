@@ -531,7 +531,7 @@ private class MapBenchmark(
         memory("After trimming memory and collecting garbage")
     }
 
-    // The pictures' pixels go only once their bitmaps are collected.
+    // What nothing uses any more goes only once it is collected.
     private suspend fun collect() = withContext(Dispatchers.Default) {
         repeat(2) {
             Runtime.getRuntime().gc()
