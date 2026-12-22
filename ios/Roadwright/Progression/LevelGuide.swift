@@ -204,7 +204,7 @@ extension Session {
         guard !Task.isCancelled, guide(.locate(x: latest.x, y: latest.y), on: survey) else { return false }
         if let panel {
             junctions()
-            junction = JunctionSelection(panel: panel)
+            junction = JunctionSelection(panel: panel, lanesFirst: true)
         } else {
             showLayer(.flow)
         }

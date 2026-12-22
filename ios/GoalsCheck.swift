@@ -101,7 +101,7 @@ extension Check {
         precondition(queue.label.hasSuffix("Open lanes"))
         let opened = await session.review(queue, on: session.map!)
         await session.waitForInput()
-        precondition(opened && session.junction.panel?.node == queue.node)
+        precondition(opened && session.junction.panel?.node == queue.node && session.junction.lanesFirst)
         session.stopDrawing()
         let notes = try await session.accounts().notes!
         precondition(!notes.days.last!.comparison.isEmpty && !notes.days.last!.attendance.isEmpty)
