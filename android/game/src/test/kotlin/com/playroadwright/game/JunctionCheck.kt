@@ -3,6 +3,8 @@ package com.playroadwright.game
 import com.playroadwright.game.feedback.Cue
 import com.playroadwright.game.inspection.Inspection
 import com.playroadwright.game.junctions.JunctionControl
+import com.playroadwright.game.junctions.JunctionSight
+import com.playroadwright.game.junctions.showing
 import com.playroadwright.game.junctions.JunctionTool
 import com.playroadwright.game.junctions.approaches
 import com.playroadwright.game.junctions.direction
@@ -14,12 +16,14 @@ import com.playroadwright.game.junctions.reviewJunction
 import com.playroadwright.game.junctions.serves
 import com.playroadwright.game.junctions.trafficSummary
 import com.playroadwright.game.junctions.turnShape
+import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.Stroke
 import com.playroadwright.game.progression.Progress
 import com.playroadwright.game.roads.StreetTool
 import com.playroadwright.game.roads.street
 import com.playroadwright.game.tools.Hint
+import com.playroadwright.game.towns.Camera
 import com.playroadwright.game.towns.Town
 import java.util.UUID
 import kotlin.math.hypot
@@ -61,6 +65,39 @@ class JunctionCheck {
         session.settle()
         assertTrue(session.status?.budget == 2760 && session.canUndo)
         return session
+    }
+
+    // The map brings the junction out from under its panel when that leaves
+    // room: above it, or beside it on a wide screen.
+    @Test
+    fun `the picked junction shows clear of its panel`() = checking {
+        val session = bridged("Sight")
+        session.stopDrawing()
+        session.junctions()
+        val tool = session.junction!!
+        val upright = Bounds(0.0, 250.0, 411.0, 890.0)
+        tool.sheet = upright
+        assertEquals(null, tool.sight)
+        session.tap(left)
+        session.settle()
+        val node = tool.panel!!.node
+        assertEquals(JunctionSight(node, upright), tool.sight)
+        // A shorter tab leaves room for the highest, so the map moves once.
+        tool.sheet = upright.copy(minY = 500.0)
+        assertEquals(JunctionSight(node, upright), tool.sight)
+        tool.sheet = Bounds(0.0, 180.0, 360.0, 640.0)
+        assertEquals(180.0, tool.sight?.sheet?.minY)
+        tool.sheet = Bounds(0.0, 40.0, 411.0, 890.0)
+        assertEquals(null, tool.sight)
+        // On its side a phone has no way out over the top.
+        tool.sheet = Bounds(125.0, 20.0, 765.0, 411.0)
+        val center = Point(445.0, 205.0)
+        val view = Camera(0.0, 0.0, 1.0)
+        assertEquals(Camera(244.0, 0.0, 1.0), view.showing(tool.sight!!, Point(-100.0, -80.0), center))
+        // A turn of the phone can leave it off the screen, past the panel.
+        assertEquals(Camera(244.0, -135.0, 1.0), view.showing(tool.sight!!, Point(-100.0, -300.0), center))
+        // One that shows already stays where it is.
+        assertEquals(view, view.showing(tool.sight!!, Point(-400.0, 0.0), center))
     }
 
     @Test

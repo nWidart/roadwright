@@ -7,17 +7,41 @@ import com.playroadwright.game.EditError
 import com.playroadwright.game.MapPaths
 import com.playroadwright.game.Session
 import com.playroadwright.game.feedback.Cue
+import com.playroadwright.game.map.Bounds
+import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.Stroke
+import com.playroadwright.game.map.revealing
 import com.playroadwright.game.progression.Progress
 import com.playroadwright.game.roads.keepRoadOptions
 import com.playroadwright.game.tools.Hint
 import com.playroadwright.game.tools.Tool
+import com.playroadwright.game.towns.Camera
 import uniffi.roadwright_native.JunctionEdit
 import uniffi.roadwright_native.JunctionView
 import uniffi.roadwright_native.LightsNow
 import uniffi.roadwright_native.NextStep
 import uniffi.roadwright_native.QueueAdvice
 import uniffi.roadwright_native.Status
+
+// The highest the junction panel gets, in points.
+const val PANEL_HEIGHT = 640.0
+private const val ROOM_ABOVE = 150.0
+private const val ROOM_BESIDE = 100.0
+private const val EDGE = 40.0
+
+data class JunctionSight(val node: UInt, val sheet: Bounds)
+
+// Move just enough to show the junction `at` clear of its panel. A turn of
+// the phone can also leave it off the screen. The sheet of `sight` is in
+// points of the map view here.
+fun Camera.showing(sight: JunctionSight, at: Point, center: Point): Camera {
+    val clear = revealing(at, sight.sheet, center)
+    val x = center.x + (at.x - clear.x) * zoom
+    val y = center.y + (at.y - clear.y) * zoom
+    return clear.copy(
+        x = clear.x + (x - x.coerceIn(EDGE, 2 * center.x - EDGE)) / zoom,
+        y = clear.y + (y - y.coerceIn(EDGE, 2 * center.y - EDGE)) / zoom)
+}
 
 // The junction tool: the clock stops and a yellow ring marks every
 // junction. Tap a ring, or slide to it with the magnifier, to open the
@@ -31,6 +55,8 @@ class JunctionTool(private val session: Session) : Tool {
     // The junction the panel shows. Null while the player picks one.
     var panel by mutableStateOf<JunctionView?>(null)
         private set
+    // Where the sheet of that panel lies in the window, in points.
+    var sheet by mutableStateOf<Bounds?>(null)
     // What the lights do now, while the player looks at them.
     var lights by mutableStateOf<LightsNow?>(null)
         private set
@@ -75,6 +101,25 @@ class JunctionTool(private val session: Session) : Tool {
         if (view?.node != panel?.node) leaveLights()
         put(view)
     }
+
+    // The picked junction and the box to keep it clear of, in points of the
+    // window. The panel leaves room above it on a screen that stands up, and
+    // beside it on a wide one. Null when it leaves neither.
+    val sight: JunctionSight?
+        get() {
+            val node = panel?.node ?: return null
+            val sheet = sheet ?: return null
+            // The tabs differ in height. Make room for the highest at once, so
+            // the map moves once and not at each tab.
+            val top = minOf(sheet.minY, sheet.maxY - PANEL_HEIGHT)
+            return when {
+                top >= ROOM_ABOVE -> JunctionSight(node, sheet.copy(minY = top))
+                sheet.minY >= ROOM_ABOVE -> JunctionSight(node, sheet)
+                // No way out over the top, so the junction goes to the side.
+                sheet.minX > ROOM_BESIDE -> JunctionSight(node, sheet.copy(minY = -10_000.0))
+                else -> null
+            }
+        }
 
     // The clock stops while the player picks a junction.
     private fun put(view: JunctionView?) {

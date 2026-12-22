@@ -1196,7 +1196,9 @@ pictures.
 ## Edit a junction
 
 Tap **Junctions** on the play bar. The clock stops until you pick a
-junction. Then the town runs on behind the panel, if it did before. Every
+junction. Then the town runs on behind the panel, if it did before. If the panel
+covers the junction, the map moves once to show it above or beside the
+panel. Every
 junction shows a yellow ring. Tap a ring, or slide to it with the magnifier, to
 open its panel; the ring turns white. On a new River crossing map, build
 the bridge first to get a junction at each end. In the town overview,

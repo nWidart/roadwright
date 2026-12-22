@@ -13,6 +13,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import com.playroadwright.areas.openAreas
+import com.playroadwright.game.letters.readMark
+import com.playroadwright.game.letters.LetterMark
 import com.playroadwright.game.Source
 import com.playroadwright.game.land.LandTile
 import com.playroadwright.game.roads.street
@@ -104,7 +106,12 @@ class TalkBackCheck : Pictures() {
         screen("needs of a home", { card(place) }, { model.inspection.dismiss() })
         screen("residents", { card(place, people = true) }, { model.inspection.dismiss() })
         val letter = model.inspection.letters.open.first { "noise" in it.said }
-        screen("noise letter", { card(InspectionRequest.Entity(letter.writer)); find("Show freight route") }, {})
+        screen("noise letter", {
+            // Only the pin of a letter leads to the route it is about.
+            model.inspection.readMark(LetterMark.Envelope(letter))
+            settle()
+            find("Show freight route")
+        }, {})
         screen("freight route", { click("Show freight route"); find("Show letter") }, { model.inspection.dismiss() })
         assertEquals("TalkBack would stop on these", "", problems.joinToString("\n"))
     }
