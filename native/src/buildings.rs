@@ -1,5 +1,5 @@
 //! Building previews and edits use the same site, deck and undo rules as the web game.
-use super::Game;
+use super::{Game, PlacingNotes};
 use sim_wasm::{Sim, model_count, model_facts, model_kind, model_name, model_reach};
 use std::fmt::Write;
 
@@ -36,6 +36,9 @@ pub struct BuildingSite {
     pub note: String,
     pub reach: f32,
     pub sources: Vec<BuildingInfluence>,
+    /// The labels of the web. Nothing after a release or with no plot.
+    #[uniffi(default = None)]
+    pub placing: Option<PlacingNotes>,
 }
 
 #[derive(uniffi::Record)]
@@ -234,6 +237,7 @@ impl Game {
             depth,
             model,
         };
+        let placing = (!commit).then(|| PlacingNotes::read(sim, &site, index, source.is_some()));
         let mut allowed = valid == 1.;
         let mut note = sim.build_note();
         let mut sources = Vec::new();
@@ -264,6 +268,7 @@ impl Game {
             note,
             reach: model_reach(index),
             sources,
+            placing,
         }
     }
 }

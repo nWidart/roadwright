@@ -18,8 +18,10 @@ mod letters;
 mod money;
 mod overlays;
 mod packed;
+mod placing;
 mod previews;
 mod progression;
+mod readings;
 mod reports;
 mod road_edits;
 mod roads;
@@ -48,6 +50,7 @@ pub use overlays::{
     FreightLayer, FreightLink, FreightMap, FreightState, TrafficLanes, TrafficLayer, park_radius,
 };
 pub use packed::PackedFloats;
+pub use placing::{BuildingRow, ChipTone, PlacingChip, PlacingNotes, PlacingReach};
 pub use previews::{
     AffectedBuilding, BuildingEffect, FinishedPlan, PlannedBusLane, PlannedRoad, PlannedSlip,
     PlannedTurn,
@@ -57,6 +60,9 @@ pub use progression::{
     JunctionDelay, LevelReward, LevelUpWindow, Midnight, MissionChallenge, MissionProgress,
     NewBuilding, NewTool, NewUnlock, NextStep, Objective, SatisfactionLoss, SuggestedStreet,
     TownProgress, TripWait,
+};
+pub use readings::{
+    LostTimeRing, MapLayer, MapReading, ReadingKind, ReadingTone, RoadNote, RoadNotes,
 };
 pub use reports::{DayLink, DayNote, DayReport, QueuePeak, RoadRepair, RoadReport};
 pub use road_edits::{ChangedRoad, ProjectedTool, RoadEdit, RoadPin, RoadPlan};
@@ -84,6 +90,7 @@ struct Session {
     clipboard_preview: Option<clipboard::Pending>,
     refusal: String,
     environment: environment::Environment,
+    row: Option<placing::Row>,
 }
 
 fn valid_point(x: f32, y: f32, reach: f32) -> bool {
@@ -118,6 +125,7 @@ impl Session {
     }
 
     fn cancel(&mut self) {
+        self.end_row();
         self.draft = None;
         self.layout = None;
         self.clipboard_preview = None;
@@ -277,6 +285,7 @@ impl Game {
             clipboard_preview: None,
             refusal: String::new(),
             environment: Default::default(),
+            row: None,
         }))
     }
 }
