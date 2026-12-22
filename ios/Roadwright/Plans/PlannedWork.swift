@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 extension FinishedPlan {
@@ -27,5 +28,12 @@ extension Session {
         case .street where !roadMode.cutting && roadMode != .removeLane: return roadPlan?.finished
         default: return nil
         }
+    }
+
+    // In a context in map metres. A tilted map says how far a level lifts.
+    func drawPlannedWork(in ctx: CGContext, zoom: CGFloat, lift: CGVector? = nil) {
+        guard let plan = plannedWork, let lane = map?.snapshot.laneWidth else { return }
+        let painter = PlanPainter(ctx, zoom: zoom, lane: CGFloat(lane), lift: lift)
+        painter.draw(ramp.problem == nil ? plan : plan.refused(painter.art.colours.REFUSED))
     }
 }

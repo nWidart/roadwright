@@ -144,7 +144,7 @@ struct Check {
         precondition(session.junctionSight == nil)
         let sheet = CGRect(x: 0, y: 234, width: 402, height: 640)
         session.junction.sheet = sheet
-        precondition(session.junctionSight == JunctionSight(node: panel.node, sheet: sheet))
+        precondition(session.junctionSight?.site.node == panel.node && session.junctionSight?.sheet == sheet)
         session.junction.sheet = CGRect(x: 0, y: 60, width: 402, height: 814)
         precondition(session.junctionSight == nil)
         // A wide screen has room beside the panel.

@@ -9,6 +9,11 @@ extension Camera {
     }
 }
 
+extension CGPoint {
+    // The same place so many levels up, on a map where one level is `lift`.
+    func raised(_ level: CGFloat, by lift: CGVector) -> CGPoint { CGPoint(x: x + lift.dx * level, y: y + lift.dy * level) }
+}
+
 // Drawings of the study, in a context in map metres. `ground` goes from there
 // to points on the screen, for what stands up on a turned and tilted map.
 // `lift` moves one level up on such a map.
@@ -33,7 +38,7 @@ extension MapStudy {
         for (level, rings) in Dictionary(grouping: rings, by: { Int($0.level.rounded()) }).sorted(by: { $0.key < $1.key }) {
             ctx.drawLevels([level], under: decks) { _ in
                 for ring in rings {
-                    let at = CGPoint(x: CGFloat(ring.x) + lift.dx * CGFloat(level), y: CGFloat(ring.y) + lift.dy * CGFloat(level))
+                    let at = CGPoint(x: CGFloat(ring.x), y: CGFloat(ring.y)).raised(CGFloat(level), by: lift)
                     LostTimeMark.draw(ring, at: at, in: ctx, zoom: zoom, ground: ground)
                 }
             }
@@ -60,7 +65,7 @@ enum LostTimeMark {
         ctx.saveGState()
         defer { ctx.restoreGState() }
         ctx.setLineCap(.butt)
-        let circle = CGRect(origin: point, size: .zero).insetBy(dx: -r, dy: -r)
+        let circle = CGRect(around: point, r)
         for (colour, width) in [(ink, band + 2 * edge), (paper, band)] {
             ctx.setStrokeColor(colour)
             ctx.setLineWidth(width / zoom)

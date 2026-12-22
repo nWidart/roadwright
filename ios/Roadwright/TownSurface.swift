@@ -190,9 +190,9 @@ final class MapView: UIView {
         let sight = session.junctionSight
         guard displayedSight != sight else { return }
         displayedSight = sight
-        guard let sight, let site = session.map?.snapshot.junctions.first(where: { $0.node == sight.node }) else { return }
+        guard let sight else { return }
         let camera = viewCamera, center = midpoint
-        let next = camera.revealing(CGPoint(x: CGFloat(site.x), y: CGFloat(site.y)), above: convert(sight.sheet, from: nil),
+        let next = camera.revealing(CGPoint(x: CGFloat(sight.site.x), y: CGFloat(sight.site.y)), above: convert(sight.sheet, from: nil),
                                     center: center)
         guard next != camera else { return }
         DispatchQueue.main.async { [weak self] in
@@ -660,11 +660,7 @@ final class MapView: UIView {
             }
             return
         }
-        if let plan = session.plannedWork, let lane = session.map?.snapshot.laneWidth {
-            let art = PlanPainter(ctx, zoom: c.zoom, lane: CGFloat(lane))
-            art.draw(session.ramp.problem == nil ? plan : plan.refused(art.art.colours.REFUSED))
-            ctx.setLineCap(.round)
-        }
+        session.drawPlannedWork(in: ctx, zoom: c.zoom)
         if session.bar == .clipboard {
             session.clipboard.draw(in: ctx, zoom: c.zoom, arrow: { self.art.direction(ctx, $0, zoom: c.zoom) }) {
                 self.art.building(ctx, $0, zoom: c.zoom, outline: $1)

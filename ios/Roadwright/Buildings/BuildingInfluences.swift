@@ -26,7 +26,7 @@ extension BuildingSite {
     }
 
     private func circle(_ x: Float, _ y: Float, _ radius: Float) -> CGRect {
-        CGRect(x: CGFloat(x), y: CGFloat(y), width: 0, height: 0).insetBy(dx: -CGFloat(radius), dy: -CGFloat(radius))
+        CGRect(around: CGPoint(x: CGFloat(x), y: CGFloat(y)), CGFloat(radius))
     }
 
     private func drawReach(of plot: Plot, in ctx: CGContext, zoom: CGFloat) {

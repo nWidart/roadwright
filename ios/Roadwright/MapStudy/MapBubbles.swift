@@ -1,5 +1,7 @@
 import UIKit
 
+private let dark = paint(0x2b3350)
+
 // Labels on new roads and the reading under a finger, above the map and below
 // the controls. Touches go to the map. VoiceOver finds here what the map
 // draws: the reading in the middle, the worst junctions, the labels and marks.
@@ -65,7 +67,7 @@ final class MapBubbles: UIView {
             card.frame = frame
             study.cover(key: overKey)
             card.isHidden = false
-            taken = [card.frame.union(CGRect(origin: finger, size: .zero).insetBy(dx: -12, dy: -12))]
+            taken = [card.frame.union(CGRect(around: finger, 12))]
         } else {
             card.isHidden = true
         }
@@ -109,13 +111,12 @@ final class MapBubbles: UIView {
         guard count > 0 else { return nil }
         let points = (0..<count).map { i -> CGPoint in
             let level = i < reading.levels.count ? CGFloat(reading.levels[i]) : 0
-            let p = reading.line.point(2 * i)
-            return CGPoint(x: p.x + lift.dx * level, y: p.y + lift.dy * level).applying(ground)
+            return reading.line.point(2 * i).raised(level, by: lift).applying(ground)
         }
         let path = CGMutablePath()
         if reading.kind == .junction {
             let r = max(9, CGFloat(reading.width) / 2 * scale)
-            path.addEllipse(in: CGRect(origin: points[0], size: .zero).insetBy(dx: -r, dy: -r))
+            path.addEllipse(in: CGRect(around: points[0], r))
         } else {
             path.addLines(between: points)
             if reading.kind != .road { path.closeSubpath() }
@@ -133,7 +134,7 @@ final class MapBubbles: UIView {
             outer.strokeColor = paint(0x429aff).withAlphaComponent(0.32).cgColor
             outer.lineWidth = CGFloat(reading.width) * scale + 3
         } else {
-            outer.strokeColor = paint(0x2b3350).cgColor
+            outer.strokeColor = dark.cgColor
             outer.lineWidth = 4
             inner.strokeColor = UIColor.white.cgColor
             inner.lineWidth = 2
@@ -160,9 +161,8 @@ final class MapBubbles: UIView {
             spoken.append(element)
             return element
         }
-        func square(_ at: CGPoint, _ half: CGFloat) -> CGRect { CGRect(origin: at, size: .zero).insetBy(dx: -half, dy: -half) }
         if let session, session.bar == .play, let moves {
-            describe(add("map", "Map", .button) { square(CGPoint(x: $0.bounds.midX, y: $0.bounds.midY), 60) }, moves)
+            describe(add("map", "Map", .button) { CGRect(around: CGPoint(x: $0.bounds.midX, y: $0.bounds.midY), 60) }, moves)
             let links = LinkNames.spoken(session.overlay?.names ?? [])
             if !links.isEmpty {
                 add("links", "Freight of the selected building", .staticText) {
@@ -172,8 +172,7 @@ final class MapBubbles: UIView {
             for ring in session.mapStudy.rings {
                 let at = CGPoint(x: CGFloat(ring.x), y: CGFloat(ring.y)), level = CGFloat(ring.level)
                 let element = add("ring \(ring.rank)", "\(ring.rank). \(ring.name), \(ring.label)", .button) { map in
-                    let point = CGPoint(x: at.x + map.lift.dx * level, y: at.y + map.lift.dy * level).applying(map.ground)
-                    return square(point, max(22, LostTimeMark.radius(zoom: map.scale) * map.scale + 4))
+                    CGRect(around: at.raised(level, by: map.lift).applying(map.ground), max(22, LostTimeMark.radius(zoom: map.scale) * map.scale + 4))
                 }
                 element.accessibilityHint = "Shows it in the middle of the map"
                 element.act = { moves.show(at) }
@@ -183,7 +182,7 @@ final class MapBubbles: UIView {
             }
         }
         for mark in marks {
-            _ = add(mark.label, mark.label, .image) { square(mark.at.applying($0.ground), 22) }
+            _ = add(mark.label, mark.label, .image) { CGRect(around: mark.at.applying($0.ground), 22) }
         }
     }
 
@@ -250,7 +249,7 @@ private final class NoteBubble: UIView {
         contentMode = .redraw
         label.numberOfLines = 0
         label.textAlignment = .center
-        label.textColor = paint(0x2b3350)
+        label.textColor = dark
         addSubview(label)
         restyle()
     }
@@ -276,18 +275,17 @@ private final class NoteBubble: UIView {
     }
 
     override func draw(_ rect: CGRect) {
-        let ink = paint(0x2b3350)
         let box = CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height - Self.tail)
         let tail = UIBezierPath()
         tail.move(to: CGPoint(x: box.midX - 5, y: box.maxY - 1))
         tail.addLine(to: CGPoint(x: box.midX, y: bounds.maxY))
         tail.addLine(to: CGPoint(x: box.midX + 5, y: box.maxY - 1))
-        ink.setFill()
+        dark.setFill()
         tail.fill()
         let card = UIBezierPath(roundedRect: box.insetBy(dx: 0.75, dy: 0.75), cornerRadius: 8)
         paint(0xfffcf5).withAlphaComponent(0.92).setFill()
         card.fill()
-        ink.setStroke()
+        dark.setStroke()
         card.lineWidth = 1.5
         card.stroke()
     }
@@ -303,17 +301,17 @@ private final class ReadingCard: UIView {
         super.init(frame: .zero)
         backgroundColor = paint(0xfffcf5)
         layer.cornerRadius = 11
-        layer.shadowColor = paint(0x2b3350).cgColor
+        layer.shadowColor = dark.cgColor
         layer.shadowOffset = CGSize(width: 0, height: 3)
         layer.shadowOpacity = 0.5
         layer.shadowRadius = 3
         for label in [title, detail, status] {
             label.numberOfLines = 0
-            label.textColor = paint(0x2b3350)
+            label.textColor = dark
         }
         dot.layer.cornerRadius = 4
         dot.layer.borderWidth = 1.5
-        dot.layer.borderColor = paint(0x2b3350).cgColor
+        dot.layer.borderColor = dark.cgColor
         dot.widthAnchor.constraint(equalToConstant: 8).isActive = true
         dot.heightAnchor.constraint(equalToConstant: 8).isActive = true
         row.spacing = 6

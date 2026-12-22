@@ -30,7 +30,7 @@ struct PlanPainter {
     }
 
     private func raised(_ x: Float, _ y: Float, _ height: Float) -> CGPoint {
-        CGPoint(x: CGFloat(x) + (lift?.dx ?? 0) * CGFloat(height), y: CGFloat(y) + (lift?.dy ?? 0) * CGFloat(height))
+        CGPoint(x: CGFloat(x), y: CGFloat(y)).raised(CGFloat(height), by: lift ?? .zero)
     }
 
     private var ink: CGColor { art.ink }

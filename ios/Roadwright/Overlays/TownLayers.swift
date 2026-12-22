@@ -133,7 +133,7 @@ extension FreightLink {
         }
         let r = max(3, 5 / zoom)
         ctx.setFillColor(full)
-        ctx.fillEllipse(in: CGRect(origin: to, size: .zero).insetBy(dx: -r, dy: -r))
+        ctx.fillEllipse(in: CGRect(around: to, r))
         let head = r * 1.6 / length
         let u = (to.x - from.x) * head, v = (to.y - from.y) * head
         ctx.move(to: CGPoint(x: middle.x + u, y: middle.y + v))

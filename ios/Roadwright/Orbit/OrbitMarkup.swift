@@ -88,13 +88,10 @@ final class OrbitMarkup: UIView {
             return
         }
         // The finished look comes first, so the tools draw no road of their own.
-        if let plan = session.plannedWork {
-            ctx.saveGState()
-            ctx.concatenate(ground)
-            let art = PlanPainter(ctx, zoom: camera.camera.zoom, lane: CGFloat(map.snapshot.laneWidth), lift: inspection.levelOffset)
-            art.draw(session.ramp.problem == nil ? plan : plan.refused(art.art.colours.REFUSED))
-            ctx.restoreGState()
-        }
+        ctx.saveGState()
+        ctx.concatenate(ground)
+        session.drawPlannedWork(in: ctx, zoom: camera.camera.zoom, lift: inspection.levelOffset)
+        ctx.restoreGState()
         switch tool {
         case .building, .clipboard:
             OrbitBuildings.draw(in: ctx, session: session, camera: camera, center: center)

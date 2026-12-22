@@ -119,10 +119,10 @@ final class OrbitView: MTKView {
         let sight = session.junctionSight
         guard planner == nil, !bounds.isEmpty, displayedSight != sight else { return }
         displayedSight = sight
-        guard let sight, live == nil, let site = map.snapshot.junctions.first(where: { $0.node == sight.node }) else { return }
+        guard let sight, live == nil else { return }
         let current = camera, center = midpoint
         let point = OrbitInspection(camera: current, center: center, map: map).projection
-            .point(CGPoint(x: CGFloat(site.x), y: CGFloat(site.y)), level: Double(site.level))
+            .point(CGPoint(x: CGFloat(sight.site.x), y: CGFloat(sight.site.y)), level: Double(sight.site.level))
         let next = current.revealing(point, above: convert(sight.sheet, from: nil), center: center).camera
         guard next != current.camera else { return }
         DispatchQueue.main.async { [weak self] in
