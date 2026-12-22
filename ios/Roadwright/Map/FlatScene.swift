@@ -28,10 +28,15 @@ final class FlatScene: @unchecked Sendable {
 
         func indices(in view: Box) -> [Int] {
             let far = Box(-view.z, -view.w, -view.x, -view.y)
-            return boxes.indices.filter { all(boxes[$0] .<= far) }
+            return boxes.indices.filter { Swift.all(boxes[$0] .<= far) }
         }
 
         func visible(_ view: Box) -> [Item] { indices(in: view).map { items[$0] } }
+
+        var all: [(item: Item, box: CGRect)] {
+            zip(items, boxes).map { ($0, CGRect(x: CGFloat($1.x), y: CGFloat($1.y),
+                                                width: CGFloat(-$1.z - $1.x), height: CGFloat(-$1.w - $1.y))) }
+        }
 
         func sign(_ view: Box, into hasher: inout Hasher) {
             for i in indices(in: view) { hasher.combine(marks[i]) }
@@ -95,13 +100,22 @@ final class FlatScene: @unchecked Sendable {
         let shadow: [Coat]
         let shadowAlpha: CGFloat
         let coats: [Coat]
+        let pillars: [Coat]
         let surfaces: Pile<Strip>
         let joins: [Coat]
         let lines: Pile<Line>
         let arrows: Pile<Arrow>
         // Where this deck hides the vehicles below it. The foot of a ramp
         // has none under it, only the tail of a car that has just come down.
-        let cover: Pile<(path: CGPath, width: CGFloat)>
+        let cover: Pile<Cover>
+    }
+
+    // A road by its line, or a join by its outline: the roads that meet
+    // stop at the edge of it.
+    struct Cover {
+        let path: CGPath
+        let width: CGFloat
+        let filled: Bool
     }
 
     let country, roadside: [Coat]
@@ -318,11 +332,15 @@ private extension FlatScene.Deck {
         shadow = deck.shadow.map(FlatScene.Coat.init)
         shadowAlpha = CGFloat(deck.shadowAlpha)
         coats = deck.coats.map(FlatScene.Coat.init)
+        // The only coats of a deck with round ends.
+        pillars = coats.filter(\.coat.roundEnds)
         joins = deck.joins.map(FlatScene.Coat.init)
         lines = FlatScene.lines(deck.lines, art: art)
         self.arrows = arrows
         var surfaces = FlatScene.Pile<FlatScene.Strip>()
-        var cover = FlatScene.Pile<(path: CGPath, width: CGFloat)>()
+        var cover = FlatScene.Pile<FlatScene.Cover>()
+        // The deck and its kerb on both sides.
+        let edges: CGFloat = 3.5
         deck.surfaces.eachLine(8) { head, points in
             let head = Array(head)
             // The pieces of a ramp change colour where they meet. Reach past
@@ -333,7 +351,19 @@ private extension FlatScene.Deck {
             let r = strip.width / 2 + 2
             let box = path.boundingBoxOfPath.insetBy(dx: -r, dy: -r)
             surfaces.add(strip, box, mark: FlatScene.mark(head[...]) &* 31 &+ FlatScene.mark(points))
-            if head[3] >= Float(deck.level) - 0.6 { cover.add((path, strip.width + 3.5), box, mark: 0) }
+            if head[3] >= Float(deck.level) - 0.6 { cover.add(FlatScene.Cover(path: path, width: strip.width + edges, filled: false), box, mark: 0) }
+        }
+        for coat in deck.joins {
+            for (range, box) in FlatScene.Coat(coat).shapes.all {
+                let path = CGMutablePath()
+                if coat.kind == .dots {
+                    path.addEllipse(in: box)
+                } else {
+                    path.addPath(coat.shapes[(range.lowerBound + 1)..<range.upperBound].linePath)
+                    path.closeSubpath()
+                }
+                cover.add(FlatScene.Cover(path: path, width: edges, filled: true), box.insetBy(dx: -edges, dy: -edges), mark: 0)
+            }
         }
         self.surfaces = surfaces
         self.cover = cover

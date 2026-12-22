@@ -294,19 +294,75 @@ struct FlatPainter {
         }
     }
 
+    // The arrows on every lane of a highway, or of all of them. A deck hides
+    // those of the roads below it.
+    func directions(_ scene: FlatScene, of road: UInt32? = nil) {
+        let view = FlatScene.box(ctx.boundingBoxOfClipPath)
+        var levels = Array(repeating: [FlatScene.Arrow](), count: 3)
+        for entry in scene.directions where road == nil || entry.road == road {
+            levels[min(2, entry.level)] += entry.arrows.visible(view)
+        }
+        guard let lowest = levels.firstIndex(where: { !$0.isEmpty }) else { return }
+        let covers = scene.decks.filter { $0.level > lowest }.map { ($0.level, $0.cover.visible(view)) }
+        let hides = covers.contains { !$0.1.isEmpty }
+        if hides { ctx.beginTransparencyLayer(auxiliaryInfo: nil) }
+        for (level, same) in levels.enumerated() {
+            for (above, cover) in covers where above == level { wipe(cover) }
+            arrows(same)
+        }
+        if hides { ctx.endTransparencyLayer() }
+    }
+
+    // Takes away what this picture has at the place of a deck, to show the
+    // deck in the picture below.
+    func wipe(_ covers: [FlatScene.Cover]) {
+        guard !covers.isEmpty else { return }
+        ctx.saveGState()
+        ctx.setBlendMode(.clear)
+        ctx.setLineJoin(.round)
+        ctx.setLineCap(.butt)
+        for cover in covers {
+            ctx.setLineWidth(cover.width)
+            ctx.addPath(cover.path)
+            ctx.drawPath(using: cover.filled ? .fillStroke : .stroke)
+        }
+        ctx.restoreGState()
+    }
+
+    // The shadow and the pillars of a deck fall on the vehicles below it.
+    // `boxes` are the places of those, in a picture with nothing else.
+    func shade(by deck: FlatScene.Deck, on boxes: [CGRect]) {
+        let coats = deck.shadow + deck.pillars
+        let hit = boxes.filter { box in
+            let place = FlatScene.box(box)
+            return coats.contains { !$0.shapes.indices(in: place).isEmpty }
+        }
+        guard let first = hit.first else { return }
+        let area = hit.reduce(first) { $0.union($1) }, view = FlatScene.box(area)
+        ctx.saveGState()
+        ctx.clip(to: hit)
+        ctx.setBlendMode(.sourceAtop)
+        shadow(of: deck, view, area)
+        for coat in deck.pillars { lay(coat, view, area) }
+        ctx.restoreGState()
+    }
+
+    // All the shadows as one picture, no darker where two meet.
+    private func shadow(of deck: FlatScene.Deck, _ view: FlatScene.Box, _ area: CGRect) {
+        guard deck.shadow.contains(where: { !$0.shapes.indices(in: view).isEmpty }) else { return }
+        ctx.saveGState()
+        ctx.setAlpha(deck.shadowAlpha)
+        ctx.beginTransparencyLayer(in: area, auxiliaryInfo: nil)
+        for coat in deck.shadow { lay(coat, view, area) }
+        ctx.endTransparencyLayer()
+        ctx.restoreGState()
+    }
+
     private func paint(_ deck: FlatScene.Deck, _ view: FlatScene.Box, _ area: CGRect) {
         let strips = deck.surfaces.visible(view)
         ctx.saveGState()
         defer { ctx.restoreGState() }
-        // All the shadows as one picture, no darker where two meet.
-        if deck.shadow.contains(where: { !$0.shapes.indices(in: view).isEmpty }) {
-            ctx.saveGState()
-            ctx.setAlpha(deck.shadowAlpha)
-            ctx.beginTransparencyLayer(in: area, auxiliaryInfo: nil)
-            for coat in deck.shadow { lay(coat, view, area) }
-            ctx.endTransparencyLayer()
-            ctx.restoreGState()
-        }
+        shadow(of: deck, view, area)
         for coat in deck.coats { lay(coat, view, area) }
         ctx.setLineCap(.butt)
         for strip in strips { paint(strip) }

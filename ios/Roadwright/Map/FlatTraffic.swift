@@ -30,9 +30,11 @@ struct FlatTraffic {
         let view = clip.insetBy(dx: -12, dy: -12)
         ctx.saveGState()
         defer { ctx.restoreGState() }
-        let box = FlatScene.box(clip)
-        let covers = (scene?.decks ?? []).map { ($0.level, $0.cover.visible(box)) }
-        let bridged = covers.contains { !$0.1.isEmpty }
+        // A deck just out of view can still have its shadow in it.
+        let box = FlatScene.box(clip.insetBy(dx: -8, dy: -8))
+        let decks = scene?.decks ?? []
+        let covers = decks.map { $0.cover.visible(box) }
+        let bridged = covers.contains { !$0.isEmpty }
         if bridged && !alone { ctx.beginTransparencyLayer(auxiliaryInfo: nil) }
 
         var levels = Array(repeating: [Car](), count: 3)
@@ -53,26 +55,27 @@ struct FlatTraffic {
             levels[raised[i / VehiclePose.stride] ?? 0].append(Car(point: pose.point, heading: pose.heading,
                 kind: Int(positions[i + 4]), paint: Int(positions[i + 3]), stopped: stopped))
         }
+        if let life, zoom >= FlatLife.shownFrom { levels[0] += life.cars(at: FlatLife.now(status, blend: blend), in: view) }
         draw(levels[0])
-        if let life, zoom >= FlatLife.shownFrom { draw(life.cars(at: FlatLife.now(status, blend: blend), in: view)) }
         if let scene, !scene.closedPlots.isEmpty { close(scene.closedPlots, view) }
-        for (level, cover) in covers {
-            if !cover.isEmpty {
-                ctx.saveGState()
-                ctx.setBlendMode(.clear)
-                ctx.setLineJoin(.round)
-                ctx.setLineCap(.butt)
-                for road in cover {
-                    ctx.setLineWidth(road.width)
-                    ctx.addPath(road.path)
-                    ctx.strokePath()
-                }
-                ctx.restoreGState()
-            }
-            draw(levels[level])
+        let painter = FlatPainter(ctx, zoom: zoom, scale: zoom, art: art)
+        for (deck, cover) in zip(decks, covers) where bridged {
+            // From farther away a shadow is no wider than a few pixels.
+            if zoom >= FlatLife.shownFrom { painter.shade(by: deck, on: levels[..<deck.level].joined().map(place)) }
+            painter.wipe(cover)
+            draw(levels[deck.level])
         }
         if bridged && !alone { ctx.endTransparencyLayer() }
         if let scene, let life { people(scene, life, in: view) }
+    }
+
+    // The place of a vehicle, whichever way it stands.
+    private func place(_ car: Car) -> CGRect {
+        let model = art.vehicles[min(car.kind, art.vehicles.count - 1)]
+        let half = hypot(model.length, model.width) / 2
+        let middle = CGPoint(x: car.point.x - cos(car.heading) * model.length / 2,
+                             y: car.point.y - sin(car.heading) * model.length / 2)
+        return CGRect(x: middle.x - half, y: middle.y - half, width: 2 * half, height: 2 * half)
     }
 
     func draw(_ cars: [Car]) {

@@ -37,6 +37,8 @@ func checkFlatMap(_ game: Game) throws {
     precondition(FlatReading(MapPaths(map.snapshot), after: nil) == nil, "A picture without a game has no scenery")
     let scene = FlatScene(map, reading, art: art)
     checkGround(map, scene, art)
+    checkDecks(map, reading, art)
+    try checkRaisedJunctions(art)
     checkQueues(map, reading, art)
     checkEdit(game, map, reading, art)
     checkVehicles(game.advance(steps: 0), map, reading, art)
@@ -176,6 +178,133 @@ private func checkParking(_ map: MapPaths, _ reading: FlatReading, _ art: FlatAr
     let start = arriving.cars(at: 50, in: everywhere)[0].point, end = arriving.cars(at: 60, in: everywhere)[0].point
     precondition(hypot(start.x - road.x, start.y - road.y) < 0.01 && hypot(end.x - bay.x, end.y - bay.y) < 3)
     precondition(arriving.cars(at: 100, in: CGRect(x: 9_000, y: 9_000, width: 10, height: 10)).isEmpty)
+}
+
+// Two decks that cross above a road along x = 30.
+private func checkDecks(_ map: MapPaths, _ reading: FlatReading, _ art: FlatArt) {
+    let area = CGRect(x: 0, y: 0, width: 60, height: 40)
+    func deck(_ level: UInt32, _ line: [Float]) -> RaisedDeck {
+        let road: [Float] = [2, 8, 0xffffff, 0xffffff, Float(level)] + line + line
+        return RaisedDeck(level: level, shadow: [], shadowAlpha: 0, coats: [], surfaces: road, joins: [], lines: [2, 7, 8] + line)
+    }
+    var raised = reading
+    raised.decks = [deck(1, [10, 20, 50, 20]), deck(2, [30, 0, 30, 40])]
+    // The line and the join of a deck lie on it, and under the deck above.
+    let join = Coat(kind: .dots, shapes: [20, 20, 2, 30, 20, 2], colour: 0x00ff00, texture: nil, angle: 0, alpha: 1, width: 0, roundEnds: false)
+    raised.decks[0].joins = [join]
+    let scene = FlatScene(map, raised, art: art)
+    let canvas = Canvas(area, scale: 8)
+    FlatPainter(canvas.ctx, zoom: 4, scale: 8, art: art).paint(scene, in: area)
+    precondition(canvas[20, 21.5] == [0, 255, 0, 255], "A join is under its own deck")
+    precondition(near(canvas[33, 21.5], FlatArt.colour(0xffffff)), "A join is over the next deck")
+    // Dashes, so look at some length of each line. The next deck has a line
+    // of its own at 30.
+    let line = (0..<10).filter { canvas[40 + CGFloat($0), 20] != [255, 255, 255, 255] }
+    let under = (0..<14).filter { $0 != 6 && $0 != 7 && canvas[26.5 + CGFloat($0) / 2, 20] != [255, 255, 255, 255] }
+    precondition(!line.isEmpty && under.isEmpty, "A line is under its own deck, or over the next: \(line) \(under)")
+
+    // The directions of a road on the ground, and of the lower deck.
+    func arrow(_ level: Float, _ x: Float, _ y: Float) -> [Float] {
+        [4, 1, level, x - 2, y - 1, 0, x + 2, y - 1, 0, x + 2, y + 1, 0, x - 2, y + 1, 0]
+    }
+    raised.details.directions = [
+        HighwayDirection(road: 1, arrows: arrow(0, 30, 8) + arrow(0, 40, 20) + arrow(0, 55, 35)),
+        HighwayDirection(road: 2, arrows: arrow(1, 30, 20) + arrow(1, 15, 20)),
+        HighwayDirection(road: 3, arrows: arrow(2, 30, 32)),
+    ]
+    func directions(_ road: UInt32?) -> Canvas {
+        let canvas = Canvas(area, scale: 8)
+        FlatPainter(canvas.ctx, zoom: 4, scale: 8, art: art).directions(FlatScene(map, raised, art: art), of: road)
+        return canvas
+    }
+    let all = directions(nil)
+    for shown in [CGPoint(x: 55, y: 35), CGPoint(x: 15, y: 20), CGPoint(x: 30, y: 32)] { precondition(all[shown.x, shown.y][3] > 0) }
+    for hidden in [CGPoint(x: 30, y: 8), CGPoint(x: 40, y: 20), CGPoint(x: 30, y: 20)] {
+        precondition(all[hidden.x, hidden.y][3] == 0, "An arrow shows through the deck above it")
+    }
+    let one = directions(2)
+    precondition(one[15, 20][3] > 0 && one[30, 20][3] == 0 && one[55, 35][3] == 0)
+
+    // The shadow and the pillars of a deck fall on vehicles beside it, not
+    // on the ground again.
+    let shade = Coat(kind: .line, shapes: [2, 5, 35, 55, 35], colour: 0x2b3350, texture: nil, angle: 0, alpha: 1, width: 6, roundEnds: false)
+    let pillar = Coat(kind: .line, shapes: [2, 19, 34, 19, 36], colour: 0xff0000, texture: nil, angle: 0, alpha: 1, width: 1, roundEnds: true)
+    raised.decks = [deck(1, [10, 20, 50, 20])]
+    raised.decks[0].shadow = [shade]
+    raised.decks[0].shadowAlpha = 0.5
+    raised.decks[0].coats = [pillar]
+    var status = map.game!.advance(steps: 0)
+    status.vehicles = 1
+    status.positions = [22, 35, 0, 0, 0]
+    status.motion = status.positions
+    status.raised = []
+    func car(_ scene: FlatScene?, alone: Bool) -> Canvas {
+        let canvas = Canvas(area, scale: 8)
+        canvas.ctx.setFillColor(art.paper)
+        if !alone { canvas.ctx.fill(area) }
+        FlatTraffic(canvas.ctx, zoom: 4, art: art).draw(status, scene: scene, life: nil, blend: 1, alone: alone)
+        return canvas
+    }
+    let plain = car(nil, alone: true)
+    for alone in [true, false] {
+        let shaded = car(FlatScene(map, raised, art: art), alone: alone)
+        precondition(near(shaded[19, 35], FlatArt.colour(0xff0000), by: 2), "A car is over a pillar")
+        precondition(shaded[20.5, 35][1] < plain[20.5, 35][1] - 10 || shaded[20.5, 35][0] < plain[20.5, 35][0] - 10, "A car is over a shadow")
+        precondition(alone ? shaded[30, 35][3] == 0 : near(shaded[30, 35], art.paper, by: 1))
+    }
+}
+
+// Where raised roads meet, the middle is a join and no road. Nothing on the
+// ground may show through any of it.
+private func checkRaisedJunctions(_ art: FlatArt) throws {
+    let file = URL(fileURLWithPath: "app/src/towns/playtests/level-100.json")
+    let game = try Town(id: UUID(), data: Data(contentsOf: file)).game
+    game.setFreeBuild(on: true)
+    // Two viaducts that cross on open land.
+    let options = StreetOptions(level: 1, assisted: true, shortTurn: false, radius: nil, flipped: false, slipLane: false, busLanes: 0)
+    func build(_ a: CGPoint, _ b: CGPoint) -> Bool {
+        let start = StreetStart(x: Float(a.x), y: Float(a.y), level: 1)
+        guard let plan = game.planStreet(start: start, x: Float(b.x), y: Float(b.y), reach: 4, shape: .straight, options: options),
+              plan.allowed else { return false }
+        return game.buildStreet(id: plan.id)
+    }
+    let edge = MapPaths(game).overview
+    let middle = CGPoint(x: edge.midX, y: edge.maxY - 150)
+    precondition(build(CGPoint(x: middle.x - 80, y: middle.y), CGPoint(x: middle.x + 80, y: middle.y)))
+    precondition(build(CGPoint(x: middle.x, y: middle.y - 80), CGPoint(x: middle.x, y: middle.y + 80)))
+    let map = MapPaths(game)
+    let reading = FlatReading(map, after: nil)!
+    let scene = FlatScene(map, reading, art: art)
+    var status = game.advance(steps: 0)
+    status.vehicles = 1
+    status.raised = []
+    var checked = 0
+    for (deck, level) in zip(reading.decks, scene.decks) {
+        let roads = level.surfaces.items.map {
+            $0.path.copy(strokingWithWidth: $0.width + 3.5, lineCap: .butt, lineJoin: .round, miterLimit: 1)
+        }
+        for coat in deck.joins where coat.kind == .fill {
+            var i = 0
+            while i < coat.shapes.count {
+                let next = i + 1 + 2 * Int(coat.shapes[i])
+                let join = coat.shapes[(i + 1)..<next].linePath, box = join.boundingBox
+                i = next
+                // The first place in the join that no road reaches.
+                let places = stride(from: box.minY, to: box.maxY, by: 0.5).lazy.flatMap { y in
+                    stride(from: box.minX, to: box.maxX, by: 0.5).lazy.map { CGPoint(x: $0, y: y) }
+                }
+                guard let place = places.first(where: { at in join.contains(at) && !roads.contains { $0.contains(at) } })
+                else { continue }
+                status.positions = [Float(place.x) + 2, Float(place.y), 0, 0, 0]
+                status.motion = status.positions
+                let canvas = Canvas(CGRect(origin: place, size: .zero).insetBy(dx: -8, dy: -8), scale: 4)
+                FlatTraffic(canvas.ctx, zoom: 4, art: art).draw(status, scene: scene, life: nil, blend: 1, alone: true)
+                precondition(canvas[place.x, place.y][3] == 0, "A car shows on a junction of deck \(level.level) at \(place)")
+                checked += 1
+            }
+        }
+    }
+    precondition(checked > 0, "No raised junction is larger than its roads")
 }
 
 // The people at a stop stay with it, whatever its place in the list becomes.
