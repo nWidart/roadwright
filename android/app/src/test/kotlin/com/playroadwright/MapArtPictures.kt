@@ -27,7 +27,7 @@ class MapArtPictures : Pictures() {
     // The town's junction of two motorways, with traffic on both levels.
     @Test fun raised() = picture("map-raised") {
         open(playtest("level-100"))
-        step(1300)
+        step(100)
         assertTrue(session.status!!.raised.isNotEmpty())
         session.camera = Camera(-795.0, -1185.0, 2.0)
     }
