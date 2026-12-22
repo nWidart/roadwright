@@ -1,5 +1,21 @@
 import CoreGraphics
 
+// Where a reading goes, so that neither the finger nor the hand covers it.
+enum ReadingPlace {
+    static func frame(_ size: CGSize, finger: CGPoint, target: CGRect?, in room: CGRect) -> CGRect {
+        // Point towards the middle, away from the edge.
+        let left = finger.x < room.midX ? finger.x + 20 : finger.x - size.width - 20
+        let above = min(finger.y - 44, (target?.minY ?? finger.y) - 10) - size.height
+        let below = max(finger.y + 44, (target?.maxY ?? finger.y) + 10)
+        // What the finger reads can be longer than the screen. Then the card
+        // stays by the finger.
+        let near = finger.y - 44 - size.height
+        let top = above >= room.minY ? above : near >= room.minY ? near : below
+        return CGRect(x: max(room.minX, min(left, room.maxX - size.width)),
+                      y: max(room.minY, min(top, room.maxY - size.height)), width: size.width, height: size.height)
+    }
+}
+
 // Which labels on new roads show. The newest is the last and comes first.
 enum NotePlaces {
     // Centred over its road, clear of the tail.

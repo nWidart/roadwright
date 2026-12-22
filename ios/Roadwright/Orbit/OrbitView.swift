@@ -30,6 +30,7 @@ final class OrbitView: MTKView {
     private let markup: OrbitMarkup
     private let pins = LetterPins()
     private let bubbles = MapBubbles()
+    private var heldCamera: OrbitCamera?
     var siteMark: LandSiteMark? { markup.site }
     private var displayedSheet: CGRect?
     private weak var renderedMap: MapPaths?
@@ -349,6 +350,7 @@ final class OrbitView: MTKView {
         if glide != nil { finishNavigation() }
         fingers.append(contentsOf: touches)
         single = fingers.count == 1
+        session.mapStudy.release()
         if single, drawing, let first = fingers.first {
             tap.cancel()
             let point = first.location(in: self)
@@ -370,22 +372,46 @@ final class OrbitView: MTKView {
         }
         endEdit()
         rebase()
+        if planner == nil, session.bar == .play, let first = fingers.first {
+            heldCamera = viewCamera(blend: session.trafficBlend())
+            session.mapStudy.press(first.location(in: self), fingers: fingers.count, in: session) { [weak self] in
+                self.flatMap { $0.readable($0.session.mapStudy.hold.point) }
+            }
+        }
+    }
+
+    // What a still finger can ask about, as on the flat map.
+    private func readable(_ finger: CGPoint?) -> (CGPoint, CGFloat)? {
+        guard let finger, let map = session.map, renderedMap === map, let displayed else { return nil }
+        let view = OrbitInspection(camera: displayed.camera, center: midpoint, map: map)
+        guard session.letters.hit(finger, project: { view.roof($0.point) }) == nil else { return nil }
+        let zoom = displayed.camera.camera.zoom
+        switch view.pick(finger, status: displayed.status, blend: displayed.blend) {
+        case .vehicle(.bus): return nil
+        case .building(let x, let y), .road(_, let x, let y): return (CGPoint(x: CGFloat(x), y: CGFloat(y)), zoom)
+        default: return (displayed.camera.world(finger, center: midpoint), zoom)
+        }
     }
 
     private func updateStudy(_ inspection: OrbitInspection) {
         let study = session.mapStudy, view = inspection.camera
+        if let heldCamera, heldCamera != view { study.release() }
         study.changed = { [weak self] in self?.updateMarkup() }
         let ground = OrbitHighway.ground(camera: view, center: midpoint)
         // A very flat view reaches far away, where a field would be coarse.
         study.look(session, view: bounds.applying(ground.inverted()))
-        bubbles.show = { [weak self] point in
-            guard let self else { return }
-            var next = viewCamera(blend: session.trafficBlend())
-            next.camera.x = point.x
-            next.camera.y = point.y
-            session.stopFollowing()
-            live = bounded(next)
-            finishNavigation()
+        if bubbles.moves == nil {
+            bubbles.moves = MapBubbles.Moves(middle: { [weak self] in self.flatMap { $0.readable($0.midpoint) } },
+                show: { [weak self] point in
+                    guard let self else { return }
+                    var next = viewCamera(blend: session.trafficBlend())
+                    next.camera.x = point.x
+                    next.camera.y = point.y
+                    session.stopFollowing()
+                    live = bounded(next)
+                    finishNavigation()
+                },
+                pan: { [weak self] in self?.adjust(pan: $0) })
         }
         var room = bounds.inset(by: safeAreaInsets)
         room = room.inset(by: UIEdgeInsets(top: 62 + session.legendHeight, left: 0, bottom: 116, right: 0))
@@ -404,6 +430,7 @@ final class OrbitView: MTKView {
             updateMarkup()
             return
         }
+        session.mapStudy.drag(to: p)
         guard var gesture, !drawing || fingers.count > 1 else { return }
         if tap.accepts(p) { return }
         let next = gesture.update(first: p, second: fingers.dropFirst().first?.location(in: self), center: midpoint)
@@ -426,6 +453,7 @@ final class OrbitView: MTKView {
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard fingers.contains(where: touches.contains) else { return }
         fingers.removeAll { touches.contains($0) }
+        if session.mapStudy.release() { tap.cancel() }
         guard fingers.isEmpty else { rebase(); return }
         guard let touch = touches.first else { finishNavigation(); return }
         let point = touch.location(in: self)
@@ -478,6 +506,7 @@ final class OrbitView: MTKView {
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        session.mapStudy.release()
         finishNavigation()
     }
 

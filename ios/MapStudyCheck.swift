@@ -1,10 +1,45 @@
 import CoreGraphics
 import Foundation
 
-// The layers and the marks of the map, without a screen.
+// The layers, the marks and the readings of the map, without a screen.
 extension Check {
+    static func checkMapHold() {
+        let start = CGPoint(x: 100, y: 200)
+        var hold = MapHold()
+        // A finger that rolls a little still rests. One that pans does not,
+        // also when it comes back.
+        hold.down(start, fingers: 1)
+        precondition(hold.point == start && !hold.shown)
+        precondition(hold.rests(at: CGPoint(x: 104, y: 203)))
+        hold.show()
+        precondition(hold.shown)
+        precondition(!hold.rests(at: CGPoint(x: 107, y: 200)) && !hold.shown && hold.point == nil)
+        precondition(!hold.rests(at: start))
+        hold.show()
+        precondition(!hold.shown, "A pan can not bring up a reading")
+        // The second finger of a pinch ends it.
+        hold.down(start, fingers: 2)
+        precondition(hold.point == nil && !hold.rests(at: start))
+    }
+
     static func checkStudyPlaces() {
         let room = CGRect(x: 8, y: 60, width: 374, height: 700)
+        let size = CGSize(width: 200, height: 80)
+        // Above the finger, and towards the middle of the screen.
+        for x in stride(from: CGFloat(0), through: 390, by: 13) {
+            for y in stride(from: CGFloat(60), through: 760, by: 14) {
+                let finger = CGPoint(x: x, y: y)
+                let card = ReadingPlace.frame(size, finger: finger, target: nil, in: room)
+                precondition(room.contains(card) && !card.insetBy(dx: -8, dy: -8).contains(finger))
+                if y > 200 { precondition(card.maxY <= y - 44) }
+            }
+        }
+        // Clear of the building it is about, but by the finger on a long road.
+        let plot = CGRect(x: 80, y: 300, width: 60, height: 120)
+        precondition(ReadingPlace.frame(size, finger: CGPoint(x: 100, y: 400), target: plot, in: room).maxY == 290)
+        let road = CGRect(x: 190, y: -400, width: 20, height: 1800)
+        precondition(ReadingPlace.frame(size, finger: CGPoint(x: 200, y: 400), target: road, in: room).maxY == 356)
+
         // The newest label comes first, and one that covers a plot goes.
         let box = NotePlaces.box(at: CGPoint(x: 100, y: 200), size: CGSize(width: 80, height: 20))
         precondition(box == CGRect(x: 60, y: 171, width: 80, height: 20))
@@ -28,7 +63,7 @@ extension Check {
     }
 
     // In the largest town: seven kinds of links, the links of one building, the
-    // field over the ground and the rings.
+    // field over the ground, the rings, and a finger that rests.
     @MainActor
     static func checkMapStudy(store: TownStore) async throws {
         let file = try Data(contentsOf: URL(fileURLWithPath: "app/src/towns/playtests/level-100.json"))
@@ -93,5 +128,30 @@ extension Check {
         session.showLayer(nil)
         await session.waitForInput()
         try await look { study.field == nil }
+
+        // A finger that rests on a building reads it. The card stays as it was.
+        let home = map.lots[0].plot, finger = CGPoint(x: 50, y: 60)
+        let place = CGPoint(x: CGFloat(home.x), y: CGFloat(home.y))
+        study.press(finger, fingers: 1, in: session) { (place, 1.6) }
+        try await Task.sleep(for: .milliseconds(200))
+        precondition(study.reading == nil, "Too early")
+        try await Task.sleep(for: .milliseconds(500))
+        precondition(study.reading?.kind == .building && session.inspector.request == nil)
+        precondition(study.release() && study.reading == nil)
+        // A finger is wider than a pointer, so beside a road it still reads it.
+        let road = map.roads.max { $0.bounds.width + $0.bounds.height < $1.bounds.width + $1.bounds.height }!
+        var line: [CGPoint] = []
+        road.path.applyWithBlock { line.append($0.pointee.points[0]) }
+        let a = line[line.count / 2 - 1], b = line[line.count / 2], length = hypot(b.x - a.x, b.y - a.y)
+        let beside = CGPoint(x: (a.x + b.x) / 2 - (b.y - a.y) / length * 10, y: (a.y + b.y) / 2 + (b.x - a.x) / length * 10)
+        precondition(MapStudy.read(town.game, at: beside, zoom: 1.2, layer: .none)?.kind == .road)
+        // A tap, a pan and a pinch get none.
+        study.press(finger, fingers: 1, in: session) { (place, 1.6) }
+        precondition(!study.release())
+        study.press(finger, fingers: 1, in: session) { (place, 1.6) }
+        study.drag(to: CGPoint(x: 80, y: 60))
+        study.press(finger, fingers: 2, in: session) { (place, 1.6) }
+        try await Task.sleep(for: .milliseconds(600))
+        precondition(study.reading == nil && !study.release())
     }
 }

@@ -2,11 +2,25 @@ import CoreGraphics
 import Foundation
 
 extension MapLayer {
+    var reading: ReadingLayer {
+        switch self {
+        case .congestion: .congestion
+        case .flow: .traffic
+        case .usage: .usage
+        case .logistics: .logistics
+        case .demand, .live: .demand
+        case .access: .access
+        case .noise: .noise
+        case .air: .air
+        case .mood: .mood
+        }
+    }
+
     var field: FieldMode? { self == .noise ? .noise : self == .air ? .air : nil }
 }
 
 // What the map tells beside the open layer: where drivers lose time, how they
-// took to new roads, and the noise and the air.
+// took to new roads, the noise and the air, and what is under a still finger.
 // Both maps draw it. Rust is read beside the queue of edits and never while
 // drawing, so a slow answer only shows a little later.
 @MainActor
@@ -33,6 +47,7 @@ final class MapStudy: ObservableObject {
     private(set) var rings: [LostTimeRing] = []
     private(set) var notes: RoadNotes?
     private(set) var field: Field?
+    private(set) var reading: MapReading?
     // What the key says about the colours of the field.
     @Published private(set) var hint = ""
     // Towns with the old rules colour the plots and have no field.
@@ -42,6 +57,8 @@ final class MapStudy: ObservableObject {
     private var readAt = ContinuousClock.now
     private var busy = false
     private var painting = false
+    private(set) var hold = MapHold()
+    private var watch: Task<Void, Never>?
 
     // Both maps call this whenever they refresh. `view` is the ground in sight.
     func look(_ session: Session, view: CGRect) {
@@ -57,6 +74,7 @@ final class MapStudy: ObservableObject {
     }
 
     private func clear() {
+        release()
         stamp = nil
         rings = []
         notes = nil
@@ -132,5 +150,76 @@ final class MapStudy: ObservableObject {
         return CGImage(width: side, height: side, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: side * 4, space: space,
                        bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: data,
                        decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }
+}
+
+// The reading under a finger that rests.
+extension MapStudy {
+    // `ground` says what the finger points at and how many points a metre has.
+    // It gives nothing over a letter or a bus, or while the map moves by itself.
+    func press(_ point: CGPoint, fingers: Int, in session: Session, ground: @escaping () -> (CGPoint, CGFloat)?) {
+        release()
+        hold.down(point, fingers: fingers)
+        guard hold.point != nil else { return }
+        watch = Task {
+            var wait = MapHold.delay
+            while true {
+                do { try await Task.sleep(for: wait) } catch { return }
+                guard let (place, zoom) = ground() else { return hide() }
+                let layer = session.overlay?.layer.reading ?? .none
+                let next = await session.study { MapStudy.read($0, at: place, zoom: zoom, layer: layer) }
+                guard !Task.isCancelled else { return }
+                guard let next = next.flatMap({ $0 }) else { return hide() }
+                hold.show()
+                if reading != next {
+                    reading = next
+                    changed()
+                }
+                wait = MapHold.again
+            }
+        }
+    }
+
+    // First exactly at the point. A finger is wider than a pointer, so when
+    // nothing is there, look as far around it as a finger covers.
+    nonisolated static func read(_ game: Game, at point: CGPoint, zoom: CGFloat, layer: ReadingLayer) -> MapReading? {
+        func look(_ zoom: CGFloat) -> MapReading? {
+            game.mapReading(x: Float(point.x), y: Float(point.y), zoom: Float(zoom), layer: layer)
+        }
+        return look(zoom) ?? look(zoom * 0.4)
+    }
+
+    func drag(to point: CGPoint) {
+        if hold.point != nil, !hold.rests(at: point) { release() }
+    }
+
+    // Whether the finger got a reading, so that its lift is no tap.
+    @discardableResult
+    func release() -> Bool {
+        let shown = hold.shown
+        hold.end()
+        hide()
+        return shown
+    }
+
+    private func hide() {
+        watch?.cancel()
+        watch = nil
+        if reading != nil {
+            reading = nil
+            changed()
+        }
+    }
+}
+
+extension Status {
+    // A bus tells its own story with a tap.
+    func bus(near point: CGPoint, zoom: CGFloat) -> Bool {
+        let reach = max(6, 12 / zoom)
+        return zip(targets.indices, targets).contains { row, target in
+            guard case .bus = target, row * VehiclePose.stride < positions.count else { return false }
+            let place = VehiclePose(positions: positions, motion: motion, at: row * VehiclePose.stride, blend: 1).point
+            return hypot(place.x - point.x, place.y - point.y) < reach
+        }
     }
 }

@@ -48,6 +48,7 @@ final class MapView: UIView {
     private let letterPins = LetterPins()
     private let bubbles = MapBubbles()
     private var displayedStudy = 0
+    private var heldCamera: Camera?
     private weak var displayedMap: MapPaths?
     private var displayedSketch: SuggestedStreet?
     private var displayedCamera: Camera?
@@ -240,10 +241,20 @@ final class MapView: UIView {
     private func updateStudy() {
         guard planner == nil, !bounds.isEmpty else { return }
         let camera = viewCamera, study = session.mapStudy
+        // A map that moves by itself takes the reading away.
+        if let heldCamera, heldCamera != camera { study.release() }
         study.changed = { [weak self] in self?.refresh() }
         let ground = camera.ground(center: midpoint)
         study.look(session, view: bounds.applying(ground.inverted()))
-        bubbles.show = { [weak self] in self?.look(at: $0) }
+        if bubbles.moves == nil {
+            bubbles.moves = MapBubbles.Moves(middle: { [weak self] in self.map { ($0.viewCamera.world($0.midpoint, center: $0.midpoint), $0.viewCamera.zoom) } },
+                show: { [weak self] in self?.look(at: $0) },
+                pan: { [weak self] step in
+                    guard let self else { return }
+                    let camera = viewCamera
+                    look(at: CGPoint(x: camera.x - step.x / camera.zoom, y: camera.y - step.y / camera.zoom))
+                })
+        }
         var room = bounds.inset(by: safeAreaInsets)
         room = room.inset(by: UIEdgeInsets(top: 62 + session.legendHeight, left: 0, bottom: 116, right: 0))
         bubbles.update(session, ground: ground, zoom: camera.zoom, room: room)
@@ -253,6 +264,15 @@ final class MapView: UIView {
         session.stopFollowing()
         session.camera = Camera(x: point.x, y: point.y, zoom: viewCamera.zoom)
         session.saveCamera()
+    }
+
+    // What a still finger can ask about. Letters and buses have a tap instead.
+    private func readable() -> (CGPoint, CGFloat)? {
+        let camera = viewCamera
+        guard let finger = session.mapStudy.hold.point,
+              session.letters.hit(finger, camera: camera, center: midpoint) == nil else { return nil }
+        let point = camera.world(finger, center: midpoint)
+        return session.status?.bus(near: point, zoom: camera.zoom) == true ? nil : (point, camera.zoom)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -276,6 +296,7 @@ final class MapView: UIView {
     // both have lifted. This also covers a pinch with very little motion.
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         fingers.formUnion(touches)
+        session.mapStudy.release()
         if let planner, fingers.count == 1, let first = fingers.first {
             let p = first.location(in: self)
             if let mode = planner.draft?.mode, mode != .pan {
@@ -286,7 +307,12 @@ final class MapView: UIView {
             return
         }
         if fingers.count == 1, session.bar == .play || (session.bar == .buses && !session.drawing), !session.loading, let first = fingers.first {
-            tap = IdleTap(first.location(in: self))
+            let p = first.location(in: self)
+            tap = IdleTap(p)
+            if session.bar == .play {
+                heldCamera = viewCamera
+                session.mapStudy.press(p, fingers: fingers.count, in: session) { [weak self] in self?.readable() }
+            }
             return
         }
         guard fingers.count == 1, session.drawing, !session.loading, let first = fingers.first else {
@@ -324,6 +350,7 @@ final class MapView: UIView {
             return
         }
         guard !session.drawing || fingers.count > 1 else { return }
+        session.mapStudy.drag(to: p)
         let previous = tap.origin ?? first.previousLocation(in: self)
         if tap.accepts(p) { return }
         session.stopFollowing()
@@ -345,6 +372,8 @@ final class MapView: UIView {
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         fingers.subtract(touches)
+        // A finger that got its reading is no tap.
+        if session.mapStudy.release() { tap.cancel() }
         if let planner {
             if fingers.isEmpty, let touch = touches.first {
                 let p = touch.location(in: self)
@@ -392,6 +421,7 @@ final class MapView: UIView {
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         fingers.subtract(touches)
+        session.mapStudy.release()
         endStroke()
     }
 
