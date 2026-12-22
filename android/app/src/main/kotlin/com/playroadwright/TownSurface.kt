@@ -120,6 +120,8 @@ class MapView(
     // The town the map is named for, for a screen reader.
     private var namedFor: String? = null
     private var shapes: MapShapes? = null
+    // The last map that had all its paths filled for the magnifier.
+    private var laid: MapShapes? = null
     // The map whose shapes are being built, and the work that builds them.
     private var building: MapPaths? = null
     private var work: Job? = null
@@ -240,6 +242,11 @@ class MapView(
         session.shown = camera
         val status = session.status
         overview.update(shapes, camera)
+        // The magnifier may open at any time now.
+        shapes?.takeIf { session.drawing && it !== laid }?.let { map ->
+            laid = map
+            scope?.launch(Dispatchers.Default) { map.lay() }
+        }
         layers?.updateOverlayZoom(camera.zoom)
         if (overlay.update(layers?.overlay, camera)) traffic.invalidate()
         val wide = width / density / camera.zoom
@@ -325,14 +332,13 @@ class MapView(
         building = null
         val scope = scope
         if (paths == null || shapes == null && lots.ready && paths.scenery.ready) {
-            shapes = paths?.let { MapShapes(it, lots) }
+            shapes = paths?.let(lots.shapes::of)
             overlay.invalidate()
             return
         }
         // It starts again when the view is back.
         if (scope == null) return
         building = paths
-        val earlier = shapes
         // The pictures take a moment. Show a new road at once.
         val shown = overview.showing().paths?.takeIf { it.scenery.country === paths.scenery.country }
         added = shown?.let(paths::roadsSince).orEmpty().map { road ->
@@ -343,7 +349,7 @@ class MapView(
             val made = withContext(Dispatchers.Default) {
                 // Rust can work on the scenery while the roads are laid out.
                 launch { paths.scenery.prepare() }
-                MapShapes(paths, lots, earlier)
+                lots.shapes.of(paths)
             }
             // A newer map may have come while these were built.
             if (building !== paths) return@launch
