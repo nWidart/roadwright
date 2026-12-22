@@ -8,13 +8,16 @@
 //! writes numbers from the TypeScript code that the tests here check, and
 //! fails when the two drift apart.
 use super::{Game, PackedFloats, packed::lines};
-use std::f64::consts::{FRAC_1_SQRT_2, PI};
+use std::{
+    f64::consts::{FRAC_1_SQRT_2, PI},
+    mem,
+};
 
 mod clearing;
 mod decks;
 mod noise;
 mod peaks;
-mod verge;
+pub(crate) mod verge;
 pub(crate) mod water;
 
 /// What a coat paints.
@@ -175,13 +178,16 @@ impl Game {
     /// from the main thread, and drop a result whose `roads` is not the
     /// latest any more.
     pub fn roadside(&self) -> Roadside {
-        let state = self.0.lock().unwrap();
+        let mut state = self.0.lock().unwrap();
+        // Another reading at the same time only has more to work out.
+        let worn = mem::take(&mut state.verges);
         let sim = &state.sim;
         let SceneryVersion { roads, .. } = version(sim);
         let (strips, junctions) = (sim.pavement(true), sim.junctions_for_view(true));
         let (ground, all) = (sim.bridges_for_view(true), sim.bridges());
         drop(state);
-        let mut coats = verge::verges(&strips, &junctions, &ground);
+        let (mut coats, worn) = verge::verges(&strips, &junctions, &ground, worn);
+        self.0.lock().unwrap().verges = worn;
         coats.extend(verge::bridges(&all));
         Roadside { roads, coats }
     }

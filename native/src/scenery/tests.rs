@@ -397,6 +397,29 @@ fn trees_and_verges_follow_a_demolished_road_and_its_undo() {
 }
 
 #[test]
+fn an_edit_works_out_only_the_verges_it_changes() {
+    let game = towns()[2].1.clone();
+    let shapes = |game: &Game| -> Vec<_> {
+        let coats = game.roadside().coats;
+        coats.into_iter().map(|coat| coat.shapes).collect()
+    };
+    let fresh = || game.0.lock().unwrap().verges.fresh;
+    shapes(&game);
+    let all = fresh();
+    let road = (0..200)
+        .find_map(|road| game.road_removal_by_id(road))
+        .unwrap();
+    assert!(game.remove_road(road.road, road.revision));
+    // A town that opens in this state has nothing to go by.
+    let opened = restore(game.save()).unwrap();
+    assert_eq!(shapes(&game), shapes(&opened));
+    let after = fresh();
+    assert!(after * 10 < all, "{after} of {all} runs");
+    shapes(&game);
+    assert_eq!(fresh(), 0);
+}
+
+#[test]
 fn a_reading_says_which_roads_and_buildings_it_was_made_from() {
     let game = towns()[1].1.clone();
     let read = || {
