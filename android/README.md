@@ -883,10 +883,6 @@ own reader that:
   tokens, bus lines, stops, and the goal's buildings left to place, count
   and tally.
 
-The iOS app does not play numbered maps by their own rules yet. While its
-summary leaves out `generated_play`, the check expects the classic rules of
-the iOS hop alone.
-
 `scripts/android.sh` runs it at the end of its checks. To run it again
 alone, run `scripts/interop.sh`. It takes under a minute on a quiet
 machine. On a Mac it runs every hop. Off a Mac, as in CI, it runs only

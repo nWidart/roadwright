@@ -216,11 +216,6 @@ function summary(text) {
   };
 }
 
-// The iOS app does not say yet which rules it plays by. Until it does it
-// plays every map by the classic ones, so its copy plays by them too. The
-// Android app and the web game must always say so.
-const classicStill = (hop, read) => hop.endsWith('ios') && !('generated_play' in read);
-
 // A phone leaves out a field that is none, where the web summary holds
 // null. Drop the nulls, at any depth, before comparing.
 const withoutNulls = (value) => JSON.parse(JSON.stringify(value, (_, field) => field ?? undefined));
@@ -262,11 +257,7 @@ if (command === 'towns') {
       const where = `${town} after ${hop}`;
       // The summary the hop read from the file it was given.
       const read = JSON.parse(readFileSync(join(hop, town + '.summary.json'), 'utf8'));
-      const expected = summary(input);
-      const classic = classicStill(hop, read);
-      copy.set_generated_play(!classic && expected.generated_play);
-      if (classic) delete expected.generated_play;
-      assert.deepEqual(withoutNulls(read), withoutNulls(expected), where + ': the summary on import');
+      assert.deepEqual(withoutNulls(read), withoutNulls(summary(input)), where + ': the summary on import');
       // The file it wrote after playing.
       const output = readFileSync(join(hop, town + '.json'), 'utf8');
       const { town: result, name } = readFile(output);
