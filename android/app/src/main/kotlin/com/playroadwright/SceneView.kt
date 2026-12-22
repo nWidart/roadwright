@@ -10,6 +10,8 @@ import android.view.View
 import androidx.core.graphics.withSave
 import com.playroadwright.buildings.LotArt
 import com.playroadwright.game.Session
+import com.playroadwright.game.VehicleLevels
+import com.playroadwright.game.VehiclePose
 import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.Magnifier
 import com.playroadwright.game.map.Point
@@ -33,7 +35,8 @@ class SceneView(context: Context, private val session: Session, private val part
     // its buildings and arrows with it.
     private val art = MapArtwork(lots)
     private val signs = JunctionMap()
-    private val vehicles = VehicleLayer()
+    private val vehicles by lazy(LazyThreadSafetyMode.NONE) { VehicleLayer(lots.map.vehicles) }
+    private val levels = VehicleLevels()
     private var partner: ToolPartner? = null
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -102,19 +105,21 @@ class SceneView(context: Context, private val session: Session, private val part
             lensClip.rewind()
             lensClip.addCircle(x, y, radius, Path.Direction.CW)
             clipPath(lensClip)
-            drawColor(MapArtwork.GRASS)
             translate(x, y)
             scale(zoom, zoom)
             translate(-anchor.x.toFloat(), -anchor.y.toFloat())
-            art.draw(this, shapes, zoom, zoom * density)
-            art.landBoundary(this, shapes, zoom)
+            art.grass(this, zoom, zoom * density)
+            art.ground(this, shapes, zoom, zoom * density)
             layer?.invoke(this, zoom)
-            signs.controls(shapes.paths.signs, this, zoom)
             // The clock stands still while a tool is open.
-            status?.let {
-                signs.controls(it.lamps, this, zoom)
-                vehicles.draw(this, it.positions, it.motion, scale, 1f)
+            val decks = status?.let { levels.place(it.raised, it.positions.size / VehiclePose.STRIDE, 1f) }
+            for (level in listOf(0) + shapes.levels) {
+                if (level > 0) art.deck(this, shapes, level, zoom, zoom * density)
+                status?.let { vehicles.draw(this, it.positions, it.motion, scale, 1f, decks, level) }
             }
+            art.landBoundary(this, shapes, zoom)
+            signs.controls(shapes.paths.signs, this, zoom)
+            status?.let { signs.controls(it.lamps, this, zoom) }
             tool.draw(this, shapes, art, zoom)
         }
         ring.color = Color.WHITE

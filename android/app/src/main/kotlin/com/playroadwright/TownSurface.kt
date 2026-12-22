@@ -2,6 +2,7 @@ package com.playroadwright
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Rect
 import android.view.MotionEvent
 import android.view.WindowInsets
@@ -18,6 +19,7 @@ import com.playroadwright.buildings.LocalLots
 import com.playroadwright.buildings.LotArt
 import com.playroadwright.game.MapPaths
 import com.playroadwright.game.Session
+import com.playroadwright.game.buildings.BuildingTool
 import com.playroadwright.game.inspection.IdleTap
 import com.playroadwright.game.inspection.Inspection
 import com.playroadwright.game.map.Bounds
@@ -28,13 +30,16 @@ import com.playroadwright.game.map.viewing
 import com.playroadwright.game.map.world
 import com.playroadwright.game.map.zoomed
 import com.playroadwright.game.overlays.MapLayers
+import com.playroadwright.game.scenery.StreetScene
 import com.playroadwright.game.towns.Camera
+import com.playroadwright.game.transit.BusTool
 import com.playroadwright.inspection.InspectionMarks
 import com.playroadwright.land.LandSiteMarks
 import com.playroadwright.letters.LetterPinsView
 import com.playroadwright.map.MapArtwork
 import com.playroadwright.map.MapShapes
 import com.playroadwright.map.OverviewView
+import com.playroadwright.map.path
 import com.playroadwright.overlays.OverlayView
 import com.playroadwright.progression.StreetSketchMarks
 import kotlin.math.hypot
@@ -61,13 +66,14 @@ fun TownSurface(
     covered: (Float, Float) -> Boolean,
     modifier: Modifier = Modifier,
     layers: MapLayers? = null,
+    streets: StreetScene? = null,
 ) {
     val lots = LocalLots.current
     // The tag comes first, so that what `modifier` hides from a screen
     // reader cannot hide the tag, and a check can find the map's place in
     // what TalkBack reads.
     AndroidView(
-        factory = { MapView(it, session, partners, inspection, lots, covered, layers) },
+        factory = { MapView(it, session, partners, inspection, lots, covered, layers, streets) },
         modifier = Modifier.testTag(MAP_TAG).then(modifier),
         update = { it.refresh() })
 }
@@ -82,15 +88,17 @@ class MapView(
     private val session: Session,
     partners: Partners,
     private val inspection: Inspection,
-    lots: LotArt,
+    private val lots: LotArt,
     private val covered: (Float, Float) -> Boolean,
     // The map layer, drawn between the map and the traffic.
     private val layers: MapLayers? = null,
+    // The parked cars and the queues at bus stops.
+    private val streets: StreetScene? = null,
 ) : FrameLayout(context) {
     private val density = resources.displayMetrics.density
     private val overview = OverviewView(context, lots)
     private val names = AreaNamesView(context)
-    private val traffic = TrafficView(context) { session.trafficBlend() }
+    private val traffic = TrafficView(context, lots) { session.trafficBlend() }
     private val scene = SceneView(context, session, partners, lots)
     // What the inspector draws over the traffic, and the letters above it.
     private val marks = InspectionMarks(inspection)
@@ -101,6 +109,11 @@ class MapView(
     private val sketch = StreetSketchMarks(session.streetSketch)
     // The site of a building that the land view shows, in the same places.
     private val site = LandSiteMarks(session.land, minOf(resources.configuration.fontScale, BAR_FONT_SCALE))
+    // Draws which way the lanes of highways go, and new roads.
+    private val lanes = MapArtwork(lots)
+    // Roads that were just built, until the pictures of the map have them.
+    private var added = emptyList<MapArtwork.Stretch>()
+    private var showsLanes = false
     // The card the camera last made room for.
     private var shownSheet: Bounds? = null
     private var shownRoute = false
@@ -126,15 +139,19 @@ class MapView(
     private var guarding = false
 
     init {
-        setBackgroundColor(MapArtwork.GRASS)
         // Traffic stands still under the tools while a tool is open.
-        for (layer in listOf(overview, overlay, names, traffic, scene, pins)) {
+        for (layer in listOf(overview, overlay, traffic, names, scene, pins)) {
             addView(layer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
         traffic.above = { canvas, status, zoom, blend ->
             sketch.draw(canvas)
             site.draw(canvas, zoom)
             marks.draw(canvas, status, zoom, blend)
+        }
+        traffic.below = ::drawLevel
+        overview.changed = {
+            if (overview.showing().paths === shapes?.paths) added = emptyList()
+            traffic.invalidate()
         }
         scene.layer = { canvas, zoom ->
             overlay.drawLayer(canvas, zoom)
@@ -147,6 +164,19 @@ class MapView(
         ViewCompat.addAccessibilityAction(this, "Zoom in") { _, _ -> zoom(1 / ZOOM_STEP) }
         ViewCompat.addAccessibilityAction(this, "Zoom out") { _, _ -> zoom(ZOOM_STEP) }
         ViewCompat.addAccessibilityAction(this, "Fit town") { _, _ -> showsTown.also { if (it) session.fitTown() } }
+    }
+
+    // What lies under the vehicles of one level: new roads, the raised
+    // roads, the map layer on them and, for a tool that changes roads,
+    // which way the lanes of the highways go.
+    private fun drawLevel(canvas: Canvas, level: Int, zoom: Float) {
+        if (level == 0 && added.isNotEmpty()) lanes.roads(canvas, added, zoom, zoom * density)
+        if (level > 0) {
+            overview.drawDeck(canvas, level)
+            overlay.drawDeck(canvas, level, zoom)
+        }
+        val map = shapes ?: return
+        if (showsLanes) lanes.directions(canvas, map, level, zoom * density)
     }
 
     private val showsTown: Boolean get() = session.map != null && !session.loading
@@ -198,6 +228,16 @@ class MapView(
         layers?.let {
             it.updateOverlayZoom(camera.zoom)
             overlay.update(it.overlay, camera)
+        }
+        val wide = width / density / camera.zoom
+        val high = height / density / camera.zoom
+        streets?.view(Bounds.of(camera.x - wide / 2, camera.y - high / 2, wide, high), camera.zoom)
+        traffic.show(shapes, streets?.look)
+        val tool = session.tool
+        val lanesWanted = tool != null && tool !is BuildingTool && tool !is BusTool
+        if (showsLanes != lanesWanted) {
+            showsLanes = lanesWanted
+            traffic.invalidate()
         }
         // The town names hide while a tool draws.
         names.update(shapes?.paths?.takeUnless { session.drawing }, camera)
@@ -269,12 +309,23 @@ class MapView(
         building = null
         val scope = scope
         if (paths == null || shapes == null || scope == null) {
-            shapes = paths?.let(::MapShapes)
+            shapes = paths?.let { MapShapes(it, lots) }
             return
         }
         building = paths
+        val earlier = shapes
+        // The pictures take a moment. Show a new road at once.
+        val shown = overview.showing().paths?.takeIf { it.scenery.country === paths.scenery.country }
+        added = shown?.let(paths::roadsSince).orEmpty().map { road ->
+            MapArtwork.Stretch(road.line.path(), road.width, lanes.surface(road.speed, maxOf(road.from, road.to)))
+        }
+        traffic.invalidate()
         work = scope.launch {
-            val made = withContext(Dispatchers.Default) { MapShapes(paths) }
+            val made = withContext(Dispatchers.Default) {
+                // Rust can work on the scenery while the roads are laid out.
+                launch { paths.scenery.prepare() }
+                MapShapes(paths, lots, earlier)
+            }
             // A newer map may have come while these were built.
             if (building !== paths) return@launch
             building = null
