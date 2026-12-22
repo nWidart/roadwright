@@ -1050,7 +1050,7 @@ Tap **Junctions** on the play bar. The clock stops, and every junction
 shows a yellow ring. Tap a ring, or slide to it with the magnifier, to
 open its panel; the ring turns white. On a new River crossing map, build
 the bridge first to get a junction at each end. In the town overview,
-**Open junction** beside the worst queue centres it and opens its panel.
+**Junction lanes** beside the worst queue centres it and opens its lanes.
 
 - **Signs**. Pick the direction traffic comes from in the diagram or
   the row below. Choose None, Yield or Stop. Priority applies along the

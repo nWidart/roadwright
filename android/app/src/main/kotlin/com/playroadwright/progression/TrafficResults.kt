@@ -83,7 +83,7 @@ internal fun TrafficResults(
             BasicText(it.evidence, style = reportBody)
             BasicText(it.idea, style = reportBody)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ReportButton("Open junction") { review(it) }
+                ReportButton("Junction lanes") { review(it) }
                 laneDelay?.let { show -> ReportButton("Lane delay", ink.copy(alpha = 0.08f)) { show(it) } }
             }
         }

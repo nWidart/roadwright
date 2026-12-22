@@ -474,7 +474,7 @@ class LargeFontPictures : Pictures() {
         step(1800)
         model.progress.daily = null
         showOverview(model.progress, model.sheets, trafficFirst = true)
-        Picture.run("the queue to show") { runCatching { find("Open junction") }.isSuccess }
+        Picture.run("the queue to show") { runCatching { find("Junction lanes") }.isSuccess }
         settle()
     }
 

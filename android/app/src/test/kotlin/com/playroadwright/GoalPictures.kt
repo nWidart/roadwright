@@ -254,8 +254,8 @@ class GoalPictures : Pictures() {
             settle()
         }
         // The queue under it opens the lanes of its junction.
-        scrollTo("Open junction")
-        click("Open junction")
+        scrollTo("Junction lanes")
+        click("Junction lanes")
         Picture.run("the junction to open") { session.tool is JunctionTool }
         settle()
         waitForStart("Choose a lane by where traffic comes from")
