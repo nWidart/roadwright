@@ -18,6 +18,7 @@ struct TownOverview: View {
     let page: OverviewPage
     @AppStorage("showLevelHints") private var showHints = true
     @State private var town: TownProgress?
+    @State private var glance: TownGlance?
     @State private var queue: QueueAdvice?
     @State private var survey: MapPaths?
     @State private var roads: RoadReport?
@@ -31,7 +32,6 @@ struct TownOverview: View {
     @Environment(\.dismiss) private var dismiss
 
     private var goalsOnly: Bool { page == .goals }
-    private var trafficFirst: Bool { page == .traffic || page == .roads }
 
     var body: some View {
         VStack(spacing: 10) {
@@ -41,8 +41,8 @@ struct TownOverview: View {
                         .font(.title2.bold()).accessibilityAddTraits(.isHeader)
                     if goalsOnly, let card = town?.card {
                         Text(card.heading).font(.subheadline.bold())
-                    } else if let town {
-                        Text(town.clock).font(.caption)
+                    } else if let town, let glance {
+                        Text("\(town.clock) · \(glance.people)").font(.caption)
                     }
                 }
                 Spacer()
@@ -53,15 +53,14 @@ struct TownOverview: View {
             if let town {
                 ScrollViewReader { scroll in ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        if trafficFirst || reviews > 0 { traffic(town).id("traffic") }
+                        if let queue { QueueCard(queue: queue, review: review).id("queue") }
+                        if !goalsOnly {
+                            numbers(town)
+                            if !town.scenario.isEmpty { scenario(town) }
+                        }
                         if let card = town.card, !card.guide.isEmpty { nextStep(card) }
                         if let objective = town.objective {
                             ObjectiveCard(objective: objective, guide: guide)
-                        }
-                        if !goalsOnly {
-                            summary(town)
-                            results(town)
-                            if !trafficFirst && reviews == 0 { traffic(town) }
                         }
                         LandButton(session: session, missions: town.mission != nil)
                         if let mission = town.mission, let card = town.card {
@@ -76,9 +75,9 @@ struct TownOverview: View {
                     .padding(2).padding(.bottom, 16)
                 }
                 .scrollBounceBehavior(.basedOnSize)
-                .onChange(of: reviews) { scroll.scrollTo("traffic", anchor: .top) }
-                .task(id: roadsOpen && roads != nil) {
-                    if page == .roads && roadsOpen { scroll.scrollTo("roads", anchor: .top) }
+                .onChange(of: reviews) { scroll.scrollTo("queue", anchor: .top) }
+                .task {
+                    if page == .traffic || page == .roads { scroll.scrollTo("roads", anchor: .top) }
                 }
                 }
             } else {
@@ -98,11 +97,13 @@ struct TownOverview: View {
             queue = advice
             await session.refreshReport {
                 let progress = await session.townProgress()
+                let numbers = goalsOnly ? nil : await session.townGlance()
                 let report = goalsOnly ? nil : await session.roadReport()
                 let unlocks = await session.nextUnlocks()
                 guard !Task.isCancelled, session.map === map else { return }
                 survey = map
                 town = progress
+                glance = numbers
                 roads = report
                 next = unlocks
             }
@@ -142,12 +143,28 @@ struct TownOverview: View {
         .padding(14).catalogueCard(false)
     }
 
-    private func traffic(_ town: TownProgress) -> some View {
-        TrafficResults(town: town, guide: guide, queue: queue, review: review, roads: roads,
-                       roadsOpen: $roadsOpen) { queue in
-            guard let survey else { return }
-            Task { if await session.review(queue, on: survey) { dismiss() } }
+    @ViewBuilder private func numbers(_ town: TownProgress) -> some View {
+        if let glance {
+            TownNumbers(vitals: glance.vitals, shown: session.overlay?.layer) { vital in
+                if let survey, session.show(vital, on: survey) { dismiss() }
+            }
+            if let growth = glance.growth { GrowthCard(growth: growth) }
+            if let day = glance.lastDay { LastDayCard(day: day) }
         }
+        VStack(alignment: .leading, spacing: 4) {
+            StatisticsLink(session: session) { dismiss() }
+            if !town.freeBuild { FinancesLink(session: session) }
+            LettersLink(session: session)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 6).catalogueCard(false)
+        if roads != nil || !town.comparison.isEmpty {
+            RoadChanges(comparison: town.comparison, report: roads, expanded: $roadsOpen) { queue in
+                guard let survey else { return }
+                Task { if await session.review(queue, on: survey) { dismiss() } }
+            }
+            .id("roads")
+        }
+        if !town.delays.isEmpty { WorstJunctions(delays: town.delays, guide: guide) }
     }
 
     private func review(_ report: QueueAdvice, lanes: Bool) {
@@ -162,35 +179,11 @@ struct TownOverview: View {
         dismiss()
     }
 
-    private func summary(_ town: TownProgress) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("City level \(town.level)").font(.headline).accessibilityAddTraits(.isHeader)
-            if !town.scenario.isEmpty {
-                let completed = town.level > 1 && town.mission != nil
-                Label(scenarioName(town.scenario) + (completed ? " · Complete" : ""),
-                      systemImage: completed ? "checkmark.circle.fill" : "flag.fill")
-                    .font(.subheadline.bold())
-            }
-            Divider()
-            LabeledContent("Population", value: town.people.formatted())
-            let happiness = town.happiness?.formatted(.percent.precision(.fractionLength(0)))
-            LabeledContent("Happiness", value: happiness ?? "No residents")
-            LabeledContent("Budget", value: town.freeBuild ? "Free build" : "$\(town.budget.formatted())")
-            LettersLink(session: session)
-            if session.sandbox {
-                Text("Sandbox · Free roads and buses. No earnings or saves. Choose Exit sandbox to return.")
-            } else {
-                Toggle("Free build for this town", isOn: Binding(
-                    get: { session.status?.freeBuild ?? town.freeBuild },
-                    set: { session.setFreeBuild($0) }
-                ))
-                Text("Free build removes road and bus costs and stops daily earnings. It saves with this town and leaves tool unlocks and missions unchanged.")
-                    .font(.footnote)
-                if !town.freeBuild { AccountsLink(session: session) }
-            }
-            StatisticsLink(session: session) { dismiss() }
-        }
-        .padding(14).background(sun.opacity(0.28), in: RoundedRectangle(cornerRadius: 16))
+    private func scenario(_ town: TownProgress) -> some View {
+        let completed = town.level > 1 && town.mission != nil
+        return Label(scenarioName(town.scenario) + (completed ? " · Complete" : ""),
+                     systemImage: completed ? "checkmark.circle.fill" : "flag.fill")
+            .font(.subheadline.bold()).padding(.horizontal, 4)
     }
 
     private func scenarioName(_ name: String) -> String {
@@ -213,15 +206,6 @@ struct TownOverview: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(14)
         .background(sun.opacity(0.28), in: RoundedRectangle(cornerRadius: 16))
-    }
-
-    private func results(_ town: TownProgress) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Day results").font(.headline).accessibilityAddTraits(.isHeader)
-            Text(town.payRecord)
-            if !town.payRules.isEmpty { Text(town.payRules).font(.footnote) }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(14).catalogueCard(false)
     }
 }
 

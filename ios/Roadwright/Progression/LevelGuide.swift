@@ -63,6 +63,19 @@ struct GoalHelp {
     }
 }
 
+extension MapLayer {
+    init?(_ reading: ReadingLayer) {
+        switch reading {
+        case .mood: self = .mood
+        case .traffic: self = .flow
+        case .usage: self = .usage
+        case .access: self = .access
+        // No number of the overview leads to the other layers.
+        default: return nil
+        }
+    }
+}
+
 extension Session {
     var visibleReward: LevelUpWindow? {
         bar == .play && !loading ? reward : nil
@@ -180,6 +193,14 @@ extension Session {
         guard canGuide(on: survey) else { return false }
         if bar == .menu { toggleMenu() }
         showLayer(.congestion)
+        return true
+    }
+
+    // Show where a number of the overview comes from, or hide it again.
+    func show(_ vital: TownVital, on survey: MapPaths) -> Bool {
+        guard canGuide(on: survey), let layer = MapLayer(vital.layer) else { return false }
+        if bar == .menu { toggleMenu() }
+        showLayer(overlay?.layer == layer ? nil : layer)
         return true
     }
 

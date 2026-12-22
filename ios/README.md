@@ -329,7 +329,8 @@ with the busiest group of nearby homes and jobs. Tap the title to expand
 the key, **All** to clear the filter or **×** to turn off the layer. The
 key hides while you edit. The layer stays on when you open another town.
 
-Open **Town statistics** from the layers menu or Town overview. Compare
+Open **Town statistics** from the layers menu, or with **Statistics** in Town
+overview. Compare
 trip time, queues, budget, happiness, population and vehicles over 6, 12
 or 24 game hours. Tap a graph or slide the time control to read all six
 charts together. A new point appears every 30 game minutes during play.
@@ -354,9 +355,13 @@ you build, inspect or use a layer. Sandbox and unlimited towns have no goals.
 Free build keeps them.
 
 Open the menu and tap the bar chart for the [town overview](Roadwright/Progression).
-Check the current goals, what is holding up trips, what the next level
-gives you, how the last day went and how the town earns money. Towns with
-unlimited buildings have no missions.
+The longest queue comes first when there is one, with advice and two ways to
+look at it. Then come happiness, the average trip, cars on the road and jobs
+filled. Each has a line since you opened the town. Tap one to show its layer
+on the map, and tap it again to hide the layer. Below are the last day,
+**Statistics**, **City finances**, your letters, the road report and the
+goals. Towns with unlimited buildings have no missions. They show how fast
+the town grows instead.
 
 Tap one of the three worst junctions to centre the map there. The number of
 cars held up is the time drivers lose each minute divided by 60. **Review
@@ -368,9 +373,9 @@ their average commute times before and after the edit. Other changes in town
 can affect those times too. Tap the banner for live results or close it
 with the cross. Opening a save starts a fresh comparison.
 
-On a numbered map, **Road changes and queues** says who was faster or slower
-after the last edit, and how many loads arrived. Tap a queue to open the
-lanes where it stood.
+On a numbered map, **Road report** says who was faster or slower after the
+last edit, and how many loads arrived. Tap a queue to open the lanes where
+it stood.
 
 At midnight a short report appears above the controls. It shows who got to
 work on time and the operating result, with deliveries and buses. On a
@@ -380,7 +385,7 @@ to dismiss it. The report waits for level rewards and stays for 15 seconds
 of play. Reopening a town keeps its last result in the overview without
 showing the report again.
 
-Open [Town accounts](Roadwright/Accounts) under Budget for today's income,
+Open [City finances](Roadwright/Accounts) in Town overview for today's income,
 expenses and cash change. Tap **Cash change** to see each payment. Select
 a day in **History** to inspect up to seven saved statements. **Operating**
 shows recurring income less service and upkeep. **Cash change** also counts
@@ -390,7 +395,7 @@ each day is compared with the one before.
 Open **Daily forecast** to check current taxes, upkeep and scheduled buses,
 and what changes the balance. The forecast skips the opening day and days
 that ended in free build when estimating variable income. Free build hides
-the forecast.
+**City finances**.
 
 When you level up, a window shows the reward and holds the clock. Tap a new
 building to place it. From the window you can also expand the map, plan a
@@ -398,11 +403,12 @@ second town or see the next goals. At level 2 you can pick a new road there.
 
 ### Free build
 
-Under **Budget** in Town overview, switch on **Free build** to make roads
-and buses free. Days pay nothing while it is on. The town keeps its cash,
-missions, building deck and tile rules. Turn it off to resume spending.
-Each town remembers the switch, including when you export it to the web.
-New towns start with it off.
+Open **Menu → Settings** and switch on **Free build** to make roads and buses
+free. The balance on the map then says "Free build". Days pay nothing while
+it is on. The town keeps its cash, missions, building deck and tile rules.
+Turn it off to resume spending. Each town remembers the switch, including
+when you export it to the web. New towns start with it off. The sandbox is
+always free, so it has no switch.
 
 ## Expand the town
 

@@ -1,13 +1,29 @@
 import SwiftUI
 
-// The road report of a numbered town: who the last edit helped, and where
-// the queues of the rush stood.
+// What the last road edit did to the trips. A numbered town also says who it
+// helped, and where the queues of the rush stood.
 struct RoadChanges: View {
-    let report: RoadReport
+    let comparison: String
+    let report: RoadReport?
     @Binding var expanded: Bool
     let open: (QueuePeak) -> Void
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if report == nil { title.accessibilityAddTraits(.isHeader) }
+            if !comparison.isEmpty { Text(comparison).bold() }
+            if let report { details(report) }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14).padding(.vertical, 8).catalogueCard(false)
+    }
+
+    private var title: some View {
+        Text("Road report").font(.headline).multilineTextAlignment(.leading)
+    }
+
+    private func details(_ report: RoadReport) -> some View {
         DisclosureGroup(isExpanded: $expanded) {
             VStack(alignment: .leading, spacing: 8) {
                 if !report.counts.isEmpty { Text(report.counts) }
@@ -25,10 +41,9 @@ struct RoadChanges: View {
                 }
                 if !report.loads.isEmpty { Text(report.loads) }
             }
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 6)
         } label: {
-            Text("Road changes and queues").font(.headline).multilineTextAlignment(.leading).frame(minHeight: 44)
+            title.frame(minHeight: 44)
         }
     }
 }

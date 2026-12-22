@@ -91,6 +91,8 @@ extension Check {
         await session.waitForInput()
         await play(session, for: 60)
         let advice = await session.queueAdvice()!
+        precondition(!advice.title.isEmpty && advice.detail.hasPrefix("At ") && !advice.idea.isEmpty)
+        await checkReadings(session)
         let lanes = await session.reviewQueue(advice, on: session.map!, lanes: true)
         await session.waitForInput()
         precondition(lanes && session.junction.panel?.node == advice.node && session.junction.lanesFirst)
@@ -114,6 +116,33 @@ extension Check {
         session.stopDrawing()
         let notes = try await session.accounts().notes!
         precondition(!notes.days.last!.comparison.isEmpty && !notes.days.last!.attendance.isEmpty)
+    }
+
+    // A number of the overview shows its layer and closes the menu. The same
+    // number hides it again.
+    @MainActor
+    private static func checkReadings(_ session: Session) async {
+        let glance = await session.townGlance()!
+        precondition(glance.vitals.map(\.title) == ["Happiness", "Average trip", "On the road", "Jobs filled"])
+        precondition(glance.vitals.map { MapLayer($0.layer) } == [.mood, .flow, .usage, .access])
+        precondition(glance.growth == nil && glance.lastDay != nil)
+        let map = session.map!
+        for vital in glance.vitals {
+            session.toggleMenu()
+            precondition(session.show(vital, on: map) && session.bar == .play)
+            await session.waitForInput()
+            precondition(session.overlay?.layer == MapLayer(vital.layer))
+        }
+        session.toggleMenu()
+        precondition(session.show(glance.vitals[3], on: map))
+        await session.waitForInput()
+        precondition(session.overlay == nil && session.bar == .play)
+        // A drawn road needs the map, so the number does nothing.
+        session.street()
+        precondition(!session.show(glance.vitals[0], on: map))
+        session.stopDrawing()
+        await session.waitForInput()
+        precondition(session.overlay == nil)
     }
 
     // Play on until `done`, or for `ticks` steps. A level-up window would hold
