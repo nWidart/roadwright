@@ -40,6 +40,9 @@ class GameFeedback(
     private var interrupted = false
     private var silent = false
     private var running = false
+    // The size of the screen in dp, once the app has told it.
+    internal var screen: Pair<Double, Double>? = null
+        private set
 
     // Read the sounds. The game stays silent until this has run.
     suspend fun load() {
@@ -86,6 +89,7 @@ class GameFeedback(
     // Sample the town and the camera for music and ambience. `width` and
     // `height` are the size of the screen in dp.
     fun update(session: Session, width: Double, height: Double) {
+        screen = width to height
         if (running) atmosphere?.update(session, width, height, mix)
     }
 

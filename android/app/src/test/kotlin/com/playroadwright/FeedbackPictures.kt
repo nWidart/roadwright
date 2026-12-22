@@ -22,6 +22,7 @@ import com.playroadwright.feedback.launchAudio
 import com.playroadwright.feedback.otherSound
 import com.playroadwright.feedback.poolRate
 import com.playroadwright.feedback.poolVolume
+import com.playroadwright.feedback.side
 import com.playroadwright.feedback.silences
 import com.playroadwright.feedback.underTest
 import com.playroadwright.game.feedback.SoundMix
@@ -222,6 +223,10 @@ class FeedbackPhoneCheck : Pictures() {
         assertEquals(0.36f, poolVolume(0.45f, 0.8f), 1e-6f)
         assertEquals(1f, poolVolume(1.6f, 1f))
         assertEquals(0f, poolVolume(0.5f, -1f))
+        // Both ears are as loud together from every side.
+        for (pan in listOf(-0.5f, 0f, 0.3f)) assertEquals(1f, side(pan) * side(pan) + side(-pan) * side(-pan), 1e-5f)
+        assertTrue(side(0.5f) > side(-0.5f))
+        assertEquals(0f, side(-1f), 1e-6f)
         assertEquals(0.5f, poolRate(0.25f))
         assertEquals(2f, poolRate(3f))
         assertEquals(1.28f, poolRate(1.28f))

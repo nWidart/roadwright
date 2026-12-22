@@ -667,7 +667,12 @@ tick marks a snap during a drag. A stronger tap confirms a build. An
 invalid placement gives one warning on release. Wind and the river play
 under the map, the river only near water, and traffic only while the town
 plays, so the town gets quieter when you pause it. Now and then a passing
-car, birds by day or the sounds of the night fit the hour. Occasional
+car, birds by day or the sounds of the night fit the hour. Close by,
+from seven in the morning to nine in the evening, you may hear the building nearest to the middle
+instead: the door of a home, steps at a shop or the machines of an
+industry, from the side it stands on. The town has news of its own: a new
+letter rings a bell, a thank-you chimes, and a home that grew by itself
+rings a softer bell when you can see it. Occasional
 music starts after 30 to 75 seconds and leaves three to six minutes of
 quiet between pieces. The clock speed has no effect on this timing. The
 game's sound mixes with what other apps play, and stops for a call, an
@@ -691,7 +696,8 @@ and tries again. After three failures in a row it is not tried again
 until the app restarts. The rules are in
 [game/feedback](game/src/main/kotlin/com/playroadwright/game/feedback): which
 recordings a cue plays, at what pitch and gain, which song comes next and
-how loud each ambience is. [FeedbackCheck](game/src/test/kotlin/com/playroadwright/game/FeedbackCheck.kt)
+how loud each ambience is. `TownNews` cues what the town does by itself,
+and never for what a town holds when it opens. [FeedbackCheck](game/src/test/kotlin/com/playroadwright/game/FeedbackCheck.kt)
 tests them with a speaker that only records what it is asked to play. The
 players, the vibrator and the settings screen are in
 [app/feedback](app/src/main/kotlin/com/playroadwright/feedback).

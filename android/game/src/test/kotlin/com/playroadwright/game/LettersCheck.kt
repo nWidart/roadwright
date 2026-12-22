@@ -1,5 +1,7 @@
 package com.playroadwright.game
 
+import com.playroadwright.game.feedback.Cue
+import com.playroadwright.game.feedback.TownNews
 import com.playroadwright.game.inspection.Inspection
 import com.playroadwright.game.letters.LetterMark
 import com.playroadwright.game.letters.home
@@ -8,6 +10,7 @@ import com.playroadwright.game.letters.pin
 import com.playroadwright.game.letters.readMark
 import com.playroadwright.game.letters.selectedLetter
 import com.playroadwright.game.letters.showLetterHome
+import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.Stroke
 import com.playroadwright.game.map.world
@@ -65,6 +68,45 @@ private class Remover(private val session: Session) : Tool {
 // show that a letter closes it. The menu belongs to the app, so
 // InspectionPictures.overviewLetters shows that instead.
 class LettersCheck {
+    // A home that goes up by itself rings a bell, but only in view.
+    @Test
+    fun `a home that grows is heard where it can be seen`() = checking {
+        val session = session(store("Growth"))
+        val heard = mutableListOf<Cue>()
+        session.cue = { heard += it }
+        var view: Bounds? = Bounds(-1e4, -1e4, 1e4, 1e4)
+        TownNews(session) { view }
+        session.load(Source.Import(river))
+        session.settle()
+        // Homes grow by themselves only without the building cards, and only
+        // for jobs that nobody has.
+        session.enqueue {
+            session.change { game ->
+                game.setFreeBuild(true)
+                game.allowAllBuildings()
+                val office = game.buildingCatalogue().indexOfFirst { it.name == "Small office" }.toUInt()
+                (300..600 step 40).count { game.buildingSite(146f, it.toFloat(), office, null, true).allowed } > 0
+            }
+        }
+        session.settle()
+        suspend fun grow() {
+            suspend fun homes() = session.ask { it.grownHomes().count }!!
+            val before = homes()
+            heard.clear()
+            repeat(100) {
+                session.step(200)
+                session.settle()
+                if (homes() > before) return
+            }
+            error("No home grew")
+        }
+        grow()
+        assertEquals(listOf(Cue.GROW), heard.filter { it == Cue.GROW })
+        view = Bounds(5e3, 5e3, 6e3, 6e3)
+        grow()
+        assertTrue(Cue.GROW !in heard)
+    }
+
     @Test
     fun checkLetters() = checking {
         val file = File(System.getProperty("roadwright.town") + ".letters")
@@ -73,6 +115,10 @@ class LettersCheck {
         val store = store("Letters")
         val session = session(store)
         val inspection = Inspection(session)
+        val heard = mutableListOf<Cue>()
+        session.cue = { heard += it }
+        TownNews(session) { null }
+        fun news() = heard.filter { it == Cue.LETTER || it == Cue.THANKS }.also { heard.clear() }
         suspend fun open(text: String) {
             store.add(text.encodeToByteArray())
             session.load(Source.Resume)
@@ -95,10 +141,14 @@ class LettersCheck {
         assertTrue(inspection.letters.open.isEmpty())
         play(200u)
         assertEquals(towns.said, inspection.letters.open.firstOrNull()?.said)
+        // A new letter rings once. What a town holds when it opens is not
+        // news.
+        assertEquals(listOf(Cue.LETTER), news())
 
         open(towns.full)
         val all = inspection.letters.open
         assertEquals(towns.most, all.size)
+        assertTrue(news().isEmpty())
         for (letter in all + all[0]) {
             inspection.nextLetter()
             session.settle()
@@ -165,7 +215,9 @@ class LettersCheck {
             assertTrue(inspection.inspector.detail!!.frame.usual.size >= 4)
             play(199u)
             val before = session.status!!
+            assertTrue(news().isEmpty())
             play(1u)
+            assertEquals(listOf(Cue.THANKS), news())
             val after = session.status!!
             assertTrue(inspection.inspector.detail == null && inspection.letters.open.isEmpty())
             assertEquals(paid.toInt(), after.budget - before.budget)

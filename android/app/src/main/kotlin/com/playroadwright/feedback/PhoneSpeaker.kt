@@ -3,6 +3,7 @@ package com.playroadwright.feedback
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.media.PlaybackParams
 import android.media.SoundPool
 import android.os.Build
 import android.os.Handler
@@ -19,8 +20,10 @@ import com.playroadwright.game.feedback.Speaker
 import com.playroadwright.game.feedback.Track
 import com.playroadwright.game.feedback.Voice
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.roundToLong
+import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -98,7 +101,12 @@ class PhoneSpeaker(private val context: Context) : Speaker {
         if (delay > 0) waiting.postDelayed(start, delay) else start.run()
     }
 
-    override fun track(file: String, looping: Boolean): Track? {
+    override fun track(file: String, looping: Boolean): Track? = open(file, looping, 1f, 1f, 1f)
+
+    override fun voice(file: String, pan: Float, pitch: Float): Track? =
+        open(file, looping = false, side(-pan), side(pan), pitch)
+
+    private fun open(file: String, looping: Boolean, left: Float, right: Float, pitch: Float): Track? {
         val player = MediaPlayer()
         return try {
             player.setAudioAttributes(
@@ -106,7 +114,7 @@ class PhoneSpeaker(private val context: Context) : Speaker {
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             context.assets.openFd("${SoundBank.FOLDER}/$file").use { player.setDataSource(it) }
             player.isLooping = looping
-            FileTrack(file, player)
+            FileTrack(file, player, left, right, pitch)
         } catch (failure: Exception) {
             Log.w(TAG, "Cannot open $file", failure)
             player.release()
@@ -152,6 +160,10 @@ private const val TAG = "RoadwrightSound"
 // plays from silence to full.
 internal fun poolVolume(gain: Float, level: Float) = (gain * level).coerceIn(0f, 1f)
 
+// How much of a sound from `pan`, −1 to 1, one ear hears. Both together stay
+// as loud from every side, as the web game's panner keeps them.
+internal fun side(pan: Float) = sin((pan.coerceIn(-1f, 1f) + 1) * PI.toFloat() / 4)
+
 // SoundPool plays from half to twice the speed.
 internal fun poolRate(rate: Float) = rate.coerceIn(0.5f, 2f)
 
@@ -167,8 +179,14 @@ internal fun fadeSteps(seconds: Double) = ceil(seconds * 1000 / FADE_STEP).toInt
 // One file that MediaPlayer plays. It opens in the background, so the main
 // thread never waits for it, and starts once it has opened if it was asked
 // to play. A fade moves the volume in fixed steps, whatever the phone's
-// animation speed.
-private class FileTrack(override val file: String, private val player: MediaPlayer) : Track {
+// animation speed. `left` and `right` are the shares of the two ears.
+private class FileTrack(
+    override val file: String,
+    private val player: MediaPlayer,
+    private val left: Float,
+    private val right: Float,
+    private val pitch: Float,
+) : Track {
     private var released = false
     // Whether the game wants it to play.
     private var wanted = false
@@ -189,7 +207,7 @@ private class FileTrack(override val file: String, private val player: MediaPlay
         player.setOnPreparedListener {
             ready = true
             apply(heard)
-            if (wanted) player.start()
+            if (wanted) begin()
         }
         player.setOnErrorListener { _, what, extra ->
             Log.w(TAG, "$file broke ($what, $extra)")
@@ -226,7 +244,7 @@ private class FileTrack(override val file: String, private val player: MediaPlay
 
     private fun apply(level: Float) {
         heard = level
-        if (ready && !released && !failed) player.setVolume(level, level)
+        if (ready && !released && !failed) player.setVolume(level * left, level * right)
     }
 
     override fun play(): Boolean {
@@ -234,11 +252,18 @@ private class FileTrack(override val file: String, private val player: MediaPlay
         wanted = true
         if (!ready) return true
         return try {
-            player.start()
+            begin()
             true
         } catch (_: IllegalStateException) {
             false
         }
+    }
+
+    // A pitch of its own also changes the length, as on the web. Setting it
+    // starts the player.
+    private fun begin() {
+        if (pitch != 1f) player.playbackParams = PlaybackParams().setSpeed(pitch).setPitch(pitch)
+        player.start()
     }
 
     override fun pause() {

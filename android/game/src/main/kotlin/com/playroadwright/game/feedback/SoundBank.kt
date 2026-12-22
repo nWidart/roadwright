@@ -38,10 +38,26 @@ class SoundBank(val songs: List<String>, val effects: Map<String, Layer>) {
     }
 }
 
-// The name of a cue's sound in the bank, as the web game spells it.
+// The name of a cue's sound in the bank, as the web game spells it. A
+// letter rings the bell of a new home, and a thank-you the chime of a new
+// level.
 val Cue.sound: String
-    get() = name.lowercase().split('_')
+    get() = when (this) {
+        Cue.LETTER -> Cue.GROW
+        Cue.THANKS -> Cue.UNLOCK
+        else -> this
+    }.name.lowercase().split('_')
         .mapIndexed { i, word -> if (i == 0) word else word.replaceFirstChar { it.uppercase() } }.joinToString("")
+
+// How a cue changes the sound it borrows: a letter is higher and louder, a
+// thank-you softer.
+private val Cue.pitch: Float get() = if (this == Cue.LETTER) 1.5f else 1f
+private val Cue.strength: Float
+    get() = when (this) {
+        Cue.LETTER -> 1.5f
+        Cue.THANKS -> 0.6f
+        else -> 1f
+    }
 
 // One recording to play now: the file, the pitch, the gain of its layer and
 // how long after the effect it starts, in seconds.
@@ -61,7 +77,7 @@ class Effects(private val bank: SoundBank, private val random: Random = Random.D
             val name = (if (choices.isEmpty()) layer.files.firstOrNull() else choices.random(random))
                 ?: return@mapIndexedNotNull null
             if (i == 0) last[cue] = name
-            Voice(name, variation * (layer.rate ?: 1f), layer.gain, layer.delay ?: 0.0)
+            Voice(name, variation * cue.pitch * (layer.rate ?: 1f), layer.gain * cue.strength, layer.delay ?: 0.0)
         }
     }
 }

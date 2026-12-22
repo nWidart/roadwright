@@ -13,6 +13,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 import kotlin.random.Random
+import uniffi.roadwright_native.StreetSound
 
 // What the phone plays. The app plays effects with SoundPool, music and
 // ambience from files with MediaPlayer, and touches with the vibrator.
@@ -34,6 +35,10 @@ interface Speaker {
     // A file of the bank to play, once or over and over. Null when it cannot
     // be opened.
     fun track(file: String, looping: Boolean): Track?
+
+    // A file to play once from one side, −1 for the left to 1 for the right,
+    // at this pitch.
+    fun voice(file: String, pan: Float, pitch: Float): Track? = track(file, looping = false)
 
     fun buzz(haptic: Haptic)
 
@@ -90,8 +95,12 @@ class Atmosphere(
         ?.let { runCatching { feedbackJson.decodeFromString<MusicHistory>(it) }.getOrNull() } ?: MusicHistory()
     private var nextMusic = clock() + random.nextDouble(30.0, 75.0)
     private var nextDetail = clock() + random.nextDouble(8.0, 20.0)
+    // Counts the pauses, so a sound that Rust still looks for stays silent
+    // after one.
+    private var pauses = 0
 
     fun pause() {
+        pauses += 1
         for (loop in loops.values) loop.pause()
         detail?.stop()
         detail = null
@@ -103,6 +112,7 @@ class Atmosphere(
 
     // Stop everything for good.
     fun release() {
+        pauses += 1
         for (loop in loops.values) loop.stop()
         loops.clear()
         detail?.stop()
@@ -127,9 +137,11 @@ class Atmosphere(
     }
 
     // Opens a file unless it rests.
-    private fun open(file: String, looping: Boolean): Track? {
+    private fun open(file: String, looping: Boolean): Track? = open(file) { speaker.track(file, looping) }
+
+    private fun open(file: String, track: () -> Track?): Track? {
         if (clock() < (resting[file] ?: 0.0)) return null
-        return speaker.track(file, looping) ?: null.also { failedToOpen(file) }
+        return track() ?: null.also { failedToOpen(file) }
     }
 
     // A file that fails to open rests 5 seconds: while the phone's media
@@ -216,7 +228,7 @@ class Atmosphere(
         val x = camera.x
         val y = camera.y
         val zoom = max(MIN_ZOOM, camera.zoom)
-        val view = Bounds.of(x - width / zoom / 2, y - height / zoom / 2, width / zoom, height / zoom)
+        val view = camera.sees(width, height)
         val nearWater = map.terrain.any { it.nearWater(x, y) }
         var moving = 0
         if (session.playing) {
@@ -238,10 +250,37 @@ class Atmosphere(
         val file = when {
             moving > 0 && zoom >= 1 -> "car.wav"
             moving == 0 -> if (hour < 6 || hour >= 19) "night.wav" else "birds.wav"
-            else -> return
+            else -> null
         }
+        // By day and close by, a building near the middle may speak first.
+        if (zoom < 2 || hour !in 7..20 || random.nextFloat() >= 0.4f) {
+            file?.let { sound(open(it, looping = false), level) }
+            return
+        }
+        val before = pauses
+        session.enqueue {
+            val voice = session.ask {
+                it.streetVoice(view.minX.toFloat(), view.minY.toFloat(), view.maxX.toFloat(), view.maxY.toFloat())
+            }
+            if (pauses != before) return@enqueue
+            if (voice == null) {
+                file?.let { sound(open(it, looping = false), level) }
+                return@enqueue
+            }
+            val name = when (voice.sound) {
+                StreetSound.DOOR -> "door.wav"
+                StreetSound.STEPS -> "steps.wav"
+                StreetSound.MILL -> "mill.wav"
+            }
+            val pitch = random.nextDouble(0.9, 1.1).toFloat()
+            sound(open(name) { speaker.voice(name, voice.pan, pitch) }, level)
+        }
+    }
+
+    // Play the one detail of the moment.
+    private fun sound(track: Track?, level: Float) {
         detail?.stop()
-        detail = open(file, looping = false)?.apply {
+        detail = track?.apply {
             setVolume(level)
             play()
         }
@@ -254,6 +293,12 @@ class Atmosphere(
         const val REST = 5.0
         const val TRIES = 3
     }
+}
+
+// The part of the map on a screen of this size in dp.
+internal fun Camera.sees(width: Double, height: Double): Bounds {
+    val zoom = max(MIN_ZOOM, zoom)
+    return Bounds.of(x - width / zoom / 2, y - height / zoom / 2, width / zoom, height / zoom)
 }
 
 // Water is near when the point is in a lake, or within 90 metres of the
