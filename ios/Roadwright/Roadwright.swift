@@ -41,6 +41,8 @@ struct PlayView: View {
     @State private var overview: OverviewPage?
     @State private var land = false
     @State private var landAfterAreas = false
+    // A sheet makes way for a site on the map.
+    @State private var showingSite = false
     @State private var layers = false
     @State private var catalogue = false
     @State private var roads = false
@@ -142,6 +144,15 @@ struct PlayView: View {
                     LayerKey(session: session, overlay: overlay).id(overlay.layer)
                 }
             }
+        }
+        // The second tap of a double tap on that sheet must not reach Undo or
+        // Roads under it. Wait for the sheet to close, and a double tap more.
+        .allowsHitTesting(!showingSite)
+        .task(id: session.landSite) {
+            guard session.landSite != nil else { return }
+            showingSite = true
+            try? await Task.sleep(for: .milliseconds(700))
+            showingSite = false
         }
         .accessibilityHidden(session.planningAreas)
         .foregroundStyle(ink)
