@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 // Measure in screen points. A drag stays a drag even if it ends where it began.
@@ -41,19 +42,51 @@ struct BuildingReport: Decodable {
         let id, name, doing, feeling: String
         let drive: Float?
         let other: CGPoint?
-        let here, works, driving, letter: Bool
+        let here, works, driving, letter, stuck: Bool
     }
 
-    var provisional: Bool { !hasTrip || needs.contains { $0.state == "pending" } }
     var residents: Bool { kind == "home" }
-    var occupancy: String { "\(taken) of \(places) \(residents ? "residents" : "workers")" }
 }
 
+// A resident or a worker in the list of a building, with the words of the
+// web panel.
+struct PersonRow: Identifiable {
+    let person: BuildingReport.Person
+    let notes: PersonNotes
+
+    var id: String { person.id }
+    var spoken: String { notes.label + (person.letter ? " Has an open letter." : "") }
+}
+
+// The people of one building in the order of their rows. Rust lists those
+// worst off first. That order stays while the player looks at the building,
+// also when they go to one of its people and back, so that no row moves
+// under a finger. New people come last.
+struct PeopleOrder: Equatable {
+    private(set) var building = ""
+    private(set) var ids: [String] = []
+
+    mutating func show(_ people: [String], of building: String) {
+        let kept = building == self.building ? ids.filter(Set(people).contains) : []
+        self.building = building
+        ids = kept + people.filter { !kept.contains($0) }
+    }
+}
+
+// Make one per answer from Rust. The map draws it at every traffic frame, so
+// what does not move is worked out here.
 struct InspectionDetail {
     let frame: InspectionFrame
     let building: BuildingReport?
     let title: String
     let summary: String?
+    // In the order that `PeopleOrder` keeps.
+    fileprivate(set) var people: [PersonRow] = []
+    // The freight behind a noise letter takes the place of the usual way.
+    let dashes: CGPath
+    let route: CGPath
+    // Where the people of the building work or live, each place once.
+    let places: [CGPoint]
 
     init(_ frame: InspectionFrame) {
         self.frame = frame
@@ -66,7 +99,24 @@ struct InspectionDetail {
         }
         let parts = frame.note.split(separator: "\n", maxSplits: 2)
         title = building?.name ?? parts.first.map(String.init) ?? frame.note
-        summary = building?.occupancy ?? parts.dropFirst().first.map(String.init)
+        summary = frame.building?.summary ?? parts.dropFirst().first.map(String.init)
+        let freight = frame.noiseRoute
+        let dashed = freight.isEmpty ? frame.usual : freight
+        dashes = dashed.path(0, dashed.count / 2)
+        route = frame.route.path(0, frame.route.count / 2)
+        var places = [CGPoint]()
+        for point in building?.people.compactMap(\.other) ?? [] where !places.contains(point) { places.append(point) }
+        self.places = places
+    }
+
+    fileprivate mutating func list(_ order: PeopleOrder) {
+        guard let building, let notes = frame.building else { return }
+        let people = Dictionary(building.people.map { ($0.id, $0) }) { first, _ in first }
+        let words = Dictionary(notes.people.map { ($0.id, $0) }) { first, _ in first }
+        self.people = order.ids.compactMap { id in
+            guard let person = people[id], let notes = words[id] else { return nil }
+            return PersonRow(person: person, notes: notes)
+        }
     }
 
     var canFollow: Bool { frame.vehicle != nil || !frame.marks.isEmpty }
@@ -92,13 +142,50 @@ struct Inspector {
     var letterWriter: String?
     var detail: InspectionDetail?
     var back: BuildingReport?
-    var following = false
-    var expanded = false
+    var following = false {
+        didSet {
+            guard following else { return }
+            expanded = false
+            routeOnly = false
+        }
+    }
+    // Unfold the details, or fold them away.
+    var expanded = false {
+        didSet { if expanded { routeOnly = false } }
+    }
     var people = false
+    // The map shows the freight route that a noise letter is about, with the
+    // letter folded away.
+    private(set) var routeOnly = false
+    // Where the map went to show that route. It fits the route again as the
+    // card folds, until the player moves the map.
+    var routeView: Camera?
+    private var order = PeopleOrder()
+
+    init() {}
+
+    private init(request: UUID, back: BuildingReport?, order: PeopleOrder) {
+        self.request = request
+        self.back = back
+        self.order = order
+    }
+
+    // Show the route behind a noise letter alone, or the letter again.
+    mutating func toggleRoute() {
+        guard detail?.frame.noiseRoute.isEmpty == false else { return }
+        routeView = nil
+        if routeOnly {
+            expanded = true
+        } else {
+            expanded = false
+            following = false
+            routeOnly = true
+        }
+    }
 
     mutating func begin(_ pick: InspectionRequest, back: BuildingReport?) -> UUID {
         let id = UUID()
-        self = Inspector(request: id, back: back)
+        self = Inspector(request: id, back: back, order: order)
         switch pick {
         case .map(let x, let y, _), .road(_, let x, let y):
             pickedPoint = CGPoint(x: CGFloat(x), y: CGFloat(y))
@@ -119,6 +206,12 @@ struct Inspector {
         }
         if detail == nil && result.frame.road != nil { expanded = true }
         detail = result
+        if let building = result.building {
+            order.show(result.frame.building?.people.map(\.id) ?? [], of: building.id)
+            detail?.list(order)
+        }
+        // The letter comes back when its route is gone.
+        if routeOnly && result.frame.noiseRoute.isEmpty { expanded = true }
     }
 
     // Only a moving subject needs a new frame at every tick.
@@ -148,10 +241,7 @@ extension Session {
     func toggleFollowing() {
         guard inspector.detail?.canFollow == true else { return }
         inspector.following.toggle()
-        if inspector.following {
-            inspector.expanded = false
-            followSelection()
-        }
+        followSelection()
     }
 
     func stopFollowing() {
@@ -167,6 +257,47 @@ extension Session {
     func focusInspection(_ point: CGPoint, zoom: CGFloat = 1.5) {
         let next = Camera(x: point.x, y: point.y, zoom: max(zoom, camera?.zoom ?? 0))
         if camera != next { camera = next }
+    }
+}
+
+extension Session {
+    // The camera that brings what is inspected out from under the card at
+    // `sheet`, on the flat map.
+    func revealing(_ camera: Camera, above sheet: CGRect, center: CGPoint) -> Camera {
+        if inspector.routeOnly { return showingRoute(camera, above: sheet, center: center) }
+        // A letter is about its pin, wherever its writer is now.
+        guard let detail = inspector.detail, let status,
+              let point = pickedLetter?.pin ?? detail.building?.at ?? detail.position(in: status, blend: 1)
+                ?? inspector.pickedPoint else { return camera }
+        return camera.revealing(point, above: sheet, center: center)
+    }
+
+    func showingRoute(_ camera: Camera, above sheet: CGRect, center: CGPoint,
+                      basis: CGAffineTransform = .identity) -> Camera {
+        guard let route = inspector.detail?.frame.noiseRoute, inspector.routeView ?? camera == camera else { return camera }
+        return camera.showing(route, above: sheet, center: center, basis: basis)
+    }
+}
+
+extension Camera {
+    // The camera that shows a whole route, x and y in turn, in the room that a
+    // card at `sheet` and the bars leave. A card in the right half of the
+    // screen leaves the room beside it, and any other the room above it.
+    // `basis` turns the ground as the screen shows it.
+    func showing(_ route: [Float], above sheet: CGRect, center: CGPoint, basis: CGAffineTransform) -> Camera {
+        guard route.count >= 4 else { return self }
+        let frame = stride(from: 0, to: route.count - 1, by: 2).reduce(CGRect.null) {
+            $0.union(CGRect(origin: route.point($1).applying(basis), size: .zero))
+        }
+        let beside = sheet.minX > center.x
+        let top: CGFloat = beside ? 90 : 140
+        let right = (beside ? sheet.minX : 2 * center.x) - 40
+        let bottom = (beside ? 2 * center.y - 90 : sheet.minY) - 40
+        let room = CGRect(x: 40, y: top, width: max(60, right - 40), height: max(60, bottom - top))
+        let zoom = max(0.03, min(3, room.width / max(1, frame.width), room.height / max(1, frame.height)))
+        let middle = CGPoint(x: frame.midX - (room.midX - center.x) / zoom,
+                             y: frame.midY - (room.midY - center.y) / zoom).applying(basis.inverted())
+        return Camera(x: middle.x, y: middle.y, zoom: zoom)
     }
 }
 

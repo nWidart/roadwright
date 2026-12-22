@@ -1,6 +1,13 @@
 import UIKit
 
 extension InspectionDetail {
+    // The ends of the freight route, for VoiceOver.
+    var marks: [MapMark] {
+        guard frame.noiseRoute.count >= 4 else { return [] }
+        return [MapMark(label: "Start of the observed freight route", at: frame.noiseRoute.point(0)),
+                MapMark(label: "End of the observed freight route", at: frame.noiseRoute.point(frame.noiseRoute.count - 2))]
+    }
+
     func draw(in ctx: CGContext, status: Status, zoom: CGFloat, blend: CGFloat,
               view: OrbitInspection? = nil) {
         ctx.saveGState()
@@ -25,8 +32,8 @@ extension InspectionDetail {
 
         func place(_ point: CGPoint) -> CGPoint { view?.roof(point) ?? point }
 
-        func path(_ line: [Float], levels: [Float]) -> CGPath {
-            guard let view else { return line.path(0, line.count / 2) }
+        func path(_ flat: CGPath, _ line: [Float], levels: [Float]) -> CGPath {
+            guard let view else { return flat }
             let result = CGMutablePath()
             if let road = view.projection.road(line, from: 0, to: 0, heights: levels) {
                 result.addLines(between: road.points)
@@ -36,10 +43,7 @@ extension InspectionDetail {
 
         if let building {
             let other = building.residents ? work : home
-            var places: [CGPoint] = []
-            for person in building.people {
-                guard let point = person.other, !places.contains(point) else { continue }
-                places.append(point)
+            for point in places {
                 let line = CGMutablePath()
                 line.move(to: place(building.at))
                 line.addLine(to: place(point))
@@ -51,17 +55,22 @@ extension InspectionDetail {
             return
         }
 
-        if frame.usual.count >= 4 {
-            let path = path(frame.usual, levels: frame.usualLevels)
+        let freight = frame.noiseRoute
+        if freight.count >= 4 || frame.usual.count >= 4 {
+            let path = freight.isEmpty ? path(dashes, frame.usual, levels: frame.usualLevels) : path(dashes, freight, levels: [])
             stroke(path, ink, max(2.4, 8 * pixel))
             ctx.setLineDash(phase: 0, lengths: [max(3, 10 * pixel), max(2.2, 7 * pixel)])
             stroke(path, .white, max(1.2, 4 * pixel))
             ctx.setLineDash(phase: 0, lengths: [])
         }
         if frame.route.count >= 4 {
-            let path = path(frame.route, levels: frame.routeLevels)
+            let path = path(route, frame.route, levels: frame.routeLevels)
             stroke(path, ink, max(2.2, 7 * pixel))
             stroke(path, paint(0xffd43b), max(1.2, 4 * pixel))
+        }
+        if freight.count >= 4 {
+            ring(place(freight.point(0)), work)
+            ring(place(freight.point(freight.count - 2)), destination)
         }
         let marks = frame.marks
         for i in stride(from: 0, to: marks.count, by: 3) where marks[i + 2] != 0 {
