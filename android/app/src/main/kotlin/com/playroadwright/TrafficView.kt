@@ -27,7 +27,7 @@ import uniffi.roadwright_native.Status
 // current step. The map view makes it in code, so it needs none of the
 // constructors that a layout file asks for.
 @SuppressLint("ViewConstructor")
-class TrafficView(context: Context, lots: LotArt, private val blend: () -> Float) : View(context), Choreographer.FrameCallback {
+class TrafficView(context: Context, private val lots: LotArt, private val blend: () -> Float) : View(context), Choreographer.FrameCallback {
     private val density = resources.displayMetrics.density
     private val lamps = JunctionMap()
     private val vehicles by lazy(LazyThreadSafetyMode.NONE) { VehicleLayer(lots.map.vehicles) }
@@ -132,6 +132,7 @@ class TrafficView(context: Context, lots: LotArt, private val blend: () -> Float
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (!lots.ready) return
         canvas.scale(density, density)
         canvas.look(camera, width / density, height / density)
         val zoom = camera.zoom.toFloat()
@@ -146,7 +147,7 @@ class TrafficView(context: Context, lots: LotArt, private val blend: () -> Float
                 below?.invoke(canvas, level, zoom)
                 vehicles.draw(canvas, positions, motion, camera.zoom, blend, decks, level)
             }
-            shelters.draw(canvas, map.shelters, streets?.queues.orEmpty(), zoom, density)
+            shelters.draw(canvas, streets?.shelters ?: map.shelters, streets?.queues.orEmpty(), zoom, density)
         }
         lamps.controls(lights, canvas, zoom)
         status?.let { above?.invoke(canvas, it, camera.zoom, blend) }

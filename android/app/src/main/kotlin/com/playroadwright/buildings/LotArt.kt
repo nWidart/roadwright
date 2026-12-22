@@ -32,9 +32,14 @@ class LotArt(private val read: (String) -> ByteArray) {
     private val textures = ConcurrentHashMap<String, Bitmap>()
     private val looks = ConcurrentHashMap<PlotLook, List<Path>>()
     // The pictures of the building cards.
-    private val roofs = object : LruCache<Pair<Int, Int>, Bitmap>(6 * 1024 * 1024) {
-        override fun sizeOf(key: Pair<Int, Int>, value: Bitmap) = value.byteCount
+    private val roofs = object : LruCache<Pair<Plot, Int>, Bitmap>(6 * 1024 * 1024) {
+        override fun sizeOf(key: Pair<Plot, Int>, value: Bitmap) = value.byteCount
     }
+
+    // Every file has been read, so that nobody has to wait for one.
+    @Volatile
+    var ready = false
+        private set
 
     // Read the files now, away from the main thread.
     fun warm() {
@@ -44,6 +49,7 @@ class LotArt(private val read: (String) -> ByteArray) {
             texture(layer.file)
             layer.far?.let(::texture)
         }
+        ready = true
     }
 
     // A square picture of the ground that repeats.
@@ -73,14 +79,20 @@ class LotArt(private val read: (String) -> ByteArray) {
     // and one metre around the lot. Null for a model that has no art.
     fun roof(model: Int, pixelsPerMetre: Float): Bitmap? {
         val size = plots.getOrNull(model)?.plots?.first() ?: return null
+        return roof(Plot(0, 0f, 0f, 0f, size.width, size.depth, model.toUInt()), pixelsPerMetre)
+    }
+
+    // The same for a building on the map, with the design it has there.
+    fun roof(building: Plot, pixelsPerMetre: Float): Bitmap? {
+        val plot = building.copy(x = 0f, y = 0f, facing = (Math.PI / 2).toFloat())
+        if (plots.getOrNull(plot.model.toInt()) == null) return null
         val scale = minOf(ceil(pixelsPerMetre), FULL).toInt()
-        val key = model to scale
+        val key = plot to scale
         roofs.get(key)?.let { return it }
-        val image = createBitmap(((size.width + 2) * scale).toInt(), ((size.depth + 2) * scale).toInt())
+        val image = createBitmap(((plot.width + 2) * scale).toInt(), ((plot.depth + 2) * scale).toInt())
         val canvas = Canvas(image)
         canvas.scale(scale.toFloat(), scale.toFloat())
-        canvas.translate(size.width / 2 + 1, size.depth / 2 + 1)
-        val plot = Plot(0, 0f, 0f, (Math.PI / 2).toFloat(), size.width, size.depth, model.toUInt())
+        canvas.translate(plot.width / 2 + 1, plot.depth / 2 + 1)
         MapArtwork(this).building(canvas, plot, FULL_ART)
         roofs.put(key, image)
         return image

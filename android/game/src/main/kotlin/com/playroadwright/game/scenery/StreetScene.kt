@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import com.playroadwright.game.MapPaths
 import com.playroadwright.game.Session
 import com.playroadwright.game.map.Bounds
+import uniffi.roadwright_native.BusShelter
 import uniffi.roadwright_native.Game
 import uniffi.roadwright_native.ParkedVehicles
 import uniffi.roadwright_native.Parking
@@ -18,8 +19,9 @@ import uniffi.roadwright_native.Status
 // where their parking bays are. Use it from the session's thread.
 class StreetScene(private val session: Session, private val plots: () -> List<PlotModel>) : Session.Watcher {
     // `queues` says how many people wait at each stop, by the index of its
-    // shelter.
-    class Look(val parked: ParkedVehicles, val queues: List<UInt>)
+    // shelter. Both are of the same step, so that a stop that was just
+    // removed does not hand its people to the next one.
+    class Look(val parked: ParkedVehicles, val shelters: List<BusShelter>, val queues: List<UInt>)
 
     // What to draw now. Null while the map is too far away for it.
     var look by mutableStateOf<Look?>(null, referentialEqualityPolicy())
@@ -80,7 +82,7 @@ class StreetScene(private val session: Session, private val plots: () -> List<Pl
             parking.setLots(map.lots.zip(ids) { lot, id -> art.art(lot.plot)?.parking(lot.plot, id) }.filterNotNull())
         }
         val life = game.streetLife(area.minX.toFloat(), area.minY.toFloat(), area.maxX.toFloat(), area.maxY.toFloat())
-        return Look(parking.vehicles(life), life.queues)
+        return Look(parking.vehicles(life), map.scenery.details?.shelters.orEmpty(), life.queues)
     }
 
     private companion object {

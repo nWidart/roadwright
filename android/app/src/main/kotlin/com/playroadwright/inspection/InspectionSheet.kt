@@ -153,7 +153,8 @@ private fun InspectionSheet(
                 ) {
                     GlyphImage(if (expanded) Glyph.LESS else Glyph.MORE, size = 12.dp)
                     detail.building?.let { building ->
-                        lots.roof(building.model, 6f)?.let { Image(it.asImageBitmap(), null, Modifier.size(34.dp)) }
+                        val roof = inspection.plot(building)?.let { lots.roof(it, 6f) } ?: lots.roof(building.model, 6f)
+                        roof?.let { Image(it.asImageBitmap(), null, Modifier.size(34.dp)) }
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Line(road?.name ?: detail.title, heading, whole = letterOnly)
