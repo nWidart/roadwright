@@ -108,7 +108,7 @@ old and fresh saves.
 
 ## Ten starting tiles
 
-Run `node tools/landscape/developing.mjs > target/developing.jsonl` with
+Run `bun tools/landscape/developing.mjs > target/developing.jsonl` with
 the replay bindings. Each seed from 1 through 10 starts with $3,000 and
 nine days of ordinary batches. All four layouts try the same parallel
 streets around the starting site and stay on the original tile. Compact
@@ -136,7 +136,7 @@ can be completed. See the separate land recovery checks for expansion.
 
 ## Reproduce the comparison
 
-Use Node 22.12 or later and a checkout containing both historical commits.
+Use Bun and a checkout containing both historical commits.
 From the root, build each archived package with its own sources and lock
 file. Use fresh output directories. The current build uses replay counters.
 Compare only measures shared with the two stock packages.
@@ -154,10 +154,10 @@ do
   wasm-bindgen --target web --out-dir "$dir/pkg" \
     target/final/build/wasm32-unknown-unknown/release/sim_wasm.wasm
 done
-node tools/landscape/versions.mjs > target/final/versions.jsonl
-npm --prefix app run wasm
-node --test --test-concurrency=1 tools/landscape/mature.test.mjs
-node app/browser/landscape.mjs
+bun tools/landscape/versions.mjs > target/final/versions.jsonl
+bun run --cwd app wasm
+bun test --timeout 0 ./tools/landscape/mature.test.mjs
+bun app/browser/landscape.mjs
 bash scripts/check-cloud.sh
 ```
 

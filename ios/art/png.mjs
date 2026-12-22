@@ -1,4 +1,4 @@
-// Write a picture as a PNG with nothing but Node.
+// Write a picture as a PNG with nothing but Bun.
 import { crc32, deflateSync } from 'node:zlib';
 
 function chunk(type, data) {

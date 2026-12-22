@@ -10,8 +10,8 @@ Run from the root with the [replay bindings](README.md). Use the stock web
 build for the browser check.
 
 ```sh
-node --test --test-concurrency=1 tools/landscape/incentives.test.mjs
-node tools/landscape/incentives.mjs > target/c11.jsonl
+bun test --timeout 0 ./tools/landscape/incentives.test.mjs
+bun tools/landscape/incentives.mjs > target/c11.jsonl
 cargo test -p sim --lib freight_alternatives -- --nocapture
 cargo test -p sim --lib a_shop_that_lost_its_supply
 cargo test -p sim --lib a_steel_shortage

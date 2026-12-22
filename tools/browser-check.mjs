@@ -8,7 +8,7 @@ const ALONE = ['landscape', 'town', 'desktop', 'library', 'settings', 'scenarios
 const [dir, ...words] = process.argv.slice(2);
 const only = words.find((word) => word !== 'shots');
 if (!dir || words.some((word) => ![...ALONE, 'quick', 'shots'].includes(word))) {
-  console.error(`usage: node tools/browser-check.mjs <folder> [quick|${ALONE.join('|')}] [shots]`);
+  console.error(`usage: bun tools/browser-check.mjs <folder> [quick|${ALONE.join('|')}] [shots]`);
   process.exit(2);
 }
 const parts = ALONE.includes(only) ? [only]

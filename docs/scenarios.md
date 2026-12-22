@@ -28,5 +28,5 @@ separate commuter routes and a single T-junction. They also move
 buildings, undo and redo changes, and reopen games partway through.
 
 With the preview running as described in the README, run
-`node tools/browser-check.mjs /path/to/empty-folder scenarios` to check
+`bun tools/browser-check.mjs /path/to/empty-folder scenarios` to check
 the picker at three desktop widths and play the river crossing.

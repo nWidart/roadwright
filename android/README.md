@@ -37,7 +37,7 @@ scripts/build-android.sh
 
 [The first script](../scripts/android.sh) builds the Rust library for this
 machine and writes the Kotlin bindings. It then bakes the building art and
-the sounds from the web game, which needs Node and the WebAssembly tools
+the sounds from the web game, which needs Bun and the WebAssembly tools
 from [the main README](../README.md). It runs the `game` tests and builds the Rust
 libraries for arm64 phones and x86_64 emulators. Run it again after
 changing Rust, the building art or the sounds. The bindings, libraries and
@@ -59,7 +59,7 @@ The tests open it, build a bridge, save it and write the result under
 [the web game checks those files](../ios/roundtrip.mjs) with its own
 reader. The same step writes the starter town to
 `target/mobile/android/assets/River.json`. This needs what the web build
-needs: Node.js 22.18 or newer, the `wasm32-unknown-unknown` Rust target and
+needs: Bun 1.5 or newer, the `wasm32-unknown-unknown` Rust target and
 the wasm-bindgen version in [wasm/Cargo.toml](../wasm/Cargo.toml).
 
 [grown.mjs](grown.mjs) writes one made-up town as it grows to
@@ -89,7 +89,7 @@ itself. The [.run](.run) folder adds four more to the same menu:
   [Screenshots](#screenshots).
 
 The three scripts run in the Terminal tool window, so they see what your
-shell profile sets: `ANDROID_HOME`, `ANDROID_NDK_HOME`, `cargo` and `node`.
+shell profile sets: `ANDROID_HOME`, `ANDROID_NDK_HOME`, `cargo` and `bun`.
 
 ## Try it
 
@@ -161,7 +161,7 @@ scripts/android-replay.sh emulator-5554
 [The script](../scripts/android-replay.sh) builds the WebAssembly, reads
 the device's ABI, builds the replay for it with `cargo ndk` in release,
 as the app's library is built, and plays the towns on the device. It then
-pulls the saves back, checks them with `node scripts/replay.mjs <folder>`
+pulls the saves back, checks them with `bun scripts/replay.mjs <folder>`
 and cleans up on the device. It stops at the first save that differs. The app ships for
 arm64-v8a and x86_64: a phone or an emulator on this Mac checks arm64.
 

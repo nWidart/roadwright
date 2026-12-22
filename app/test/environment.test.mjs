@@ -8,7 +8,7 @@ const river = [2, 60, 2, 0, -600, 0, 600];
 const car = (pace = 1, x = 0, y = 0) => [x, y, x - pace, y, 0, pace, 2, 0, 0];
 const traffic = new Float32Array(Array.from({ length: 5600 }, () => car()).flat());
 
-// Run the synthesis in Node. Record the destinations and targets of Web Audio ramps.
+// Run the synthesis in Bun. Record the destinations and targets of Web Audio ramps.
 function setup(terrain = empty, random, street) {
   const sources = [];
   const param = () => ({

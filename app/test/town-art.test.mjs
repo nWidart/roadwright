@@ -1,4 +1,4 @@
-// Run with node --test app/test/town-art.test.mjs after building the game.
+// Run with bun run --cwd app test town-art after building the game.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';

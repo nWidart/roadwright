@@ -11,7 +11,7 @@ out=target/interop
 # Each hop plays this many ticks before it saves.
 ticks=150
 rm -rf "$out"
-node scripts/interop.mjs towns "$out/web"
+bun scripts/interop.mjs towns "$out/web"
 
 android() {
   android/gradlew -p android --quiet :game:interop \
@@ -33,12 +33,12 @@ if [[ $(uname) == Darwin ]]; then
 
   ios "$out/web" "$out/forward/1-ios"
   android "$out/forward/1-ios" "$out/forward/2-android"
-  node scripts/interop.mjs check "$ticks" "$out/web" "$out/forward/1-ios" "$out/forward/2-android"
+  bun scripts/interop.mjs check "$ticks" "$out/web" "$out/forward/1-ios" "$out/forward/2-android"
 
   android "$out/web" "$out/back/1-android"
   ios "$out/back/1-android" "$out/back/2-ios"
-  node scripts/interop.mjs check "$ticks" "$out/web" "$out/back/1-android" "$out/back/2-ios"
+  bun scripts/interop.mjs check "$ticks" "$out/web" "$out/back/1-android" "$out/back/2-ios"
 else
   android "$out/web" "$out/android"
-  node scripts/interop.mjs check "$ticks" "$out/web" "$out/android"
+  bun scripts/interop.mjs check "$ticks" "$out/web" "$out/android"
 fi

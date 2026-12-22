@@ -53,15 +53,15 @@ Choose **Sign in with Google** on the main menu to back up new towns, copies and
 
 ## Developing locally
 
-Requires Rust (`wasm32-unknown-unknown`), `wasm-bindgen` (matching `wasm/Cargo.toml`), and Node.js.
+Requires Rust (`wasm32-unknown-unknown`), `wasm-bindgen` (matching `wasm/Cargo.toml`), and [Bun](https://bun.sh) 1.5 or newer.
 
 ```sh
 cd app
-npm install
-npm run dev
+bun install
+bun run dev
 ```
 
-Open `/admin.html` while `npm run dev` is running to tune `tuning/*.json`.
+Open `/admin.html` while `bun run dev` is running to tune `tuning/*.json`.
 
 ### Layout
 
@@ -71,19 +71,19 @@ Open `/admin.html` while `npm run dev` is running to tune `tuning/*.json`.
 - `tuning` — JSON files for buildings, levels, and freight.
 - `app/site` — The public website at [playroadwright.com](https://playroadwright.com/), with a gallery, mobile previews, development updates and policies.
 - `app/browser` — Playwright specs and game fixtures.
-- `app/test` — Node tests, including the simulation’s WebAssembly bindings.
+- `app/test` — Unit tests, including the simulation’s WebAssembly bindings.
 - `tools` — Browser check launcher and frame-time benchmark.
 
 ### Marketing website
 
-Run `npm --prefix app run wasm` once, then `npm --prefix app run site:dev` to work on the site.
+Run `bun run --cwd app wasm` once, then `bun run --cwd app site:dev` to work on the site.
 The development server shows the site at its root. Play links open the live game.
 To publish patch notes or a platform update, [write a Markdown post](docs/hosting.md#development-posts).
 
-For a release preview, run `npm --prefix app run build`. Use `npm --prefix app run site:preview`
-for the public site and `npm --prefix app run preview` for the game. See the
+For a release preview, run `bun run --cwd app build`. Use `bun run --cwd app site:preview`
+for the public site and `bun run --cwd app preview` for the game. See the
 [hosting guide](docs/hosting.md) for the two domains and save recovery. Run
-`node tools/browser-check.mjs target/site site shots` to check the pages and capture screenshots.
+`bun tools/browser-check.mjs target/site site shots` to check the pages and capture screenshots.
 
 ### Measured PR reports
 
@@ -93,9 +93,9 @@ temporary folders and leaves the HTML report and raw data under `target`.
 
 ```sh
 git fetch origin main
-node tools/measured-review.mjs performance
-node tools/measured-review.mjs traffic
-node tools/measured-review.mjs saves
+bun tools/measured-review.mjs performance
+bun tools/measured-review.mjs traffic
+bun tools/measured-review.mjs saves
 ```
 
 - **Performance** runs the Alderhaven benchmark twice per build in muted
@@ -115,29 +115,31 @@ Inspect the HTML first. With `github/gh-pr-artifact` installed in GitHub CLI,
 use the printed folder and the PR number. Only the HTML is uploaded.
 
 ```sh
-node tools/measured-review.mjs traffic publish target/traffic-review-XXXXXX 123
+bun tools/measured-review.mjs traffic publish target/traffic-review-XXXXXX 123
 ```
 
 ### Checks
 
 ```sh
 scripts/check.sh                              # Rust checks, build, replay and unit tests
-node scripts/replay.mjs                       # Compare native and WASM saves after building
-npm --prefix app test                         # Node and WASM tests after building
-(cd app && npx playwright install --no-shell chromium)  # Once per machine
-npm --prefix app run smoke                    # Playwright smoke test
-(cd app && npx playwright test)                # All browser tests
-(cd app && npx playwright test -g "Slip roads") # One test by title
-node tools/browser-check.mjs target/browser   # Default gameplay checks
-node tools/browser-check.mjs target/browser quick shots
-node tools/benchmark.mjs target/benchmark     # Frame-time benchmark on a 5,600-person city
+bun scripts/replay.mjs                        # Compare native and WASM saves after building
+bun run --cwd app test                        # Unit and WASM tests after building
+(cd app && bun run playwright install --no-shell chromium)  # Once per machine
+bun run --cwd app smoke                       # Playwright smoke test
+(cd app && bun run playwright test)           # All browser tests
+(cd app && bun run playwright test -g "Slip roads") # One test by title
+bun tools/browser-check.mjs target/browser    # Default gameplay checks
+bun tools/browser-check.mjs target/browser quick shots
+bun tools/benchmark.mjs target/benchmark      # Frame-time benchmark on a 5,600-person city
 ```
 
-After building, run `ROADWRIGHT_SOAK=1 node --test app/test/playtests.test.mjs` to check 50 days in Cloverbank and Millwater. The check samples lane delays every simulation second and checks deliveries, on-time workers, bus use and traffic flow.
+Give `test` part of a file name to run that file alone, as in `bun run --cwd app test levels`. Bun stops a test after five seconds unless told not to, so pass `--timeout 0` if you call `bun test` yourself.
+
+After building, run `ROADWRIGHT_SOAK=1 bun run --cwd app test playtests` to check 50 days in Cloverbank and Millwater. The check samples lane delays every simulation second and checks deliveries, on-time workers, bus use and traffic flow.
 
 Playwright starts a preview of the built game if needed. The default gameplay checks cover the town, day card, letters, short roads, brush and interchanges. `quick` covers the town with less simulation time, short roads and the brush. Add `shots` to save screenshots in the output folder.
 
-To run one group, pass `town`, `desktop`, `library`, `settings`, `scenarios`, `sandbox`, `letters`, `card`, `short`, `brush`, `interchanges` or `site` instead of `quick`. The benchmark needs a running preview (`npm --prefix app run preview`). Both commands mute Chromium. Set `PORT` to change the preview port from 4173 or `CHROME` to use a local Chrome executable.
+To run one group, pass `town`, `desktop`, `library`, `settings`, `scenarios`, `sandbox`, `letters`, `card`, `short`, `brush`, `interchanges` or `site` instead of `quick`. The benchmark needs a running preview (`bun run --cwd app preview`). Both commands mute Chromium. Set `PORT` to change the preview port from 4173 or `CHROME` to use a local Chrome executable.
 
 Use `libm` for trigonometry and exponential decay in the simulation. For a direction in radians, use `curve::unit_vector` so every platform rounds the same way. This keeps `glam` free to use the native square root for vector lengths. The replay check compares native and WebAssembly saves after each of 16 demo days and at the start of 32 seeded maps.
 

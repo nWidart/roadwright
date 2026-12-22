@@ -3,7 +3,7 @@
 // the part of GLSL that those shaders use and stops at anything else.
 //
 // Every vector is split into plain numbers, which keeps the result fast
-// enough to bake whole pictures in Node.
+// enough to bake whole pictures in Bun.
 import assert from 'node:assert/strict';
 
 const SIZE = { float: 1, bool: 1, vec2: 2, vec3: 3, vec4: 4 };

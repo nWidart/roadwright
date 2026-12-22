@@ -3,8 +3,8 @@
 Run with the [replay bindings](README.md) and a built web game.
 
 ```sh
-node --test --test-concurrency=1 tools/landscape/progression.test.mjs
-node tools/landscape/progression.mjs > target/progression.jsonl
+bun test --timeout 0 ./tools/landscape/progression.test.mjs
+bun tools/landscape/progression.mjs > target/progression.jsonl
 (cd app && PORT=54340 ROADWRIGHT_SHOTS=1 ./node_modules/.bin/playwright test progression.spec.mjs --workers=1)
 ```
 

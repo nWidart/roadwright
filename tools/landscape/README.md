@@ -2,7 +2,7 @@
 
 See the [final comparison and trial decisions](decisions.md) for the three builds.
 
-Run from the root with Node 22.12+ and the web build prerequisites. Build
+Run from the root with Bun and the web build prerequisites. Build
 again after changing the simulation or tuning. Output is one JSON object per
 command. The tests pin the integrated game. Run the commands separately
 on experimental branches and keep differences, including failed builds of a
@@ -10,15 +10,15 @@ town, in the review.
 
 ```sh
 sh tools/landscape/build.sh
-node --test --test-concurrency=1 tools/landscape/control.test.mjs
-node tools/landscape/replay.mjs control > target/control.json
-node tools/landscape/replay.mjs late > target/late.json
-node tools/landscape/replay.mjs screen > target/screen.json
+bun test --timeout 0 ./tools/landscape/control.test.mjs
+bun tools/landscape/replay.mjs control > target/control.json
+bun tools/landscape/replay.mjs late > target/late.json
+bun tools/landscape/replay.mjs screen > target/screen.json
 ```
 
 The replay feature adds counters to the test build only. They reset on
 read and load and never enter a save. To cross-check the regular bindings,
-run `npm --prefix app run wasm` then prefix a replay command with `STOCK=1`.
+run `bun run --cwd app wasm` then prefix a replay command with `STOCK=1`.
 That output omits journeys, work arrivals, first work time, shoppers and job
 changes. Missing fields mean unobserved, never zero.
 
@@ -96,7 +96,7 @@ layout, demand history and exact intervention time could differ.
 ## Land recovery
 
 After building the replay bindings, run
-`node --test --test-concurrency=1 tools/landscape/land.test.mjs`.
+`bun test --timeout 0 ./tools/landscape/land.test.mjs`.
 The four seed 2 runs use normal money and earned building batches. They
 buy west, south and southwest, then exchange the empty southwest tile or
 take an advance with buildings on every purchased tile. Both paths run
@@ -134,7 +134,7 @@ day's peak and loads, while repeat trips can include arrivals since midnight.
 
 ## Regional opportunities and job trial
 
-After building the regular web bindings, run `node tools/landscape/regions.mjs`.
+After building the regular web bindings, run `bun tools/landscape/regions.mjs`.
 The two generated towns use normal budgets and batches. At Level 3, reload
 the same save twice and paint just the supplied shop's cell. All homes stay
 outside. Compare ordinary shopping with a Food market for three 06:00 windows.
@@ -238,9 +238,9 @@ branches, so this sample cannot isolate a cause for the difference.
 
 ## Staffing and environmental fields
 
-Build the web bindings and run `node app/browser/landscape.mjs` for session
+Build the web bindings and run `bun app/browser/landscape.mjs` for session
 and driving-worker checks. From the app directory, run
-`node browser/environment.mjs` for the live map, then repeat with
+`bun browser/environment.mjs` for the live map, then repeat with
 `--synthetic` for controlled overlaps. The live check includes a reload
 of a developed town, an opening without an air source, a move, cancelling
 a preview, selecting a plot filter and returning to the field. The

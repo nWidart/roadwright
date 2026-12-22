@@ -21,17 +21,15 @@ check() {
   fi
 }
 
-# Install the app's packages in a fresh checkout, or when the lockfile changed.
-if [ ! app/node_modules/.package-lock.json -nt app/package-lock.json ]; then
-  check "npm ci" npm --prefix app ci
-fi
+# This takes a moment when the packages already match the lockfile.
+check "packages" bun install --cwd app --frozen-lockfile
 
 check "fmt" cargo fmt --check
 check "clippy" cargo clippy --all-targets -- -D warnings
 check "test" cargo test
-check "build" npm --prefix app run build
-check "native and WASM replay" node scripts/replay.mjs
-check "app tests" npm --prefix app test
+check "build" bun run --cwd app build
+check "native and WASM replay" bun scripts/replay.mjs
+check "app tests" bun run --cwd app test
 
 # The iOS checks need Xcode, so they run only on a Mac.
 if [[ $(uname) == Darwin ]]; then
