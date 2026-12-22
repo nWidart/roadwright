@@ -220,18 +220,26 @@ private actor Worker {
         return TrafficOverlay(game: game, layer: layer, map: map, previous: previous, filter: filter, size: size)
     }
 
-    func commuteSample() -> CommuteSample? { town?.game.commuteSample() }
+    func commuteSample() -> CommuteSample? {
+        guard let game = town?.game else { return nil }
+        return game.generatedPlay() ? game.roadReport()?.repair?.sample : game.commuteSample()
+    }
+
+    func roadReport() -> RoadReport? { town?.game.roadReport() }
+
+    func suggestStreet() -> SuggestedStreet? { town?.game.suggestStreet() }
+
+    func nextUnlocks() -> [NewUnlock] { town?.game.nextUnlocks() ?? [] }
 
     func queueAdvice() -> QueueAdvice? { town?.game.queueAdvice() }
 
     func progress() -> TownProgress? { town?.game.progression() }
 
-    func dayNotice(_ report: Midnight) -> DailyNotice? {
-        guard let game = town?.game else { return nil }
-        return DailyNotice(report, finances: game.busFinances())
+    // Read the window before the clock runs on: it shows the level just reached.
+    func takeReward() -> LevelUpWindow? {
+        guard let game = town?.game, let reward = game.takeReward() else { return nil }
+        return game.levelUpWindow(reward: reward)
     }
-
-    func takeReward() -> LevelReward? { town?.game.takeReward() }
 
     func pick(_ point: CGPoint) -> BuildingTarget? {
         town?.game.buildingTarget(x: Float(point.x), y: Float(point.y))
@@ -304,11 +312,15 @@ final class Session: ObservableObject {
     @Published var status: Status?
     @Published private(set) var overlay: TrafficOverlay?
     @Published var legendHeight: CGFloat = 0
-    @Published var reward: LevelReward? {
-        didSet { if reward != nil { daily = nil } }
+    @Published var reward: LevelUpWindow? {
+        didSet {
+            if reward != nil { daily = nil }
+            updatePlayback()
+        }
     }
     @Published var commutes = CommuteFeedback.waiting
     @Published var daily: DailyNotice?
+    @Published var goalHelp = GoalHelp()
     @Published var camera: Camera? {
         didSet { if drawing { saved = false } }
     }
@@ -363,7 +375,8 @@ final class Session: ObservableObject {
     @Published private var clockRunning = false
 
     private func updatePlayback() {
-        let run = wantsPlay && !drawing && !planningAreas
+        // The level up window holds the clock, as in the web game.
+        let run = wantsPlay && !drawing && !planningAreas && visibleReward == nil
         guard clockRunning != run else { return }
         clockRunning = run
         if run {
@@ -452,6 +465,14 @@ final class Session: ObservableObject {
     }
 
     func queueAdvice() async -> QueueAdvice? { await worker.queueAdvice() }
+
+    func roadReport() async -> RoadReport? { await worker.roadReport() }
+
+    func suggestStreet() async -> SuggestedStreet? { await worker.suggestStreet() }
+
+    func nextUnlocks() async -> [NewUnlock] { await worker.nextUnlocks() }
+
+    func junctionPanel(_ node: UInt32) async -> JunctionView? { await worker.junction(node) }
 
     func reviewQueue(_ report: QueueAdvice, on survey: MapPaths, lanes: Bool) async -> Bool {
         let panel = lanes ? await worker.junction(report.node) : nil
@@ -583,6 +604,7 @@ final class Session: ObservableObject {
             await display((newMap, newStatus))
             reward = nil
             daily = nil
+            goalHelp = GoalHelp()
             camera = view
             cameraAtSave = view
             if case .unlimited = source, let first = choices.first {
@@ -742,7 +764,7 @@ final class Session: ObservableObject {
                     cue(.grow)
                 }
                 if let report = frame.midnight, reward == nil {
-                    daily = await worker.dayNotice(report)
+                    daily = DailyNotice(report)
                 }
                 if current.people != frame.people || current.level != frame.level {
                     choices = await worker.catalogue()

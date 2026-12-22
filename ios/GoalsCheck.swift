@@ -1,0 +1,123 @@
+import CoreGraphics
+import Foundation
+
+extension Check {
+    // Follow the guide of a numbered map from the empty map to a follow. Then
+    // read the report of a day with a queue.
+    @MainActor
+    static func checkGoals(root: URL, input: String) async throws {
+        let towns = try NumberedTowns(input: input)
+        let session = Session(store: TownStore(directory: root))
+        let phone = CGSize(width: 402, height: 874)
+
+        session.load(.new(.seed(3_733_755_443), name: "Goals"))
+        await session.waitForInput()
+        var map = session.map!
+        let empty = await session.townProgress()!
+        precondition(empty.numbered && empty.mapHint == nil && !empty.card!.summary.isEmpty)
+        guard case .preview(let label, let joined, _) = empty.card!.guide.last,
+              case .buttons(let first) = empty.card!.guide.first else { preconditionFailure("No street to draw") }
+        precondition(label == "Preview a street" && joined == "Join the two circles with a street")
+
+        // The sketch opens the street tool, in view, and changes nothing.
+        let budget = session.status!.budget
+        let sketched = await session.sketchStreet(joined, on: map, in: phone)
+        await session.waitForInput()
+        let street = session.sketchedStreet!
+        precondition(sketched && session.bar == .street && session.roadMode == .draw && !session.canUndo)
+        precondition(street.length == 350 && street.label == "350 m · $350 · Hide preview")
+        let camera = session.camera!
+        precondition(CGFloat(street.length) * camera.zoom <= phone.width - 60)
+        precondition(camera.x == Double((street.fromX + street.toX) / 2) && session.status!.budget == budget)
+        checkSketchDrawing(street)
+        session.stopDrawing()
+        precondition(session.sketchedStreet == street)
+        session.foldGuide(true)
+        precondition(session.sketchedStreet == nil && session.goalHelp.folded)
+        session.foldGuide(false)
+
+        // Drawing the street takes the sketch away.
+        let again = await session.sketchStreet(joined, on: map, in: phone)
+        precondition(again)
+        for end in street.ends { session.touch(Stroke(end, zoom: 1), ended: true) }
+        await session.waitForInput()
+        precondition(session.canUndo && session.sketchedStreet == nil && session.map !== map)
+        session.stopDrawing()
+        let stale = await session.follow(first[0].step, on: map)
+        precondition(!stale && session.bar == .play)
+        map = session.map!
+
+        // The next step picks the right model in the building tool.
+        guard case .buttons(let home) = (await session.townProgress())!.card!.guide.first
+        else { preconditionFailure("No home to place") }
+        let placing = await session.follow(home[0].step, on: map)
+        precondition(placing && session.buildingTool == .place(0))
+        session.stopDrawing()
+
+        // Follow the worker who waits for a shift, then run the clock fast.
+        session.load(.restore(Data(towns.first.utf8)))
+        await session.waitForInput()
+        session.playing = false
+        map = session.map!
+        let card = await session.townProgress()!.card!
+        let actions = card.guide.flatMap { item -> [GuideAction] in
+            switch item {
+            case .buttons(let actions), .stops(let actions): actions
+            default: []
+            }
+        }
+        precondition(card.guide.count == card.shortGuide.count + 1)
+        precondition(actions.map(\.label).filter { ["Home", "Job", "Follow worker", "Run fast"].contains($0) }.count == 4)
+        let worker = actions.first { $0.label == "Follow worker" }!
+        let followed = await session.follow(worker.step, on: map)
+        precondition(followed && session.inspector.following && !session.inspector.expanded)
+        session.dismissInspection()
+        let people = await session.follow(actions.first { $0.label == "Home" }!.step, on: map)
+        await session.waitForInput()
+        precondition(people && session.inspector.people && session.inspector.expanded)
+        precondition(session.inspector.detail?.building?.kind == "home")
+        session.dismissInspection()
+        let running = await session.follow(actions.first { $0.label == "Run fast" }!.step, on: map)
+        precondition(running && session.playing && session.speed == .fast)
+        precondition(card.otherRows.contains { if case .part(_, let label, _, _) = $0 { label.contains("shift") } else { false } }
+            || card.otherRows.contains { if case .note(let text) = $0 { text.contains("Satisfaction measures") } else { false } })
+
+        // At midnight the card names the queue and leads to the road report.
+        session.load(.restore(Data(towns.queue.utf8)))
+        await session.waitForInput()
+        session.play(at: .fastest)
+        let start = session.status!.tick
+        await session.play { deadline in
+            if session.daily != nil || session.status!.tick > start + 2600 { session.playing = false }
+            session.reward = nil
+            return deadline + .milliseconds(100)
+        }
+        let notice = session.daily!
+        precondition(notice.report.paid.contains("Operating result") && notice.report.paid.contains("deliveries"))
+        precondition(notice.note(at: nil)?.link == .roadReport && session.followDay(notice))
+        let report = await session.roadReport()!
+        precondition(report.repair == nil && report.counts.isEmpty && report.loads.hasSuffix("loads delivered last day."))
+        let queue = report.queues.first { $0.label.hasPrefix("Last rush") }!
+        precondition(queue.label.hasSuffix("Open lanes"))
+        let opened = await session.review(queue, on: session.map!)
+        await session.waitForInput()
+        precondition(opened && session.junction.panel?.node == queue.node)
+        session.stopDrawing()
+        let notes = try await session.accounts().notes!
+        precondition(!notes.days.last!.comparison.isEmpty && !notes.days.last!.attendance.isEmpty)
+    }
+
+    private static func checkSketchDrawing(_ street: SuggestedStreet) {
+        let ctx = CGContext(data: nil, width: 400, height: 40, bitsPerComponent: 8, bytesPerRow: 1600,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        street.draw(in: ctx, metre: 1, point: 1) {
+            CGPoint(x: $0.x - CGFloat(street.fromX) + 25, y: $0.y - CGFloat(street.fromY) + 20)
+        }
+        let pixels = UnsafeRawBufferPointer(start: ctx.data, count: 1600 * 40)
+        func alpha(_ x: Int) -> UInt8 { pixels[20 * 1600 + x * 4 + 3] }
+        func red(_ x: Int) -> UInt8 { pixels[20 * 1600 + x * 4] }
+        // White circles at both ends, then dashes of 12 m every 20 m.
+        precondition(red(25) == 255 && red(375) == 255)
+        precondition(alpha(71) > 150 && alpha(81) == 0 && alpha(91) > 150)
+    }
+}

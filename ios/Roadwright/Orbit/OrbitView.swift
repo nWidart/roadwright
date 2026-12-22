@@ -465,6 +465,7 @@ final class OrbitView: MTKView {
             && (session.map?.snapshot.signs.isEmpty == false || session.status?.lamps.isEmpty == false)
         markup.isHidden = planner == nil && session.orbitTool == nil && session.map?.townPins.isEmpty != false
             && !controlsVisible && session.overlay == nil && session.inspector.detail == nil
+            && session.sketchedStreet == nil
         guard !markup.isHidden else { return }
         markup.display(view, blend: blend)
         guard let finger = edit?.finger, session.layoutChoice?.interchange != true else { return }

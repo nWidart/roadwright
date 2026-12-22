@@ -24,7 +24,10 @@ extension Check {
         precondition(game.progression().mapHint?.hasPrefix("Leaves ") == true)
         _ = game.advance(steps: 40)
         precondition(game.progression().mapHint == "Worker en route · 0/6 arrived")
-        precondition(game.progression().step(for: .challenge) != nil)
+        // Hamlet and the scenarios keep the older next step beside the card.
+        let crossing = game.progression()
+        precondition(!crossing.numbered && crossing.card!.guide.isEmpty && crossing.card!.heading == "0/6 arrived")
+        precondition(crossing.card!.rows.follow != nil && !crossing.card!.otherRows.isEmpty)
         _ = game.advance(steps: 740)
         precondition(game.progression().mission?.challenge?.tally == "1/6")
         _ = game.advance(steps: 961)
@@ -61,10 +64,17 @@ extension Check {
             return deadline + .milliseconds(250)
         }
         let upgraded = await session.townProgress()!
-        precondition(upgraded.level == 2 && session.reward == mission.next)
+        let window = session.reward!
+        precondition(upgraded.level == 2 && window.kicker == "River crossing complete" && window.title == "City Level 2")
+        precondition(window.money == "+$\(mission.next.money.formatted())" && !window.expand.isEmpty)
+        precondition(window.secondTown.isEmpty && window.goals.hasPrefix("Level 2 goals"))
+        precondition(window.buildings.map(\.count).reduce(0, +) == mission.next.buildings && window.pickTools)
         precondition(session.visibleReward == nil)
         session.toggleMenu()
-        precondition(session.visibleReward == mission.next && session.daily == nil)
+        precondition(session.visibleReward == window && session.daily == nil)
+        // The window holds the clock until the player closes it.
+        session.playing = true
+        precondition(!session.playing)
         precondition(session.choices.compactMap(\.remaining).reduce(0, +) == mission.next.buildings)
         precondition(upgraded.mission?.unplaced == mission.next.buildings)
         precondition(upgraded.mission?.next.unlocks == ["Country road", "Expressway"])
@@ -74,7 +84,14 @@ extension Check {
         precondition(shifts.done && shifts.tally == "3/3 yesterday", shifts.tally)
         precondition(session.visibleLevel == nil)
         session.reward = nil
-        precondition(session.visibleLevel == 2)
+        precondition(session.playing && session.visibleLevel == 2)
+        session.playing = false
+        for unlock in window.unlocks {
+            session.use(unlock.tool)
+            precondition(session.drawing && (session.road.name == unlock.name || session.layoutChoice?.name == unlock.name))
+            session.stopDrawing()
+            await session.waitForInput()
+        }
         precondition(upgraded.mapHint?.hasSuffix("0/\(mission.next.buildings) placed") == true)
         var later = upgraded
         later.level = 3
@@ -84,8 +101,7 @@ extension Check {
         let step = upgraded.objective!.action
         guard case .place(let model) = step else { preconditionFailure("Expected a new building") }
         session.play(at: .fast)
-        precondition(upgraded.step(for: .placement) == step)
-        let selected = await session.guide(.placement, level: upgraded.level, on: session.map!)
+        let selected = await session.follow(.step(step: step), on: session.map!)
         precondition(selected)
         precondition(session.buildingTool == .place(model) && session.visibleLevel == nil)
         session.stopDrawing()
@@ -124,30 +140,30 @@ extension Check {
             precondition(game.buildStreet(id: street.id))
         }
         precondition(game.buildingSite(x: 290, y: 520, model: 0, source: nil, commit: true).allowed)
-        precondition(game.progression().step(for: .placement) == .place(model: 3))
+        precondition(game.progression().objective?.action == .place(model: 3))
         precondition(game.buildingSite(x: 515, y: 520, model: 3, source: nil, commit: true).allowed)
         for _ in 0..<180 {
             _ = game.advance(steps: 10)
-            if game.progression().step(for: .challenge) != nil { break }
+            if game.progression().card!.rows.worker != nil { break }
         }
         let session = Session(store: store)
         session.load(.restore(try town.export()))
         await session.waitForInput()
         let map = session.map!
-        let waiting = await session.townProgress()!.mission!.waiting
-        let people = waiting.first { MissionGoal.waiting($0.reason).showPeople }!
-        let inspected = await session.guide(.waiting(people.reason), level: 1, on: map)
+        let rows = await session.townProgress()!.card!.rows
+        let people = rows.compactMap(\.step).first { if case .people = $0 { true } else { false } }!
+        let inspected = await session.follow(people, on: map)
         await session.waitForInput()
         precondition(inspected && session.inspector.expanded && session.inspector.people)
         session.dismissInspection()
-        let opened = await session.guide(.challenge, level: 1, on: map, compactHeight: true)
+        let opened = await session.follow(rows.worker!, on: map, compactHeight: true)
         precondition(opened && session.inspector.expanded)
         let point = session.inspector.detail!.position(in: session.status!, blend: 1)!
         let camera = session.camera!
         precondition((camera.x - point.x) * camera.zoom >= 100 && camera.y == point.y)
         _ = game.advance(steps: 3600)
         let after = game.progression()
-        precondition(after.mission?.challenge?.done == true && after.step(for: .challenge) == nil)
+        precondition(after.mission?.challenge?.done == true)
     }
 
     @MainActor
@@ -156,57 +172,59 @@ extension Check {
         session.load(.resume)
         await session.waitForInput()
         let map = session.map!
-        var town = await session.townProgress()!
-        let mission = town.mission!
-        precondition(town.step(for: .placement) == nil && town.step(for: .challenge) == nil)
-        precondition(town.step(for: .trips) == town.step(for: .waiting("No route")))
-        precondition(town.step(for: .satisfaction) == mission.penalties.first?.action)
-        precondition(town.step(for: .penalty(mission.penalties[0].reason)) != nil)
+        let card = await session.townProgress()!.card!
+        let steps = (card.rows + card.otherRows).compactMap(\.step)
+        let building = steps.first { if case .step(.inspect) = $0 { true } else { false } }!
 
         session.play(at: .fast)
         session.toggleMenu()
-        let opened = await session.guide(.waiting("No route"), level: town.level, on: map)
+        let opened = await session.follow(building, on: map)
         precondition(opened && session.bar == .play && session.playing)
         await session.waitForInput()
-        let building = session.inspector.detail!.building!
-        precondition(session.inspector.expanded && !session.inspector.people && !building.hasTrip)
+        let report = session.inspector.detail!.building!
+        precondition(session.inspector.expanded && !session.inspector.people && !report.hasTrip)
         let camera = session.camera!
-        precondition(camera.x == building.at.x && (camera.y - building.at.y) * camera.zoom >= 120)
-        session.toggleMenu()
-        let gone = await session.guide(.waiting("Trip underway"), level: town.level, on: map)
-        let stale = await session.guide(.trips, level: town.level + 1, on: map)
-        precondition(!gone && !stale && session.bar == .menu && session.inspector.request == nil)
+        precondition(camera.x == report.at.x && (camera.y - report.at.y) * camera.zoom >= 120)
+        session.dismissInspection()
+        await session.waitForInput()
+        // An empty deck has nothing to place.
+        let empty = await session.follow(.step(step: .place(model: 0)), on: map)
+        precondition(!empty && session.bar == .play)
 
         session.load(.resume)
         await session.waitForInput()
-        let replaced = await session.guide(.trips, level: town.level, on: map)
+        let replaced = await session.follow(building, on: map)
         precondition(!replaced && session.inspector.request == nil)
-
-        town.delays = [JunctionDelay(x: 4, y: 7, level: 0, lost: 160)]
-        precondition(!town.trafficBlocked && town.step(for: .flow) == nil)
-        town.mission?.flow = mission.targetFlow - 0.01
-        precondition(town.trafficBlocked && town.step(for: .flow) == .locate(x: 4, y: 7))
-        town.mission?.flow = mission.targetFlow
-        town.mission?.satisfaction = mission.targetSatisfaction
-        precondition(town.step(for: .flow) == nil && town.step(for: .satisfaction) == nil)
-        precondition(town.step(for: .penalty(mission.penalties[0].reason)) != nil)
-        precondition(!town.trafficBlocked)
-        var delayGoal = town
-        delayGoal.level = 4
-        delayGoal.mission?.challenge?.done = false
-        precondition(delayGoal.trafficBlocked)
-        delayGoal.mission?.challenge?.done = true
-        precondition(!delayGoal.trafficBlocked)
-        town.delays = []
-        town.mission?.flow = 0
-        precondition(town.step(for: .flow) == nil)
 
         precondition(session.showCongestion(on: session.map!))
         await session.waitForInput()
-        precondition(session.overlay?.layer == .congestion && session.visibleLevel == town.level)
+        precondition(session.overlay?.layer == .congestion && session.visibleLevel == 1)
         precondition(!session.showCongestion(on: map))
         precondition(session.guide(.logistics, on: session.map!))
         await session.waitForInput()
-        precondition(session.overlay?.layer == .logistics && session.visibleLevel == town.level)
+        precondition(session.overlay?.layer == .logistics && session.visibleLevel == 1)
+    }
+}
+
+extension GoalRow {
+    var step: GuideStep? {
+        switch self {
+        case .goal(_, _, _, _, let step), .part(_, _, let step, _): step
+        case .button(let action): action.step
+        case .note: nil
+        }
+    }
+}
+
+extension Array where Element == GoalRow {
+    var follow: GuideStep? { compactMap(\.step).first { if case .follow = $0 { true } else { false } } }
+    // The first goal of Hamlet opens the resident who has to cross two blocks.
+    var worker: GuideStep? {
+        compactMap(\.step).first {
+            switch $0 {
+            case .follow, .step(.resident): true
+            default: false
+            }
+        }
     }
 }

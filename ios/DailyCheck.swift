@@ -16,7 +16,7 @@ extension Check {
             return deadline + .milliseconds(100)
         }
         let notice = session.daily!
-        precondition(notice.result.day == 1 && notice.remaining == .seconds(15))
+        precondition(notice.report.day == 1 && notice.report.title == "Day 1 is done" && notice.remaining == .seconds(15))
         precondition(session.visibleDay != nil)
         precondition(!session.commutes.needsSample(from: 57, to: 59))
         precondition(session.commutes.needsSample(from: 59, to: 63))
@@ -27,7 +27,7 @@ extension Check {
         session.daily = notice
         session.commutes.receive(slower)
         precondition(session.visibleCommutes == nil)
-        session.reward = town.game.progression().mission!.next
+        session.reward = town.game.levelUpWindow(reward: town.game.progression().mission!.next)
         precondition(session.daily == nil)
         precondition(session.visibleCommutes == nil)
         session.reward = nil
@@ -63,7 +63,9 @@ extension Check {
         await session.waitForInput()
         precondition(session.visibleCommutes == nil)
         let opened = await session.townProgress()!
-        precondition(opened.lastDay?.day == 1 && session.daily == nil)
+        precondition(opened.dayReport?.day == 1 && session.daily == nil)
+        precondition(opened.payRecord == opened.dayReport?.record && opened.payRecord.contains("Operating result"))
+        precondition(opened.payRules.contains("on delivery"))
         let oldMap = session.map!
         session.daily = notice
         session.load(.new(.classic(.hamlet), name: "Another town"))
@@ -77,21 +79,26 @@ extension Check {
         let map = session.map!
         session.guide(.locate(x: delay.x, y: delay.y), on: map)
         precondition(!session.playing && session.camera == Camera(x: 20, y: 30, zoom: 1.5))
-        let report = Midnight(revision: map.snapshot.revision,
-            result: DayResult(day: 1, workers: 0, onTime: 0, earned: 80, upkeep: 85), worst: delay)
-        let ledger = """
-            {"midnight":{"relief":10},"last":{"deliveries":0,"letters":0,"grants":0,"fares":6,
-             "funding":2,"costs":10,"purchases":0,"roads":0}}
-            """
-        let card = DailyNotice(report, finances: ledger)
-        precondition(card.extra == "Repair relief $10 · Buses −$2")
-        precondition(card.result.payment == "−$5 after $85 upkeep" && card.result.attendance == "Nobody had a shift")
-        precondition(DayResult(day: 1, workers: 1, onTime: 0, earned: 0, upkeep: 0).payment == "Free build · No payment")
-        let paid = DayResult(day: 1, workers: 3, onTime: 3, earned: 101, upkeep: 5)
-        precondition(paid.payment == "+$96 after $5 upkeep" && paid.attendance == "3 of 3 workers on time that day")
+        // Take the words from Rust. Only the line that leads somewhere is ours.
+        var day = opened.dayReport!
+        day.note = DayNote(text: "Worst junction: 2 cars held up", link: .junction(x: delay.x, y: delay.y))
+        func midnight(_ report: DayReport?) -> Midnight {
+            Midnight(revision: map.snapshot.revision,
+                     result: DayResult(day: 1, workers: 0, onTime: 0, earned: 80, upkeep: 85), worst: delay, report: report)
+        }
+        precondition(DailyNotice(midnight(nil)) == nil)
+        let card = DailyNotice(midnight(day))!
+        precondition(card.note(at: map.snapshot.revision)?.hint == "Show on the map")
+        precondition(card.note(at: map.snapshot.revision + 1) == nil)
+        day.note = DayNote(text: "3 loads delivered today.", link: .roadReport)
+        let roads = DailyNotice(midnight(day))!
+        precondition(roads.note(at: map.snapshot.revision + 1)?.hint == "Show road report")
+        session.daily = roads
+        session.camera = nil
+        precondition(session.followDay(roads) && session.camera == nil && session.daily == nil)
         session.daily = card
         session.camera = nil
-        session.locateWorst(card)
+        precondition(!session.followDay(card))
         precondition(session.camera?.x == 20 && session.daily == nil)
         session.daily = card
         session.street()
@@ -101,8 +108,7 @@ extension Check {
         precondition(session.canUndo && session.map !== map)
         session.stopDrawing()
         session.camera = nil
-        session.locateWorst(card)
-        precondition(session.camera == nil)
+        precondition(!session.followDay(card) && session.camera == nil)
         session.toggleMenu()
         session.guide(.locate(x: 40, y: 50), on: map)
         precondition(session.camera == nil && session.canUndo)

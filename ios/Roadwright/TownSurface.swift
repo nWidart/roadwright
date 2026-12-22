@@ -55,6 +55,7 @@ final class MapView: UIView {
     private let traffic = TrafficView()
     private let letterPins = LetterPins()
     private weak var displayedMap: MapPaths?
+    private var displayedSketch: SuggestedStreet?
     private var displayedCamera: Camera?
     private let busColor = paint(0xffd84d).cgColor
     private let carColor = paint(0xf2695c).cgColor
@@ -171,7 +172,8 @@ final class MapView: UIView {
         let playing = session.playing && !session.drawing
         // On pause, draw the exact pose in the map again so the editing
         // tools and magnifier can draw on top of it.
-        if !playing || traffic.isHidden || displayedMap !== session.map || displayedCamera != viewCamera {
+        if !playing || traffic.isHidden || displayedMap !== session.map || displayedCamera != viewCamera
+            || displayedSketch != session.sketchedStreet {
             redraw()
         }
         letterPins.isHidden = planner != nil || session.bar != .play || session.loading
@@ -334,6 +336,7 @@ final class MapView: UIView {
         #endif
         displayedMap = paths
         displayedCamera = c
+        displayedSketch = session.sketchedStreet
         // The simulation pauses during a stroke. Reuse the full-size map
         // and draw only the changing draft and the small, sharp lens.
         if planner != nil || (finger != nil && session.drawing) {
@@ -455,6 +458,12 @@ final class MapView: UIView {
     }
 
     private func drawTools(_ ctx: CGContext, camera c: Camera, center: CGPoint) {
+        if let sketch = session.sketchedStreet {
+            ctx.saveGState()
+            transform(ctx, camera: c, center: center)
+            sketch.draw(in: ctx, metre: 1, point: 1 / c.zoom)
+            ctx.restoreGState()
+        }
         guard session.drawing, session.bar != .buses else { return }
         ctx.saveGState()
         defer { ctx.restoreGState() }

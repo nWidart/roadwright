@@ -39,7 +39,7 @@ struct PlayView: View {
     @State private var importing = false
     @State private var exporting = false
     private enum OverviewPage: Identifiable {
-        case town, traffic
+        case town, traffic, roads
         var id: Self { self }
     }
 
@@ -55,6 +55,7 @@ struct PlayView: View {
     @State private var bothWays = true
     @State private var category: UInt32 = 0
     @State private var afterLibrary: (() -> Void)?
+    @State private var afterLevelUp: (() -> Void)?
     @State private var exportName = "Roadwright"
 
     private var sheetOpen: Bool {
@@ -71,26 +72,8 @@ struct PlayView: View {
             VStack(spacing: 6) {
                 if session.loading {
                     ProgressView().padding(8).background(paper, in: Circle())
-                } else if !sheetOpen, let reward = session.visibleReward {
-                    RewardBanner(session: session, reward: reward) {
-                        session.reward = nil
-                        land = true
-                    } goals: {
-                        session.reward = nil
-                        goals = true
-                    } roads: {
-                        session.reward = nil
-                        roadGroup = 0
-                        roads = true
-                    } buildings: {
-                        session.reward = nil
-                        category = 0
-                        catalogue = true
-                    } dismiss: {
-                        session.reward = nil
-                    }
                 } else if !sheetOpen, let notice = session.visibleDay {
-                    DailyBanner(session: session, notice: notice).id(notice.id)
+                    DailyBanner(session: session, notice: notice) { overview = .roads }.id(notice.id)
                 } else if !sheetOpen, let sample = session.visibleCommutes {
                     CommuteBanner(sample: sample) {
                         session.commutes = .dismissed
@@ -132,6 +115,8 @@ struct PlayView: View {
                         if let level = session.visibleLevel, let map = session.map {
                             LevelButton(session: session, level: level) { goals = true }
                                 .id(ObjectIdentifier(map))
+                        } else if session.bar == .street, let street = session.sketchedStreet {
+                            SketchBar(session: session, street: street)
                         }
                         Spacer(minLength: 0)
                         TownBalance(status: status, sandbox: session.sandbox, editing: session.drawing)
@@ -144,6 +129,9 @@ struct PlayView: View {
                     .buttonStyle(.plain)
                     .compositingGroup()
                     .shadow(color: ink.opacity(0.20), radius: 4, y: 2)
+                }
+                if session.bar == .play, let level = session.visibleLevel, level <= 3, session.overlay == nil {
+                    MapGuide(session: session)
                 }
                 if let overlay = session.overlay, !session.drawing {
                     LayerKey(session: session, overlay: overlay).id(overlay.layer)
@@ -205,10 +193,22 @@ struct PlayView: View {
             LandExpansion(session: session, missions: session.choices.first?.remaining != nil)
         }
         .sheet(item: $overview) { page in
-            TownOverview(session: session, trafficFirst: page == .traffic)
+            TownOverview(session: session, trafficFirst: page != .town, roadReport: page == .roads)
         }
         .sheet(isPresented: $goals) {
             TownOverview(session: session, goalsOnly: true)
+        }
+        .sheet(item: Binding(
+            get: { sheetOpen ? nil : session.visibleReward },
+            set: { if $0 == nil { session.reward = nil } }
+        ), onDismiss: {
+            afterLevelUp?()
+            afterLevelUp = nil
+        }) { window in
+            LevelUpSheet(window: window) { choice in
+                afterLevelUp = choice.map { choice in { open(choice) } }
+                session.reward = nil
+            }
         }
         .onChange(of: sheetOpen) { _, open in
             if open { session.cue(.tool) }
@@ -256,6 +256,18 @@ struct PlayView: View {
             Button("OK") { session.error = nil }
         } message: {
             Text(session.error ?? "")
+        }
+    }
+
+    private func open(_ choice: LevelUpChoice) {
+        switch choice {
+        case .expand: land = true
+        case .secondTown:
+            if session.bar == .play { session.toggleMenu() }
+            session.planningAreas = true
+        case .goals: goals = true
+        case .place(let model): session.buildings(.place(model))
+        case .tool(let tool): session.use(tool)
         }
     }
 
