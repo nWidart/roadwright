@@ -114,7 +114,6 @@ struct BusPerformance: View {
 
     private func bar(_ day: BusReportDay, _ i: Int, _ peak: Double, _ selected: Bool) -> some View {
         let figure = day.figures[i]
-        let today = day.day == report.days.last?.day
         let share = peak > 0 ? (figure.amount ?? 0) / peak : 0
         return Button { choose(day.day) } label: {
             VStack(spacing: 3) {
@@ -123,7 +122,7 @@ struct BusPerformance: View {
                     .frame(width: 20, height: share > 0 ? max(2, 54 * share) : 0)
                     .frame(height: 54, alignment: .bottom)
                 Rectangle().fill(ink.opacity(0.35)).frame(height: 1)
-                Text("\(day.day)" + (day.partial || today ? "*" : "")).font(.caption.bold())
+                Text("\(day.day)" + (day.partial ? "*" : "")).font(.caption.bold())
             }
             .frame(maxWidth: .infinity).padding(.vertical, 5)
             .background(selected ? sun : .clear, in: RoundedRectangle(cornerRadius: 10))
@@ -145,8 +144,7 @@ struct BusPerformance: View {
                     session.showOnMap(CGPoint(x: CGFloat(stop.x), y: CGFloat(stop.y)), zoom: 2)
                 } label: {
                     HStack(alignment: .top, spacing: 10) {
-                        Text("\(stop.number)").font(.caption.bold()).foregroundStyle(.white)
-                            .frame(minWidth: 26, minHeight: 26).background(Color(line.color), in: Capsule())
+                        Text("\(stop.number)").busBadge(Color(line.color), in: Capsule())
                         VStack(alignment: .leading, spacing: 3) {
                             Text(stop.name).font(.headline)
                             Text(stop.detail).font(.subheadline)

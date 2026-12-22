@@ -79,11 +79,7 @@ struct BusLineView: View {
             BusAction(title: "Edit line", symbol: "pencil") { session.editLine(line, page: .service) }
             Button("Copy line") { session.editLine(line, copy: true, page: .service) }
             Button(line.paused ? "Resume line" : "Pause line") {
-                if line.paused && notes.resumeQuestion.isEmpty {
-                    session.buses(.change(.pause(id: line.id, paused: false)))
-                } else {
-                    session.transit.question = .pause(line, notes)
-                }
+                session.pauseLine(line, notes)
             }
             .disabled(line.paused && notes.short)
             Button("Delete line", role: .destructive) { session.transit.question = .delete(line, notes) }

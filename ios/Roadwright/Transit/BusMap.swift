@@ -3,6 +3,8 @@ import SwiftUI
 let busColours = [0x006e67, 0x255cc4, 0xb64a0c, 0x7741b5, 0xb9275b, 0x39732e, 0x454398, 0x895237]
 let busNames = ["Teal", "Blue", "Orange", "Violet", "Rose", "Green", "Indigo", "Brown"]
 
+func busColour(_ i: Int) -> Color { Color(paint(busColours[i])) }
+
 extension BusLine {
     var color: UIColor { paint(busColours[tint]) }
 }

@@ -90,6 +90,10 @@ func checkTransit(input: String, output: String) throws {
     demand[2] = 8
     rush.matchDemand(demand, seconds: 100)
     precondition(rush.periods == [[6, 1], [12, 1], [19, 2]])
+    rush.divide(into: 4)
+    precondition(rush.periods == [[6, 1], [10, 1], [16, 1], [20, 2]] && rush.fleet == 2)
+    rush.divide(into: 0)
+    precondition(rush.periods.isEmpty && rush.fleet == 2)
     func save() throws {
         let saved = try buses.apply(.save, game: game)
         precondition(saved && buses.draft == nil)
@@ -145,25 +149,40 @@ func checkTransit(input: String, output: String) throws {
 }
 
 @MainActor
+private extension Session {
+    func send(_ request: Transit.Request) async {
+        buses(request)
+        await waitForInput()
+    }
+
+    // Lets the clock run, and stops it again.
+    func run(_ ticks: UInt64) async {
+        let end = status!.tick + ticks
+        playing = true
+        await play { deadline in
+            if self.status!.tick >= end { self.playing = false }
+            return deadline
+        }
+    }
+}
+
+@MainActor
 func checkBusSession(store: TownStore, input: Data) async throws {
     let slot = try store.add(input)
     let session = Session(store: store)
     session.load(.slot(slot.id))
     await session.waitForInput()
     session.play(at: .fast)
-    session.buses(.open)
-    await session.waitForInput()
+    await session.send(.open)
     precondition(session.transit.page == .manager && session.playing)
     session.transit.placing = true
     precondition(!session.playing)
-    session.buses(.open)
-    await session.waitForInput()
+    await session.send(.open)
     precondition(session.playing)
     session.playing = false
     session.startLine()
     await session.waitForInput()
-    session.buses(.open)
-    await session.waitForInput()
+    await session.send(.open)
     precondition(!session.playing && session.transit.page == .manager)
     session.play(at: .fast)
     let cash = session.status!.budget
@@ -185,28 +204,23 @@ func checkBusSession(store: TownStore, input: Data) async throws {
     session.reviewBusDraft()
     await session.waitForInput()
     precondition(session.transit.quote!.short && !session.transit.quote!.canSave)
-    session.buses(.save)
-    await session.waitForInput()
+    await session.send(.save)
     precondition(session.transit.problem != nil && session.status?.budget == cash)
     precondition(session.transit.stops.isEmpty && session.transit.draft != nil)
     session.transit.draft!.fleet = fleet
-    session.buses(.save)
-    await session.waitForInput()
+    await session.send(.save)
     precondition(session.status!.budget == cash - 1600 && session.saved)
     precondition(session.transit.lines.count == 1 && session.transit.draft == nil)
     let reopened = try store.open(slot.id)
     var saved = Transit()
     try saved.refresh(reopened.game)
     precondition(saved.stops.count == 2 && saved.lines.count == 1)
-    session.buses(.tap(Stroke(CGPoint(x: 130, y: 360), zoom: 1)))
-    await session.waitForInput()
+    await session.send(.tap(Stroke(CGPoint(x: 130, y: 360), zoom: 1)))
     precondition(session.transit.board!.arrivals.first?.line == 1)
     precondition(session.playing && session.speed == .fast)
-    session.buses(.inspect(.line(1)))
-    await session.waitForInput()
+    await session.send(.inspect(.line(1)))
     precondition(session.playing && session.transit.page == .line(1))
-    session.buses(.inspect(.stop(session.transit.stops[0].id)))
-    await session.waitForInput()
+    await session.send(.inspect(.stop(session.transit.stops[0].id)))
     await session.play { deadline in
         if session.status!.tick >= 10 { session.playing = false }
         return deadline
@@ -216,23 +230,16 @@ func checkBusSession(store: TownStore, input: Data) async throws {
     precondition(session.overlay!.groups.contains(1))
     session.play(at: .fast)
     let afterDispatch = session.status!.budget
-    session.buses(.change(.pause(id: 1, paused: true)))
-    await session.waitForInput()
+    await session.send(.change(.pause(id: 1, paused: true)))
     precondition(session.playing && session.transit.budget?.available == 2)
     precondition(session.overlay!.groups.allSatisfy { $0 == 0 })
-    session.buses(.change(.pause(id: 1, paused: false)))
-    await session.waitForInput()
+    await session.send(.change(.pause(id: 1, paused: false)))
     precondition(session.status!.budget == afterDispatch)
 
     // Pause on the page of a stop keeps the page and saves the town.
     let shown = session.transit.stops[0]
-    session.buses(.inspect(.stop(shown.id)))
-    await session.waitForInput()
-    let from = session.status!.tick
-    await session.play { deadline in
-        if session.status!.tick >= from + 10 { session.playing = false }
-        return deadline
-    }
+    await session.send(.inspect(.stop(shown.id)))
+    await session.run(10)
     session.playing = true
     precondition(!session.saved)
     session.togglePlayback()
@@ -251,17 +258,10 @@ func checkBusSession(store: TownStore, input: Data) async throws {
 // A question stands on its own. The page may renew or change under it.
 @MainActor
 private func checkQuestions(_ session: Session) async throws {
-    func ask(_ question: BusQuestion, words: String, confirm: String) async {
-        session.transit.question = question
+    func answer(words: String, confirm: String) async {
         // The clock renews the page, and then another page opens.
-        let from = session.status!.tick
-        session.playing = true
-        await session.play { deadline in
-            if session.status!.tick >= from + 20 { session.playing = false }
-            return deadline
-        }
-        session.buses(.inspect(.manager))
-        await session.waitForInput()
+        await session.run(20)
+        await session.send(.inspect(.manager))
         precondition(session.transit.question?.words == words && session.transit.question?.confirm == confirm)
         session.answerBusQuestion()
         precondition(session.transit.question == nil)
@@ -269,23 +269,44 @@ private func checkQuestions(_ session: Session) async throws {
         precondition(session.transit.problem == nil)
     }
     func line() async -> (BusLine, BusLineNotes) {
-        session.buses(.inspect(.line(1)))
-        await session.waitForInput()
+        await session.send(.inspect(.line(1)))
         return (session.transit.line(1)!, session.transit.notes[1]!)
     }
     var (one, notes) = await line()
     precondition(!notes.pauseQuestion.isEmpty)
-    await ask(.pause(one, notes), words: notes.pauseQuestion, confirm: "Confirm pause")
+    session.pauseLine(one, notes)
+    await answer(words: notes.pauseQuestion, confirm: "Confirm pause")
     precondition(session.transit.line(1)!.paused)
+    // Its buses are still there, so it resumes without a question.
     (one, notes) = await line()
-    await ask(.pause(one, notes), words: notes.resumeQuestion, confirm: "Confirm purchase")
+    session.pauseLine(one, notes)
+    precondition(session.transit.question == nil)
+    await session.waitForInput()
     precondition(!session.transit.line(1)!.paused)
 
-    let stops = session.transit.stops.count
-    session.buses(.change(.place(x: 130, y: 410)))
+    // Another line takes a bus, so now it has to buy one.
+    await session.send(.change(.pause(id: 1, paused: true)))
+    session.editLine(session.transit.line(1)!, copy: true, page: .service)
     await session.waitForInput()
+    session.transit.draft!.fleet = 1
+    await session.send(.save)
+    let copy = session.transit.lines.last!
+    (one, notes) = await line()
+    precondition(copy.id != 1 && !notes.resumeQuestion.isEmpty)
+    session.pauseLine(one, notes)
+    await answer(words: notes.resumeQuestion, confirm: "Confirm purchase")
+    precondition(!session.transit.line(1)!.paused)
+    await session.send(.inspect(.line(copy.id)))
+    let last = session.transit.notes[copy.id]!
+    session.transit.question = .delete(copy, last)
+    await answer(words: last.deleteQuestion, confirm: "Confirm deletion")
+    precondition(session.transit.lines.map(\.id) == [1])
+
+    let stops = session.transit.stops.count
+    await session.send(.change(.place(x: 130, y: 410)))
     precondition(session.transit.stops.count == stops + 1)
-    await ask(.remove(session.transit.stops.last!), words: "Remove this stop?", confirm: "Remove stop")
+    session.transit.question = .remove(session.transit.stops.last!)
+    await answer(words: "Remove this stop?", confirm: "Remove stop")
     precondition(session.transit.stops.count == stops)
     session.playing = true
 }
@@ -324,8 +345,7 @@ private func checkSchedule(_ session: Session) async throws {
     await session.waitForInput()
     session.closeBusSheet()
     precondition(session.transit.page == nil && session.transit.draft?.id == 1)
-    session.buses(.open)
-    await session.waitForInput()
+    await session.send(.open)
 
     // No bus all day is no service, which cannot be saved.
     await open()
@@ -337,22 +357,19 @@ private func checkSchedule(_ session: Session) async throws {
     await session.waitForInput()
 
     // The schedule of a paused line says when its buses come, also for free.
-    session.buses(.change(.pause(id: 1, paused: true)))
-    await session.waitForInput()
+    await session.send(.change(.pause(id: 1, paused: true)))
     await open()
     precondition(session.transit.fleetNote == "Fleet assigned on resume")
     session.leaveSchedule()
     await session.waitForInput()
     session.stopDrawing()
     session.setFreeBuild(true)
-    session.buses(.open)
-    await session.waitForInput()
+    await session.send(.open)
     await open()
     precondition(session.transit.fleetNote == "Fleet assigned on resume")
     session.leaveSchedule()
     await session.waitForInput()
-    session.buses(.change(.pause(id: 1, paused: false)))
-    await session.waitForInput()
+    await session.send(.change(.pause(id: 1, paused: false)))
     session.playing = true
 }
 
@@ -362,8 +379,7 @@ private func checkLinesOneByOne(_ session: Session) async throws {
     for _ in 0..<2 {
         session.editLine(session.transit.line(1)!, copy: true, page: .service)
         await session.waitForInput()
-        session.buses(.save)
-        await session.waitForInput()
+        await session.send(.save)
     }
     precondition(session.transit.lines.count == 3)
     session.transit.solo = true
@@ -378,8 +394,7 @@ private func checkLinesOneByOne(_ session: Session) async throws {
     precondition(session.transit.solo)
     session.startLine()
     await session.waitForInput()
-    session.buses(.open)
-    await session.waitForInput()
+    await session.send(.open)
     precondition(session.transit.solo)
     session.stopDrawing()
     session.street()
@@ -389,8 +404,7 @@ private func checkLinesOneByOne(_ session: Session) async throws {
     }
     precondition(session.canUndo)
     session.stopDrawing()
-    session.buses(.open)
-    await session.waitForInput()
+    await session.send(.open)
     session.transit.solo = true
     for replay in [session.undo, session.redo] {
         replay()
@@ -399,8 +413,7 @@ private func checkLinesOneByOne(_ session: Session) async throws {
         precondition(session.transit.page == .manager && session.transit.solo)
     }
     for id in [UInt32(3), 2] {
-        session.buses(.inspect(.line(id)))
-        await session.waitForInput()
+        await session.send(.inspect(.line(id)))
         session.transit.question = .delete(session.transit.line(id)!, session.transit.notes[id]!)
         session.answerBusQuestion()
         await session.waitForInput()

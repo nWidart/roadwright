@@ -28,6 +28,18 @@ extension BusDraft {
         return trips
     }
 
+    // Each new period starts with the buses that ran at its first hour.
+    mutating func divide(into count: Int) {
+        guard count != periods.count else { return }
+        let starts = [3: [6, 16, 20], 4: [6, 10, 16, 20], 5: [6, 10, 16, 20, 23]]
+        let old = periods
+        fleet = max(1, peak)
+        periods = (starts[count] ?? []).map { hour in
+            let previous = old.last(where: { $0[0] <= hour }) ?? old.last
+            return [hour, previous?[1] ?? fleet]
+        }
+    }
+
     mutating func matchDemand(_ demand: [Int], seconds: Double) {
         guard let high = demand.max(), high > 0, !periods.isEmpty else { return }
         let limit = min(max(1, peak), Int(ceil(seconds / Double(interval))))

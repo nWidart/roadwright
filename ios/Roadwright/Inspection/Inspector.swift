@@ -164,8 +164,8 @@ extension Session {
         focusInspection(point)
     }
 
-    func focusInspection(_ point: CGPoint) {
-        let next = Camera(x: point.x, y: point.y, zoom: max(1.5, camera?.zoom ?? 0))
+    func focusInspection(_ point: CGPoint, zoom: CGFloat = 1.5) {
+        let next = Camera(x: point.x, y: point.y, zoom: max(zoom, camera?.zoom ?? 0))
         if camera != next { camera = next }
     }
 }

@@ -12,7 +12,7 @@ struct BusManager: View {
         switch state.page {
         case .line(let id): state.line(id)?.name ?? "Line"
         case .report: "Bus performance"
-        case .stop(let id): state.stops.first { $0.id == id }?.name ?? "Stop"
+        case .stop(let id): state.stop(id)?.name ?? "Stop"
         case .service: state.draft?.id == 0 ? "New bus line" : "Edit line"
         case .schedule: "Service schedule"
         case .manager, nil: "Buses"
@@ -68,7 +68,7 @@ struct BusManager: View {
                         BusLineView(session: session, line: line, notes: notes)
                     }
                 case .stop(let id):
-                    if let stop = state.stops.first(where: { $0.id == id }), let board = state.board {
+                    if let stop = state.stop(id), let board = state.board {
                         BusStopPage(session: session, stop: stop, board: board)
                     }
                 case .service, .schedule:
@@ -119,22 +119,22 @@ extension View {
     func busRow() -> some View {
         frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
     }
+
+    // A number in white on a colour.
+    func busBadge(_ colour: Color, in shape: some Shape) -> some View {
+        font(.caption.bold()).foregroundStyle(.white).frame(minWidth: 26, minHeight: 26).background(colour, in: shape)
+    }
 }
 
 // The number of a line in its colour, as on the web.
 struct LineBadge: View {
-    let id: UInt32
-    let tint: Int
+    private let line: BusLine
 
-    init(_ line: BusLine) {
-        id = line.id
-        tint = line.tint
-    }
+    init(_ line: BusLine) { self.line = line }
 
     var body: some View {
-        Text("\(id)").font(.caption.bold()).foregroundStyle(.white).padding(.horizontal, 6)
-            .frame(minWidth: 26, minHeight: 26)
-            .background(Color(paint(busColours[tint])), in: RoundedRectangle(cornerRadius: 8))
+        Text("\(line.id)").padding(.horizontal, 6)
+            .busBadge(Color(line.color), in: RoundedRectangle(cornerRadius: 8))
             .accessibilityHidden(true)
     }
 }
@@ -223,7 +223,7 @@ private struct BusList: View {
                 Text(line.name).font(.headline)
                 // The words of the service come a moment after the list.
                 Text(notes?.status ?? "\(line.stops.count) stops")
-                Text("\(line.fleet) \(line.fleet == 1 ? "bus" : "buses") · \(line.aboard) on board · \(line.queue) waiting")
+                Text("\(busCount(line.fleet)) · \(line.aboard) on board · \(line.queue) waiting")
                 if let notes, !notes.money.isEmpty { Text(notes.money) }
             }
             .font(.subheadline).multilineTextAlignment(.leading)

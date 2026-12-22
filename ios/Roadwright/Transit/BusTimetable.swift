@@ -17,8 +17,7 @@ struct BusTimetable: View {
     var body: some View {
         Section("Hourly demand") {
             let empty = !schedule.noDemand.isEmpty
-            Text(hour.flatMap { schedule.hours.indices.contains($0) ? schedule.hours[$0].reading : nil }
-                 ?? (empty ? schedule.noDemand : schedule.legend))
+            Text(hour.map { schedule.hours[$0].reading } ?? (empty ? schedule.noDemand : schedule.legend))
             if !empty { chart }
             if draft.periods.isEmpty {
                 Text("Choose 3 to 5 periods to match buses to demand.").font(.footnote)
@@ -75,7 +74,7 @@ struct BusTimetable: View {
         let reading = schedule.hours[i]
         return RectangleMark(xStart: .value("Hour", start), xEnd: .value("Hour", start + 0.8),
                              yStart: .value("Demand", 0.0), yEnd: .value("Demand", Double(reading.demand)))
-            .foregroundStyle(Color(paint(busColours[i == hour ? 2 : draft.colour])))
+            .foregroundStyle(busColour(i == hour ? 2 : draft.colour))
             .opacity(i == hour || reading.period == schedule.hours[now].period ? 1 : 0.45)
             .accessibilityLabel(reading.reading)
     }

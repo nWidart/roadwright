@@ -8,7 +8,6 @@ struct BusService: View {
     @State private var byGap = false
 
     private var state: Transit { session.transit }
-    private var running: Bool { draft.stops.count >= 2 && state.plan != nil && state.plan?.problem == nil }
 
     var body: some View {
         Group {
@@ -22,7 +21,7 @@ struct BusService: View {
                 route
             }
             service
-            if running, let plan = state.plan, let schedule = state.schedule {
+            if draft.stops.count >= 2, let plan = state.plan, plan.problem == nil, let schedule = state.schedule {
                 BusTimetable(draft: $draft, plan: plan, schedule: schedule, now: session.hour,
                              names: draft.stops.enumerated().map { state.stop($1)?.name ?? "Stop \($0 + 1)" })
             }
@@ -37,7 +36,7 @@ struct BusService: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 8)], spacing: 8) {
                 ForEach(busNames.indices, id: \.self) { i in
                     Button { draft.colour = i } label: {
-                        Circle().fill(Color(paint(busColours[i]))).frame(width: 36, height: 36)
+                        Circle().fill(busColour(i)).frame(width: 36, height: 36)
                             .overlay {
                                 if i == draft.colour { Image(systemName: "checkmark").bold().foregroundStyle(.white) }
                             }
@@ -61,7 +60,7 @@ struct BusService: View {
                     Text(quote.reach).bold() + Text(quote.transfer.isEmpty ? "" : " · " + quote.transfer)
                     Text(quote.coverage).foregroundStyle(
                         quote.coverageChange == .loss ? .red
-                            : quote.coverageChange == .gain ? Color(paint(busColours[5])) : ink)
+                            : quote.coverageChange == .gain ? busColour(5) : ink)
                 }
                 .accessibilityElement(children: .combine)
             }
@@ -73,8 +72,7 @@ struct BusService: View {
 
     private func stop(_ i: Int) -> some View {
         HStack {
-            Text("\(i + 1)").font(.caption.bold()).foregroundStyle(.white).frame(minWidth: 26, minHeight: 26)
-                .background(Color(paint(busColours[draft.colour])), in: Circle())
+            Text("\(i + 1)").busBadge(busColour(draft.colour), in: Circle())
             VStack(alignment: .leading, spacing: 3) {
                 Text(state.stop(draft.stops[i])?.name ?? "New stop")
                 if let places = state.quote?.stops, places.indices.contains(i) {
@@ -99,7 +97,7 @@ struct BusService: View {
 
     private var service: some View {
         Section(scheduling ? "Periods" : "Service") {
-            Picker("Periods", selection: Binding(get: { draft.periods.count }, set: divide)) {
+            Picker("Periods", selection: Binding(get: { draft.periods.count }, set: { draft.divide(into: $0) })) {
                 Text("All day").tag(0)
                 ForEach(3...5, id: \.self) { Text("\($0) periods").tag($0) }
             }
@@ -131,20 +129,9 @@ struct BusService: View {
         }
     }
 
-    private func divide(_ count: Int) {
-        guard count != draft.periods.count else { return }
-        let starts = [3: [6, 16, 20], 4: [6, 10, 16, 20], 5: [6, 10, 16, 20, 23]]
-        let old = draft.periods
-        draft.fleet = max(1, draft.peak)
-        draft.periods = (starts[count] ?? []).map { hour in
-            let previous = old.last(where: { $0[0] <= hour }) ?? old.last
-            return [hour, previous?[1] ?? draft.fleet]
-        }
-    }
-
     private func period(_ i: Int, _ steps: BusPeriodSteps, _ notes: PeriodNotes) -> some View {
         let count = draft.hours[i][1]
-        let buses = "\(count) \(count == 1 ? "bus" : "buses")"
+        let buses = busCount(count)
         let now = state.schedule?.hours[session.hour].period
         let up = byGap ? steps.longer : steps.more
         let down = byGap ? steps.more : steps.fewer
@@ -164,7 +151,7 @@ struct BusService: View {
                 VStack(alignment: .leading) {
                     Text(byGap ? notes.every : buses).bold()
                     Text((byGap ? buses : notes.every) + (notes.atLimit ? " · At limit" : ""))
-                        .font(.subheadline).foregroundStyle(notes.atLimit ? Color(paint(busColours[2])) : ink)
+                        .font(.subheadline).foregroundStyle(notes.atLimit ? busColour(2) : ink)
                 }
             }
             .accessibilityLabel("\(steps.label) \(byGap ? "gap" : "buses")")

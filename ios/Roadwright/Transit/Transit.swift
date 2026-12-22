@@ -41,7 +41,7 @@ enum BusSort: String, CaseIterable {
             a == b ? .orderedSame : a < b ? .orderedAscending : .orderedDescending
         }
         return switch self {
-        case .number: .orderedSame
+        case .number: compare(Int(a.id), Int(b.id))
         case .name: a.name.localizedStandardCompare(b.name)
         case .fleet: compare(a.fleet, b.fleet)
         case .aboard: compare(a.aboard, b.aboard)
@@ -55,7 +55,6 @@ enum BusSort: String, CaseIterable {
     // Lines that are equal keep the order of their numbers.
     func order(_ lines: [BusLine], reversed: Bool) -> [BusLine] {
         let down = descends != reversed
-        if self == .number { return lines.sorted { down ? $0.id > $1.id : $0.id < $1.id } }
         return lines.sorted {
             let result = precedes($0, $1)
             if result == .orderedSame { return $0.id < $1.id }
@@ -85,10 +84,11 @@ struct BusPoint: Decodable {
 struct BusPlan: Decodable {
     let problem: String?
     let paths: [[BusPoint]]
-    let demand, connections: Int
     let seconds, reach: Double
     let legs, times: [Double]
 }
+
+func busCount(_ count: Int) -> String { "\(count) \(count == 1 ? "bus" : "buses")" }
 
 func busDuration(_ seconds: Double) -> String {
     let minutes = Int((seconds * 6).rounded())
@@ -271,6 +271,7 @@ struct Transit {
     var fleetNote: String { (page == .schedule ? quote?.fleetInSchedule : quote?.fleet) ?? "" }
 
     func line(_ id: UInt32) -> BusLine? { lines.first { $0.id == id } }
+    func stop(_ id: UInt32) -> BusStop? { stops.first { $0.id == id } }
     func stop(_ point: CGPoint) -> BusStop? { stops.first { $0.pos == point } }
 
     // Stops that no line uses stay in sight beside a line on its own.
@@ -325,7 +326,7 @@ struct Transit {
             lines = try decode(page.lines)
             notes[id] = page.notes
             move = page.step
-            describeStops(game)
+            if !live { describeStops(game) }
         case .report(let id):
             focus = id
             report = game.busReport(id: id)
@@ -346,8 +347,13 @@ struct Transit {
     }
 
     private mutating func visit(_ next: Page, _ game: Game, live: Bool = false) throws {
+        switch next {
         // A line brings the readings of all lines with it.
-        if case .line = next {} else { try refreshService(game) }
+        case .line: break
+        // These pages only name the lines, and the clock changes no name.
+        case .report, .stop: if !live { try refreshService(game) }
+        default: try refreshService(game)
+        }
         try details(next, game, live: live)
     }
 
@@ -405,7 +411,7 @@ struct Transit {
             } else {
                 draft = BusDraft(game.newBusLine(copy: id ?? 0), copying: old, fleet: game.defaultBusFleet())
             }
-            if let stop = stops.first(where: { $0.id == from }) { draft?.add(stop.pos) }
+            if let start = from.flatMap(stop) { draft?.add(start.pos) }
             placing = false
             page = next
             try review(game)
@@ -490,15 +496,22 @@ extension Session {
     // A swipe took the sheet away. A schedule has nothing on the map to go on
     // with, so the sheet returns to the line, or the map asks first.
     func closeBusSheet() {
-        let schedule = transit.page == .schedule
-        let changed = transit.rescheduled
+        if transit.page == .schedule { leaveBusPage() }
         transit.page = nil
-        if changed { transit.leaving = true } else if schedule { leaveSchedule() }
     }
 
     func keepSchedule() {
         transit.leaving = false
         transit.page = .schedule
+    }
+
+    // A line that buys nothing resumes at once.
+    func pauseLine(_ line: BusLine, _ notes: BusLineNotes) {
+        if line.paused && notes.resumeQuestion.isEmpty {
+            buses(.change(.pause(id: line.id, paused: false)))
+        } else {
+            transit.question = .pause(line, notes)
+        }
     }
 
     func answerBusQuestion() {
@@ -523,7 +536,7 @@ extension Session {
 
     func showOnMap(_ point: CGPoint, zoom: CGFloat = 1.5) {
         stopFollowing()
-        camera = Camera(x: point.x, y: point.y, zoom: max(zoom, camera?.zoom ?? 1))
+        focusInspection(point, zoom: zoom)
         transit.page = nil
     }
 }
