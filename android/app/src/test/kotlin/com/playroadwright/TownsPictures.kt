@@ -20,6 +20,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -255,6 +256,29 @@ class TownsPictures : Pictures() {
             Thread.sleep(10)
         }
         find(facts)
+    }
+
+    // The clock runs on behind the list, so the town is ahead of its save.
+    // Its size shows all the same, and follows the next save.
+    @Test fun townsUnsavedFacts() = app {
+        step(1)
+        assertFalse(session.saved)
+        click("Menu")
+        click("Saved games")
+        val file = activity.filesDir.resolve("towns").listFiles()!!
+            .single { it.name.startsWith(session.slots[0].file.toString(), ignoreCase = true) }
+        fun size() = townFileNotes(null, file.length().toULong()).size + " on this device"
+        val before = size()
+        waitFor(before)
+        step(3000)
+        assertFalse(session.saved)
+        find(before)
+        session.save()
+        settle()
+        assertNotEquals(before, size())
+        waitFor(size())
+        step(1)
+        find(size())
     }
 
     // Nobody has read this town, but it is no broken save.

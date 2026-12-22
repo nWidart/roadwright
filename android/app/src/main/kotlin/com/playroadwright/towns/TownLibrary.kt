@@ -25,6 +25,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -59,6 +60,9 @@ import com.playroadwright.shared.catalogueCard
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.withIndex
 import uniffi.roadwright_native.TownFileNotes
 import uniffi.roadwright_native.townFileNotes
 
@@ -238,15 +242,20 @@ private fun SavedTown(model: PlayModel, slot: Slot) {
 
 // What the file of a town says, without the people of a file too large to
 // read. The open town is read again after each save, and another one only
-// when it has a new file.
+// when it has a new file. The last answer shows until the next one is here,
+// even while the town plays on.
 @Composable
 private fun townFacts(model: PlayModel, slot: Slot): TownFileNotes? {
     val session = model.session
-    val saved = session.saved || slot.id != session.slots.firstOrNull()?.id
-    val notes by produceState<TownFileNotes?>(null, slot.file, saved) {
-        val facts = (if (saved) session.facts(slot) else null) ?: return@produceState
-        val notes = townFileNotes(facts.people, facts.bytes.toULong())
-        value = if (facts.read) notes else notes.copy(people = "")
+    val open = slot.id == session.slots.firstOrNull()?.id
+    val notes by produceState<TownFileNotes?>(null, slot.file, open) {
+        suspend fun read() {
+            val facts = session.facts(slot) ?: return
+            val notes = townFileNotes(facts.people, facts.bytes.toULong())
+            value = if (facts.read) notes else notes.copy(people = "")
+        }
+        if (!open) return@produceState read()
+        snapshotFlow { session.saved }.withIndex().filter { (i, saved) -> i == 0 || saved }.conflate().collect { read() }
     }
     return notes
 }
