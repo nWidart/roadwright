@@ -200,7 +200,7 @@ pub struct QueuePeak {
     pub node: Option<u32>,
 }
 
-/// The panel "Road changes and queues". The lines go in this order, with the
+/// The panel "Road report". The lines go in this order, with the
 /// queues before the loads.
 #[derive(Debug, PartialEq, uniffi::Record)]
 pub struct RoadReport {

@@ -12,7 +12,7 @@ use crate::{
 use serde::Deserialize;
 use sim_wasm::Sim;
 
-#[derive(Clone, Copy, PartialEq, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
 pub enum ReadingLayer {
     None,
     Demand,

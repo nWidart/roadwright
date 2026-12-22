@@ -19,6 +19,7 @@ mod letters;
 mod lights;
 mod money;
 mod overlays;
+mod overview;
 mod packed;
 mod placing;
 mod previews;
@@ -55,6 +56,7 @@ pub use money::{DayNotes, FinanceNotes};
 pub use overlays::{
     FreightLayer, FreightLink, FreightMap, FreightState, TrafficLanes, TrafficLayer, park_radius,
 };
+pub use overview::{GrowthNotes, LastDay, TownGlance, TownVital, TrendPoint};
 pub use packed::PackedFloats;
 pub use placing::{BuildingRow, ChipTone, PlacingChip, PlacingNotes, PlacingReach};
 pub use previews::{

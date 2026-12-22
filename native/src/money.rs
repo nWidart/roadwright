@@ -45,6 +45,7 @@ pub(crate) struct Finances {
     pub base_funding: f64,
     pub owned: u32,
     pub available: u32,
+    pub unfunded: u32,
     pub last: Option<Ledger>,
     pub midnight: Option<Night>,
 }
