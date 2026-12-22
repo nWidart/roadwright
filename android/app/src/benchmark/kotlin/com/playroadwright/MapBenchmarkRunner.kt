@@ -110,6 +110,7 @@ private class MapBenchmark(
     private val started = System.nanoTime()
     private lateinit var activity: MainActivity
     private lateinit var overview: OverviewView
+    private lateinit var map: MapView
     private lateinit var frames: FrameRecorder
     private val session: Session get() = activity.model.session
     // The benchmark's own data waits on disk, so it stays out of the
@@ -188,6 +189,7 @@ private class MapBenchmark(
         // No touch feedback either. This build keeps its own settings.
         val feedback = activity.model.feedback
         feedback.mix = feedback.mix.copy(muted = true, haptics = false)
+        map = activity.window.decorView.allViews.filterIsInstance<MapView>().single()
         overview = activity.window.decorView.allViews.filterIsInstance<OverviewView>().singleOrNull()
             ?: throw BenchmarkError("No map on screen")
         @Suppress("DEPRECATION")
@@ -426,10 +428,18 @@ private class MapBenchmark(
             session.camera = MapCameras.LAND.copy(zoom = zoom)
             waitForMap()
             val times = mutableListOf<Double>()
-            suspend fun time(edit: () -> Unit) {
+            val roads = mutableListOf<Double>()
+            suspend fun time(adds: Boolean, edit: () -> Unit) {
                 val before = session.map
                 val start = System.nanoTime()
                 edit()
+                // A new road shows before the pictures have it.
+                if (adds) {
+                    waitFor("the new road", 20_000) {
+                        session.map !== before && (map.showsNewRoads || look(overview.showing()) != MapLook.STALE)
+                    }
+                    roads += (System.nanoTime() - start) / 1e6
+                }
                 waitFor("the edit to show", 20_000) { session.map !== before && look(overview.showing()).sharp }
                 times += (System.nanoTime() - start) / 1e6
                 waitForMap()
@@ -437,16 +447,22 @@ private class MapBenchmark(
             session.street()
             for (x in listOf(-40.0, 40.0)) {
                 val stroke = Stroke(Point(MapCameras.LAND.x + x, MapCameras.LAND.y), zoom)
-                if (x < 0) session.touch(stroke, ended = true) else time { session.touch(stroke, ended = true) }
+                if (x < 0) session.touch(stroke, ended = true) else time(adds = true) { session.touch(stroke, ended = true) }
                 session.waitForInput()
             }
             session.stopDrawing()
+            frames.record()
             repeat(3) {
-                time { session.undo() }
-                time { session.redo() }
+                time(adds = false) { session.undo() }
+                time(adds = true) { session.redo() }
             }
+            val drawn = frames.stop().map { it.time }
             print("  Zoom $zoom: " + times.joinToString { "%.0f".format(Locale.ROOT, it) } + " ms")
-            results.put(JSONObject().put("zoom", zoom).put("ms", JSONArray(times)))
+            print("  New road shows: " + roads.joinToString { "%.0f".format(Locale.ROOT, it) } + " ms, ${drawn.size} frames drawn meanwhile")
+            drawn.report("Frame", print)
+            results.put(
+                JSONObject().put("zoom", zoom).put("ms", JSONArray(times)).put("roadMs", JSONArray(roads))
+                    .put("frameMs", JSONArray(drawn.map { it.totalMs })))
         }
     }
 
@@ -480,6 +496,8 @@ private class MapBenchmark(
             }
         }
         memory("In Towns & districts")
+        collect()
+        memory("In Towns & districts, after collecting garbage")
         session.stopDrawing()
         waitForMap()
     }
@@ -509,14 +527,16 @@ private class MapBenchmark(
         waitFor("the sharp pictures to go", 5_000) { overview.pictureBytes().second == 0L }
         if (before == 0L) print("  The map held no sharp picture to let go of")
         memory("After trimming memory")
-        // The pictures' pixels go only once their bitmaps are collected.
-        withContext(Dispatchers.Default) {
-            repeat(2) {
-                Runtime.getRuntime().gc()
-                delay(500.milliseconds)
-            }
-        }
+        collect()
         memory("After trimming memory and collecting garbage")
+    }
+
+    // The pictures' pixels go only once their bitmaps are collected.
+    private suspend fun collect() = withContext(Dispatchers.Default) {
+        repeat(2) {
+            Runtime.getRuntime().gc()
+            delay(500.milliseconds)
+        }
     }
 
     // Play at Normal and sample memory once a minute, so memory that keeps
