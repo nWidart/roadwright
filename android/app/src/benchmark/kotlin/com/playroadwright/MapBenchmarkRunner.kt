@@ -37,6 +37,8 @@ import com.playroadwright.game.Session
 import com.playroadwright.game.Source
 import com.playroadwright.game.areas.AreaPlanner
 import com.playroadwright.game.areas.planAreas
+import com.playroadwright.game.buildings.BuildingTool
+import com.playroadwright.game.buildings.buildings
 import com.playroadwright.game.land.tileRadius
 import com.playroadwright.game.layouts.LayoutTool
 import com.playroadwright.game.layouts.chooseLayout
@@ -488,7 +490,7 @@ private class MapBenchmark(
         print("One step of a preview, paused")
         val density = map.resources.displayMetrics.density
         val roads = StreetTool.roads
-        suspend fun drag(label: String, zoom: Double, preview: () -> Any?, allowed: () -> Boolean, prepare: suspend () -> Unit) {
+        suspend fun drag(label: String, zoom: Double, preview: () -> Any?, allowed: () -> Boolean, rest: Long = 0, prepare: suspend () -> Unit) {
             session.stopDrawing()
             session.camera = MapCameras.LAND.copy(zoom = zoom)
             prepare()
@@ -505,6 +507,7 @@ private class MapBenchmark(
                 event.recycle()
             }
             touch(MotionEvent.ACTION_DOWN, 0)
+            delay(rest)
             session.waitForQueue()
             val steps = Samples()
             var shown = 0
@@ -564,6 +567,12 @@ private class MapBenchmark(
             session.touch(from.moved(Point(-1600.0, -400.0)), ended = true)
             session.waitForQueue()
             clipboard().let { it.takeArea(cut = false, id = it.preview!!.id) }
+        }
+        // A finger that rests first aims one building.
+        val building = { session.tool as BuildingTool }
+        val factory = session.deck.choices.first { it.name == "Copper factory" }
+        drag("Copper factory", 1.0, { building().site }, { building().site?.allowed == true }, rest = 700) {
+            session.buildings(BuildingTool.Mode.Place(factory.model))
         }
         session.stopDrawing()
     }
