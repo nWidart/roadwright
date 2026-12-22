@@ -129,6 +129,11 @@ The overhead map is in [Map](Roadwright/Map):
   and people who wait at a stop over the ground on each frame. Below zoom 2 a
   vehicle is a plain box in its own colour. Parked cars show from zoom 0.65.
   Where a deck passes over, it clears their place to show the deck below.
+  Rust's `Parking` says which bay each car stands in. The signs and lamps go
+  over the vehicles.
+- [TrafficOverlay](Roadwright/Overlays/TrafficOverlay.swift) draws the open
+  map layer, one level of roads at a time. It lies over the lane directions
+  and under the vehicles, and each deck hides what is below it.
 
 The native tools live in [Roads](Roadwright/Roads),
 [Layouts](Roadwright/Layouts), [Buildings](Roadwright/Buildings) and
@@ -233,7 +238,7 @@ After a delay the game runs at most three steps in one batch and drops
 any longer backlog. A busy town may run slower than the chosen speed.
 
 During play, a [transparent view](Roadwright/TrafficView.swift) draws
-vehicles and signal lamps over the map. It requests 60 frames per second
+vehicles, signs and signal lamps over the map. It requests 60 frames per second
 while traffic is active. Between steps, vehicles follow the same positions,
 turns and acceleration curves as on the web. Pausing shows the exact last
 step, including in the magnifier.
