@@ -188,7 +188,7 @@ class AreaMapView(
 private class AreaGround(context: Context, private val lots: LotArt) : View(context) {
     private val density = resources.displayMetrics.density
     private val art = MapArtwork(lots)
-    private val signs = JunctionMap()
+    private val signs = JunctionMap(lots)
     private var again: Runnable? = null
     private var shapes: MapShapes? = null
     private var camera = Camera(0.0, 0.0, 1.0)

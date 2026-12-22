@@ -55,7 +55,7 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
 
     private val density = resources.displayMetrics.density
     private val art = MapArtwork(lots)
-    private val signs = JunctionMap()
+    private val signs = JunctionMap(lots)
     private val image = Paint(Paint.FILTER_BITMAP_FLAG)
     private val frame = RectF()
     private var scope: CoroutineScope? = null

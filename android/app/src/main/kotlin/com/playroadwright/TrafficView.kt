@@ -29,7 +29,7 @@ import uniffi.roadwright_native.Status
 @SuppressLint("ViewConstructor")
 class TrafficView(context: Context, private val lots: LotArt, private val blend: () -> Float) : View(context), Choreographer.FrameCallback {
     private val density = resources.displayMetrics.density
-    private val lamps = JunctionMap()
+    private val lamps = JunctionMap(lots)
     private val vehicles by lazy(LazyThreadSafetyMode.NONE) { VehicleLayer(lots.map.vehicles) }
     private val shelters by lazy(LazyThreadSafetyMode.NONE) { ShelterLayer(lots.map.shelters) }
     private val art = MapArtwork(lots)

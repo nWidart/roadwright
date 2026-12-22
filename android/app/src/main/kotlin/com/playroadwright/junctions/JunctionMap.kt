@@ -6,9 +6,11 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import androidx.core.graphics.withTranslation
+import com.playroadwright.buildings.LotArt
 import com.playroadwright.game.junctions.JunctionControl
 import com.playroadwright.map.MapArtwork
 import com.playroadwright.map.paint
+import com.playroadwright.map.path
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -16,7 +18,11 @@ import kotlin.math.sin
 // Draws the signs and the signal lamps at junctions. Rust sends kind, x,
 // y, angle, elevation and lane for every sign or lamp. Use one of these
 // from one thread only.
-class JunctionMap {
+class JunctionMap(lots: LotArt) {
+    // The web's own give-way sign, a red triangle with a white middle.
+    private val giveWay by lazy(LazyThreadSafetyMode.NONE) {
+        lots.map.signs.giveWay.map { it.shapes.path() to paint(it.fill!!, it.alpha) }
+    }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -39,7 +45,10 @@ class JunctionMap {
                 line.color = MapArtwork.OUTLINE
                 when {
                     kind == 7 -> busLane(this)
-                    kind == 4 -> giveWay(this)
+                    kind == 4 -> for ((path, colour) in giveWay) {
+                        fill.color = colour
+                        drawPath(path, fill)
+                    }
                     kind < 4 -> {
                         fill.color = if (kind == 0) RED else if (kind == 1) ORANGE else GREEN
                         drawCircle(0f, 0f, 1f, fill)
@@ -64,20 +73,6 @@ class JunctionMap {
         }
     }
 
-    // A red triangle with a white middle on a thin white plate, with a hint
-    // of its dark back below. As in junctions/signs.ts.
-    private fun giveWay(canvas: Canvas) {
-        fun plate(colour: Int, scale: Float, drop: Float = 0f) = canvas.withTranslation(0f, drop) {
-            scale(scale, scale)
-            fill.color = colour
-            drawPath(TRIANGLE, fill)
-        }
-        plate(MapArtwork.OUTLINE, 1.09f, 0.08f)
-        plate(PLATE, 1.04f)
-        plate(SIGN_RED, 1f)
-        plate(PLATE, 0.55f)
-    }
-
     // The round blue sign with a white bus at the start of a bus lane.
     private fun busLane(canvas: Canvas) {
         fill.color = BLUE
@@ -100,14 +95,6 @@ class JunctionMap {
         private val ORANGE = paint(0xff9500)
         private val GREEN = paint(0x34c759)
         val YELLOW = paint(0xffcc00)
-        private val PLATE = paint(0xfffef7)
-        private val SIGN_RED = paint(0xd83a3a)
-        private val TRIANGLE = Path().apply {
-            moveTo(-1.08f, -0.68f)
-            lineTo(1.08f, -0.68f)
-            lineTo(0f, 1.17f)
-            close()
-        }
         private val OCTAGON = polygon(8, PI / 8)
         private val DIAMOND = polygon(4, 0.0)
 

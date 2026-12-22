@@ -71,6 +71,15 @@ class MapArtTest {
     }
 
     @Test
+    fun `the give-way sign comes from the web's own drawing`() {
+        // Its dark back, its white rim, the red and the white middle.
+        val coats = map.signs.giveWay
+        assertEquals(4, coats.size)
+        assertEquals(map.colours.ink, coats[0].fill)
+        assertTrue(coats.all { coat -> coat.shapes.all { it.poly!!.size == 6 } })
+    }
+
+    @Test
     fun `every building in the catalogue has art`() {
         val game = Game(37u)
         assertEquals(plots.indices.toList(), game.buildingCatalogue().map { it.model.toInt() })
@@ -105,15 +114,6 @@ class MapArtTest {
         assertNull(plots.art(plot(model = 0u).copy(model = 99u)))
     }
 
-    @Test
-    fun `cars park inside the plot of their building`() {
-        for (model in plots.indices) {
-            for (facing in listOf(0f, 1f, PI.toFloat())) {
-                val plot = plot(facing = facing, model = model.toUInt())
-                val art = plots.art(plot)!!
-                val lot = art.parking(plot, 7u)
-                assertEquals(7u, lot.plot)
-                assertEquals(art.look.bays.size * 2, lot.bays.size)
     // The map leaves a building out once this much room around its middle
     // is off the picture.
     @Test
@@ -139,6 +139,15 @@ class MapArtTest {
         }
     }
 
+    @Test
+    fun `cars park inside the plot of their building`() {
+        for (model in plots.indices) {
+            for (facing in listOf(0f, 1f, PI.toFloat())) {
+                val plot = plot(facing = facing, model = model.toUInt())
+                val art = plots.art(plot)!!
+                val lot = art.parking(plot, 7u)
+                assertEquals(7u, lot.plot)
+                assertEquals(art.look.bays.size * 2, lot.bays.size)
                 val reach = hypot(plot.width, plot.depth) / 2
                 for (i in lot.bays.indices step 2) assertTrue(hypot(lot.bays[i] - 100, lot.bays[i + 1] - 200) <= reach)
                 assertEquals(art.look.loading != null, lot.loading != null)

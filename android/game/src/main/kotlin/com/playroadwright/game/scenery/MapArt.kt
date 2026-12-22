@@ -19,6 +19,7 @@ class MapArt(
     val trees: List<TreeArt>,
     val vehicles: VehicleArt,
     val shelters: ShelterArt,
+    val signs: SignArt,
 )
 
 @Serializable
@@ -97,6 +98,10 @@ class VehicleLook(val far: Int, val coats: List<ShapeCoat>)
 class ShelterArt(
     val shownFrom: Float, val leastWidth: Float, val coats: List<ShapeCoat>, val people: List<List<ShapeCoat>>,
 )
+
+// The give-way sign, with its middle at 0, 0 and of size 1.
+@Serializable
+class SignArt(val giveWay: List<ShapeCoat>)
 
 // Shapes painted as one, filled or with a line round them. `x` and `y`
 // move the coat of a tree, in radii of its crown.

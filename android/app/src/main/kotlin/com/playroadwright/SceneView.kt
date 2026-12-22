@@ -34,7 +34,7 @@ class SceneView(context: Context, private val session: Session, private val part
     // The lens draws the map itself, at its own scale, and the tool draws
     // its buildings and arrows with it.
     private val art = MapArtwork(lots)
-    private val signs = JunctionMap()
+    private val signs = JunctionMap(lots)
     private val vehicles by lazy(LazyThreadSafetyMode.NONE) { VehicleLayer(lots.map.vehicles) }
     private val levels = VehicleLevels()
 
