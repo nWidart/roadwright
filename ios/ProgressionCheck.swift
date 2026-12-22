@@ -68,7 +68,10 @@ extension Check {
         precondition(session.choices.compactMap(\.remaining).reduce(0, +) == mission.next.buildings)
         precondition(upgraded.mission?.unplaced == mission.next.buildings)
         precondition(upgraded.mission?.next.unlocks == ["Country road", "Expressway"])
-        precondition(upgraded.mission?.flow == nil && upgraded.mission?.challenge?.done == false)
+        precondition(upgraded.mission?.flow == nil)
+        // The shifts of yesterday count at once, as on the web.
+        let shifts = upgraded.mission!.challenge!
+        precondition(shifts.done && shifts.tally == "3/3 yesterday", shifts.tally)
         precondition(session.visibleLevel == nil)
         session.reward = nil
         precondition(session.visibleLevel == 2)

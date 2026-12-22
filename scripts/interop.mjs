@@ -101,8 +101,8 @@ const makers = {
   // level, once two of the six workers have crossed: the tally is partway
   // and shows on the phones as it is. Then on the second level, with the
   // reward in the town: money, a tile token and twelve buildings to
-  // place, three of them placed. Its goal is not measured yet, so the
-  // phones show the tally as Pending. The notice that a reward waits is
+  // place, three of them placed. The phones show its tally before the
+  // town is measured, as the web does. The notice that a reward waits is
   // never saved, so no file can carry one: Rust's save leaves out the
   // last level up.
   river(write) {
@@ -174,17 +174,13 @@ function summary(text) {
   const { town, name } = readFile(text);
   const sim = Sim.load(town.game);
   const { numbers, challenge } = JSON.parse(sim.mission_card());
-  const level = sim.city_level();
-  // The phones hold the tally back until the town has been measured,
-  // except on the first level. Rust's native crate does it.
-  const measured = numbers[15] === 1 || level === 1;
   const scenario = sim.scenario_name();
   // The map titles of ios/Roadwright/Towns/StartMap.swift.
   const classic = { '': 'Hamlet', river: 'River crossing', freight: 'Freight district', peak: 'Morning peak' };
   return {
     name: name ?? null,
     map: town.map === 'hamlet' ? classic[scenario] ?? 'Hamlet' : 'Map ' + town.map,
-    level,
+    level: sim.city_level(),
     budget: sim.budget(),
     clock: sim.clock(),
     people: sim.glance()[0],
@@ -195,7 +191,7 @@ function summary(text) {
     stops: JSON.parse(sim.bus_stops()).length,
     goal: sim.deck_enabled() ? {
       unplaced: numbers[2], completed: numbers[13], total: numbers[14],
-      tally: challenge ? (measured ? challenge.tally : 'Pending') : null,
+      tally: challenge?.tally ?? null,
     } : null,
   };
 }

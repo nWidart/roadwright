@@ -103,7 +103,11 @@ class ProgressionCheck {
         assertEquals(mission.next.buildings, session.deck.choices.mapNotNull { it.remaining }.sum())
         assertEquals(mission.next.buildings, upgraded.mission?.unplaced)
         assertEquals(listOf("Country road", "Expressway"), upgraded.mission?.next?.unlocks)
-        assertTrue(upgraded.mission?.flow == null && upgraded.mission?.challenge?.done == false)
+        assertNull(upgraded.mission?.flow)
+        // The shifts of yesterday count at once, as on the web.
+        val shifts = upgraded.mission!!.challenge!!
+        assertTrue(shifts.done)
+        assertEquals("3/3 yesterday", shifts.tally)
         assertNull(progress.visibleLevel)
         progress.reward = null
         assertEquals(2u, progress.visibleLevel)
