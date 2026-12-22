@@ -92,6 +92,9 @@ change app/src/map/faces.ts 'fix: shared building faces'
 change app/src/map/vehicle-body.ts 'fix: shared vehicle bodies'
 change app/src/map/roads.ts 'fix: shared road paint'
 change app/test/hamlet.mjs 'fix: test town'
+change app/browser/letter-towns.mjs 'fix: test letters'
+change app/src/map/overlay-bands.ts 'fix: web legend'
+change app/src/towns/playtests/level-5.json 'fix: web practice town'
 change tools/landscape/layout.mjs 'fix: test layout'
 change wasm/lib.rs 'feat: browser exports'
 change sim/graph.rs 'fix(roads): reconnect a road (#22)'
@@ -112,14 +115,16 @@ if grep -Ei '#22|\*\*|roads|internal only|3D map' target/player-notes.txt; then 
 grep -qi 'shared panel' target/notes.md
 grep -qi 'browser controls' target/notes.md
 if grep -Ei '3D map|phone menu|mobile maps' target/{notes,CHANGELOG}.md; then exit 1; fi
-if grep -Ei 'old browser|paint tunnels|phone only|internal only|move buildings|quieter music|sharper grass|rounder trees|solid roofs|test art|test town|test layout' target/notes.md; then exit 1; fi
+if grep -Ei 'old browser|paint tunnels|phone only|internal only|move buildings|quieter music|sharper grass|rounder trees|solid roofs|test art|test town|test letters|test layout' target/notes.md; then exit 1; fi
+grep -qi 'web legend' target/notes.md
+grep -qi 'web practice town' target/notes.md
 git tag web-v0.7.0
 for platform in ios android; do
   release "$platform" auto 11
   for message in 'shared building faces' 'shared vehicle bodies' 'shared road paint' 'move buildings' 'quieter cars' 'quieter music' 'sharper grass' 'rounder trees' 'phone only' 'reconnect a road'; do
     grep -qi "$message" target/notes.md
   done
-  if grep -Ei 'browser|custom web|internal only|test art|test town|test layout|paint tunnels|restore bridges' target/notes.md; then exit 1; fi
+  if grep -Ei 'browser|custom web|internal only|test art|test town|test letters|test layout|web legend|web practice|paint tunnels|restore bridges' target/notes.md; then exit 1; fi
   grep -qi 'mobile maps' target/notes.md
   if grep -qi 'shared panel' target/notes.md; then exit 1; fi
   if [[ $platform == ios ]]; then
