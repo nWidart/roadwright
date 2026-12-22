@@ -1,21 +1,9 @@
 import SwiftUI
 
-extension MapPaths {
-    // The roads and the buildings fill a picture of 448 by 288 pixels.
-    func picture() -> UIImage {
-        let pixels = CGSize(width: 448, height: 288)
-        let town = openingFrame
-        let scale = min(pixels.width / town.width, pixels.height / town.height)
-        let world = CGRect(x: town.midX, y: town.midY, width: 0, height: 0)
-            .insetBy(dx: -pixels.width / scale / 2, dy: -pixels.height / scale / 2)
-        return MapOverview.render(MapImageRegion(world: world, pixels: pixels), paths: self)
-    }
-}
-
 extension SavedTowns {
     @MainActor static func library(_ session: Session) -> SavedTowns {
-        SavedTowns(store: session.store, folder: URL.cachesDirectory.appendingPathComponent("TownPictures")) {
-            $0.picture().pngData()
+        SavedTowns(store: session.store, folder: URL.cachesDirectory.appendingPathComponent("TownPictures")) { map in
+            autoreleasepool { map.picture().flatMap { UIImage(cgImage: $0).pngData() } }
         }
     }
 }
@@ -86,7 +74,15 @@ struct ActiveTownPicture: View {
     var body: some View {
         TownPicture(image: picture)
             .task(id: ObjectIdentifier(map)) {
-                picture = await Task.detached(priority: .utility) { [map] in map.picture() }.value
+                while !Task.isCancelled {
+                    if let image = await Task.detached(priority: .utility, operation: { map.picture() }).value {
+                        picture = UIImage(cgImage: image)
+                        return
+                    }
+                    // The town moved on. Its next map is on the way, unless
+                    // the change was too small to need one.
+                    try? await Task.sleep(for: .seconds(0.3))
+                }
             }
     }
 }

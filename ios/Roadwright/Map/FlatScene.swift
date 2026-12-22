@@ -467,8 +467,9 @@ struct FlatReading {
 
     // Fields and water never change, and verges only with the roads. Keep
     // those of the last reading. A result is nil when the town moved on
-    // while reading: the session then has a newer map on its way.
-    init?(_ map: MapPaths, after last: FlatReading?) {
+    // while reading: the session then has a newer map on its way. A picture
+    // from far away can do without the roadside.
+    init?(_ map: MapPaths, after last: FlatReading?, roadside wanted: Bool = true) {
         guard let game = map.game else { return nil }
         let now = game.sceneryVersion()
         guard now.roads == map.version.roads, now.buildings == map.version.buildings else { return nil }
@@ -482,9 +483,13 @@ struct FlatReading {
             roadside = last.roadside
             decks = last.decks
         } else {
-            let side = game.roadside(), raised = game.raisedDecks()
-            guard side.roads == now.roads, raised.roads == now.roads else { return nil }
-            roadside = side.coats.map(FlatScene.Coat.init)
+            let raised = game.raisedDecks()
+            guard raised.roads == now.roads else { return nil }
+            if wanted {
+                let side = game.roadside()
+                guard side.roads == now.roads else { return nil }
+                roadside = side.coats.map(FlatScene.Coat.init)
+            }
             decks = raised.decks
         }
         roads = now.roads

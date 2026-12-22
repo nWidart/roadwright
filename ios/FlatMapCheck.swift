@@ -48,6 +48,33 @@ func checkFlatMap(_ game: Game) throws {
     checkVehicles(game.advance(steps: 0), map, reading, art)
     checkParking(map, reading, art)
     try checkGrownHome(art)
+    try checkPicture(art)
+}
+
+// The small picture in a list of towns shows the painted roads, the right
+// way up, and is not made for a town that changed since its map was read.
+private func checkPicture(_ art: FlatArt) throws {
+    let game = try testTown("target/mobile/Placed.json")
+    let map = MapPaths(game)
+    let image = map.picture(art: art)!
+    precondition(image.width == 448 && image.height == 288)
+    let town = map.openingFrame
+    let scale = min(448 / town.width, 288 / town.height)
+    let area = CGRect(x: town.midX - 224 / scale, y: town.midY - 144 / scale, width: 448 / scale, height: 288 / scale)
+    let canvas = Canvas(area, scale: scale)
+    canvas.ctx.saveGState()
+    canvas.ctx.translateBy(x: area.minX, y: area.maxY)
+    canvas.ctx.scaleBy(x: 1, y: -1)
+    canvas.ctx.draw(image, in: CGRect(origin: .zero, size: area.size))
+    canvas.ctx.restoreGState()
+    let widest = map.roads.max { $0.width < $1.width }!
+    var middle: CGPoint?
+    widest.path.applyWithBlock { step in if step.pointee.type != .closeSubpath { middle = middle ?? step.pointee.points[0] } }
+    let shades = art.surfaces.map(\.colour)
+    let at = middle!
+    precondition(shades.contains { near(canvas[at.x, at.y], $0, by: 60) }, "No road in the picture: \(canvas[at.x, at.y])")
+    let removed = (0..<UInt32(map.roads.count)).contains { game.removeRoad(road: $0, revision: map.snapshot.revision) }
+    precondition(removed && map.picture(art: art) == nil, "A picture of a town that moved on")
 }
 
 private func checkGrid() {

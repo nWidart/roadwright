@@ -11,7 +11,7 @@ func savedTownSummary(people: Int?, bytes: Int) -> String {
 // has all that a row shows, so a town opens again only after it changed.
 struct SavedPicture: Equatable {
     // Add one when the look of the map changes, to draw every picture again.
-    static let art = 1
+    static let art = 2
 
     let file: UUID
     let modified: Int
@@ -90,7 +90,7 @@ actor SavedTowns {
             return SavedTown(summary: savedTownSummary(people: nil, bytes: bytes), picture: nil)
         }
         let people = Int(town.game.advance(steps: 0).people)
-        let picture = draw(MapPaths(town.game.map()))
+        let picture = draw(MapPaths(town.game))
         if let picture {
             let name = SavedPicture(file: slot.file, modified: modified, people: people).name
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

@@ -10,6 +10,9 @@ struct FlatPainter {
     // pixels for each metre, which tells what is too small to see.
     let zoom, scale: CGFloat
 
+    // The verge is a couple of metres wide. Leave it out below this scale.
+    static let roadsideScale: CGFloat = 0.7
+
     init(_ ctx: CGContext, zoom: CGFloat, scale: CGFloat, art: FlatArt = .shared) {
         self.ctx = ctx
         self.zoom = zoom
@@ -24,8 +27,7 @@ struct FlatPainter {
         ctx.setLineJoin(.round)
         grass(in: area)
         for coat in scene.country { lay(coat, view, area) }
-        // The verge is a couple of metres wide.
-        if scale > 0.7 { for coat in scene.roadside { lay(coat, view, area) } }
+        if scale > Self.roadsideScale { for coat in scene.roadside { lay(coat, view, area) } }
         for lot in scene.lots.visible(view) { paint(lot) }
         roads(scene, view, area)
         trees(scene.trees.visible(view))
