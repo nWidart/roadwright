@@ -303,7 +303,7 @@ struct Transit {
         switch request {
         case .open:
             try refresh(game)
-            page = .manager
+            details(.manager, game)
         case .inspect(let next):
             try refreshService(game)
             details(next, game)

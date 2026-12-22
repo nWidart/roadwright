@@ -90,6 +90,9 @@ func checkTransit(input: String, output: String) throws {
     buses.details(.report(line.id), game)
     precondition(buses.report!.days.last!.figures.count == 6)
 
+    _ = try buses.apply(.open, game: game)
+    precondition(buses.page == .manager && buses.notes.count == buses.lines.count)
+
     // A copy takes the stops and the schedule, but not the name.
     _ = try buses.apply(.draft(line: line.id, copy: true, stop: nil, page: nil), game: game)
     let copy = buses.draft!
