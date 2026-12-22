@@ -62,7 +62,7 @@ struct AreaReport: Decodable {
     // Who crosses the border of each area, in the words of the web panel.
     var notes: [AreaNotes] = []
     // The blue ring of that plan on the map.
-    private var ring: [MapMark] = []
+    private(set) var ring: [MapMark] = []
 
     private enum CodingKeys: CodingKey { case plan, region, areas, plots, focus }
 
