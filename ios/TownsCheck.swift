@@ -182,13 +182,17 @@ private func checkSavedTowns(root: URL, input: Data) async throws {
     try await checkDeletedPicture(store: TownStore(directory: root.appendingPathComponent("Deleted")), folder: folder, input: input)
 }
 
-// The picture leaves with its town, even if it is drawn at that moment.
+// The town leaves at once, and its picture follows, even if it is drawn at that moment.
 @MainActor
 private func checkDeletedPicture(store: TownStore, folder: URL, input: Data) async throws {
     let old = try store.add(input)
     let next = try store.add(input)
+    try store.setBackup(old.id, owner: UUID(), enabled: true)
+    let count = DrawCount()
+    let gate = DispatchSemaphore(value: 0)
     let towns = SavedTowns(store: store, folder: folder) { _ in
-        Thread.sleep(forTimeInterval: 0.2)
+        count.value += 1
+        precondition(gate.wait(timeout: .now() + 10) == .success, "A picture held up the town that is open")
         return png(width: 2)
     }
     let session = Session(store: store)
@@ -196,13 +200,18 @@ private func checkDeletedPicture(store: TownStore, folder: URL, input: Data) asy
     await session.waitForInput()
     let slot = session.slots.first { $0.id == old.id }!
     let reading = Task { await towns.read(slot) }
-    try await Task.sleep(for: .milliseconds(50))
+    while count.value == 0 { try await Task.sleep(for: .milliseconds(5)) }
+    // The upload may end while the question is open.
+    session.confirm(slot)
     session.deleteLocal(slot, pictures: towns)
     await session.waitForInput()
+    precondition(session.error == nil && session.slots.map(\.id) == [next.id])
+    gate.signal()
     _ = await reading.value
-    precondition(session.slots.map(\.id) == [next.id])
-    let left = try FileManager.default.contentsOfDirectory(atPath: folder.path)
-    precondition(left.isEmpty)
+    func left() throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: folder.path) }
+    for _ in 0..<200 where try !left().isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    let pictures = try left()
+    precondition(pictures.isEmpty)
 }
 
 private func png(width: Int) -> Data {

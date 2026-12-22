@@ -728,8 +728,11 @@ final class Session: ObservableObject {
     func deleteLocal(_ slot: Slot, pictures: SavedTowns? = nil) {
         guard !loading, !sandbox else { return }
         enqueue { [self] in
-            slots = try await worker.deleteLocal(slot)
-            await pictures?.clean(slots)
+            // Its upload may have ended since the player was asked. The file is still the same.
+            let current = slots.first { $0.id == slot.id && $0.file == slot.file }
+            slots = try await worker.deleteLocal(current ?? slot)
+            // The pictures may still be busy with other towns, and the game must not wait for them.
+            if let pictures { Task { [slots] in await pictures.clean(slots) } }
         }
     }
 
@@ -775,12 +778,12 @@ final class Session: ObservableObject {
             cameraAtSave = previous
             throw error
         }
+        let backedUp = slots.first?.backup != nil
+        // A save of a backed-up town is a new file, so say where it is before the views draw again.
+        if backedUp { slots = try await worker.slots() }
         // A gesture may have ended while the worker was writing.
         saved = cameraSave == nil
-        if slots.first?.backup != nil {
-            slots = try await worker.slots()
-            cloud.schedule(self)
-        }
+        if backedUp { cloud.schedule(self) }
     }
 
     func save() {
