@@ -11,6 +11,7 @@ mod buildings;
 mod clipboard;
 mod inspection;
 mod junctions;
+mod land;
 mod layouts;
 mod letters;
 mod money;
@@ -29,6 +30,7 @@ pub use inspection::{InspectedRoad, InspectionFrame, InspectionRequest, VehicleT
 pub use junctions::{
     JunctionEdit, JunctionLane, JunctionPoint, JunctionView, SignalMovement, SignalPhase,
 };
+pub use land::{LandOffer, LandRelief, LandScout, LandSite, LandSwap, LandWarning};
 pub use layouts::{LayoutChoice, LayoutPreview, LayoutRoad, RingPreview, layout_catalogue};
 pub use letters::{LetterThanks, ResidentLetter, ResidentMail};
 pub use money::{DayNotes, FinanceNotes};
