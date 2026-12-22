@@ -35,6 +35,7 @@ import com.playroadwright.game.transit.BusTool
 import com.playroadwright.game.transit.Transit.Page
 import com.playroadwright.game.transit.Transit.Request
 import com.playroadwright.game.transit.buses
+import com.playroadwright.help.showHelp
 import com.playroadwright.progression.showOverview
 import com.playroadwright.settings.showSettings
 import com.playroadwright.towns.showTowns
@@ -81,6 +82,11 @@ class LargeFontPictures : Pictures() {
     }
 
     @Test fun towns() = picture("towns-largest-font") { showTowns(model) }
+
+    @Test fun help() = picture("help-largest-font") {
+        showHelp(model)
+        waitFor("Lane usage")
+    }
 
     @Test fun townsSaved() = picture("towns-saved-largest-font") {
         savedTowns()

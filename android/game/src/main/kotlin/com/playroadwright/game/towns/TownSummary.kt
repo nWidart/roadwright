@@ -15,3 +15,7 @@ internal suspend fun <T> Session.read(question: (Game) -> T): T? {
 // buildings, or has unlimited buildings with missions off. The library
 // says which. Null when no town is open.
 suspend fun Session.campaign(): Boolean? = read { it.buildingCatalogue().firstOrNull()?.remaining != null }
+
+// Whether the open town plays by the rules of a numbered map, which Help
+// explains. Null when no town is open.
+suspend fun Session.numberedTown(): Boolean? = read { it.generatedPlay() }
