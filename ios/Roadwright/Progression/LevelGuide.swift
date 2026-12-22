@@ -38,6 +38,15 @@ extension GoalCard {
     }
 }
 
+// The town that the guide on the map was read from. An edit while the clock
+// stands still gives a new map at the same tick.
+struct GuideMoment: Equatable {
+    let map: MapPaths
+    let tick: UInt64
+
+    static func == (a: Self, b: Self) -> Bool { a.map === b.map && a.tick == b.tick }
+}
+
 // What the player did with the help on the map. A street sketch belongs to
 // one survey of the town, so any edit takes it away.
 struct GoalHelp {
@@ -70,6 +79,13 @@ extension Session {
             inspector.request == nil, letters.reading == nil, reward == nil
         else { return nil }
         return status?.level
+    }
+
+    // When the guide on the map must read its card again.
+    var guideMoment: GuideMoment? {
+        guard let map, let status else { return nil }
+        // Small towns are quick to read. Follow the worker closely.
+        return GuideMoment(map: map, tick: playing ? status.tick / 30 : status.tick)
     }
 
     var sketchedStreet: SuggestedStreet? {

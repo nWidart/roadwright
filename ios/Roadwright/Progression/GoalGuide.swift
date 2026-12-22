@@ -80,11 +80,7 @@ struct MapGuide: View {
     @Environment(\.verticalSizeClass) private var height
     @Environment(\.dynamicTypeSize) private var type
 
-    // Small towns are quick to read. Follow the worker closely.
-    private var sample: UInt64? {
-        guard showHints, let status = session.status else { return nil }
-        return session.playing ? status.tick / 30 : status.tick
-    }
+    private var moment: GuideMoment? { showHints ? session.guideMoment : nil }
 
     var body: some View {
         GeometryReader { proxy in
@@ -108,8 +104,8 @@ struct MapGuide: View {
                 .padding(.leading, 10).padding(.top, 6)
             }
         }
-        .task(id: sample) {
-            guard sample != nil, let map = session.map else { return }
+        .task(id: moment) {
+            guard let map = moment?.map else { return }
             let town = await session.townProgress()
             guard !Task.isCancelled, session.map === map else { return }
             last = town?.card.map { ($0, map) }

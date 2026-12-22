@@ -80,6 +80,7 @@ extension Check {
         let running = await session.follow(actions.first { $0.label == "Run fast" }!.step, on: map)
         precondition(running && session.playing && session.speed == .fast)
 
+        try await checkGuideRefresh(session, ends: street.ends)
         try await checkShiftHint(session, town: towns.shift)
 
         // At midnight the card names the queue and leads to the road report.
@@ -105,6 +106,30 @@ extension Check {
         session.stopDrawing()
         let notes = try await session.accounts().notes!
         precondition(!notes.days.last!.comparison.isEmpty && !notes.days.last!.attendance.isEmpty)
+    }
+
+    // An edit gives a new map while the clock stands still. The guide must
+    // read the card again, or its buttons lead to the old map.
+    @MainActor
+    private static func checkGuideRefresh(_ session: Session, ends: [CGPoint]) async throws {
+        session.load(.new(.seed(3_733_755_443), name: "Paused"))
+        await session.waitForInput()
+        let empty = session.guideMoment!
+        session.street()
+        for end in ends { session.touch(Stroke(end, zoom: 1), ended: true) }
+        await session.waitForInput()
+        session.stopDrawing()
+        let drawn = session.guideMoment!
+        session.undo()
+        await session.waitForInput()
+        let undone = session.guideMoment!
+        session.redo()
+        await session.waitForInput()
+        let redone = session.guideMoment!
+        precondition(session.status!.tick == 0 && empty != drawn && drawn != undone && undone != redone)
+        session.setFreeBuild(true)
+        await session.waitForInput()
+        precondition(session.guideMoment != redone)
     }
 
     // From level 5 the card names a workplace where people miss the start of
