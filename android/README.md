@@ -1050,11 +1050,12 @@ Tap an area on the map or choose its name at the top. **Report** compares
 populations, markets, jobs filled and the workers, arrivals and shoppers
 who cross a border, tells how many shop visits came by bus, and suggests a
 route to check. While a made-up town plans its second town, **Show blue
-ring** in the report frames the workplace with free jobs to plan it around.
-Tap a town in the report to frame it on the map. Gold dots mark shops with
-an open speciality market. With land to unlock, **Map tiles** leaves the
-planner for the map tiles. The names of the towns show on the play map. The
-planner has its own view, so the play map stays where it was.
+ring** in the report frames the place to plan it around: a shop with fresh
+supplies for a speciality, or a workplace with free jobs. Tap a town in the
+report to frame it on the map. Gold dots mark shops with an open speciality
+market. With land to unlock, **Map tiles** leaves the planner for the map
+tiles. The names of the towns show on the play map. The planner has its own
+view, so the play map stays where it was.
 
 For developers: [AreaPlanner](game/src/main/kotlin/com/playroadwright/game/areas/AreaPlanner.kt)
 is a tool with no button that keeps the clock still and draws nothing on
