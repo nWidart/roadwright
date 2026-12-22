@@ -193,9 +193,9 @@ pub fn verges(strips: &[f32], junctions: &[f32], bridges: &[f32]) -> Vec<Coat> {
     let parts: Vec<_> = thread::scope(|scope| {
         let parts: Vec<_> = runs
             .chunks(runs.len().div_ceil(threads).max(1))
-            .map(|runs| scope.spawn(move || bands(runs)))
+            .map(|runs| share(scope, move || bands(runs)))
             .collect();
-        let done = parts.into_iter().map(|part| part.join().unwrap());
+        let done = parts.into_iter().map(|part| part());
         done.collect()
     });
     let (grass, earth): (Vec<_>, Vec<_>) = parts.into_iter().unzip();
@@ -229,6 +229,20 @@ fn joined(runs: Vec<(Vec<Edge>, f64)>) -> Vec<(Vec<Edge>, f64)> {
         }
     }
     all
+}
+
+/// Does the work on another thread, and gives a way to wait for the result.
+/// A system that is short of memory may refuse a thread: then the work is
+/// done on this one, as soon as somebody waits for it.
+fn share<'scope, T: Send + 'scope>(
+    scope: &'scope thread::Scope<'scope, '_>,
+    work: impl Fn() -> T + Copy + Send + 'scope,
+) -> impl FnOnce() -> T {
+    let thread = thread::Builder::new().spawn_scoped(scope, work);
+    move || match thread {
+        Ok(thread) => thread.join().unwrap(),
+        Err(_) => work(),
+    }
 }
 
 pub fn distance(a: Point, b: Point, at: Point) -> f64 {
