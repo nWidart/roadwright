@@ -160,13 +160,26 @@ class Town private constructor(
         fun create(start: StartMap, name: String): Town {
             if (name.length > NAME_LIMIT) throw TownError(Reason.INVALID_NAME)
             return when (start) {
-                is StartMap.Seed -> Town(UUID.randomUUID(), Game(start.seed), name, null, start.seed)
+                // A numbered map plays by the rules of made-up towns, as on the web.
+                is StartMap.Seed -> Town(UUID.randomUUID(), Game.generated(start.seed), name, null, start.seed)
                 is StartMap.Classic -> {
                     val scenario = start.map.takeUnless { it == ClassicMap.HAMLET }?.scenario
                     val game = classicTown(scenario) ?: throw TownError(Reason.DAMAGED)
                     Town(UUID.randomUUID(), game, name, null, null)
                 }
             }
+        }
+
+        // An empty copy of the map to try things out on, with every tool
+        // and free roads. The rules of made-up towns are not for it.
+        fun sandbox(start: StartMap): Town {
+            val town = when (start) {
+                is StartMap.Seed -> Town(UUID.randomUUID(), Game(start.seed), "Sandbox", null, start.seed)
+                is StartMap.Classic -> create(start, "Sandbox")
+            }
+            town.game.unlockTools()
+            town.game.setFreeBuild(true)
+            return town
         }
 
         // The bytes are already in memory when the size is checked here.
@@ -178,7 +191,11 @@ class Town private constructor(
             val file = TownFile.read(data) ?: throw TownError(Reason.DAMAGED)
             val version = saveFormat(file.game)
             if (version > saveVersion()) throw TownError(Reason.NEWER)
-            val game = openTown(file.game, file.people, file.designs.orEmpty(), file.boarding.orEmpty())
+            // The save does not say which rules it plays by. The number of
+            // its map does, as in the web's app/src/towns/file.ts. A town
+            // with every tool keeps its own rules: Rust sees that itself.
+            val game = openTown(
+                file.game, file.people, file.designs.orEmpty(), file.boarding.orEmpty(), generated = file.seed != null)
                 ?: throw TownError(Reason.DAMAGED)
             return Town(id, game, file.name, file.camera, file.seed)
         }

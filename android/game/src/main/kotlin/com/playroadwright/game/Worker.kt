@@ -74,11 +74,7 @@ internal class Worker(private val store: TownStore, private val example: () -> B
             Source.Sandbox -> {
                 val current = town
                 if (current == null || original != null) throw TownError(Reason.CHANGED)
-                Town.create(current.startMap, "Sandbox").also {
-                    it.game.unlockTools()
-                    it.game.setFreeBuild(true)
-                    original = current
-                }
+                Town.sandbox(current.startMap).also { original = current }
             }
             Source.ExitSandbox -> (original ?: throw TownError(Reason.CHANGED)).also { original = null }
         }
