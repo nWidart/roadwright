@@ -379,14 +379,15 @@ class FeedbackCheck {
         session.enqueue { session.change { game -> game.advance(100u).let { true } } }
         session.settle()
         assertTrue(session.status!!.clock.takeLast(5).take(2).toInt() in 7..20)
-        suspend fun listen(zoom: Double, pause: Boolean = false): List<String> {
+        suspend fun listen(zoom: Double, pause: Boolean = false, stop: Boolean = false): List<String> {
             session.camera = Camera(home.x + 20, home.y, zoom)
-            session.playing = true
             val before = speaker.asked.size
             repeat(30) {
                 now += 100
+                session.playing = true
                 atmosphere.update(session, 400.0, 800.0, SoundMix(frequency = SoundMix.Frequency.OFF))
                 if (pause) atmosphere.pause()
+                if (stop) session.playing = false
                 session.settle()
             }
             session.playing = false
@@ -401,6 +402,9 @@ class FeedbackCheck {
         assertTrue(pitch in 0.9f..1.1f)
         // A sound that Rust still looked for when the game paused is lost.
         assertTrue("door.wav" !in listen(2.5, pause = true))
+        // So is one of a town that stopped, as each town does that gives way
+        // to another.
+        assertTrue("door.wav" !in listen(2.5, stop = true))
     }
 
     // MediaPlayer fails on a bad file each time it tries. A file that

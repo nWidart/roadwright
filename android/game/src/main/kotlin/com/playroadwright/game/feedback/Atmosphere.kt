@@ -265,7 +265,8 @@ class Atmosphere(
             val voice = session.ask {
                 it.streetVoice(view.minX.toFloat(), view.minY.toFloat(), view.maxX.toFloat(), view.maxY.toFloat())
             }
-            if (pauses != before) return@enqueue
+            // The town stopped, or gives way to another one, which stops it first.
+            if (pauses != before || !session.playing) return@enqueue
             if (voice == null) {
                 usual()
                 return@enqueue
