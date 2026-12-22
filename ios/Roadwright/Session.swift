@@ -203,6 +203,8 @@ private actor Worker {
         return (state, changed ? game.advance(steps: 0) : nil)
     }
 
+    func route(of line: UInt32) throws -> BusLineRoute? { try town.map { try BusLineRoute(line, $0.game) } }
+
     func accounts() throws -> Accounts {
         guard let town else { throw TownError.damaged }
         return try Accounts(game: town.game)
@@ -878,6 +880,18 @@ final class Session: ObservableObject {
                 try await persist()
             }
             cue(next.problem != nil ? .refused : frame != nil ? .place : .choose)
+            planLines()
+        }
+    }
+
+    // Each line goes to the end of the queue, so steps and taps come first.
+    private func planLines() {
+        guard bar == .buses, let id = transit.pending.first else { return }
+        enqueue { [self] in
+            guard bar == .buses, transit.pending.contains(id), let route = try await worker.route(of: id),
+                  bar == .buses else { return }
+            transit.receive(route)
+            planLines()
         }
     }
 

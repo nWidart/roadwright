@@ -174,6 +174,19 @@ struct BusDraft {
     }
 }
 
+// What a line needs its route for: the way on the map and its words.
+struct BusLineRoute {
+    let id: UInt32
+    let paths: [[BusPoint]]
+    let notes: BusLineNotes?
+
+    init(_ id: UInt32, _ game: Game) throws {
+        self.id = id
+        paths = try decode(game.busPaths(id: id))
+        notes = game.busLineNotes(id: id)
+    }
+}
+
 struct Transit {
     enum Page: Hashable { case manager, line(UInt32), report(UInt32), stop(UInt32), service, schedule }
     enum Request {
@@ -189,6 +202,9 @@ struct Transit {
     // The words for lines and stops, by their number.
     var notes: [UInt32: BusLineNotes] = [:]
     var stopNotes: [UInt32: BusStopNotes] = [:]
+    // Lines to plan again. In a large town one takes milliseconds, so the
+    // session plans them one at a time and the clock runs in between.
+    var pending: [UInt32] = []
     var board: BusStopBoard?
     var report: BusReport?
     var move: BusMove?
@@ -239,15 +255,19 @@ struct Transit {
     mutating func refresh(_ game: Game) throws {
         try refreshService(game)
         stops = try decode(game.busStops())
-        describeStops(game)
-        notes.removeAll()
-        paths.removeAll()
-        for line in lines { paths[line.id] = try decode(game.busPaths(id: line.id)) as [[BusPoint]] }
+        pending = lines.map(\.id)
+        notes = notes.filter { line($0.key) != nil }
+        paths = paths.filter { line($0.key) != nil }
     }
 
-    // Describing a line plans its route, which takes milliseconds in a large
-    // town. While the clock runs, this happens once a second at most, and the
-    // list renews one line each time.
+    mutating func receive(_ route: BusLineRoute) {
+        pending.removeAll { $0 == route.id }
+        paths[route.id] = route.paths
+        notes[route.id] = route.notes
+    }
+
+    // Describing a line plans its route. While the clock runs, this happens
+    // once a second at most, and the list renews one line each time.
     mutating func details(_ next: Page, _ game: Game, live: Bool = false, at now: ContinuousClock.Instant = .now) throws {
         page = next
         let due = !live || planned.duration(to: now) >= .seconds(1)
@@ -269,10 +289,12 @@ struct Transit {
         case .manager:
             focus = nil
             describeStops(game)
-            guard due else { break }
-            turn += 1
-            for (i, line) in lines.enumerated() where !live || i == turn % lines.count {
-                notes[line.id] = game.busLineNotes(id: line.id)
+            if !live {
+                pending = lines.map(\.id)
+            } else if due, !lines.isEmpty {
+                turn += 1
+                let id = lines[turn % lines.count].id
+                notes[id] = game.busLineNotes(id: id)
             }
         case .service, .schedule: break
         }
@@ -377,6 +399,8 @@ struct Transit {
             guard let draft else { return false }
             let result = game.saveBusLine(draft: draft.proposal, name: draft.name, colour: UInt8(draft.colour))
             guard try saved(result, game) else { return false }
+            // The new route shows at once.
+            receive(try BusLineRoute(result.id, game))
             if page == .schedule {
                 try details(.line(result.id), game)
             } else {

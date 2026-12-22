@@ -195,7 +195,8 @@ private struct BusList: View {
             LineBadge(line)
             VStack(alignment: .leading, spacing: 3) {
                 Text(line.name).font(.headline)
-                if let notes { Text(notes.status) }
+                // The words of the service come a moment after the list.
+                Text(notes?.status ?? "\(line.stops.count) stops")
                 Text("\(line.fleet) \(line.fleet == 1 ? "bus" : "buses") · \(line.aboard) on board · \(line.queue) waiting")
                 if let notes, !notes.money.isEmpty { Text(notes.money) }
             }
