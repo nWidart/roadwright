@@ -543,7 +543,7 @@ final class OrbitView: MTKView {
         showMarks(planner?.marks ?? session.mapMarks) { view.project($0, center: midpoint) }
         guard !markup.isHidden else { return }
         markup.display(view, blend: blend)
-        guard let finger = edit?.finger, session.layoutChoice?.interchange != true else { return }
+        guard let finger = edit?.finger, session.layoutChoice?.interchange != true, session.row == nil else { return }
         if lens == nil {
             let lens = OrbitLens(owner: self, session: session)
             addSubview(lens)

@@ -93,10 +93,12 @@ struct PlayView: View {
                 } else if session.drawing
                     && (session.start == nil || session.options.continuing || session.preview != nil || session.notice != nil)
                 {
+                    // Larger words would cover the place under the finger.
                     feedback.font(.caption.bold()).multilineTextAlignment(.center)
+                        .dynamicTypeSize(...(session.site == nil ? DynamicTypeSize.accessibility1 : .xxxLarge))
                         .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(paper, in: Capsule())
-                        .frame(maxWidth: 288).allowsHitTesting(false)
+                        .background(paper, in: RoundedRectangle(cornerRadius: 18))
+                        .frame(maxWidth: session.site == nil ? 288 : 340).allowsHitTesting(false)
                 }
                 if let detail = session.inspector.detail {
                     InspectionSheet(session: session, detail: detail)
@@ -570,14 +572,15 @@ struct PlayView: View {
     }
 
     private func buildingHint(_ tool: BuildingTool) -> String {
-        if let site = session.site { return site.note }
+        if let row = session.row { return row.words }
+        if let built = session.rowBuilt { return built }
         if let notice = session.notice { return notice }
         switch tool {
         case .place(let model):
             let choice = session.choices[Int(model)]
             if choice.remaining == 0 { return "None left · Choose another building" }
             return choice.remaining == nil
-                ? "Unlimited · Hold to preview · Lift to place" : "Hold to preview · Release beside a road"
+                ? "Unlimited · Hold to aim one · Slide along a road for a row" : "Hold to aim one · Slide along a road for a row"
         case .move:
             return session.selection == nil ? "Tap a building to move" : "Choose a new spot beside a road"
         case .remove:
@@ -627,8 +630,12 @@ struct PlayView: View {
                 ? "Join three roads to make a junction"
                 : session.notice ?? "Tap a ring to edit the junction")
         } else if let tool = session.buildingTool {
-            Text(buildingHint(tool))
-                .foregroundStyle(session.site?.allowed == false || session.notice != nil ? Color.red : ink)
+            if let site = session.site {
+                PlacingLabels(site: site).foregroundStyle(site.allowed ? ink : Color(red: 0.6, green: 0.12, blue: 0.1))
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { session.placingHeight = $0 }
+            } else {
+                Text(buildingHint(tool)).foregroundStyle(session.notice == nil ? ink : Color.red)
+            }
         } else if session.roadMode != .draw {
             Text(session.roadHint)
                 .foregroundStyle(session.roadRefused ? Color(red: 0.6, green: 0.12, blue: 0.1) : ink)

@@ -472,11 +472,11 @@ final class MapView: UIView {
         }
         drawTools(ctx, camera: c, center: midpoint)
         if labels.isHidden { drawSite(ctx, camera: c, center: midpoint) }
-        if let finger, session.drawing, session.layoutChoice?.interchange != true {
+        if let finger, session.drawing, session.layoutChoice?.interchange != true, session.row == nil {
             var insets = window?.safeAreaInsets ?? safeAreaInsets
             // Leave room for the toolbar, placement feedback and selection filters.
             insets.bottom += session.bar == .clipboard && !session.clipboard.pasting ? 154 : 110
-            if session.site?.allowed == true { insets.bottom += 24 }
+            if session.site?.allowed == true { insets.bottom += max(24, session.placingHeight - 28) }
             let lens = Magnifier(
                 finger: finger, bounds: bounds.inset(by: insets),
                 avoiding: draftLines(c, finger: finger), previous: lensSide)
@@ -647,7 +647,7 @@ final class MapView: UIView {
                 selected: session.junction.panel?.node ?? session.junction.hover, in: ctx, zoom: c.zoom)
             return
         }
-        session.site?.drawInfluences(in: ctx, zoom: c.zoom)
+        session.site?.drawSurroundings(in: ctx, zoom: c.zoom, overField: session.mapStudy.hasField, layer: session.overlay?.layer)
         if let selected = session.selection {
             art.building(
                 ctx, selected.plot, zoom: c.zoom,
@@ -655,16 +655,6 @@ final class MapView: UIView {
         }
         if let site = session.site, let plot = site.plot {
             let color = paint(site.allowed ? 0x2cc686 : 0xf24b44)
-            let reach = CGFloat(site.reach)
-            if reach > 0 {
-                let area = CGRect(
-                    x: CGFloat(plot.x) - reach, y: CGFloat(plot.y) - reach, width: 2 * reach, height: 2 * reach)
-                ctx.setFillColor(color.withAlphaComponent(0.12).cgColor)
-                ctx.fillEllipse(in: area)
-                ctx.setLineWidth(1.5 / c.zoom)
-                ctx.setStrokeColor(ink.withAlphaComponent(0.6).cgColor)
-                ctx.strokeEllipse(in: area)
-            }
             art.building(ctx, plot, zoom: c.zoom, outline: color)
         }
         if session.bar == .street && session.roadMode != .draw {

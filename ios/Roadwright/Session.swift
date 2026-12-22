@@ -268,6 +268,15 @@ private actor Worker {
             x: Float(point.x), y: Float(point.y), model: model, source: source, commit: commit)
     }
 
+    // Tries every place the finger passed. The map comes back when one went up.
+    func extendRow(_ path: [CGPoint], model: UInt32) throws -> (BuildingRow?, (MapPaths, Status)?) {
+        guard let game = town?.game else { throw EditError() }
+        let rows = path.compactMap { game.placeInRow(x: Float($0.x), y: Float($0.y), model: model) }
+        return (rows.last, rows.contains(where: \.built) ? try snapshot() : nil)
+    }
+
+    func endRow() -> String? { town?.game.endBuildingRow() }
+
     func remove(_ source: BuildingTarget) throws {
         guard town?.game.removeBuilding(source: source) == true else { throw EditError() }
     }
@@ -372,6 +381,12 @@ final class Session: ObservableObject {
     @Published private(set) var choices: [BuildingChoice] = []
     @Published private(set) var selection: BuildingTarget?
     @Published private(set) var site: BuildingSite?
+    // Buildings going up under a finger that slides along a road.
+    @Published private(set) var row: RowDraft?
+    // What the last row put up, until the next touch.
+    @Published private(set) var rowBuilt: String?
+    // How much of the screen the words about a new building take.
+    var placingHeight: CGFloat = 0
     @Published private(set) var plotPreview: BuildingTarget?
     private var inspectedRemoval: (id: String, expanded: Bool, people: Bool)?
     @Published private(set) var removalPreview: RoadRemoval?
@@ -1034,6 +1049,11 @@ final class Session: ObservableObject {
         let request = generation
         let contact = gesture
         let tool = buildingTool
+        if rowBuilt != nil { rowBuilt = nil }
+        if case .place(let model) = tool, row != nil || stroke.slides {
+            extendRow(of: model, stroke, ended: ended)
+            return
+        }
         let picking = bar == .junction
         let choice = layoutRequest
         let layoutSite = choice.map { _ in LayoutSite(layoutChoice, stroke, degrees: interchangeDegrees) }
@@ -1412,6 +1432,38 @@ final class Session: ObservableObject {
         bar = .building(tool)
     }
 
+    private func extendRow(of model: UInt32, _ stroke: Stroke, ended: Bool) {
+        if site != nil { site = nil }
+        if notice != nil { notice = nil }
+        // A row starts where the finger came down.
+        if row == nil { row = RowDraft(path: [stroke.origin]) }
+        row?.path.append(stroke.point)
+        let path = row!.path
+        enqueue { [self] in
+            // Take what came meanwhile too. The last of a row brings its own.
+            let places = row?.take() ?? (ended ? path : [])
+            guard !places.isEmpty else { return }
+            let (latest, update) = try await worker.extendRow(places, model: model)
+            if row != nil, let latest { row?.chips = latest.chips }
+            guard let update else { return }
+            cue(.place)
+            await display(update)
+            choices = await worker.catalogue()
+        }
+        if ended { endRow() }
+    }
+
+    // What is up stays, and one undo takes the whole row away again.
+    private func endRow() {
+        row = nil
+        enqueue { [self] in
+            guard let words = await worker.endRow() else { return }
+            try await finishEdit(nil)
+            rowBuilt = words
+            AccessibilityNotification.Announcement(words).post()
+        }
+    }
+
     private func buildingTouch(_ tool: BuildingTool, point: CGPoint, ended: Bool, request: Int) async throws {
         let model: UInt32
         let source: BuildingTarget?
@@ -1475,8 +1527,8 @@ final class Session: ObservableObject {
         }
     }
 
-    private func finishEdit(_ feedback: GameCue, junction node: UInt32? = nil) async throws {
-        cue(feedback)
+    private func finishEdit(_ feedback: GameCue?, junction node: UInt32? = nil) async throws {
+        if let feedback { cue(feedback) }
         try await display(worker.snapshot())
         if let node { await refreshJunction(node) }
         else { choices = await worker.catalogue() }
@@ -1507,6 +1559,8 @@ final class Session: ObservableObject {
     }
 
     func cancelTouch(navigating: Bool = false) {
+        rowBuilt = nil
+        if row != nil { endRow() }
         inspectedRemoval = nil
         if !navigating { interchangeDegrees = 0 }
         if roadMode.ramp { ramp = RampTool() }

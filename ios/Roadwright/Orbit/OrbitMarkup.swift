@@ -23,7 +23,7 @@ final class OrbitMarkup: UIView {
 
     var bottomInset: CGFloat {
         if session.bar == .clipboard && !session.clipboard.pasting { return 154 }
-        return session.site?.allowed == true ? 140 : 125
+        return session.site?.allowed == true ? 125 + max(15, session.placingHeight - 28) : 125
     }
 
     func display(_ view: OrbitCamera, blend: CGFloat = 1) {
