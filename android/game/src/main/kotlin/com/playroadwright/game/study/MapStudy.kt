@@ -11,6 +11,7 @@ import com.playroadwright.game.overlays.MapLayers
 class MapStudy(session: Session, layers: MapLayers) {
     val field = GroundField(session, layers)
     val marks = RoadMarks(session)
+    val held = HeldReading(session, layers)
 
     // What a screen reader finds on the map. The map sets it as it draws.
     var spoken by mutableStateOf(emptyList<Spoken>())
