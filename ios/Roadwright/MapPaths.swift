@@ -35,46 +35,35 @@ extension Camera {
 
 // Decode the Rust snapshot once per map change. Moving vehicles arrive separately.
 // Paths are built once and never mutated after init. CGPath has no
-// Sendable conformance, but the overview worker only reads it.
+// Sendable conformance, but the painters only read it.
 final class MapPaths: @unchecked Sendable {
-    static func lotScale(_ pixelsPerMetre: CGFloat) -> Int? {
-        [1, 3, 6].first { CGFloat($0) >= pixelsPerMetre }
-    }
-
-    struct Surface {
-        let path: CGPath
-        let bounds: CGRect
-        let startSpeed, endSpeed: Float
-        var speed: Float { min(startSpeed, endSpeed) }
-        let width: CGFloat
-        let from, to: Int
-    }
-
-    struct Deck {
-        var surfaces: [Surface] = []
-        var patches: [(path: CGPath, speed: Float)] = []
-        var roads: [Int] = []
-        var markings: [Int] = []
-        var arrows: [Int] = []
-    }
-    private(set) var decks = Array(repeating: Deck(), count: 3)
+    // The ground and the two decks over it.
+    static let levels = 3
     let snapshot: TownMap
     let townPins: [TownPin]
     let lots: [(plot: Plot, bounds: CGRect)]
     private(set) var terrain: [(kind: Int, width: CGFloat, path: CGPath)] = []
     private(set) var roads: [(speed: Float, width: CGFloat, path: CGPath, bounds: CGRect)] = []
-    private(set) var markings: [(kind: Int, speed: Float, path: CGPath, bounds: CGRect)] = []
     struct End: Hashable {
         let x, y: Float
         let level: UInt8
         var point: CGPoint { CGPoint(x: CGFloat(x), y: CGFloat(y)) }
     }
     private(set) var ends: [End] = []
-    private(set) var bridges: [(width: CGFloat, path: CGPath)] = []
     private(set) var boundary: [(CGPoint, CGPoint)] = []
     private(set) var directions: [RoadArrow] = []
+    // The game that this is a picture of, to read the flat map's scenery from.
+    let game: Game?
+    let version: SceneryVersion
 
-    init(_ map: TownMap) {
+    // Read both counts on the thread that owns the game, before the next edit.
+    convenience init(_ game: Game) {
+        self.init(game.map(), game: game, version: game.sceneryVersion())
+    }
+
+    init(_ map: TownMap, game: Game? = nil, version: SceneryVersion? = nil) {
+        self.game = game
+        self.version = version ?? SceneryVersion(edits: map.revision, roads: 0, buildings: map.buildingChanges)
         self.snapshot = map
         townPins = (try? JSONDecoder().decode([TownPin].self, from: Data(map.townPins.utf8))) ?? []
         let buildings = map.buildings
@@ -94,13 +83,6 @@ final class MapPaths: @unchecked Sendable {
         }
         // Fertile soil can overlap a river. Draw the water over it.
         terrain.sort { ($0.kind == 3 ? -1 : $0.kind) < ($1.kind == 3 ? -1 : $1.kind) }
-        let spans = map.bridges
-        i = 0
-        while i < spans.count {
-            let count = Int(spans[i])
-            bridges.append((CGFloat(spans[i + 1]), spans.path(i + 2, count)))
-            i += 2 + count * 2
-        }
         var degree: [End: Int] = [:]
         let streets = map.roads
         i = 0
@@ -110,12 +92,7 @@ final class MapPaths: @unchecked Sendable {
             let last = i + 3 + 2 * (count - 1)
             degree[End(x: streets[i + 3], y: streets[i + 4], level: map.levels[index]), default: 0] += 1
             degree[End(x: streets[last], y: streets[last + 1], level: map.levels[index + 1]), default: 0] += 1
-            let deck = Int(max(map.levels[index], map.levels[index + 1]))
-            decks[deck].roads.append(roads.count)
-            if map.oneWay[roads.count],
-                let arrow = RoadArrow(streets, offset: i + 3, count: count)
-            {
-                decks[deck].arrows.append(directions.count)
+            if map.oneWay[roads.count], let arrow = RoadArrow(streets, offset: i + 3, count: count) {
                 directions.append(arrow)
             }
             let path = streets.path(i + 3, count)
@@ -126,72 +103,6 @@ final class MapPaths: @unchecked Sendable {
         }
         ends = degree.compactMap { $1 == 1 ? $0 : nil }
         boundary = Self.outerEdges(unlocked)
-        readPavement(map, degree: degree)
-        let paint = map.markings
-        i = 0
-        while i < paint.count {
-            let count = Int(paint[i])
-            decks[Int(map.markingLevels[markings.count])].markings.append(markings.count)
-            let path = paint.path(i + 3, count)
-            // Even the widest bus stripe is under two metres at zoom 0.65.
-            markings.append((Int(paint[i + 1]), paint[i + 2], path, path.boundingBox.insetBy(dx: -1, dy: -1)))
-            i += 3 + count * 2
-        }
-    }
-
-    // Keep the original roads for editing and arrows. A road may need
-    // several strips of pavement, including a taper under its neighbour.
-    private func readPavement(_ map: TownMap, degree: [End: Int]) {
-        let strips = map.surfaces
-        var i = 0, end = 0
-        while i < strips.count {
-            let count = Int(strips[i])
-            let path = strips.path(i + 4, count)
-            let width = CGFloat(strips[i + 2])
-            let radius = (width + 3) / 2
-            let from = Int(map.surfaceLevels[end]), to = Int(map.surfaceLevels[end + 1])
-            decks[max(from, to)].surfaces.append(Surface(
-                path: path, bounds: path.boundingBox.insetBy(dx: -radius, dy: -radius),
-                startSpeed: strips[i + 1], endSpeed: strips[i + 3], width: width, from: from, to: to))
-            end += 2
-            i += 4 + count * 2
-        }
-        // As on the web, draw strips narrower than two lanes first.
-        // Faster roads then cover the start of the slip road at a fork.
-        let twoLanes = 2 * CGFloat(map.laneWidth)
-        for level in decks.indices {
-            decks[level].surfaces.sort { a, b in
-                if (a.width < twoLanes) != (b.width < twoLanes) { return a.width < b.width }
-                return a.speed < b.speed
-            }
-        }
-
-        let patches = map.patches
-        i = 0
-        var index = 0
-        while i < patches.count {
-            let count = Int(patches[i]), radius = CGFloat(patches[i + 1])
-            let level = Int(map.patchLevels[index])
-            let speed = patches[i + 2]
-            let path = CGMutablePath()
-            path.addPath(patches.path(i + 5, count))
-            let node = End(x: patches[i + 3], y: patches[i + 4], level: map.patchLevels[index])
-            if count == 2 && degree[node] != 1 {
-                // A straight join has no area. Cover the hairline between
-                // two antialiased butt ends without rounding a dead end.
-                let seam = path.copy(strokingWithWidth: 1, lineCap: .butt, lineJoin: .round, miterLimit: 1)
-                decks[level].patches.append((seam, speed))
-            } else {
-                path.closeSubpath()
-                decks[level].patches.append((path, speed))
-            }
-            if radius > 0 {
-                let box = CGRect(origin: patches.point(i + 3), size: .zero).insetBy(dx: -radius, dy: -radius)
-                decks[level].patches.append((CGPath(ellipseIn: box, transform: nil), speed))
-            }
-            index += 1
-            i += 5 + count * 2
-        }
     }
 }
 
@@ -435,8 +346,8 @@ struct Stroke {
     }
 }
 
-// A single, fixed-size image covers the whole town. Beyond its edges
-// there is only grass, shaded if the town has locked land.
+// Beyond the edges of the town there is only grass, shaded if the town has
+// locked land.
 extension MapPaths {
     private static func outerEdges(_ tiles: [CGRect]) -> [(CGPoint, CGPoint)] {
         var boundary: [(CGPoint, CGPoint)] = []
@@ -462,7 +373,7 @@ extension MapPaths {
         return CGRect(origin: tile.point(1), size: .zero).insetBy(dx: -radius, dy: -radius)
     }
 
-    var overview: MapImageRegion {
+    var overview: CGRect {
         var world = CGRect.null
         for road in roads { world = world.union(road.bounds) }
         for (_, width, path) in terrain {
@@ -476,12 +387,7 @@ extension MapPaths {
         }
         for lot in lots { world = world.union(lot.bounds) }
         for tile in unlocked { world = world.union(tile) }
-        world = (world.isNull ? CGRect.zero : world).insetBy(dx: -8, dy: -8)
-        let limit = MapImageRegion.side
-        let scale = min(1, limit / max(world.width, world.height))
-        let pixels = CGSize(
-            width: min(limit, ceil(world.width * scale)), height: min(limit, ceil(world.height * scale)))
-        return MapImageRegion(world: world, pixels: pixels)
+        return (world.isNull ? CGRect.zero : world).insetBy(dx: -8, dy: -8)
     }
 
     var unlocked: [CGRect] {

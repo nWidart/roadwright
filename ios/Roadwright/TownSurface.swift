@@ -24,18 +24,8 @@ func paint(_ rgb: Int) -> UIColor {
         blue: CGFloat(rgb & 255) / 255, alpha: 1)
 }
 
-func roadSurface(_ kmh: Int) -> UIColor {
-    switch kmh {
-    case 120...: paint(0x69778f)
-    case 90...: paint(0xb3b0a4)
-    case 70...: paint(0xefbb78)
-    case 50...: paint(0xffe9a8)
-    default: paint(0xfbf7ec)
-    }
-}
-
 // Touch handling stays on MapView. This transparent surface draws above
-// the cached terrain and below the live traffic and letter pins.
+// the cached ground and below the live traffic and letter pins.
 private final class MapCanvas: UIView {
     var render: ((CGContext) -> Void)?
 
@@ -49,7 +39,7 @@ final class MapView: UIView {
     private let session: Session
     var planner: AreaPlanner?
     private let overlay = OverlayView()
-    private let overview = MapOverview()
+    private let ground = FlatMapView()
     private let canvas = MapCanvas()
     private let art = MapArtwork()
     private let traffic = TrafficView()
@@ -57,8 +47,6 @@ final class MapView: UIView {
     private weak var displayedMap: MapPaths?
     private var displayedSketch: SuggestedStreet?
     private var displayedCamera: Camera?
-    private let busColor = paint(0xffd84d).cgColor
-    private let carColor = paint(0xf2695c).cgColor
     private var finger: CGPoint?
     private var lensSide: Magnifier.Side?
     private var backdrop: (map: MapPaths, camera: Camera, size: CGSize, image: UIImage)?
@@ -93,13 +81,22 @@ final class MapView: UIView {
     init(_ session: Session) {
         self.session = session
         super.init(frame: .zero)
-        overview.onReady = { [weak self] in self?.redraw() }
+        ground.onScene = { [weak self] in
+            self?.backdrop = nil
+            self?.redraw()
+        }
+        ground.onLife = { [weak self] in
+            guard let self else { return }
+            guard traffic.isHidden else { return traffic.setNeedsDisplay() }
+            backdrop = nil
+            redraw()
+        }
         canvas.render = { [weak self] ctx in self?.drawScene(ctx) }
         canvas.isUserInteractionEnabled = false
         canvas.isOpaque = false
-        addSubview(overview)
+        addSubview(ground)
         addSubview(canvas)
-        backgroundColor = MapArtwork.grass
+        backgroundColor = FlatMapView.grass
         canvas.contentMode = .redraw
         isMultipleTouchEnabled = true
         traffic.isOpaque = false
@@ -110,7 +107,7 @@ final class MapView: UIView {
             guard let self else { return }
             let camera = viewCamera
             transform(ctx, camera: camera, center: midpoint)
-            drawTraffic(ctx, zoom: camera.zoom, blend: self.session.trafficBlend())
+            drawTraffic(ctx, zoom: camera.zoom, blend: self.session.trafficBlend(), alone: true)
         }
         addSubview(overlay)
         addSubview(traffic)
@@ -122,7 +119,7 @@ final class MapView: UIView {
         let start = CACurrentMediaTime()
         let cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         #endif
-        overview.update(session.map, camera: viewCamera, screenScale: contentScaleFactor)
+        ground.update(session.map, camera: viewCamera, screenScale: traitCollection.displayScale)
         #if ZOOM_BENCHMARK
         // Include layer selection and positioning with the foreground draw.
         let elapsed = (CACurrentMediaTime() - start) * 1000
@@ -135,8 +132,8 @@ final class MapView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if overview.frame != bounds { displayedCamera = nil }
-        overview.frame = bounds
+        if ground.frame != bounds { displayedCamera = nil }
+        ground.frame = bounds
         canvas.frame = bounds
         overlay.frame = bounds
         traffic.frame = bounds
@@ -176,6 +173,7 @@ final class MapView: UIView {
             || displayedSketch != session.sketchedStreet {
             redraw()
         }
+        ground.look()
         letterPins.isHidden = planner != nil || session.bar != .play || session.loading
         if !letterPins.isHidden { letterPins.update(session, camera: viewCamera, center: midpoint) }
         session.updateOverlayZoom(viewCamera.zoom)
@@ -342,18 +340,16 @@ final class MapView: UIView {
         if planner != nil || (finger != nil && session.drawing) {
             if backdrop?.map !== paths || backdrop?.camera != c || backdrop?.size != bounds.size {
                 let format = UIGraphicsImageRendererFormat.preferred()
-                format.opaque = true
-                format.scale = contentScaleFactor
+                format.opaque = false
+                format.scale = traitCollection.displayScale
                 let image = UIGraphicsImageRenderer(size: bounds.size, format: format).image { output in
-                    backgroundColor!.setFill()
-                    output.fill(bounds)
                     drawMap(output.cgContext, paths: paths, camera: c, center: midpoint)
                 }
                 backdrop = (paths, c, bounds.size, image)
             }
             backdrop?.image.draw(at: .zero)
         } else {
-            drawMap(ctx, paths: paths, camera: c, center: midpoint, paintTerrain: overview.isHidden)
+            drawMap(ctx, paths: paths, camera: c, center: midpoint)
         }
         if let planner {
             planner.draw(in: ctx, bounds: bounds, camera: c)
@@ -379,7 +375,7 @@ final class MapView: UIView {
             ctx.setFillColor(backgroundColor!.cgColor)
             ctx.fill(lens.frame)
             let zoomed = Camera(x: anchor.x, y: anchor.y, zoom: c.zoom * 1.8)
-            drawMap(ctx, paths: paths, camera: zoomed, center: lens.center)
+            drawMap(ctx, paths: paths, camera: zoomed, center: lens.center, inLens: true)
             drawTools(ctx, camera: zoomed, center: lens.center)
             ctx.restoreGState()
             ctx.setStrokeColor(UIColor.white.cgColor)
@@ -426,19 +422,22 @@ final class MapView: UIView {
     }
 
     private func drawMap(_ ctx: CGContext, paths: MapPaths, camera c: Camera, center: CGPoint,
-                         paintTerrain: Bool = true) {
+                         inLens: Bool = false) {
         ctx.saveGState()
         defer { ctx.restoreGState() }
         transform(ctx, camera: c, center: center)
         #if ZOOM_BENCHMARK
         let start = CACurrentMediaTime()
         #endif
-        if paintTerrain && !overview.draw(in: ctx, paths: paths, zoom: c.zoom, scale: c.zoom * contentScaleFactor) {
-            art.draw(in: ctx, paths: paths, zoom: c.zoom)
-        }
+        // Under everything but the lens, the ground is a view of its own.
+        if inLens { ground.draw(in: ctx, zoom: c.zoom) }
         #if ZOOM_BENCHMARK
         ZoomBenchmark.frame.staticMs += (CACurrentMediaTime() - start) * 1000
         #endif
+        // The road tools need the lane directions of every highway.
+        if planner == nil && (session.bar == .street || session.bar == .junction) {
+            ground.directions(in: ctx, zoom: c.zoom, of: .all)
+        }
         art.landBoundary(ctx, paths: paths, zoom: c.zoom)
         if planner == nil && session.bar == .street {
             art.roadTargets(ctx, paths: paths, mode: session.roadMode, zoom: c.zoom)
@@ -447,14 +446,19 @@ final class MapView: UIView {
         if traffic.isHidden && planner == nil { session.overlay?.draw(in: ctx, zoom: c.zoom) }
         JunctionMap.controls(paths.snapshot.signs, in: ctx, zoom: c.zoom)
         if session.bar == .buses { session.transit.draw(in: ctx, zoom: c.zoom) }
-        if traffic.isHidden { drawTraffic(ctx, zoom: c.zoom, blend: 1) }
+        if traffic.isHidden { drawTraffic(ctx, zoom: c.zoom, blend: 1, alone: false) }
     }
 
-    private func drawTraffic(_ ctx: CGContext, zoom: CGFloat, blend: CGFloat) {
+    private func drawTraffic(_ ctx: CGContext, zoom: CGFloat, blend: CGFloat, alone: Bool) {
         guard let status = session.status else { return }
+        FlatTraffic(ctx, zoom: zoom).draw(status, scene: ground.scene, life: ground.life, blend: blend, alone: alone)
         JunctionMap.controls(status.lamps, in: ctx, zoom: zoom)
-        status.drawVehicles(in: ctx, zoom: zoom, blend: blend, carColor: carColor, busColor: busColor, ink: ink.cgColor)
         session.inspector.detail?.draw(in: ctx, status: status, zoom: zoom, blend: blend)
+        // The lane directions of a tapped highway, over the line that marks it.
+        if planner == nil, session.bar == .play, session.inspector.detail?.frame.road != nil,
+           let point = session.inspector.pickedPoint {
+            ground.directions(in: ctx, zoom: zoom, of: .at(point))
+        }
     }
 
     private func drawTools(_ ctx: CGContext, camera c: Camera, center: CGPoint) {

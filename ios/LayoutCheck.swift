@@ -145,10 +145,13 @@ func checkDivergingDiamond(input: Data, directory: URL) async throws {
         let lights = session.status!.lamps
         let spots = stride(from: 0, to: lights.count, by: JunctionControl.stride)
             .map { JunctionControl(lights, at: $0).point }
-        return session.map!.markings.count { mark in
-            mark.kind == 0 && max(mark.bounds.width, mark.bounds.height) < 50
-                && spots.contains { mark.bounds.insetBy(dx: -10, dy: -10).contains($0) }
+        var count = 0
+        session.map!.snapshot.markings.eachLine(2) { head, points in
+            let bounds = points.bounds
+            if head[0] == 0 && max(bounds.width, bounds.height) < 50
+                && spots.contains(where: { bounds.insetBy(dx: -11, dy: -11).contains($0) }) { count += 1 }
         }
+        return count
     }
     let (paint, lit) = (guides(), lamps())
 

@@ -50,7 +50,7 @@ enum OrbitHighway {
         guard let orbit = map.snapshot.orbit else { return ground }
         let view = OrbitRoadProjection(camera: camera, center: center, levelHeight: Double(orbit.levelHeight))
         var pick = Pick(screen: screen, view: view)
-        let top = camera.world(screen, height: Double(map.decks.count - 1) * view.levelHeight, center: center)
+        let top = camera.world(screen, height: Double(MapPaths.levels - 1) * view.levelHeight, center: center)
         let search = CGRect(origin: ground, size: .zero).union(CGRect(origin: top, size: .zero))
             .insetBy(dx: -36, dy: -36)
         let data = map.snapshot.roads, levels = map.snapshot.levels
