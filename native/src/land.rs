@@ -107,6 +107,10 @@ pub struct LandScout {
 
 /// What to show first when the land view opens.
 #[derive(Debug, PartialEq, uniffi::Enum)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a phone asks for one at a time and gets it as bytes"
+)]
 pub enum LandOffer {
     /// Open this card.
     Relief { scout: LandScout },
