@@ -126,8 +126,10 @@ extension Check {
         precondition(!notes.days.last!.comparison.isEmpty && !notes.days.last!.attendance.isEmpty)
     }
 
-    // An edit gives a new map while the clock stands still. The guide must
-    // read the card again, or its buttons lead to the old map.
+    // An edit gives a new map while the clock stands still, so the moment
+    // changes. The guide on the map reads its card again when the moment does.
+    // That last part is in MapGuide, a view that these checks do not build:
+    // look at it in the app.
     @MainActor
     private static func checkGuideRefresh(_ session: Session, ends: [CGPoint]) async throws {
         session.load(.new(.seed(3_733_755_443), name: "Paused"))
