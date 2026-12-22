@@ -4,11 +4,11 @@ Run from the root with the [replay bindings](README.md) and current web
 bindings. The browser test uses the built game and a fresh browser profile.
 
 ```sh
-node --test --test-concurrency=1 tools/landscape/network.test.mjs
-node tools/landscape/network.mjs > target/network.jsonl
-node tools/landscape/network.mjs --cold > target/network-cold.jsonl
-STOCK=1 node tools/landscape/network.mjs > target/network-stock.jsonl
-(cd app && ./node_modules/.bin/playwright test network.spec.mjs --workers=1)
+bun test --timeout 0 ./tools/landscape/network.test.mjs
+bun tools/landscape/network.mjs > target/network.jsonl
+bun tools/landscape/network.mjs --cold > target/network-cold.jsonl
+STOCK=1 bun tools/landscape/network.mjs > target/network-stock.jsonl
+(cd app && bun run playwright test network.spec.mjs --workers=1)
 ```
 
 Each JSON line records one town, including the opening and all three

@@ -7,7 +7,7 @@ tool="$PWD/tools/visual-review.mjs"
 
 if [[ ${1:-} == publish && $# == 3 && $3 =~ ^[0-9]+$ ]]; then
   cd "$2"
-  exec node "$tool" publish "$3"
+  exec bun "$tool" publish "$3"
 fi
 
 if [[ $# -lt 3 || ! $1 =~ ^(shots|video)$ ]]; then
@@ -32,10 +32,10 @@ capture() {
   if [[ $side == after && $mode == video ]]; then video=1; fi
   (
     cd "$snapshot/app"
-    npm ci
-    npm run build
+    bun install --frozen-lockfile
+    bun run build
     export CI=1 ROADWRIGHT_OUTPUT="$out/$side" ROADWRIGHT_SHOTS=1 ROADWRIGHT_VIDEO=
-    local check=(node_modules/.bin/playwright test --grep "$pattern" --workers=1)
+    local check=(bun run playwright test --grep "$pattern" --workers=1)
     "${check[@]}"
     # Pauses in the recording let the town clock run ahead. Keep the
     # comparison pictures from the normal run on both revisions.
@@ -58,5 +58,5 @@ capture() {
 if [[ ${AFTER_ONLY:-} != 1 ]]; then capture "$base" before; fi
 capture "$head" after
 cd "$out"
-node "$tool" prepare "$base" "$head" "$mode" "$@"
+bun "$tool" prepare "$base" "$head" "$mode" "$@"
 echo "Inspect $out/review.md and its media before publishing."

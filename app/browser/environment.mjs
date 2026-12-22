@@ -1,4 +1,4 @@
-// Run with Node against the local WASM package. --synthetic supplies only the two environmental feeds.
+// Run with Bun against the local WASM package. --synthetic supplies only the two environmental feeds.
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';

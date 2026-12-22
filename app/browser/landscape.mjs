@@ -1,4 +1,4 @@
-// Run directly with Node. Keep these checks separate from the bundled game.
+// Run directly with Bun. Keep these checks separate from the bundled game.
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';

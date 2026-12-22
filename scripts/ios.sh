@@ -9,12 +9,12 @@ if [[ ${1:-} == benchmark ]]; then
   cargo build -p roadwright-native --release
   cargo build -p roadwright-native --features bindings --bin bindings
 else
-  node --test ios/Benchmark/phone.test.mjs
+  bun test --timeout 0 ./ios/Benchmark/phone.test.mjs
   python3 -B ios/Benchmark/test_presentations.py
   out=target/mobile
   profile=debug
   program=(ios/*Check.swift -o "$out/roundtrip")
-  npm --prefix app run wasm
+  bun run --cwd app wasm
   cargo build -p roadwright-native --features bindings
 fi
 target/debug/bindings generate -n -l swift -o "$out" "target/$profile/libroadwright_native.dylib"
@@ -41,12 +41,12 @@ if [[ $profile == release ]]; then
     app/src/towns/playtests/level-100.json "$out/results.json"
   exit 0
 fi
-node ios/audio.mjs "$out/Audio" takes
-node ios/buildings.mjs "$out/Orbit.json"
-node --test ios/art/art.test.mjs
-node ios/map-art.mjs "$out/MapArt"
-node android/grown.mjs "$out/grown"
-node ios/roundtrip.mjs "$out/Placed.json"
+bun ios/audio.mjs "$out/Audio" takes
+bun ios/buildings.mjs "$out/Orbit.json"
+bun test --timeout 0 ./ios/art/art.test.mjs
+bun ios/map-art.mjs "$out/MapArt"
+bun android/grown.mjs "$out/grown"
+bun ios/roundtrip.mjs "$out/Placed.json"
 DYLD_LIBRARY_PATH="$PWD/target/debug" "$out/roundtrip" "$out/Placed.json" "$out/Edited.json"
-node ios/roundtrip.mjs "$out/Placed.json" "$out/Edited.json" "$out/River.json"
+bun ios/roundtrip.mjs "$out/Placed.json" "$out/Edited.json" "$out/River.json"
 cargo build -p roadwright-native --release --target aarch64-apple-ios --target aarch64-apple-ios-sim

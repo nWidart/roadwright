@@ -218,8 +218,6 @@ export class Trees {
   private clearing: Clearing;
   private forest?: Solids;
 
-  // Node bakes the crowns for the phones, and cannot read fields that are
-  // declared among the arguments.
   constructor(layer: Graphics, trees: Float32Array, clearing: Clearing, forest?: Solids) {
     this.layer = layer;
     this.trees = trees;

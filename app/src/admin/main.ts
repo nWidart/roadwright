@@ -1,5 +1,5 @@
 // The admin panel: a page for each tuning file, to try numbers on and
-// save them to the file. Only `npm run dev` serves it, as only the dev
+// save them to the file. Only `bun run dev` serves it, as only the dev
 // server can write the files. A saved file shows in the game at its next
 // page load.
 

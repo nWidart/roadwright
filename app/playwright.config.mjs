@@ -16,7 +16,7 @@ export default defineConfig({
     actionTimeout: 10_000, baseURL, launchOptions, viewport: { width: 1280, height: 717 },
   },
   webServer: {
-    command: `npm run preview -- --port ${port} --strictPort` + (cloud ? ' --outDir ../target/cloud-dist' : ''),
+    command: `bun run preview --port ${port} --strictPort` + (cloud ? ' --outDir ../target/cloud-dist' : ''),
     url: baseURL,
     reuseExistingServer: !cloud && !process.env.CI,
   },

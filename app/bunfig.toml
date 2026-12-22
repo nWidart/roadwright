@@ -1,0 +1,7 @@
+# Run Vite, TypeScript and Playwright with Bun even where Node is installed.
+[run]
+bun = true
+
+# Playwright runs the specs in browser/.
+[test]
+root = "test"

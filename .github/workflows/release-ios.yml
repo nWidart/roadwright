@@ -51,9 +51,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # git-cliff comes from npm and starts with Node.
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: app/package.json
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown, aarch64-apple-ios, aarch64-apple-ios-sim

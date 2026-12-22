@@ -1,5 +1,5 @@
 // Writes one made-up town as it grows, for the tests and the pictures:
-// node android/grown.mjs <folder>. It has the goals of each early level,
+// bun android/grown.mjs <folder>. It has the goals of each early level,
 // and after eleven days a morning whose next midnight has a queue to
 // report. It grows as `morning` in app/browser/road-report.spec.mjs does.
 // It also writes last-token.json, a second town with one token left and a

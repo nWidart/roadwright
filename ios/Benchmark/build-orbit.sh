@@ -17,7 +17,7 @@ app="$out/Build/Products/Release-iphonesimulator/Roadwright.app"
 test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = "$id"
 if [[ ${1:-river} == alderhaven ]]; then
   # Use the busy street from PhoneBenchmark. Fit town shows the full grid.
-  node --input-type=module - "$app/River.json" <<'JS'
+  bun run - "$app/River.json" <<'JS'
 import { readFileSync, writeFileSync } from 'node:fs';
 const town = JSON.parse(readFileSync('app/src/towns/playtests/level-100.json', 'utf8'));
 town.camera = { x: -765, y: -1700, zoom: 4 };

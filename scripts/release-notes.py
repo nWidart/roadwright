@@ -15,13 +15,14 @@ PLATFORMS = {"web", "ios", "android"}
 PLAYER_GROUPS = {"Features", "Fixes", "Performance"}
 # The web files that shape what the phone apps ship: their sounds, their art
 # and their starter town. This is mobile_web in ci.yml without
-# - the test helpers: letter-towns.mjs, hamlet.mjs and layout.mjs,
+# - bunfig.toml and the test helpers: letter-towns.mjs, hamlet.mjs and layout.mjs,
 # - what only the round trip compares the phones with: demand-survey,
 #   overlay-bands, history, timetable and the playtests,
 # - the map modules that the exporters load but never run: land, picking,
 #   projection, solids, strips and vehicles.
 MOBILE_WEB = {
-    "app/package.json", "app/package-lock.json",
+    "app/package.json", "app/bun.lock",
+    "app/package-lock.json",  # Before Bun.
     "app/src/audio/effects.ts", "app/src/audio/environment-sounds.ts",
     "app/src/audio/sample.ts", "app/src/audio/score-pieces.ts",
     "app/src/audio/score-sound.ts", "app/src/audio/street.ts",

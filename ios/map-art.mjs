@@ -5,7 +5,7 @@
 //
 // Everything comes from running the web map's own code, so a change to how
 // the web looks reaches the phones when they are built again. It needs only
-// Node and the WebAssembly build. Give the folder to write to.
+// Bun and the WebAssembly build. Give the folder to write to.
 import './art/web.mjs';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,7 +18,7 @@ const shapes = await import('./art/shapes.mjs');
 
 initSync({ module: readFileSync(new URL('../app/src/pkg/sim_wasm_bg.wasm', import.meta.url)) });
 const folder = process.argv[2];
-if (!folder) throw new Error('usage: node ios/map-art.mjs <folder>');
+if (!folder) throw new Error('usage: bun ios/map-art.mjs <folder>');
 // Start clean, so that a picture nobody draws any more is not shipped.
 rmSync(folder, { recursive: true, force: true });
 mkdirSync(folder, { recursive: true });

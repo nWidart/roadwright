@@ -1,4 +1,4 @@
-// Build the bindings with npm --prefix app run wasm before running these helpers.
+// Build the bindings with bun run --cwd app wasm before running these helpers.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initSync, Sim } from '../src/pkg/sim_wasm.js';

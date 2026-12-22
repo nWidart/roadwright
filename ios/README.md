@@ -14,7 +14,7 @@ For a signed beta, see [Release to TestFlight](release/README.md).
 
 ## Build on an Apple silicon Mac
 
-Install Xcode, Node.js 22.18 or newer, Rust and the wasm-bindgen version in
+Install Xcode, Bun 1.5 or newer, Rust and the wasm-bindgen version in
 [the web crate](../wasm/Cargo.toml). From the repository root run
 
 ```sh

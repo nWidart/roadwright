@@ -7,10 +7,10 @@ without a Supabase project.
 
 ## Marketing website
 
-Run `npm --prefix app run build` to build both directories. The build also puts
+Run `bun run --cwd app build` to build both directories. The build also puts
 a copy of the game at `/previous/` on the main domain for players with old saves.
-The game’s offline cache contains no marketing assets. Use `npm --prefix app run site:dev`
-for layout work and `npm --prefix app run site:preview` after a full build to test recovery.
+The game’s offline cache contains no marketing assets. Use `bun run --cwd app site:dev`
+for layout work and `bun run --cwd app site:preview` after a full build to test recovery.
 
 The site build reads the level 100 demo town with the local WebAssembly bindings.
 Only the map geometry and population go into the illustration. The night lighting
@@ -50,7 +50,7 @@ or `android` for the platform. The label can be a version or a short phrase
 such as `Preview`. Development lists posts newest first and links each title to
 the full article. Link to a filtered list with a URL such as `/development/#ios`.
 
-Run `npm --prefix app run site:dev` and open `/development/` to preview drafts.
+Run `bun run --cwd app site:dev` and open `/development/` to preview drafts.
 Remove `draft: true` when ready. The date sets the order. It does not schedule
 publication. Drafts are excluded from the built site but remain visible in Git.
 

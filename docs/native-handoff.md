@@ -138,7 +138,7 @@ only after a change. A new field takes 0.3 ms for air and 3 to 5 ms for noise.
 ## Flat map art
 
 `scripts/ios.sh` and `scripts/android.sh` run [map-art.mjs](../ios/map-art.mjs),
-which runs the web map's own drawing code and shaders in Node and writes down
+which runs the web map's own drawing code and shaders in Bun and writes down
 what they paint. The result is the folder `MapArt` in both apps. What depends
 on the town comes from [scenery.rs](../native/src/scenery.rs) instead. All
 lengths are metres on the map, angles are radians, colours are whole numbers

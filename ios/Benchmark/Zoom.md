@@ -16,7 +16,7 @@ Replace the two variables with the simulator UDID and printed bundle ID.
 ```sh
 data=$(xcrun simctl get_app_container "$device" "$id" data)
 cp "$data/Documents/zoom.json" target/run1.json
-node ios/Benchmark/zoom.mjs target/run1.json
+bun ios/Benchmark/zoom.mjs target/run1.json
 ```
 
 Record host load with `uptime`. Alternate builds on the same simulator.
@@ -77,7 +77,7 @@ run=target/phone-1
   --output "$run.trace" --time-limit 75s --env ROADWRIGHT_AUDIO=0 --launch -- "$id"
 xcrun devicectl device copy from --device "$phone" --domain-type appDataContainer \
   --domain-identifier "$id" --source Documents/phone.json --destination "$run.json"
-node ios/Benchmark/phone.mjs "$run.json"
+bun ios/Benchmark/phone.mjs "$run.json"
 python3 ios/Benchmark/presentations.py "$run.trace"
 ```
 
@@ -130,5 +130,5 @@ runs advance more ticks and can cross midnight and an autosave at tick
 - Check low power mode and thermal state at both ends of each phase
   (0 nominal, 1 fair, 2 serious, 3 critical). Keep changed conditions
   separate. Discard interrupted or rotated runs. Run the report tests
-  with `node --test ios/Benchmark/phone.test.mjs` and
+  with `bun test --timeout 0 ./ios/Benchmark/phone.test.mjs` and
   `python3 -B ios/Benchmark/test_presentations.py`.

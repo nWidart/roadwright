@@ -1,4 +1,4 @@
-// Run with node --test app/test/ground-cover.test.mjs.
+// Run with bun run --cwd app test ground-cover.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -256,7 +256,7 @@ test('tufts keep off sidewalks and the patches where roads meet', () => {
   assert.ok(left.some(p => distanceToLine(road, p.x, p.y) < 4 + 2.5 + 2.5));
 });
 
-// Solids look for a test canvas when they set up their shaders. Node has none.
+// Solids look for a test canvas when they set up their shaders. Bun has none.
 globalThis.document ??= { createElement: () => ({ getContext: () => null }) };
 const { Container, Rectangle } = await import('pixi.js');
 const { Cover } = cover;

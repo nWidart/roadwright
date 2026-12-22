@@ -210,7 +210,7 @@ test('lamp and marker post geometry is whole', () => {
   assert.equal(markerSpots(Float32Array.from(strip(street, 7, [0, 0, 400, 0])), () => false).length, 0);
 });
 
-// Solids look for a test canvas when they set up their shaders. Node has none.
+// Solids look for a test canvas when they set up their shaders. Bun has none.
 globalThis.document ??= { createElement: () => ({ getContext: () => null }) };
 const { Roadside } = side;
 

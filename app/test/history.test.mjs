@@ -1,4 +1,4 @@
-// Run with node --test app/test/history.test.mjs.
+// Run with bun run --cwd app test history.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { TownHistory, plot } from '../src/progress/history.ts';

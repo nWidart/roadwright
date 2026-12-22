@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Prepare the Android app: Kotlin bindings, assets, host tests, the round
 # trip through the web game and the Rust libraries. Needs ANDROID_HOME, an
-# NDK, cargo-ndk, Node, wasm-bindgen and, off a Mac, ffmpeg. See
+# NDK, cargo-ndk, Bun, wasm-bindgen and, off a Mac, ffmpeg. See
 # android/README.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -47,26 +47,26 @@ target/debug/bindings generate -n -l kotlin -o "$out/kotlin" "target/debug/$libr
 # Bake the building art and the sounds that the app ships as assets. The
 # exporters import the web game and its WebAssembly build. Start clean, and
 # keep everything that writes an asset below this line.
-npm --prefix app run wasm
+bun run --cwd app wasm
 rm -rf "$out/android/assets"
-node --test ios/art/art.test.mjs
-node ios/map-art.mjs "$out/android/assets/MapArt"
-node ios/audio.mjs "$out/android/assets/Audio"
+bun test --timeout 0 ./ios/art/art.test.mjs
+bun ios/map-art.mjs "$out/android/assets/MapArt"
+bun ios/audio.mjs "$out/android/assets/Audio"
 
 # The game module runs on this machine against the library built above.
 # The web game writes a town for the tests, then reads back what they saved.
 # It also writes the starter town that ships in the app.
 parts=--only=town,copy,starts,letters,buildings,ramps,areas,layers,survey,shuttle,grid,lane,clipboard
-node ios/roundtrip.mjs "$out/android/Placed.json" $parts
+bun ios/roundtrip.mjs "$out/android/Placed.json" $parts
 # A made-up town as it grows, with goals, levels and a queue to report.
-node android/grown.mjs "$out/android/grown"
+bun android/grown.mjs "$out/android/grown"
 # Start clean so a test that stops writing a file cannot pass on an old one.
 rm -rf "$out/android/roundtrip"
 # Compile the benchmark too, so that it keeps up with the code it measures.
 # It only runs with `benchmark`.
 android/gradlew -p android --quiet :game:test :game:compileBenchmarkKotlin
 mkdir -p "$out/android/assets"
-node ios/roundtrip.mjs "$out/android/Placed.json" "$out/android/roundtrip/Edited.json" \
+bun ios/roundtrip.mjs "$out/android/Placed.json" "$out/android/roundtrip/Edited.json" \
   "$out/android/assets/River.json" $parts
 # Take web towns through the app's Import and Export and back to the web
 # game. On a Mac, through the iOS app too.

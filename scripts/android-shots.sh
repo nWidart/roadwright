@@ -97,5 +97,5 @@ out=$(mktemp -d "$PWD/target/android-review.XXXXXX")
 cp -R "$shots" "$out/after"
 mkdir "$out/before"
 if [[ -n $before ]]; then cp "$before"/*.png "$out/before/"; fi
-(cd "$out" && node ../../tools/visual-review.mjs prepare "$base" "$head" shots "$@")
+(cd "$out" && bun ../../tools/visual-review.mjs prepare "$base" "$head" shots "$@")
 echo "Inspect $out/review.md and its pictures before publishing."

@@ -26,10 +26,11 @@ test('cloud backup and restore preserve the original town', async ({ page }) => 
     const request = route.request();
     if (request.url().endsWith('/rpc/town_backups')) return route.fulfill({ json: rows });
     if (request.method() === 'POST') {
-      const form = await new Response(request.postDataBuffer(), {
+      // Supabase sends the town in a field with no name, which Bun leaves out.
+      const form = await new Response(request.postDataBuffer().toString().replace('name=""', 'name="town"'), {
         headers: { 'content-type': request.headers()['content-type'] },
       }).formData();
-      town = await form.get('').text();
+      town = await form.get('town').text();
       rows.unshift({ path: request.url().split('/towns/')[1], saved_at: new Date().toISOString(),
         details: JSON.parse(form.get('metadata')) });
       return route.fulfill({ json: { Key: rows[0].path } });

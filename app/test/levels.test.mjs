@@ -1,4 +1,4 @@
-// Run with node --test app/test/levels.test.mjs after building the game.
+// Run with bun run --cwd app test levels after building the game.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';

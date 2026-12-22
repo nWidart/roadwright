@@ -65,20 +65,20 @@ earned Level 5 on day five. These are sample towns, not a balance target.
 With 1,089 segments and one home, the local release build took about
 0.02 ms per step and 0.05 ms for a step plus both reports. With 1,094
 segments, 12 buildings and 15 vehicles, the latter took about 0.25 ms.
-These are medians in Node. Browser rendering and large populations are
+These are medians in Node, from before the move to Bun. Browser rendering and large populations are
 separate costs.
 
 ## Repeating the checks
 
 After running `scripts/check.sh`, run these from the project root.
 
-- `node --test app/test/wasm.test.mjs` checks access, early solutions,
+- `bun run --cwd app test wasm` checks access, early solutions,
   moving homes, reshaping roads, undo and redo. It also plays through
   Level 4 with the normal budget and uses an earned tile to reach the
   eastern mountain. These tests run as part of `scripts/check.sh`.
-- `node app/test/hamlet.mjs --bench` measures release WASM in Node.
+- `bun app/test/hamlet.mjs --bench` measures release WASM in Bun.
   It includes reading the mission and building reports, without drawing.
-- `node app/test/hamlet.mjs --saves` prints the two hamlet saves.
-- `node tools/browser-check.mjs target/browser desktop` runs the muted
+- `bun app/test/hamlet.mjs --saves` prints the two hamlet saves.
+- `bun tools/browser-check.mjs target/browser desktop` runs the muted
   desktop cases. Playwright starts a preview if needed. Add `shots` to
   capture screenshots.

@@ -2,9 +2,9 @@
 // scripts/interop.sh runs it. See android/README.md, "Round trip between
 // the three games".
 //
-//   node scripts/interop.mjs towns <folder>
+//   bun scripts/interop.mjs towns <folder>
 //     The web game makes the towns and writes them, as Export does.
-//   node scripts/interop.mjs check <ticks> <web folder> <hop folder>...
+//   bun scripts/interop.mjs check <ticks> <web folder> <hop folder>...
 //     The web game reads the files and summaries that each hop wrote,
 //     where each hop read the files of the folder before it and played
 //     <ticks> more ticks before it saved.

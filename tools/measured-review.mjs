@@ -6,7 +6,7 @@ import { document, performanceReport, saveReport, trafficReport } from './measur
 const [kind, action, folder, pr] = process.argv.slice(2);
 const titles = { performance: 'Frame times', traffic: 'Rush hour over 50 days', saves: 'Save compatibility' };
 if (!Object.hasOwn(titles, kind) || (action && (action !== 'publish' || !/^\d+$/.test(pr)))) {
-  throw Error('Run node tools/measured-review.mjs performance|traffic|saves [publish <folder> <PR number>]');
+  throw Error('Run bun tools/measured-review.mjs performance|traffic|saves [publish <folder> <PR number>]');
 }
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const head = git('rev-parse', 'HEAD');
@@ -54,20 +54,20 @@ function measure(revision, dir) {
     if (dir === before) copyFileSync(source + '/' + towns + town, out + '/' + town);
     else copyFileSync(out + '/' + town, source + '/' + towns + town);
   }
-  run('npm', '--prefix', 'app', 'ci');
-  run('npm', '--prefix', 'app', 'run', 'build');
+  run('bun', 'install', '--cwd', 'app', '--frozen-lockfile');
+  run('bun', 'run', '--cwd', 'app', 'build');
   if (kind === 'performance') {
-    execFileSync('node', ['../tools/measure-performance.mjs', dir], { ...options, cwd: source + '/app' });
+    execFileSync('bun', ['../tools/measure-performance.mjs', dir], { ...options, cwd: source + '/app' });
   } else if (kind === 'traffic') {
-    run('node', 'tools/measure-town.mjs', 'traffic', dir);
+    run('bun', 'tools/measure-town.mjs', 'traffic', dir);
   } else if (dir === before) {
-    run('node', 'tools/measure-town.mjs', 'save', before);
+    run('bun', 'tools/measure-town.mjs', 'save', before);
   } else {
-    check('Base saves · load, resume and reload five towns', 'node', 'tools/measure-town.mjs', 'restore', before);
-    check('Active save migration, named saves and recovery', 'node', '--test', 'app/test/storage.test.mjs');
-    check('Town copies, export and import in Chromium', 'node', 'tools/browser-check.mjs', after, 'library');
+    check('Base saves · load, resume and reload five towns', 'bun', 'tools/measure-town.mjs', 'restore', before);
+    check('Active save migration, named saves and recovery', 'bun', 'run', '--cwd', 'app', 'test', 'storage');
+    check('Town copies, export and import in Chromium', 'bun', 'tools/browser-check.mjs', after, 'library');
     check('Cloud backup and restore · mock account', 'scripts/check-cloud.sh');
-    check('Native and WASM replay · 16 days and 32 seeds', 'node', 'scripts/replay.mjs');
+    check('Native and WASM replay · 16 days and 32 seeds', 'bun', 'scripts/replay.mjs');
     const swift = 'Browser ↔ Swift host round trip and iOS build';
     if (process.platform === 'darwin') check(swift, 'scripts/ios.sh');
     else checks[swift] = 'Not run';

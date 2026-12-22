@@ -7,7 +7,7 @@
 #
 # The serial comes from the argument or ANDROID_SERIAL, as `adb devices`
 # lists it. Needs adb, ANDROID_NDK_HOME, cargo-ndk, the Rust target for the
-# device and what `npm --prefix app run wasm` needs. See android/README.md.
+# device and what `bun run --cwd app wasm` needs. See android/README.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -18,7 +18,7 @@ if [[ -z $serial ]]; then
 fi
 # Build the WebAssembly from this code. An old build would fail the
 # check with no hint why. Cargo skips the work when nothing changed.
-npm --prefix app run wasm
+bun run --cwd app wasm
 
 # Every adb call below goes to this device. adb shell passes on the exit
 # status of the command it runs, so set -e stops at a failure on the device.
@@ -56,5 +56,5 @@ adb shell "chmod 755 $device_dir/replay"
 echo "Playing the towns on $serial ($abi)"
 adb shell "$device_dir/replay $device_dir/saves"
 adb pull "$device_dir/saves" "$local_dir"
-node scripts/replay.mjs "$local_dir/saves"
+bun scripts/replay.mjs "$local_dir/saves"
 echo "The $abi saves from $serial match the WebAssembly build."

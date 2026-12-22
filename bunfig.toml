@@ -1,0 +1,4 @@
+# The build machines install no packages for the phones. A missing package
+# must fail there, not download its latest version while the script runs.
+[install]
+auto = "disable"

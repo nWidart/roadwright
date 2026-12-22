@@ -4,9 +4,9 @@ Run from the root after installing the app dependencies and Playwright Chromium.
 Build the stock bindings from the same commit as the web modules.
 
 ```sh
-npm --prefix app run wasm
-node --test --test-concurrency=1 app/test/generated.test.mjs app/test/ahead.test.mjs
-PORT=54305 node app/browser/landscape.mjs
+bun run --cwd app wasm
+bun run --cwd app test generated ahead
+PORT=54305 bun app/browser/landscape.mjs
 ```
 
 The last command starts its own loopback Vite server and one muted Chromium

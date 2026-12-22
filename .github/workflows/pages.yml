@@ -49,11 +49,9 @@ jobs:
           curl -sSL "https://github.com/rustwasm/wasm-bindgen/releases/download/${version}/wasm-bindgen-${version}-x86_64-unknown-linux-musl.tar.gz" \
             | tar -xz --strip-components=1 -C /usr/local/bin "wasm-bindgen-${version}-x86_64-unknown-linux-musl/wasm-bindgen"
 
-      - uses: actions/setup-node@v4
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: app/package-lock.json
+          bun-version-file: app/package.json
 
       - name: Find the latest published web game, including legacy releases
         id: game
@@ -63,7 +61,7 @@ jobs:
         shell: bash
         run: |
           tag=$(gh api --paginate --slurp 'repos/{owner}/{repo}/releases?per_page=100' |
-            node -e '
+            bun -e '
               const releases = JSON.parse(require("node:fs").readFileSync(0, "utf8")).flat();
               const games = releases.filter(r => !r.draft && !r.prerelease && /^(web-)?v\d+\.\d+\.\d+$/.test(r.tag_name));
               if (!games.length) throw Error("No published web game found");
@@ -87,12 +85,12 @@ jobs:
       - name: Build and test the website with the archived game
         if: inputs.website_only
         run: |
-          npm --prefix app ci
-          npm --prefix app run wasm
-          npm --prefix app run site
+          bun install --cwd app --frozen-lockfile
+          bun run --cwd app wasm
+          bun run --cwd app site
           cd app
-          npx playwright install --with-deps --no-shell chromium
-          npx playwright test site.spec.mjs
+          bun run playwright install --with-deps --no-shell chromium
+          bun run playwright test site.spec.mjs
 
       - name: Generate the release notes
         if: ${{ !inputs.website_only }}
@@ -121,8 +119,8 @@ jobs:
         run: |
           scripts/check.sh
           cd app
-          npx playwright install --with-deps --no-shell chromium
-          npm run smoke
+          bun run playwright install --with-deps --no-shell chromium
+          bun run smoke
           (cd dist && zip -qr ../../target/roadwright.zip .)
 
       - name: Archive the tested website
@@ -167,6 +165,7 @@ jobs:
     environment: web
     runs-on: ubuntu-latest
     steps:
+      # Wrangler supports only Node.
       - uses: actions/setup-node@v4
         with:
           node-version: 22
