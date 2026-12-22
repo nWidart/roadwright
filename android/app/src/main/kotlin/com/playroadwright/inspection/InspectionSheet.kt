@@ -187,7 +187,7 @@ private fun InspectionSheet(
                 CardAction("Demolish", removalRed, "Demolish this building", inspection::demolishInspected)
             }
         }
-        if (detail.frame.noiseRoute.isNotEmpty()) RouteRow(inspection)
+        if (inspector.freight.isNotEmpty()) RouteRow(inspection)
         if (expanded) {
             Divider()
             // A building has more to say, so its card is taller.
@@ -224,7 +224,7 @@ private fun InspectionSheet(
                             CardWords("White ring · current location")
                             if (detail.frame.marks.isNotEmpty()) CardWords("Green · home   Blue · work   Gold · destination")
                             if (detail.frame.route.isNotEmpty()) CardWords("Yellow line · route ahead")
-                            if (detail.frame.noiseRoute.isNotEmpty()) CardWords("Dashes · observed freight route")
+                            if (inspector.freight.isNotEmpty()) CardWords("Dashes · observed freight route")
                             else if (detail.frame.usual.isNotEmpty()) CardWords("Dashes · usual way to work")
                         }
                     }

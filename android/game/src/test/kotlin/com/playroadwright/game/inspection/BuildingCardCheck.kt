@@ -10,6 +10,7 @@ import com.playroadwright.game.letters.guidance
 import com.playroadwright.game.letters.pickedLetter
 import com.playroadwright.game.letters.pin
 import com.playroadwright.game.letters.readMark
+import com.playroadwright.game.letters.selectedLetter
 import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.settle
@@ -124,9 +125,20 @@ class BuildingCardCheck {
         assertFalse(inspection.inspector.routeOnly)
 
         val letter = inspection.letters.open.first { "noise" in it.said }
+        // The writer opened from a home or a car keeps the usual way to work.
+        inspection.inspect(InspectionRequest.Entity(letter.writer))
+        session.settle()
+        inspection.inspector.run {
+            assertTrue(detail!!.frame.noiseRoute.size >= 4 && detail.frame.usual.size >= 4)
+            assertTrue(freight.isEmpty())
+        }
+        assertTrue(inspection.selectedLetter == letter && inspection.pickedLetter == null)
+        inspection.toggleRoute()
+        assertFalse(inspection.inspector.routeOnly)
+
         inspection.readMark(LetterMark.Envelope(letter))
         session.settle()
-        val route = inspection.inspector.detail!!.frame.noiseRoute
+        val route = inspection.inspector.freight
         assertTrue(route.size >= 4 && inspection.inspector.expanded)
         // The card opened for the letter. Opened for its writer, it is about
         // both.

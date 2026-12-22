@@ -62,7 +62,7 @@ class InspectionMarks(private val inspection: Inspection) {
             return
         }
         val shown = detail.frame
-        val freight = shown.noiseRoute
+        val freight = inspection.inspector.freight
         if (freight.size >= 4 || shown.usual.size >= 4) {
             stroke(canvas, usual, MapArtwork.OUTLINE, maxOf(2.4f, 8 * pixel))
             if (dash == null || pixel != dashPixel) {
@@ -94,7 +94,7 @@ class InspectionMarks(private val inspection: Inspection) {
         shaped = detail
         route = detail.frame.route.toFloatArray().path()
         // The freight behind a noise letter takes the place of the usual way.
-        usual = detail.frame.run { noiseRoute.ifEmpty { usual } }.toFloatArray().path()
+        usual = inspection.inspector.freight.ifEmpty { detail.frame.usual }.toFloatArray().path()
         spokes.rewind()
         val building = detail.building
         places = building?.people?.mapNotNull { it.otherPoint }?.distinct() ?: emptyList()
