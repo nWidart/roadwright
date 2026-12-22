@@ -217,7 +217,7 @@ private func png(width: Int) -> Data {
 
 private func spoilArt(_ file: URL) throws {
     let picture = SavedPicture(name: file.lastPathComponent)!
-    let older = "\(picture.file.uuidString)_\(picture.modified)_\(picture.people)_0.png"
+    let older = SavedPicture(file: picture.file, modified: picture.modified, people: picture.people, art: 0).name
     try FileManager.default.moveItem(at: file, to: file.deletingLastPathComponent().appendingPathComponent(older))
 }
 

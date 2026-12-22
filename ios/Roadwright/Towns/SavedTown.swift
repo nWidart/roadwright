@@ -17,17 +17,12 @@ struct SavedPicture: Equatable {
     let file: UUID
     let modified: Int
     let people: Int
-    let art: Int
+    var art = SavedPicture.art
 
     var name: String { "\(file.uuidString)_\(modified)_\(people)_\(art).png" }
+}
 
-    init(file: UUID, modified: Int, people: Int, art: Int = SavedPicture.art) {
-        self.file = file
-        self.modified = modified
-        self.people = people
-        self.art = art
-    }
-
+extension SavedPicture {
     init?(name: String) {
         let parts = name.split(separator: ".")
         let fields = parts.first?.split(separator: "_") ?? []
@@ -44,7 +39,7 @@ struct SavedTown {
 }
 
 extension TownStore {
-    func file(_ slot: Slot) -> URL { directory.appendingPathComponent(slot.file.uuidString + ".json") }
+    func file(_ slot: Slot) -> URL { path(slot.file) }
 
     func bytes(_ slot: Slot) -> Int? {
         (try? file(slot).resourceValues(forKeys: [.fileSizeKey]))?.fileSize

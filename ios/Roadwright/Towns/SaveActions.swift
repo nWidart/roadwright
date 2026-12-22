@@ -39,7 +39,7 @@ struct TownSaveActions: View {
             Button("Cancel", role: .cancel) {}
             let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
             Button("Save copy") { session.saveCopy(title) }
-                .disabled(title.isEmpty || title.utf16.count > Town.nameLimit || session.slots.containsName(title))
+                .disabled(!session.slots.accepts(title))
         } message: {
             Text("Choose a unique name up to 48 characters. Autosave will continue in “\(slot.title)”.")
         }
@@ -101,7 +101,7 @@ struct PracticeButton<Content: View>: View {
                                 : "Roads and buses cost money. You keep your budget and daily earnings. Missions are off.")
                         }
                         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let valid = !title.isEmpty && title.utf16.count <= Town.nameLimit && !session.slots.containsName(title)
+                        let valid = session.slots.accepts(title)
                         Button {
                             pending = .allTools(name: title, freeBuild: freeBuild)
                             showing = false

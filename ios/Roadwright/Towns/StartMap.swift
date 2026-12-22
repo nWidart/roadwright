@@ -42,6 +42,11 @@ extension Array where Element == Slot {
         contains { $0.title.lowercased() == title.lowercased() }
     }
 
+    // A name for one more town.
+    func accepts(_ title: String) -> Bool {
+        !title.isEmpty && title.utf16.count <= Town.nameLimit && !containsName(title)
+    }
+
     func suggestedName(_ title: String, copy: Bool = false) -> String {
         let used = Set(map { $0.title.lowercased() })
         var number = 1

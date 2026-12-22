@@ -179,7 +179,7 @@ struct TownStore {
     static let limit = 64 * 1024 * 1024
     let directory: URL
     private var index: URL { directory.appendingPathComponent("towns.json") }
-    private func path(_ id: UUID) -> URL { directory.appendingPathComponent(id.uuidString + ".json") }
+    func path(_ id: UUID) -> URL { directory.appendingPathComponent(id.uuidString + ".json") }
 
     func slots() throws -> [Slot] {
         guard FileManager.default.fileExists(atPath: index.path) else { return [] }
