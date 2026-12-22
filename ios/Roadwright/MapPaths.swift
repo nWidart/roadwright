@@ -24,6 +24,10 @@ extension Camera {
         CGPoint(x: x + (point.x - center.x) / zoom, y: y + (point.y - center.y) / zoom)
     }
 
+    func screen(_ point: CGPoint, center: CGPoint) -> CGPoint {
+        CGPoint(x: center.x + (point.x - x) * zoom, y: center.y + (point.y - y) * zoom)
+    }
+
     func zoomed(by scale: CGFloat, at point: CGPoint, center: CGPoint) -> Camera {
         let anchor = world(point, center: center)
         let next = min(8, max(0.03, zoom * scale))

@@ -29,6 +29,7 @@ final class OrbitView: MTKView {
     private var glide: (OrbitGlide, OrbitCamera)?
     private let markup: OrbitMarkup
     private let pins = LetterPins()
+    var siteMark: LandSiteMark? { markup.site }
     private var displayedSheet: CGRect?
     private weak var renderedMap: MapPaths?
     private var displayed: (camera: OrbitCamera, status: Status, blend: CGFloat)?
@@ -461,11 +462,15 @@ final class OrbitView: MTKView {
             session.updateOverlayZoom(view.camera.zoom, basis: inspection.basis, lift: inspection.levelOffset)
             if !pins.isHidden { pins.update(session) { inspection.roof($0.point) } }
         }
+        let site = planner == nil ? session.landSite : nil
+        if markup.site?.site != site { markup.site = site.map(LandSiteMark.init) }
         let controlsVisible = view.camera.zoom >= 0.85
             && (session.map?.snapshot.signs.isEmpty == false || session.status?.lamps.isEmpty == false)
         markup.isHidden = planner == nil && session.orbitTool == nil && session.map?.townPins.isEmpty != false
             && !controlsVisible && session.overlay == nil && session.inspector.detail == nil
-            && session.sketchedStreet == nil
+            && session.sketchedStreet == nil && siteMark == nil
+        let sites = siteMark.map { [MapMark(label: $0.site.label, at: view.project($0.site.point, center: midpoint))] }
+        showMarks(sites ?? [])
         guard !markup.isHidden else { return }
         markup.display(view, blend: blend)
         guard let finger = edit?.finger, session.layoutChoice?.interchange != true else { return }

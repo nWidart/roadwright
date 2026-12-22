@@ -50,6 +50,7 @@ final class MapView: UIView {
     private var displayedSketch: SuggestedStreet?
     private var displayedCamera: Camera?
     private var displayedBuses: Int?
+    private var siteMark: LandSiteMark?
     private var finger: CGPoint?
     private var lensSide: Magnifier.Side?
     private var backdrop: (map: MapPaths, camera: Camera, size: CGSize, image: UIImage)?
@@ -182,7 +183,10 @@ final class MapView: UIView {
             revealSelection()
         }
         let playing = session.playing && !session.drawing
-        let labelled = buses != nil || session.map.map {
+        let site = planner == nil ? session.landSite : nil
+        let moved = siteMark?.site != site
+        if moved { siteMark = site.map(LandSiteMark.init) }
+        let labelled = buses != nil || site != nil || session.map.map {
             !$0.townPins.isEmpty || JunctionMap.shows($0.snapshot.signs, zoom: viewCamera.zoom)
         } ?? false
         labels.isHidden = !playing || !labelled
@@ -191,9 +195,10 @@ final class MapView: UIView {
         // On pause, draw the exact pose in the map again so the editing
         // tools and magnifier can draw on top of it.
         if !playing || traffic.isHidden || displayedMap !== session.map || displayedCamera != viewCamera
-            || displayedSketch != session.sketchedStreet || displayedBuses != buses {
+            || displayedSketch != session.sketchedStreet || displayedBuses != buses || moved {
             redraw()
         }
+        showMarks()
         ground.look()
         let highway = planner == nil && session.bar == .play && session.inspector.detail?.frame.road != nil
         ground.tap(highway ? session.inspector.pickedPoint : nil)
@@ -202,6 +207,17 @@ final class MapView: UIView {
         session.updateOverlayZoom(viewCamera.zoom)
         updateOverlay()
         traffic.update(playing: playing, moving: (session.status?.vehicles ?? 0) > 0)
+    }
+
+    private func showMarks() {
+        let camera = viewCamera
+        showMarks((siteMark.map { [MapMark(label: $0.site.label, at: $0.site.point)] } ?? []).map {
+            MapMark(label: $0.label, at: camera.screen($0.at, center: midpoint))
+        })
+    }
+
+    private func drawSite(_ ctx: CGContext, camera: Camera, center: CGPoint) {
+        siteMark?.draw(in: ctx, metre: camera.zoom) { camera.screen($0, center: center) }
     }
 
     private func updateOverlay() {
@@ -391,6 +407,7 @@ final class MapView: UIView {
             drawAreaPins(paths.townPins, in: ctx, bounds: bounds, camera: c)
         }
         drawTools(ctx, camera: c, center: midpoint)
+        if labels.isHidden { drawSite(ctx, camera: c, center: midpoint) }
         if let finger, session.drawing, session.layoutChoice?.interchange != true {
             var insets = window?.safeAreaInsets ?? safeAreaInsets
             // Leave room for the toolbar, placement feedback and selection filters.
@@ -409,6 +426,7 @@ final class MapView: UIView {
             let zoomed = Camera(x: anchor.x, y: anchor.y, zoom: c.zoom * 1.8)
             drawMap(ctx, paths: paths, camera: zoomed, center: lens.center, inLens: true)
             drawTools(ctx, camera: zoomed, center: lens.center)
+            drawSite(ctx, camera: zoomed, center: lens.center)
             ctx.restoreGState()
             ctx.setStrokeColor(UIColor.white.cgColor)
             ctx.setLineWidth(6)
@@ -492,7 +510,7 @@ final class MapView: UIView {
     }
 
     // What stays over the traffic while the game plays. It changes only with
-    // the camera, the map and the buses.
+    // the camera, the map, the buses and the site that the land sheet marked.
     private func drawLabels(_ ctx: CGContext) {
         guard let paths = session.map else { return }
         let camera = viewCamera
@@ -501,6 +519,7 @@ final class MapView: UIView {
         drawOverTraffic(ctx, paths: paths, zoom: camera.zoom)
         ctx.restoreGState()
         drawAreaPins(paths.townPins, in: ctx, bounds: bounds, camera: camera)
+        drawSite(ctx, camera: camera, center: midpoint)
     }
 
     private func drawTraffic(_ ctx: CGContext, zoom: CGFloat, blend: CGFloat, alone: Bool) {
