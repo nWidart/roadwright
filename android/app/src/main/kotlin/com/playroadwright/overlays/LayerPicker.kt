@@ -10,13 +10,16 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -111,8 +114,10 @@ fun LayerButton(progress: Progress, sheets: Sheets) {
                 contentDescription = "Map layers"
                 stateDescription = active?.title ?: "Off"
             }
-            .padding(horizontal = 4.dp),
-        selected = active != null)
+            // The yellow keeps clear of the name in large text.
+            .padding(horizontal = 1.dp)
+            .background(if (active != null) sun else Color.Transparent, RoundedCornerShape(14.dp))
+            .padding(horizontal = 3.dp))
 }
 
 fun showLayerPicker(progress: Progress, sheets: Sheets) = sheets.show("Map layers") { LayerPicker(progress, sheets) }
@@ -154,10 +159,10 @@ private fun LayerPicker(progress: Progress, sheets: Sheets) {
     }
 }
 
-// The key under the balance, while a layer shows and no tool draws, but for
-// a bus line, which is drawn over the demand. It
-// also has the layer read again when the clock stops, so a paused map
-// shows the step it stopped on.
+// The key under the balance, while a layer shows and no tool draws. A bus
+// line is drawn over the demand, so the key stays for it. It also has the
+// layer read again when the clock stops, so a paused map shows the step it
+// stopped on.
 @Composable
 fun MapLayerKey(layers: MapLayers, inspection: Inspection, covers: Covers, study: MapStudy) {
     val session = layers.session
@@ -208,7 +213,7 @@ private fun LayerKey(
                     .clickable(onClickLabel = if (collapsed) "Show legend" else "Hide legend", role = Role.Button) {
                         fold(!collapsed)
                     }
-                    .padding(start = 10.dp),
+                    .padding(start = 10.dp, top = 4.dp, bottom = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -252,9 +257,14 @@ private fun LayerKey(
             }
         }
         if (collapsed) return@Column
-        // A long key leaves room for the map on a phone on its side.
+        // A long key leaves room for the map on a phone on its side, and ends
+        // above the bar, which takes two rows in large text.
+        val bars = WindowInsets.safeDrawing.asPaddingValues()
+        val free = windowHeight() - bars.calculateTopPadding() - bars.calculateBottomPadding() -
+            if (fontAboveNormal()) 244.dp else 170.dp
         Column(
-            Modifier.heightIn(max = maxOf(120f, tall * 0.4f).dp).verticalScroll(rememberScrollState()),
+            Modifier.heightIn(max = minOf(maxOf(120f, tall * 0.4f).dp, maxOf(48.dp, free)))
+                .verticalScroll(rememberScrollState()),
         ) {
             Legend(layers, overlay, field)
         }
