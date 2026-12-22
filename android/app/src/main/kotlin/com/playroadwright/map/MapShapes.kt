@@ -161,13 +161,13 @@ class MapShapes(val paths: MapPaths, private val lots: LotArt, earlier: MapShape
     private fun dark(speed: Float) = lots.map.roads.surface(speed).ink == lots.map.colours.paper
 
     private fun deck(deck: RaisedDeck): DeckShapes {
-        val coats = deck.coats.coats()
+        val coats = deck.coats.coats(pieces = true) + raisedCoats(deck.surfaces) + deck.joins.coats()
         val shadow = deck.shadow.coats()
         val bounds = (coats + shadow).mapNotNull { coat ->
             coat.paths.bounds?.inset(-coat.width / 2.0, -coat.width / 2.0)
         }.reduceOrNull { all, next -> next.union(all) ?: all }
         return DeckShapes(
-            deck.level.toInt(), shadow, deck.shadowAlpha, coats, markingCoats(deck.markings, lots.map.roads.markings, ::dark),
+            deck.level.toInt(), shadow, deck.shadowAlpha, coats, markingCoats(deck.lines, lots.map.roads.markings, ::dark),
             bounds ?: Bounds(0.0, 0.0, 0.0, 0.0))
     }
 
