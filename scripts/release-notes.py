@@ -23,7 +23,8 @@ PLAYER_GROUPS = {"Features", "Fixes", "Performance"}
 MOBILE_WEB = {
     "app/package.json", "app/package-lock.json",
     "app/src/audio/effects.ts", "app/src/audio/environment-sounds.ts",
-    "app/src/audio/score-pieces.ts", "app/src/audio/score-sound.ts",
+    "app/src/audio/sample.ts", "app/src/audio/score-pieces.ts",
+    "app/src/audio/score-sound.ts", "app/src/audio/street.ts",
     "app/src/map/architecture.ts", "app/src/map/asphalt.ts",
     "app/src/map/buildings.ts", "app/src/map/cars.ts",
     "app/src/map/draw.ts", "app/src/map/faces.ts",
