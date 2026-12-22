@@ -1,6 +1,11 @@
 //! Keep routing, purchases and validation in the same editor as the web game.
 use crate::{Game, valid_point};
 
+mod planning;
+mod status;
+pub use planning::{BusDraftNotes, BusProposal, CoverageChange, PeriodNotes};
+pub use status::{BusArrivalNotes, BusLineNotes, BusQueue, BusStopBoard, BusStopNotes, IdleLine};
+
 #[derive(uniffi::Enum)]
 pub enum BusEdit {
     Place {

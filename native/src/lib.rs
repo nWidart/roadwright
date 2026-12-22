@@ -52,7 +52,10 @@ pub use roads::options::{StreetOptions, StreetStart};
 pub use roads::{RoadChoice, RoadRemoval, road_catalogue};
 pub use sounds::{StreetSound, StreetVoice};
 pub use statistics::TownReading;
-pub use transit::{BusEdit, BusResult};
+pub use transit::{
+    BusArrivalNotes, BusDraftNotes, BusEdit, BusLineNotes, BusProposal, BusQueue, BusResult,
+    BusStopBoard, BusStopNotes, CoverageChange, IdleLine, PeriodNotes,
+};
 
 #[derive(uniffi::Object)]
 pub struct Game(Mutex<Session>);
