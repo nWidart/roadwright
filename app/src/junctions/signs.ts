@@ -11,6 +11,12 @@ export const PERMITTED = 3, YIELD = 4, STOP = 5, PRIORITY = 6, BUS = 7;
 const METAL = 0xa2acb8;
 const WHITE = 0xfffef7;
 
+/** Sizes on the map, m, and the least they are drawn on screen, px. */
+const LAMP = 1;
+const LAMP_PX = 2.5;
+const SIGN = 1.5;
+const SIGN_PX = 4;
+
 export function mount(kind: number, x: number, y: number, facing: number, z: number) {
   // Hang signals just before the stop line. On bridges the pole stands
   // on the narrow parapet rather than a full sidewalk.
@@ -125,5 +131,41 @@ export function signFace(layer: Graphics, kind: number, at: ReturnType<typeof mo
       else layer.moveTo(x,y);
     }
     layer.stroke({ color: WHITE, alpha, width: 0.085 * r, join: 'round', cap: 'round' });
+  }
+}
+
+/** One light or sign, as `junction_controls` lays it out. */
+export function drawControl(layer: Graphics, kind: number, x: number, y: number, facing: number, pixel: number, alpha = 1) {
+  const outline = { width: Math.max(0.15, 1.2 * pixel), color: INK, alpha };
+  if (kind < YIELD) {
+    // A lamp just short of the stop line.
+    const size = Math.max(LAMP, LAMP_PX * pixel);
+    const [lampX, lampY] = [x - Math.cos(facing) * size * 1.6, y - Math.sin(facing) * size * 1.6];
+    layer.circle(lampX, lampY, size).fill({ color: LAMP_KINDS[kind], alpha }).stroke(outline);
+    if (kind === PERMITTED) layer.circle(lampX, lampY, size * 0.4).fill({ color: 0xffffff, alpha });
+    return;
+  }
+  const size = Math.max(SIGN, SIGN_PX * pixel);
+  if (kind === PRIORITY) {
+    // A yellow diamond with a white rim, a corner the way traffic goes.
+    const corners = (radius: number) =>
+      [0, 1, 2, 3].flatMap((at) => [x + radius * Math.cos(facing + (at * Math.PI) / 2), y + radius * Math.sin(facing + (at * Math.PI) / 2)]);
+    layer.poly(corners(size)).fill({ color: 0xffffff, alpha }).stroke(outline);
+    layer.poly(corners(size * 0.62)).fill({ color: PRIORITY_YELLOW, alpha });
+    return;
+  }
+  if (kind === STOP) {
+    const corners = Array.from({ length: 8 }, (_, at) => {
+      const angle = facing + Math.PI / 8 + (at * Math.PI) / 4;
+      return [x + size * Math.cos(angle), y + size * Math.sin(angle)];
+    }).flat();
+    layer.poly(corners).fill({ color: STOP_RED, alpha }).stroke(outline);
+  } else {
+    // A triangle with its point the way traffic goes.
+    const corners = [0, (2 * Math.PI) / 3, (4 * Math.PI) / 3].flatMap((turn) => [
+      x + size * Math.cos(facing + turn),
+      y + size * Math.sin(facing + turn),
+    ]);
+    layer.poly(corners).fill({ color: 0xffffff, alpha }).stroke({ ...outline, color: STOP_RED, width: outline.width * 2 });
   }
 }
