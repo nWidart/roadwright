@@ -189,6 +189,7 @@ private class AreaGround(context: Context, private val lots: LotArt) : View(cont
     private val density = resources.displayMetrics.density
     private val art = MapArtwork(lots)
     private val signs = JunctionMap()
+    private var again: Runnable? = null
     private var shapes: MapShapes? = null
     private var camera = Camera(0.0, 0.0, 1.0)
 
@@ -198,6 +199,12 @@ private class AreaGround(context: Context, private val lots: LotArt) : View(cont
 
     fun update(map: MapPaths?, view: Camera) {
         if (shapes?.paths === map && camera == view) return
+        // The play map under this one has Rust work on it. Do not wait here.
+        removeCallbacks(again)
+        if (map != null && shapes?.paths !== map && !map.scenery.ready) {
+            again = Runnable { update(map, view) }.also { postDelayed(it, 16) }
+            return
+        }
         if (shapes?.paths !== map) shapes = map?.let { MapShapes(it, lots, shapes) }
         camera = view
         invalidate()

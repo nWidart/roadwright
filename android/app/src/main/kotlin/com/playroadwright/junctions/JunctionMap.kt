@@ -39,6 +39,7 @@ class JunctionMap {
                 line.color = MapArtwork.OUTLINE
                 when {
                     kind == 7 -> busLane(this)
+                    kind == 4 -> giveWay(this)
                     kind < 4 -> {
                         fill.color = if (kind == 0) RED else if (kind == 1) ORANGE else GREEN
                         drawCircle(0f, 0f, 1f, fill)
@@ -49,24 +50,32 @@ class JunctionMap {
                         }
                     }
                     else -> {
-                        // Give way is a triangle, stop has eight sides and
-                        // priority is a diamond.
-                        val polygon = if (kind == 4) TRIANGLE else if (kind == 5) OCTAGON else DIAMOND
+                        // Stop has eight sides and priority is a diamond.
+                        val polygon = if (kind == 5) OCTAGON else DIAMOND
                         fill.color = if (kind == 6) YELLOW else RED
                         drawPath(polygon, fill)
                         drawPath(polygon, line)
                         scale(0.55f, 0.55f)
-                        if (kind == 4) {
-                            fill.color = Color.WHITE
-                            drawPath(polygon, fill)
-                        } else {
-                            line.color = Color.WHITE
-                            drawPath(polygon, line)
-                        }
+                        line.color = Color.WHITE
+                        drawPath(polygon, line)
                     }
                 }
             }
         }
+    }
+
+    // A red triangle with a white middle on a thin white plate, with a hint
+    // of its dark back below. As in junctions/signs.ts.
+    private fun giveWay(canvas: Canvas) {
+        fun plate(colour: Int, scale: Float, drop: Float = 0f) = canvas.withTranslation(0f, drop) {
+            scale(scale, scale)
+            fill.color = colour
+            drawPath(TRIANGLE, fill)
+        }
+        plate(MapArtwork.OUTLINE, 1.09f, 0.08f)
+        plate(PLATE, 1.04f)
+        plate(SIGN_RED, 1f)
+        plate(PLATE, 0.55f)
     }
 
     // The round blue sign with a white bus at the start of a bus lane.
@@ -91,7 +100,14 @@ class JunctionMap {
         private val ORANGE = paint(0xff9500)
         private val GREEN = paint(0x34c759)
         val YELLOW = paint(0xffcc00)
-        private val TRIANGLE = polygon(3, PI / 2)
+        private val PLATE = paint(0xfffef7)
+        private val SIGN_RED = paint(0xd83a3a)
+        private val TRIANGLE = Path().apply {
+            moveTo(-1.08f, -0.68f)
+            lineTo(1.08f, -0.68f)
+            lineTo(0f, 1.17f)
+            close()
+        }
         private val OCTAGON = polygon(8, PI / 8)
         private val DIAMOND = polygon(4, 0.0)
 
