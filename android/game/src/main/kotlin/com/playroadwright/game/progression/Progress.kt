@@ -100,6 +100,10 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
 
     private var stepped: Stepped? = null
 
+    // The commute banner of the town left for a sandbox. It comes back with
+    // the town.
+    private var aside: CommuteFeedback = CommuteFeedback.Waiting
+
     // Counts the towns opened, so that a read queued for one town never
     // lands on the next.
     private var opened = 0
@@ -123,7 +127,14 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
             levelUps = emptyList()
             guideFolded = false
             daily = null
-            commutes = CommuteFeedback.Waiting
+            // The session still says whether the town before was a sandbox.
+            // Only the town left for it opens next.
+            if (session.sandbox) {
+                commutes = aside
+            } else {
+                aside = commutes
+                commutes = CommuteFeedback.Waiting
+            }
             return
         }
         if (step != null) {
