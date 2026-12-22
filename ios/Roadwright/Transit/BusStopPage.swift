@@ -36,11 +36,14 @@ struct BusStopPage: View {
                 ForEach(board.arrivals.indices, id: \.self) { i in
                     let visit = board.arrivals[i]
                     ForEach(visit.queue.indices, id: \.self) { j in
+                        let line = session.transit.line(visit.line)
                         HStack(spacing: 12) {
-                            if let line = session.transit.line(visit.line) { LineBadge(line) }
+                            if let line { LineBadge(line) }
                             LabeledContent(visit.queue[j].to, value: "\(visit.queue[j].waiting)")
                         }
-                        .accessibilityElement(children: .combine)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(line?.name ?? "Bus"), \(visit.queue[j].to)")
+                        .accessibilityValue("\(visit.queue[j].waiting) waiting")
                     }
                 }
             }
