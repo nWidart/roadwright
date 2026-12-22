@@ -101,6 +101,8 @@
     display: flex;
     flex-direction: column;
     align-items: start;
+    /* A set width, so that the cards do not follow their words. */
+    justify-self: stretch;
     gap: 8px;
     box-sizing: border-box;
     /* Reach over the padding of the column, which leaves room for shadows. */

@@ -192,6 +192,39 @@ test.describe('Desktop controls', { tag: '@desktop' }, () => {
     await goalsScroll();
   });
 
+  test('the cards keep their width when the goals fold or the guide goes', async ({ page, game, map }) => {
+    await map.frame();
+    await page.keyboard.press('r');
+    await map.click(90, 425);
+    await map.click(460, 425);
+    await page.keyboard.press('Escape');
+    // Short words, which leave the cards room to shrink.
+    const guide = page.locator('#guide');
+    await expect(guide).toContainText('Place a home beside the street');
+    const card = page.locator('#mission-card');
+    const toggle = page.locator('#mission-toggle');
+    const width = async box => {
+      await game.settle();
+      return (await box.boundingBox()).width;
+    };
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const open = await width(card);
+    expect(await width(guide)).toBe(open);
+    await toggle.click();
+    await game.shot('goals-folded');
+    expect(await width(card)).toBe(open);
+    expect(await width(guide)).toBe(open);
+    // The map beside the cards still takes a click. Playwright refuses one
+    // that something else would catch.
+    const { x, y, width: across } = await guide.boundingBox();
+    await page.getByRole('application').click({ position: { x: x + across + 20, y } });
+    await page.keyboard.press('Escape');
+    await page.locator('#guide-close').click();
+    expect(await width(card)).toBe(open);
+    await toggle.click();
+    expect(await width(card)).toBe(open);
+  });
+
   test('cards below the guide leave the goals and the guide where they are', async ({ page, game }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.keyboard.press('r');
