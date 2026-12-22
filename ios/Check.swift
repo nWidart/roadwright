@@ -6,6 +6,7 @@ struct Check {
     static func main() async throws {
         checkTrafficRefresh()
         try checkPlans()
+        checkSigns()
         let input = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
         try checkTransit(input: CommandLine.arguments[1], output: CommandLine.arguments[2])
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

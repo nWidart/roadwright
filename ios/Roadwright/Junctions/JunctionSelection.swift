@@ -75,10 +75,24 @@ struct JunctionControl {
     static let stride = 6
     let kind: Int
     let point: CGPoint
+    // The way traffic goes past it, clockwise from the x axis.
+    let facing: CGFloat
 
     init(_ values: [Float], at i: Int) {
         kind = Int(values[i])
         point = values.point(i + 1)
+        facing = CGFloat(values[i + 3])
+    }
+
+    // The corners of a sign one unit across from its middle. The point of a
+    // triangle and a corner of a diamond show the way traffic goes.
+    static func corners(_ kind: Int, facing: CGFloat) -> [CGPoint] {
+        let sides = kind == 4 ? 3 : kind == 5 ? 8 : 4
+        let first = kind == 5 ? facing + .pi / 8 : facing
+        return (0..<sides).map { index in
+            let a = first + CGFloat(index) * 2 * .pi / CGFloat(sides)
+            return CGPoint(x: cos(a), y: sin(a))
+        }
     }
 }
 
