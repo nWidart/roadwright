@@ -5,6 +5,7 @@ import { html, nothing, render } from 'lit-html';
 import { find } from '../dom';
 import { plot, TownHistory } from './history';
 import { chartFor, type Metric } from './charts';
+import type { Layer } from '../map/overlay-bands';
 import { setupStatistics } from './statistics';
 import { steps_per_day, type Sim } from '../pkg/sim_wasm.js';
 
@@ -14,7 +15,7 @@ interface Vital {
   /** What the number means, or what changed it. */
   note?: string;
   /** The map layer behind the number. */
-  layer: string;
+  layer: Layer;
   key?: Metric['key'];
 }
 
@@ -29,7 +30,7 @@ export class Vitals {
   private lines: Partial<Record<Metric['key'], SVGElement>> = {};
   private shown = '';
 
-  constructor(private sim: Sim, private choose: (layer: string) => void, showMap: () => void) {
+  constructor(private sim: Sim, private choose: (layer: Layer | 'none') => void, showMap: () => void) {
     this.record = new TownHistory(sim, steps_per_day());
     this.statistics = setupStatistics(this.record, showMap);
   }
@@ -41,25 +42,24 @@ export class Vitals {
     this.shown = '';
   }
 
-  /** Shows `said`, the parts of the town's status, with the readings the
-   *  status has not. `overlay` is the layer on the map now. */
-  show(said: string[], overlay: string, open: boolean) {
-    const [, , , commute, drive, happy] = this.sim.glance();
-    const about = (words: string) => said.find(part => part.includes(words));
-    // Counting the queues takes a look at every vehicle.
-    const queued = open ? this.sim.queued_vehicles() : 0;
+  /** Brings the open overview up to date. `overlay` is the layer on the map
+   *  now. */
+  show(overlay: Layer | 'none') {
+    const [, , , commute, drive, happy, , workers, jobs, left, moved] = this.sim.glance();
+    const queued = this.sim.queued_vehicles();
     const vitals: Vital[] = [
       { title: 'Happiness', key: 'happiness', layer: 'mood',
-        value: happy < 0 ? 'No residents' : `${Math.round(happy * 100)}%`, note: about('moved out') },
+        value: happy < 0 ? 'No residents' : `${Math.round(happy * 100)}%`, note: left ? `${left} moved out, bored, in the last day` : undefined },
       { title: 'Average trip', key: 'trips', layer: 'traffic',
         value: drive < 0 ? 'No completed trips' : `${Math.round(drive)} s`,
         note: commute < 0 ? undefined : `${commute.toFixed(1)}× empty-road time` },
       { title: 'On the road', key: 'vehicles', layer: 'usage',
         value: `${this.sim.vehicle_count()} cars`, note: queued ? `${queued} in queues` : undefined },
       { title: 'Jobs filled', layer: 'access',
-        value: about('jobs filled')!.replace(' jobs filled', ''), note: about('changed job') },
+        value: `${workers} of ${jobs}`,
+        note: moved ? `${moved} changed job for a quicker drive in the last day` : undefined },
     ];
-    const text = JSON.stringify([vitals, overlay, open]);
+    const text = JSON.stringify([vitals, overlay]);
     if (text === this.shown) return;
     this.shown = text;
     render(vitals.map(({ title, value, note, layer, key }) => {
@@ -67,7 +67,7 @@ export class Vitals {
       return html`<li><button type="button" aria-pressed=${on} title=${on ? 'Hide on the map' : 'Show on the map'}
         @click=${() => this.choose(on ? 'none' : layer)}>
         <span>${title}${note ? html`<small>${note}</small>` : nothing}</span>
-        ${key && open ? this.line(key) : nothing}
+        ${key ? this.line(key) : nothing}
         <strong>${value}</strong>
         ${layers}
       </button></li>`;
@@ -78,8 +78,6 @@ export class Vitals {
   private line(key: Metric['key']) {
     const values = this.record.samples.map(sample => sample[key]);
     if (values.filter(value => value !== null).length < 2) return nothing;
-    const line = this.lines[key] ??= chartFor(plot(values)!.lines);
-    line.ariaHidden = 'true';
-    return line;
+    return this.lines[key] ??= chartFor(plot(values)!.lines);
   }
 }

@@ -136,7 +136,8 @@ impl Sim {
         numbers
     }
 
-    /// The glance does not need the lane survey the mission card already ran.
+    /// The town's readings for the page, -1 where there is none yet. The
+    /// glance does not need the lane survey the mission card already ran.
     pub fn glance(&self) -> Vec<f32> {
         let summary = self.town.summary(&self.world);
         let level = self.town.level();
@@ -153,6 +154,10 @@ impl Sim {
             summary.drive_time.unwrap_or(-1.0),
             summary.happiness.unwrap_or(-1.0),
             f32::from(u8::from(matches!(summary.growth, Growth::Growing(_)))),
+            summary.workers as f32,
+            summary.jobs as f32,
+            summary.moved_out as f32,
+            summary.changed_job as f32,
         ]
     }
 

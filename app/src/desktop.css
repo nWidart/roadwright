@@ -23,7 +23,7 @@
   #left:has(#stats:not([hidden])) :is(#guide, #day-card, #lost-time) { display: none; }
   /* The overview scrolls on its own, so the glance that closes it stays. */
   #left:has(#stats:not([hidden])) { display: flex; flex-direction: column; align-items: start; }
-  #left:has(#stats:not([hidden])) .stats-row { flex: none; }
+  #left:has(#stats:not([hidden])) :is(#goal-cards, .stats-row) { flex: none; }
   #left > #stats { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
   #settings-button { display: inline-flex; font-size: 13px; }
   #guide button { min-block-size: 28px; min-inline-size: 28px; padding: 2px; }

@@ -37,7 +37,7 @@ try {
     await wait(ms);
     const data = await page.evaluate(() => ({
       samples: window.samples, clock: document.querySelector('#clock-time').textContent,
-      town: document.querySelector('#town').textContent,
+      town: document.querySelector('#stats-summary').textContent,
       dialog: document.querySelector('dialog[open]')?.id
     }));
     if (data.samples.length < 2 || data.dialog) throw Error('Interrupted run ' + name);

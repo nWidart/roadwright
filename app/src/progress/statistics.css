@@ -123,9 +123,7 @@ body:has(#bus-performance[open]) #statistics::backdrop { opacity: 0; }
   height: clamp(90px, 42dvh - 200px, 192px);
   color: var(--line);
 }
-:is(#town, #statistics-charts) path:only-child {
-  fill: none;
-  stroke: currentColor;
+.trend path {
   stroke-width: 2.5;
   vector-effect: non-scaling-stroke;
 }

@@ -41,7 +41,7 @@ interface Report {
   cash: number;
 }
 
-const money = (n: number) => html`<strong data-negative=${n < 0}>${signed(n)}</strong>`;
+export const money = (n: number) => html`<strong data-negative=${n < 0}>${signed(n)}</strong>`;
 
 function trend(days: Statement[], selected: Statement | undefined, net: boolean, select: (d: Statement) => void) {
   const values = days.map(d => net ? d.net : d.operating);

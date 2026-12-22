@@ -8,8 +8,8 @@
 
 import { html, nothing, render } from 'lit-html';
 import type { roadReport } from './road-report';
-import { dailyResult, dollars, finances, result, signed, type Ledger } from '../transit/finance';
-import { cityFinances } from './finances';
+import { dailyResult, dollars, finances, result, signed, type Finances, type Ledger } from '../transit/finance';
+import { cityFinances, money } from './finances';
 import { element, find, lessMotion } from '../dom';
 import { readJunctions, words, type Junction } from '../map/lost-time';
 import type { Sim } from '../pkg/sim_wasm.js';
@@ -133,9 +133,8 @@ export class Pay {
       }
       this.cash = cash;
     }
-    const balance = `Operating result ${signed(operating)}.${day && !day.earned ? ' Free build at midnight.' : ''}`;
-    this.showLastDay(day, operating, !free && f.unfunded > 0);
-    if (day && day.day !== this.day) this.show(day, f.last, balance, relief);
+    this.showLastDay(day, operating, f);
+    if (day && day.day !== this.day) this.show(day, f.last, operating, relief);
     if (this.card.hidden || this.staysFor > 0) return;
     // It stays while it is being read: with the keyboard, or under a
     // pointer that hovers. A finger leaves a hover behind that means nothing.
@@ -145,20 +144,20 @@ export class Pay {
 
   /** The last day in the town overview. Workers who are late are the money
    *  that traffic costs, so they are shown beside the result. */
-  private showLastDay(day: Day | null, operating: number, paused: boolean) {
+  private showLastDay(day: Day | null, operating: number, { free, unfunded }: Finances) {
     const missed = this.sim.missed_pay();
-    this.record.hidden = !day && this.sim.free_build();
+    this.record.hidden = !day && free;
     render(html`
       ${day ? html`
         <div class="ui-row"><h3>Yesterday</h3><span>Day ${day.day}</span></div>
-        <div class="ui-row">Operating result <strong data-negative=${operating < 0}>${signed(operating)}</strong></div>
+        <div class="ui-row">Operating result ${money(operating)}</div>
         ${day.workers ? html`
           <div class="ui-row">Workers on time <strong>${day.onTime} of ${day.workers}</strong></div>
           <progress max=${day.workers} .value=${day.onTime} aria-hidden="true"></progress>` : nothing}
         ${!day.earned ? html`<p>Free build was on at midnight, so the day paid nothing.</p>`
           : missed ? html`<p>Late arrivals cost the town ${dollars(missed)}.</p>` : nothing}`
         : html`<p>The first daily result arrives at midnight.</p>`}
-      ${paused ? html`<p data-warning>Bus service paused for lack of funds. Resume it in the line manager.</p>` : nothing}
+      ${!free && unfunded > 0 ? html`<p data-warning>Bus service paused for lack of funds. Resume it in the line manager.</p>` : nothing}
     `, this.record);
   }
 
@@ -170,10 +169,11 @@ export class Pay {
 
   /** Shows the card for the day that has just ended. It takes no focus and
    *  stops nothing. */
-  private show(day: Day, last: Ledger | null, balance: string, relief: number) {
+  private show(day: Day, last: Ledger | null, operating: number, relief: number) {
     this.day = day.day;
     this.title.textContent = `Day ${day.day} is done`;
     this.went.textContent = share(day);
+    const balance = `Operating result ${signed(operating)}.${day.earned ? '' : ' Free build at midnight.'}`;
     const missed = this.sim.missed_pay();
     const shifts = missed ? ' Missed shift income: ' + dollars(missed) + '.' : '';
     const details = [];

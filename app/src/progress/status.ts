@@ -21,20 +21,15 @@ export function setupStatus(
   const clockDay = find('#clock-day');
   const clockTime = find('#clock-time');
 
-  function showClock() {
+  function showStatus() {
     const [day, time] = sim.clock().split(', ');
     setText(clockDay, day);
     setText(clockTime, time);
-  }
-
-  function showStatus() {
-    showClock();
-    const said = sim.town_status().split(' · ');
     // The last thing the town says about itself is whether it is growing.
-    const growth = said.pop()!;
+    const growth = sim.town_status().split(' · ').at(-1)!;
     setText(townWarning, growth);
     setText(find('#growth-now'), growth);
-    vitals.show(said, scene.overlay, !stats.hidden);
+    if (!stats.hidden) vitals.show(scene.overlay);
   }
 
   /** The worst junctions, as last asked, and what the list of them says. */

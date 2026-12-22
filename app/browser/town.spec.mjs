@@ -13,8 +13,16 @@ test('Clearing traffic, touch gestures and tool hints', { tag: '@town' }, async 
   // not every car in town: a stroke over open country leaves them all. It
   // waits for some to be out, then pauses, so that no car comes or goes.
   // The tests of the simulation check what it does take.
-  const carsOnRoad = async () => Number(/(\d+) cars/.exec(await page.locator('#town').textContent())?.[1] ?? 0);
+  const overview = page.locator('#stats-button');
+  const carsOnRoad = async () => {
+    await overview.dispatchEvent('click');
+    const cars = Number(/(\d+) cars/.exec(await page.locator('#town').textContent())?.[1] ?? 0);
+    await overview.dispatchEvent('click');
+    return cars;
+  };
+  await overview.dispatchEvent('click');
   expect(await playUntil(() => /[1-9]\d* cars/.test(document.querySelector('#town').textContent), 40_000)).toBe(true);
+  await overview.dispatchEvent('click');
   await page.locator('#pause').dispatchEvent('click');
   await page.locator('button[data-tool=bulldoze]').click();
   await page.locator('#bulldoze-modes').getByText('Clear traffic').click();

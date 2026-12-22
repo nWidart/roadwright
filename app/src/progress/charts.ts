@@ -23,6 +23,8 @@ export function chartFor(lines: Point[][]) {
   const chart = document.createElementNS(svg, 'svg');
   chart.setAttribute('viewBox', '-4 -4 208 40');
   chart.setAttribute('preserveAspectRatio', 'none');
+  chart.setAttribute('class', 'trend');
+  chart.ariaHidden = 'true';
   const path = document.createElementNS(svg, 'path');
   // A line of zero length with round ends marks an isolated reading.
   path.setAttribute('d', lines.map(line =>

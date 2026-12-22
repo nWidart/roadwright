@@ -43,9 +43,7 @@ export function setupStatistics(record: TownHistory, showMap: () => void) {
       });
       if (graph) {
         const area = element('div');
-        const chart = chartFor(graph.lines);
-        chart.ariaHidden = 'true';
-        area.append(chart, dot);
+        area.append(chartFor(graph.lines), dot);
         area.onpointermove = area.onpointerdown = event => {
           const box = area.getBoundingClientRect();
           const fraction = ((event.clientX - box.left) / box.width * 208 - 4) / 200;

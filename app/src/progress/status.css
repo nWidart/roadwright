@@ -154,14 +154,14 @@
   background: var(--paper);
 }
 
-#stats > section:not(#queue-review) {
+.stats-part {
   display: grid;
   gap: var(--space-2);
   padding-top: 10px;
   border-top: 1px solid var(--stroke);
 }
 
-#stats section p {
+.stats-part p {
   color: var(--muted);
   font-size: var(--text-small);
 }
@@ -211,20 +211,21 @@
   text-align: right;
 }
 
-#town svg:last-child {
+#town svg {
   grid-column: 4;
   opacity: 0.6;
 }
 
-#town svg:not(:last-child) {
+#town .trend {
   grid-column: 2;
   width: 84px;
   height: 24px;
+  opacity: 1;
 }
 
 /* The names and numbers need all the room there is. */
 @container (max-width: 19rem) {
-  #town svg:not(:last-child) {
+  #town .trend {
     display: none;
   }
 }
@@ -500,10 +501,6 @@
   background: var(--attention);
 }
 
-#stats #queue-review p {
-  color: inherit;
-}
-
 #queue-review div {
   display: flex;
   gap: var(--space-2);
@@ -515,7 +512,7 @@
 }
 
 /* The road report stays out of the way until there is one. */
-#stats > #town-roads:not(:has(> :not([hidden]))) {
+#town-roads:not(:has(> :not([hidden]))) {
   display: none;
 }
 

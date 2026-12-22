@@ -102,7 +102,8 @@
   border-radius: 3px;
 }
 .cash-chart i[data-negative=true] { background: var(--warn-ink); }
-#city-finances :is(.outlook > h3, .first-day > .statement h3) { margin: 9px 0 12px; }
+#city-finances .outlook > h3,
+#city-finances .first-day > .statement h3 { margin: 9px 0 12px; }
 #city-finances .outlook p + h3 { margin: 18px 0 8px; }
 #city-finances .statement h3 { margin-bottom: 6px; }
 .cash-empty { margin-top: 20px; padding: 16px; border: 1px dashed var(--stroke); border-radius: var(--radius-panel); }
