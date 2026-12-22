@@ -149,6 +149,10 @@ fn outline(corners: &[Point]) -> Vec<Vec<Edge>> {
         runs.push(vec![(a, [nx, ny]), (b, [nx, ny])]);
         // Round the corner at the end of this side when it turns outwards.
         let mut sweep = (nx * my - ny * mx).atan2(nx * mx + ny * my);
+        // Rounding decides the sign of a turn right back.
+        if (sweep.abs() - PI).abs() < 1e-6 {
+            sweep = PI;
+        }
         if count == 2 {
             sweep = turn * PI;
         }
@@ -219,7 +223,7 @@ fn joined(runs: Vec<(Vec<Edge>, f64)>) -> Vec<(Vec<Edge>, f64)> {
     all
 }
 
-fn distance(a: Point, b: Point, at: Point) -> f64 {
+pub fn distance(a: Point, b: Point, at: Point) -> f64 {
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
     let mut length = dx * dx + dy * dy;
     if length == 0. {

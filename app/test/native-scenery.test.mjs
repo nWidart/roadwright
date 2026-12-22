@@ -8,7 +8,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { runnerImport } from 'vite';
 import { compile } from '../../ios/art/shader.mjs';
-import { initSync, Sim, pavement } from '../src/pkg/sim_wasm.js';
+import { initSync, Sim, model_kind, pavement } from '../src/pkg/sim_wasm.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const load = async path => (await runnerImport(path, { root, configFile: false })).module;
@@ -84,6 +84,38 @@ function ground() {
   };
 }
 
+/** How light the slope of a roof is that faces the way the building does:
+ *  a place in the five steps of the light, by the colour the web paints a
+ *  barn. The ridge of the barn lies along the street. */
+function light(facing) {
+  const barn = recorder();
+  const FARM = 9;
+  const catalogue = { [FARM]: { kind: model_kind(FARM) } };
+  buildings.drawBuildings(recorder(), barn, Float32Array.of(0, 0, facing, FARM, 64, 48), catalogue, pavement(), undefined, [0]);
+  const shade = step => theme.mix(theme.FARM_BARN, 0xffffff, 0.16 + 0.15 * (step / 2 - 1));
+  const steps = [0, 1, 2, 3, 4].filter(step => barn.coats.some(({ color }) => color === shade(step)));
+  assert.equal(steps.length, 1);
+  return steps[0];
+}
+
+/** Patches of ground where roads meet, with corners that turn right back:
+ *  there the way round is a matter of rounding. */
+function patches() {
+  const rings = [[0, 0, 10, 0, 4, 0, 4, 5], [4, 5, 4, 0, 10, 0, 0, 0], [0, 0, 0, 9, 0, 3, 7, 3], [7, 3, 0, 3, 0, 9, 0, 0],
+    [0, 0, 6, 6, 2, 2, 8, 0], [8, 0, 2, 2, 6, 6, 0, 0], [0, 0, 12, 0], [0, 0, 10, 0, 10, 10, 0, 10]];
+  return rings.map(ring => {
+    const patch = [ring.length / 2, 0, 50 / 3.6, 0, 0, ...ring];
+    const { positions, edges, width } = side.verges(new Float32Array(), Float32Array.from(patch), () => true);
+    // The points on the edge, and the way out from each.
+    const reach = Math.max(...edges.filter((_, i) => i % 3 === 0));
+    const sums = [0, 0];
+    for (let i = 0; i < positions.length; i += 4) {
+      for (const axis of [0, 1]) sums[axis] += positions[i + axis] + 2 * (positions[i + 2 + axis] - positions[i + axis]) / reach;
+    }
+    return { ring: patch, points: positions.length / 4, sums: sums.map(rounded) };
+  });
+}
+
 const playtest = level => {
   const { game } = JSON.parse(readFileSync(new URL(`../src/towns/playtests/level-${level}.json`, import.meta.url)));
   return Sim.load(Buffer.from(game, 'base64'));
@@ -141,7 +173,9 @@ function town(sim) {
 
 test('the phones have the numbers that the web map draws', () => {
   const numbers = {
-    shade: theme.SHADE, ...ground(),
+    shade: theme.SHADE, ...ground(), patches: patches(),
+    lights: Array.from({ length: 72 }, (_, i) => (i * 5 + 1 - 180) * Math.PI / 180)
+      .map(facing => [Math.fround(facing), light(facing), light(facing + Math.PI / 2)]),
     towns: Object.fromEntries(Object.entries(TOWNS).map(([name, start]) => [name, town(start())])),
   };
   if (process.env.UPDATE) writeFileSync(file, JSON.stringify(numbers, null, 1) + '\n');

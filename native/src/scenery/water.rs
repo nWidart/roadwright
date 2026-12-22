@@ -5,7 +5,7 @@ use super::noise::mottling;
 use super::theme::{SAND, SHALLOWS, WATER_EDGE, rgb};
 use super::{Coat, CoatKind, Point, Texture, lay, lines, middle_of, smoothstep, wide};
 
-const LAKE: u32 = 0;
+pub const LAKE: u32 = 0;
 pub const MOUNTAIN: u32 = 1;
 pub const RIVER: u32 = 2;
 const FERTILE: u32 = 3;
@@ -16,8 +16,10 @@ const BEACH: f64 = 9.;
 const FEATHER: f64 = 7.;
 /// How many coats the fading edge of a field is laid in.
 const FIELD_COATS: u32 = 6;
-/// How many shades the water has from the bank to the deep.
-const SHADES: u32 = 8;
+/// How many shades the water has from the bank to the deep. A lake is wide
+/// enough for the steps between only a few to show.
+const RIVER_SHADES: u32 = 8;
+const LAKE_SHADES: u32 = 28;
 
 pub struct Shape {
     pub kind: u32,
@@ -153,19 +155,13 @@ fn reach(at: Point, out: Point, limit: f64) -> Point {
 }
 
 /// Beach, bank and shallows, each over all the water at once so that a
-/// river runs into a lake with no line between them, then the water in
-/// shades that deepen towards the middle, and its ripples.
+/// river runs into a lake with no line between them. Then the water in
+/// shades that deepen towards the middle, and its ripples: first every
+/// river, then the lakes, which cover the ends of the rivers.
 pub fn water(shapes: &[Shape]) -> Vec<Coat> {
     let lakes: Vec<_> = of_kind(shapes, LAKE).collect();
-    let rivers: Vec<_> = of_kind(shapes, RIVER).collect();
     let mut coats = Vec::new();
-    // The part of the water within `share` of the way from its middle to
-    // the bank, and `extra` metres more on each side.
-    let mut coat = |share: f64, extra: f64, colour: u32| {
-        let mut outlines = Vec::new();
-        for lake in &lakes {
-            lay(&mut outlines, scaled(&lake.points, share).into_iter());
-        }
+    for (extra, colour) in [(BEACH, SAND), (1.2, WATER_EDGE), (0., SHALLOWS)] {
         if !lakes.is_empty() {
             if extra > 0. {
                 let mut closed = Vec::new();
@@ -175,52 +171,60 @@ pub fn water(shapes: &[Shape]) -> Vec<Coat> {
                 }
                 coats.push(Coat::line(closed, 2. * extra, colour));
             }
-            coats.push(Coat::new(CoatKind::Fill, outlines, colour));
+            coats.push(lake_coat(&lakes, 1., colour));
         }
-        for river in &rivers {
-            let mut line = Vec::new();
-            lay(&mut line, river.points.iter().copied());
-            coats.push(Coat {
-                round_ends: true,
-                ..Coat::line(line, river.width * share + 2. * extra, colour)
-            });
-        }
-    };
-    coat(1., BEACH, SAND);
-    coat(1., 1.2, WATER_EDGE);
-    coat(1., 0., SHALLOWS);
+        coats.extend(of_kind(shapes, RIVER).map(|river| Coat {
+            round_ends: true,
+            ..river_coat(river, river.width + 2. * extra, colour)
+        }));
+    }
+    for river in of_kind(shapes, RIVER) {
+        let (from, to) = (river.points[0], river.points[river.points.len() - 1]);
+        let angle = (to[1] - from[1]).atan2(to[0] - from[0]);
+        coats.extend(deep(angle, RIVER_SHADES, |share, colour| {
+            river_coat(river, river.width * share, colour)
+        }));
+    }
+    if !lakes.is_empty() {
+        coats.extend(deep(0., LAKE_SHADES, |share, colour| {
+            lake_coat(&lakes, share, colour)
+        }));
+    }
+    coats
+}
+
+/// The shades of deep water, then the ripples, each by `coat` for the part
+/// within a share of the way from the middle to the bank.
+fn deep(angle: f64, shades: u32, coat: impl Fn(f64, u32) -> Coat) -> Vec<Coat> {
     // The shader fades into the shallows over the last 8 percent.
     const BANK: f64 = 0.96;
     const DEEP: f64 = 0.35;
-    let step = (BANK - DEEP) / f64::from(SHADES);
-    for shade in 0..=SHADES {
-        let share = BANK - step * f64::from(shade);
-        coat(share, 0., water_colour(share - step / 2.));
-    }
-
-    let ripples = |shape: Coat, angle: f64| Coat {
+    let step = (BANK - DEEP) / f64::from(shades);
+    let mut coats: Vec<_> = (0..=shades)
+        .map(|shade| BANK - step * f64::from(shade))
+        .map(|share| coat(share, water_colour(share - step / 2.)))
+        .collect();
+    coats.push(Coat {
         colour: None,
         texture: Some(Texture::Water),
         angle: angle as f32,
-        ..shape
-    };
-    let mut outlines = Vec::new();
-    for lake in &lakes {
-        lay(&mut outlines, scaled(&lake.points, BANK).into_iter());
-    }
-    if !lakes.is_empty() {
-        coats.push(ripples(Coat::new(CoatKind::Fill, outlines, 0), 0.));
-    }
-    for river in &rivers {
-        let mut line = Vec::new();
-        lay(&mut line, river.points.iter().copied());
-        let (from, to) = (river.points[0], river.points[river.points.len() - 1]);
-        coats.push(ripples(
-            Coat::line(line, river.width * BANK, 0),
-            (to[1] - from[1]).atan2(to[0] - from[0]),
-        ));
-    }
+        ..coat(BANK, 0)
+    });
     coats
+}
+
+fn lake_coat(lakes: &[&Shape], share: f64, colour: u32) -> Coat {
+    let mut outlines = Vec::new();
+    for lake in lakes {
+        lay(&mut outlines, scaled(&lake.points, share).into_iter());
+    }
+    Coat::new(CoatKind::Fill, outlines, colour)
+}
+
+fn river_coat(river: &Shape, width: f64, colour: u32) -> Coat {
+    let mut line = Vec::new();
+    lay(&mut line, river.points.iter().copied());
+    Coat::line(line, width, colour)
 }
 
 /// The water at a share of the way from the middle to the bank, half way

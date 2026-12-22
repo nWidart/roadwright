@@ -1,5 +1,5 @@
 use super::noise::noise;
-use super::water::{RIVER, Shape};
+use super::water::{LAKE, RIVER, Shape};
 use super::*;
 use crate::{classic_town, restore};
 use serde_json::Value;
@@ -215,12 +215,72 @@ fn ripples_run_along_a_river() {
     );
 }
 
+/// The colour that shows at a place once every coat is laid.
+fn seen(coats: &[Coat], at: Point) -> Option<u32> {
+    let covers = |coat: &&Coat| {
+        outlines(coat).iter().any(|line| {
+            let mut pairs = line.windows(2).map(|pair| (wide(pair[0]), wide(pair[1])));
+            if coat.kind == CoatKind::Line {
+                return pairs.any(|(a, b)| verge::distance(a, b, at) < f64::from(coat.width) / 2.);
+            }
+            let last = (wide(line[line.len() - 1]), wide(line[0]));
+            let crossings = pairs.chain([last]).filter(|(a, b)| {
+                (a[1] > at[1]) != (b[1] > at[1])
+                    && at[0] < a[0] + (b[0] - a[0]) * (at[1] - a[1]) / (b[1] - a[1])
+            });
+            crossings.count() % 2 == 1
+        })
+    };
+    let coloured = coats.iter().filter(|coat| coat.colour.is_some());
+    coloured.rev().find(covers)?.colour
+}
+
+#[test]
+fn a_lake_covers_the_end_of_the_river_that_runs_into_it() {
+    let lake = || Shape {
+        kind: LAKE,
+        width: 0.,
+        points: (0..32)
+            .map(|i| f64::from(i) * PI / 16.)
+            .map(|turn| [100. * turn.cos(), 100. * turn.sin()])
+            .collect(),
+    };
+    let river = Shape {
+        kind: RIVER,
+        width: 24.,
+        points: vec![[-300., 0.], [-20., 0.]],
+    };
+    let alone = water::water(&[lake()]);
+    let mouth = water::water(&[lake(), river]);
+    for x in (-94..0).step_by(3) {
+        let at = [f64::from(x), 1.];
+        assert_eq!(seen(&mouth, at), seen(&alone, at), "at {at:?}");
+    }
+    assert_ne!(seen(&mouth, [-150., 1.]), seen(&alone, [-150., 1.]));
+
+    // A lake is wide, so its shades have to be close to look smooth.
+    let shades = &alone[alone
+        .iter()
+        .position(|c| c.colour == Some(theme::SHALLOWS))
+        .unwrap()..];
+    for pair in shades.windows(2) {
+        let [Some(a), Some(b)] = [pair[0].colour, pair[1].colour] else {
+            continue;
+        };
+        let apart = |shift: u32| (a >> shift & 255).abs_diff(b >> shift & 255);
+        assert!(
+            [0, 8, 16].into_iter().all(|shift| apart(shift) <= 8),
+            "{a:x} {b:x}"
+        );
+    }
+}
+
 #[test]
 fn trees_make_room_as_on_the_web() {
     let web = web();
     for (name, game) in towns() {
         let web = &web["towns"][name]["trees"];
-        let trees = game.standing_trees();
+        let trees = game.standing_trees().trees;
         let trees = trees.as_chunks::<5>().0;
         assert_eq!(game.map().trees.len() as u64 / 3, web["all"]);
         assert_eq!(trees.len() as u64, web["standing"], "{name}");
@@ -252,6 +312,22 @@ fn trees_make_room_as_on_the_web() {
 #[test]
 fn verges_and_bridges_follow_the_web() {
     let web = web();
+    for patch in list(&web["patches"]) {
+        let patch_of = |name: &str| numbers(&patch[name]);
+        let ring: Vec<_> = patch_of("ring").iter().map(|&v| v as f32).collect();
+        let edges = verge::edges(&[], &ring, |_| true);
+        let points: Vec<_> = edges.iter().flat_map(|(edge, _)| edge).collect();
+        let sum = |axis: usize| {
+            points
+                .iter()
+                .map(|(at, out)| at[axis] + 2. * out[axis])
+                .sum()
+        };
+        assert_eq!(points.len() as u64, patch["points"], "{ring:?}");
+        for (axis, wanted) in patch_of("sums").into_iter().enumerate() {
+            assert_near(sum(axis), wanted, 0.01);
+        }
+    }
     for (name, game) in towns() {
         let web = &web["towns"][name];
         let (strips, junctions, bridges) = {
@@ -304,9 +380,9 @@ fn verges_and_bridges_follow_the_web() {
 fn trees_and_verges_follow_a_demolished_road_and_its_undo() {
     let game = towns()[1].1.clone();
     let read = || {
-        let coats = game.roadside();
+        let coats = game.roadside().coats;
         let shapes: Vec<_> = coats.into_iter().map(|coat| coat.shapes).collect();
-        (game.standing_trees(), shapes)
+        (game.standing_trees().trees, shapes)
     };
     let before = read();
     let road = (0..200)
@@ -321,11 +397,81 @@ fn trees_and_verges_follow_a_demolished_road_and_its_undo() {
 }
 
 #[test]
-fn a_design_picks_one_of_eight_looks_and_a_facing_one_of_eight_turns() {
+fn a_reading_says_which_roads_and_buildings_it_was_made_from() {
+    let game = towns()[1].1.clone();
+    let read = || {
+        let (version, side, trees) = (
+            game.scenery_version(),
+            game.roadside(),
+            game.standing_trees(),
+        );
+        assert_eq!((side.roads, trees.version), (version.roads, version));
+        version
+    };
+    let start = read();
+    // An edit that moves no road.
+    let area = r#"[{"id":1,"name":"West","parent":0,"market":1,"cells":[[-1,2]]}]"#;
+    let revision = game.map().revision;
+    assert!(game.set_areas(area.into(), revision).is_empty());
+    assert_ne!(game.map().revision, revision);
+    assert_eq!(read(), start);
+
+    let road = (0..200)
+        .find_map(|road| game.road_removal_by_id(road))
+        .unwrap();
+    assert!(game.remove_road(road.road, road.revision));
+    let cut = read();
+    assert!(cut.roads != start.roads);
+    // The road is back, but a reading from in between is still told apart.
+    assert!(game.undo());
+    let back = read();
+    assert!(![start.roads, cut.roads].contains(&back.roads));
+}
+
+#[test]
+fn a_home_that_grows_by_itself_calls_for_a_new_reading_of_the_trees() {
+    let mut sim = sim_wasm::Sim::new();
+    sim.set_free_build(true);
+    sim.set_deck_enabled(false);
+    for x in [400., 650.] {
+        sim.road_click(x, 500., 6., false, true, 30. / 3.6);
+    }
+    let office = sim::catalogue::Model::MediumOffice.index();
+    assert!(sim.build_place(460., 525., office));
+    let game = Game::with(sim);
+    let (start, map) = (game.scenery_version(), game.map());
+    for _ in 0..200 {
+        game.advance(500);
+        if game.map().buildings.len() > map.buildings.len() {
+            break;
+        }
+    }
+    assert!(game.map().buildings.len() > map.buildings.len());
+    assert_eq!(game.map().revision, map.revision);
+    let grown = game.standing_trees().version;
+    assert_eq!(grown.roads, start.roads);
+    assert_ne!(grown.buildings, start.buildings);
+}
+
+#[test]
+fn a_design_picks_one_of_eight_looks() {
     let looks: Vec<_> = (0..64).map(|i| lot_look(i * 101, 0.).seed).collect();
     assert!((0..8).all(|seed| looks.contains(&seed)));
-    assert_eq!(lot_look(-5, 0.), lot_look(-5, std::f32::consts::TAU));
-    let turn = |facing: f32| lot_look(0, facing).turn;
-    let quarter = std::f32::consts::FRAC_PI_2;
-    assert_eq!([0., quarter, -quarter, 0.3, 0.5].map(turn), [0, 2, 6, 0, 1]);
+    let turned = lot_look(-5, std::f32::consts::TAU);
+    assert_eq!(lot_look(-5, 0.), turned);
+}
+
+#[test]
+fn a_roof_is_as_light_as_on_the_web() {
+    for sample in list(&web()["lights"]) {
+        let [facing, front, side] = numbers(sample)[..] else {
+            panic!()
+        };
+        let look = lot_look(0, facing as f32);
+        assert_eq!(
+            [look.front, look.side].map(f64::from),
+            [front, side],
+            "{facing}"
+        );
+    }
 }

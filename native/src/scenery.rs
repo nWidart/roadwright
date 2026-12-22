@@ -8,7 +8,7 @@
 //! writes numbers from the TypeScript code that the tests here check, and
 //! fails when the two drift apart.
 use super::{Game, PackedFloats};
-use std::f64::consts::{FRAC_PI_4, PI};
+use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
 mod clearing;
 mod noise;
@@ -90,13 +90,44 @@ impl Coat {
     }
 }
 
+/// Counts that go up when the roads or the buildings change, and never come
+/// back to an earlier value, not even with an undo. They say whether what was
+/// read from this game still holds. They mean nothing for another game.
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
+pub struct SceneryVersion {
+    pub roads: u32,
+    pub buildings: u32,
+}
+
+/// The ground beside and under the roads.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct Roadside {
+    /// The `roads` of the `SceneryVersion` it was made from.
+    pub roads: u32,
+    /// In the order to paint them.
+    pub coats: Vec<Coat>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct StandingTrees {
+    pub version: SceneryVersion,
+    /// For each: x, y, the radius of its crown in metres, its kind, which is
+    /// a place in `trees` of `art.json`, and how far to turn the crown in
+    /// radians.
+    pub trees: PackedFloats,
+}
+
 /// Which of the baked looks in `lots.json` a building has.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
 pub struct LotLook {
     /// A place in the lot's `seeds`, which names one of its `looks`.
     pub seed: u32,
-    /// The way it faces in eighths of a turn: a place in `colours`.
-    pub turn: u32,
+    /// How light a slope is that faces the way the building does, from 0 in
+    /// the shade to 4 in the sun: a place in the `front` of a fill.
+    pub front: u32,
+    /// The same for a slope that faces a quarter turn further: a place in
+    /// the `side` of a fill.
+    pub side: u32,
 }
 
 /// The look of a building from its saved design and its facing in radians.
@@ -105,9 +136,14 @@ pub struct LotLook {
 pub fn lot_look(design: i32, facing: f32) -> LotLook {
     // Regularly spaced plots often share low bits in older towns.
     let mixed = (design as u32).wrapping_mul(0x9e37_79b9);
+    let (sin, cos) = f64::from(facing).sin_cos();
+    // The light comes from the north west. The web rounds it to halves, with
+    // a tie towards the light.
+    let light = |x: f64, y: f64| (2. - 2. * FRAC_1_SQRT_2 * (x + y) + 0.5).floor() as u32;
     LotLook {
         seed: ((u64::from(mixed) * 8) >> 32) as u32,
-        turn: (f64::from(facing) / FRAC_PI_4).round().rem_euclid(8.) as u32,
+        front: light(cos, sin),
+        side: light(-sin, cos),
     }
 }
 
@@ -124,28 +160,37 @@ impl Game {
         coats
     }
 
+    /// What the roadside and the trees would be made from now. Cheap: ask
+    /// after every edit and every batch of steps, as homes grow by
+    /// themselves.
+    pub fn scenery_version(&self) -> SceneryVersion {
+        version(&self.0.lock().unwrap().sim)
+    }
+
     /// The worn ground beside the roads, then the bridges over water, to
     /// paint over the country and under the lots and the roads. Read them
-    /// again when the map's revision changes.
-    pub fn roadside(&self) -> Vec<Coat> {
+    /// again when `roads` in `scenery_version` changes. Work on this away
+    /// from the main thread, and drop a result whose `roads` is not the
+    /// latest any more.
+    pub fn roadside(&self) -> Roadside {
         let state = self.0.lock().unwrap();
         let sim = &state.sim;
+        let SceneryVersion { roads, .. } = version(sim);
         let (strips, junctions) = (sim.pavement(true), sim.junctions_for_view(true));
         let (ground, all) = (sim.bridges_for_view(true), sim.bridges());
         drop(state);
         let mut coats = verge::verges(&strips, &junctions, &ground);
         coats.extend(verge::bridges(&all));
-        coats
+        Roadside { roads, coats }
     }
 
-    /// The trees that no road or building has taken the place of. For each:
-    /// x, y, the radius of its crown in metres, its kind, which is a place
-    /// in `trees` of `art.json`, and how far to turn the crown in radians.
-    /// Read them again when a road or a building changes.
-    pub fn standing_trees(&self) -> PackedFloats {
+    /// The trees that no road or building has taken the place of. Read them
+    /// again when anything in `scenery_version` changes, and drop a result
+    /// whose `version` is not the latest any more.
+    pub fn standing_trees(&self) -> StandingTrees {
         let state = self.0.lock().unwrap();
         let sim = &state.sim;
-        let trees = sim.trees();
+        let (version, trees) = (version(sim), sim.trees());
         let taken = clearing::Clearing::new(
             &sim.roads(),
             &sim.sidewalks(),
@@ -154,7 +199,17 @@ impl Game {
             &sim.buildings(),
         );
         drop(state);
-        clearing::standing(&trees, &taken).into()
+        StandingTrees {
+            version,
+            trees: clearing::standing(&trees, &taken).into(),
+        }
+    }
+}
+
+fn version(sim: &sim_wasm::Sim) -> SceneryVersion {
+    SceneryVersion {
+        roads: sim.road_changes(),
+        buildings: sim.building_changes(),
     }
 }
 
