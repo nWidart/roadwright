@@ -57,6 +57,7 @@ pub use catalogue::{
     road_group_name, road_type_count, road_type_group, road_type_lanes, road_type_name,
     road_type_speed, set_tuning, step_seconds, steps_per_day, vehicle_length,
 };
+pub use junctions::TurnLanesPreview;
 use surfaces::{junction_patches, road_markings};
 
 /// Values in the frame buffer for each vehicle: x, y, previous x, previous y,
@@ -328,7 +329,7 @@ pub struct Sim {
     /// with.
     laid: Option<Laid>,
     /// Paths of the last preview, read by the browser immediately after planning.
-    turn_lanes: Option<junctions::TurnLanesPreview>,
+    turn_lanes: Option<TurnLanesPreview>,
 }
 
 impl Default for Sim {

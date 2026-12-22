@@ -17,8 +17,12 @@ fn strip(line: Vec<f32>, one_way: bool) -> ChangedRoad {
     }
 }
 
-pub(super) fn paint(sim: &mut Sim, path: &[f32], reach: f32) -> Option<Vec<ChangedRoad>> {
-    sim.bus_lane_preview(path, reach);
+pub(super) fn paint(
+    sim: &mut Sim,
+    path: &[f32],
+    reach: f32,
+) -> Option<(Vec<ChangedRoad>, Option<bool>)> {
+    let reserve = sim.bus_lane_preview(path, reach);
     let data = sim.preview_bus_lanes();
     let mut rest = data.as_slice();
     let mut roads = Vec::new();
@@ -35,7 +39,7 @@ pub(super) fn paint(sim: &mut Sim, path: &[f32], reach: f32) -> Option<Vec<Chang
         roads.push(road);
         rest = tail;
     }
-    Some(roads)
+    Some((roads, reserve))
 }
 
 pub(super) fn lane(plan: &mut RoadPlan, data: &[f32], a: f32, b: f32, reach: f32, bus: bool) {

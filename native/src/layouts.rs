@@ -1,7 +1,12 @@
 //! Layouts use the web editor's plans, prices and single-step undo.
 mod parallel;
 mod turn;
-use super::{Game, Sim, roads::preview_paths, valid_point};
+use super::{
+    FinishedPlan, Game, Sim,
+    previews::{Said, pieces, priced},
+    roads::preview_paths,
+    valid_point,
+};
 use sim::{interchange::Shape, roundabout::Size};
 
 const RINGS: [&str; Size::ALL.len()] = ["Small roundabout", "Roundabout", "Two-lane roundabout"];
@@ -59,6 +64,10 @@ pub struct LayoutPreview {
     pub roads: Vec<LayoutRoad>,
     pub lanes: Vec<Vec<f32>>,
     pub meets: Vec<f32>,
+    /// How it will look and what the web says about it. Nothing when there
+    /// is no road to draw.
+    #[uniffi(default = None)]
+    pub finished: Option<FinishedPlan>,
 }
 
 // The web preview packs a point count and x/y pairs for each road.
@@ -84,6 +93,30 @@ pub(super) fn roads(sim: &Sim) -> Vec<LayoutRoad> {
             }
         })
         .collect()
+}
+
+/// What the web says about an interchange, before its price.
+fn interchange(sim: &Sim, shape: usize, angle: f32) -> Vec<String> {
+    let (name, note) = (INTERCHANGES[shape], sim.preview_note());
+    if sim.preview_buildable() {
+        let fit = if note == "On highway" {
+            "On highway · Through lanes connected".into()
+        } else {
+            note + " · Open ends · Aim at a highway to align"
+        };
+        return vec![name.into(), fit];
+    }
+    let heading = if sim.interchange_aligned() {
+        "On highway".into()
+    } else {
+        format!("{:.0}°", angle.to_degrees().rem_euclid(360.))
+    };
+    if note.contains("still locked") {
+        let level = sim.interchange_unlocks_at();
+        let locked = format!("Preview only · Unlocks at City Level {level}");
+        return vec![name.into(), locked, heading];
+    }
+    vec![heading, note]
 }
 
 #[uniffi::export]
@@ -173,6 +206,7 @@ impl Game {
                 angle,
             };
             sim.interchange_preview(x, y, reach, shape, angle);
+            let finished = FinishedPlan::read(sim, Said::Exact(interchange(sim, shape, angle)));
             LayoutPreview {
                 id,
                 conflicts: sim.interchange_conflicts(),
@@ -181,16 +215,25 @@ impl Game {
                 note: sim.preview_note(),
                 cost: sim.preview_cost(),
                 roads: roads(sim),
+                finished,
                 ..Default::default()
             }
         } else {
             build = Build::Ring { size: index, reach };
             let (plan, cost, problem) = sim.checked_roundabout(x, y, reach, index);
+            let allowed = problem.is_none();
+            let note = problem.unwrap_or_else(|| format!("{:.0} m across", 2. * plan.radius));
+            let chips = if allowed {
+                priced(sim, pieces(&note), cost)
+            } else {
+                vec![note.clone()]
+            };
             LayoutPreview {
                 id,
-                allowed: problem.is_none(),
+                allowed,
                 cost,
-                note: problem.unwrap_or_else(|| format!("{:.0} m across", 2. * plan.radius)),
+                note,
+                finished: Some(FinishedPlan::ring(&plan, chips, allowed)),
                 ring: Some(RingPreview {
                     x: plan.centre.x,
                     y: plan.centre.y,

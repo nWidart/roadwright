@@ -1,7 +1,10 @@
 //! Recreate the pinned start for each finger position. Keep the same
 //! configured tool until release so the quote and edit agree.
 use super::{Game, carriageways, preview_paths};
-use crate::{Draft, StreetPreview, StreetShape, StreetTarget, removes_building, valid_point};
+use crate::previews::Said;
+use crate::{
+    Draft, FinishedPlan, StreetPreview, StreetShape, StreetTarget, removes_building, valid_point,
+};
 
 #[derive(uniffi::Record)]
 pub struct StreetStart {
@@ -93,6 +96,7 @@ impl Game {
         let marks = sim.preview_marks();
         let guides = sim.preview_guides();
         let paired_note = sim.preview_note();
+        let finished = FinishedPlan::aim(sim);
         state.cancel();
         let (x, y, kind) = match *marks.as_slice() {
             [x, y, kind] => (x, y, kind),
@@ -118,6 +122,7 @@ impl Game {
             } else {
                 note.into()
             },
+            finished,
         })
     }
 
@@ -198,6 +203,7 @@ impl Game {
         guides.extend(sim.preview_guide());
         let (slips, slip_lane_ends, pin_has_lane) =
             slip_lanes(&sim.preview_slips(), flipped, orbit);
+        let bending = matches!(shape, StreetShape::Bend { .. });
         let preview = StreetPreview {
             id,
             from_level,
@@ -220,6 +226,7 @@ impl Game {
             },
             cost: sim.preview_cost(),
             upkeep: sim.upkeep_change(sim.preview_cost()),
+            finished: FinishedPlan::read(sim, Said::Street { flipped, bending }),
         };
         if preview.allowed {
             state.draft = Some(Draft {

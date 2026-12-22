@@ -1,6 +1,6 @@
 //! Keep the clipboard in the shared editor. Only the last preview may be
 //! confirmed, and only while the town still matches what the player saw.
-use super::{Game, LayoutRoad, Plot, Session, layouts, valid_point};
+use super::{FinishedPlan, Game, LayoutRoad, Plot, Session, layouts, previews::Said, valid_point};
 
 #[cfg(test)]
 mod tests;
@@ -35,6 +35,10 @@ pub struct ClipboardPreview {
     pub buildings: u32,
     pub roads: Vec<LayoutRoad>,
     pub plots: Vec<Plot>,
+    /// How a paste will look and what the web says about it. Nothing for a
+    /// box, whose roads and plots stand already.
+    #[uniffi(default = None)]
+    pub finished: Option<FinishedPlan>,
 }
 
 pub(super) struct Pending {
@@ -112,6 +116,17 @@ impl Game {
             buildings,
             roads,
             plots,
+            finished: match target {
+                ClipboardTarget::Paste { .. } => {
+                    let said = if allowed {
+                        "Tap Paste to confirm".into()
+                    } else {
+                        sim.preview_note()
+                    };
+                    FinishedPlan::read(sim, Said::Exact(vec![said]))
+                }
+                ClipboardTarget::Box { .. } => None,
+            },
         };
         if allowed {
             state.clipboard_preview = Some(Pending {

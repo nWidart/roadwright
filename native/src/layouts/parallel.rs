@@ -1,5 +1,6 @@
 use super::{Build, Game, LayoutPreview, Placement, roads};
-use crate::{removes_building, valid_point};
+use crate::previews::Said;
+use crate::{FinishedPlan, removes_building, valid_point};
 
 #[uniffi::export]
 impl Game {
@@ -29,6 +30,7 @@ impl Game {
                 .filter(|m| matches!(m[2], 1. | 2. | 3.))
                 .flat_map(|m| [m[0], m[1]])
                 .collect(),
+            finished: FinishedPlan::read(sim, Said::Roads),
             ..Default::default()
         };
         if removes_building(sim) {

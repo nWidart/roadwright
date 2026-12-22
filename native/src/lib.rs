@@ -18,6 +18,7 @@ mod letters;
 mod money;
 mod overlays;
 mod packed;
+mod previews;
 mod progression;
 mod reports;
 mod road_edits;
@@ -47,6 +48,10 @@ pub use overlays::{
     FreightLayer, FreightLink, FreightMap, FreightState, TrafficLanes, TrafficLayer, park_radius,
 };
 pub use packed::PackedFloats;
+pub use previews::{
+    AffectedBuilding, BuildingEffect, FinishedPlan, PlannedBusLane, PlannedRoad, PlannedSlip,
+    PlannedTurn,
+};
 pub use progression::{
     CommuteSample, DayResult, GoalCard, GoalRow, GoalTone, GuideAction, GuideItem, GuideStep,
     JunctionDelay, LevelReward, LevelUpWindow, Midnight, MissionChallenge, MissionProgress,
@@ -216,6 +221,9 @@ pub struct StreetTarget {
     pub snapped: bool,
     pub allowed: bool,
     pub note: String,
+    /// The bar at a slip road, and what the start would join.
+    #[uniffi(default = None)]
+    pub finished: Option<FinishedPlan>,
 }
 
 #[derive(uniffi::Enum)]
@@ -249,6 +257,10 @@ pub struct StreetPreview {
     /// The change in the daily upkeep, in dollars. Zero if it stays the same.
     #[uniffi(default = 0)]
     pub upkeep: i32,
+    /// How it will look and what the web says about it. Nothing when there
+    /// is no road to draw.
+    #[uniffi(default = None)]
+    pub finished: Option<FinishedPlan>,
 }
 
 impl Game {

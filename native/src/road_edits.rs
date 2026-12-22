@@ -1,6 +1,8 @@
 //! Change existing roads with the web editor's picks, prices and validation.
 mod advanced;
-use super::{Game, removes_building, roads::preview_paths, valid_point};
+use super::{
+    FinishedPlan, Game, previews::Said, removes_building, roads::preview_paths, valid_point,
+};
 
 #[derive(uniffi::Enum)]
 pub enum ProjectedTool {
@@ -110,6 +112,10 @@ pub struct RoadPlan {
     /// after a commit.
     #[uniffi(default = 0)]
     pub upkeep: i32,
+    /// How it will look and what the web says about it. Nothing when there
+    /// is no road to draw.
+    #[uniffi(default = None)]
+    pub finished: Option<FinishedPlan>,
 }
 
 #[uniffi::export]
@@ -126,6 +132,7 @@ impl Game {
         let sim = &mut state.sim;
         let mut plan = RoadPlan::default();
         let mut picked = None;
+        let mut said = Said::Roads;
         let edit = if let RoadEdit::Projected { tool, path, roads } = edit {
             if !advanced::valid_path(&path, reach) || path.len() != roads.len() * 2 {
                 return None;
@@ -225,13 +232,16 @@ impl Game {
                     plan.note = "Choose the centre of a four-way roundabout.".into();
                     return Some(plan);
                 }
+                said = Said::RoadsWithSlips;
             }
             RoadEdit::Upgrade { path } | RoadEdit::Paint { path } => {
                 if !advanced::valid_path(path, reach) {
                     return None;
                 }
                 if matches!(edit, RoadEdit::Paint { .. }) {
-                    plan.roads = advanced::paint(sim, path, reach)?;
+                    let reserve;
+                    (plan.roads, reserve) = advanced::paint(sim, path, reach)?;
+                    said = Said::Paint { reserve };
                 } else {
                     sim.upgrade_preview(path, reach, speed);
                 }
@@ -267,6 +277,8 @@ impl Game {
                 }
                 let data = sim.add_lane_preview(a, b, x, y, reach, bus);
                 advanced::lane(&mut plan, &data, a, b, reach, bus);
+                let started = a != x || b != y;
+                said = Said::Lane { bus, data, started };
                 let heights = sim.preview_heights();
                 if let Some(pin) = &mut plan.anchor {
                     pin.road = picked;
@@ -275,7 +287,8 @@ impl Game {
                 if let Some(strip) = plan.roads.first_mut() {
                     strip.heights = heights.into_iter().skip(1).collect();
                 }
-                if a == x && b == y && plan.anchor.is_some() {
+                if !started && plan.anchor.is_some() {
+                    plan.finished = FinishedPlan::read(sim, said);
                     plan.allowed = true;
                     plan.note = "Start lane here".into();
                     return Some(plan);
@@ -350,6 +363,7 @@ impl Game {
             plan.upkeep = sim.upkeep_change(plan.cost);
         }
         plan.buildings = sim.preview_buildings();
+        plan.finished = FinishedPlan::read(sim, said);
         if removes_building(sim) {
             plan.note = "This change would demolish a building.".into();
         } else if plan.roads.is_empty() && matches!(edit, RoadEdit::Reshape { .. }) {
