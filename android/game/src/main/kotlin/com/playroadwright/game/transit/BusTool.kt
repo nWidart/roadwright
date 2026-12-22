@@ -94,7 +94,29 @@ class BusTool(private val session: Session) : Tool {
                 } else if (more) {
                     this.request(Transit.Request.Preview)
                 }
+                route()
             }
+        }
+    }
+
+    // Read the paths that the map still misses, one at a time, so that the
+    // town can step and the player can go on between them.
+    private var routing = false
+
+    private fun route() {
+        if (routing || session.tool !== this || transit.unrouted == null) return
+        routing = true
+        session.enqueue {
+            try {
+                val id = transit.unrouted
+                if (session.tool !== this || id == null) return@enqueue
+                val path = session.ask { Transit.path(id, it) } ?: return@enqueue
+                // The list may have opened again since, with new lines.
+                if (transit.line(id) != null) update { paths = paths + (id to path) }
+            } finally {
+                routing = false
+            }
+            route()
         }
     }
 

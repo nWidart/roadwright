@@ -47,7 +47,9 @@ class TransitCheck {
         buses.refresh(game)
         val line = buses.lines[0]
         assertTrue(line.name == "River shuttle" && line.colour == 3)
-        assertTrue(buses.paths[line.id]?.size == 2 && buses.stops.size == 2)
+        assertTrue(buses.paths.isEmpty() && buses.stops.size == 2)
+        buses.route(line.id, game)
+        assertEquals(2, buses.paths[line.id]?.size)
         var draft = BusDraft(line)
         val original = draft.stops
         draft = draft.copy(insertAt = 1).added(Point(130.0, 410.0))
@@ -404,6 +406,106 @@ class TransitCheck {
         session.settle()
         assertNotSame(shown.lines, bus.transit.lines)
         assertEquals(session.ask { it.busLineNotes(1u) }, bus.transit.about)
+    }
+
+    // Rust plans the route of a line for its path. In a large town with many
+    // lines that takes long, so the town can step between two of them.
+    @Test
+    fun `the paths of the lines come one at a time`() = checking {
+        val session = session(store("Bus paths"))
+        session.load(Source.Import(shuttle.readBytes()))
+        session.settle()
+        session.enqueue { session.change { game -> game.setFreeBuild(true).let { true } } }
+        session.buses()
+        session.settle()
+        val bus = session.tool as BusTool
+        repeat(2) {
+            bus.copyLine(bus.transit.lines[0])
+            session.settle()
+            session.buses(Transit.Request.Save)
+            session.settle()
+        }
+        // The new line shows its path at once, and the others keep theirs.
+        assertEquals(setOf(1u, 2u, 3u), bus.transit.paths.keys)
+        val seen = mutableSetOf<Int>()
+        session.buses()
+        while (bus.busy || bus.transit.paths.size < 3) {
+            if (bus.transit.lines.isNotEmpty()) seen += bus.transit.paths.size
+            yield()
+        }
+        assertEquals(setOf(0, 1, 2), seen)
+        assertTrue(bus.transit.paths.values.all { it.isNotEmpty() })
+        session.settle()
+        // A page of one line needs its path at once, to show it on the map.
+        session.buses()
+        session.buses(Transit.Request.Inspect(Transit.Page.Line(3u)))
+        session.settle()
+        assertEquals(setOf(1u, 2u, 3u), bus.transit.paths.keys)
+    }
+
+    // As on the web, the switch lasts while the player goes from line to
+    // line. It has nothing to hide once fewer than two are left.
+    @Test
+    fun `a line alone stays so through the list, a draft, Undo and Redo`() = checking {
+        val session = session(store("Bus alone"))
+        session.load(Source.Import(shuttle.readBytes()))
+        session.settle()
+        session.enqueue { session.change { game -> game.setFreeBuild(true).let { true } } }
+        session.buses()
+        session.settle()
+        val bus = session.tool as BusTool
+        bus.copyLine(bus.transit.lines[0])
+        session.settle()
+        session.buses(Transit.Request.Save)
+        session.settle()
+        suspend fun alone(line: UInt) {
+            session.buses(Transit.Request.Inspect(Transit.Page.Line(line)))
+            session.settle()
+            assertTrue(bus.transit.alone && bus.transit.focus == line)
+        }
+        session.buses(Transit.Request.Inspect(Transit.Page.Line(1u)))
+        session.settle()
+        bus.showAlone(true)
+        alone(2u)
+        session.buses(Transit.Request.Inspect(Transit.Page.Manager))
+        session.settle()
+        alone(1u)
+        bus.startLine(bus.transit.lines[0])
+        session.settle()
+        assertTrue(bus.back() && bus.discarding)
+        bus.discard()
+        session.settle()
+        alone(2u)
+        // Undo brings back a road that the lines need.
+        session.enqueue {
+            session.change { game -> game.roadRemoval(130f, 410f, 6f)!!.let { game.removeRoad(it.road, it.revision) } }
+        }
+        session.settle()
+        session.undo()
+        session.settle()
+        assertTrue(session.status!!.canRedo && bus.transit.page == Transit.Page.Manager)
+        alone(2u)
+        session.redo()
+        session.settle()
+        assertTrue(session.status!!.canUndo && bus.transit.page == Transit.Page.Manager)
+        alone(1u)
+        session.buses(Transit.Request.Change(BusEdit.RemoveLine(2u)))
+        session.settle()
+        assertFalse(bus.transit.solo)
+    }
+
+    // The words say "Set 0 buses for no service", so it must be possible.
+    @Test
+    fun `a line that runs all day can go to no buses`() {
+        val town = Town.open(UUID.randomUUID(), shuttle.readBytes())
+        val transit = Transit().apply { refresh(town.game) }
+        val draft = BusDraft(transit.lines[0]).copy(fleet = 1)
+        assertTrue(draft.periods.isEmpty())
+        assertEquals(0u, town.game.busSchedule(draft.proposal)!!.periods.single().fewer)
+        val off = draft.running(0, 0)
+        val notes = town.game.busDraftNotes(off.proposal)!!
+        assertTrue(off.fleet == 0 && !notes.canSave && notes.noService.isNotEmpty())
+        assertTrue("Set 0 buses" in notes.schedule)
     }
 
     // Showing one line hides the others, and the stops that only they use.

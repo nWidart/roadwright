@@ -405,10 +405,24 @@ class Transit {
         if (lines.size < 2) solo = false
     }
 
+    // A line keeps its path while its stops stay the same. The tool asks for
+    // the others with `route`.
     internal fun refresh(game: Game) {
+        val before = lines
         refreshService(game)
         stops = decodeTransit(game.busStops())
-        paths = lines.associate { it.id to transitJson.decodeFromString(routes, game.busPaths(it.id)) }
+        val same = lines.filter { line -> before.any { it.id == line.id && it.stops == line.stops } }
+        paths = paths.filterKeys { id -> same.any { it.id == id } }
+    }
+
+    // A line whose path is still to come: the chosen one first.
+    internal val unrouted: UInt?
+        get() = focus?.takeIf { it !in paths && line(it) != null } ?: lines.firstOrNull { it.id !in paths }?.id
+
+    // Read the path of a line. Rust plans its route again for that, which
+    // takes long in a large town, so this is for one line at a time.
+    internal fun route(id: UInt, game: Game) {
+        if (id !in paths && line(id) != null) paths = paths + (id to path(id, game))
     }
 
     // Show a page with what the town says now.
@@ -427,6 +441,7 @@ class Transit {
                 refreshService(game, read.lines)
                 about = read.notes
                 move = read.step
+                route(next.id, game)
             }
             is Page.Performance -> {
                 focus = next.id
@@ -525,6 +540,7 @@ class Transit {
             return false
         }
         settled(game)
+        route(result.id, game)
         focus = result.id
         page = null
         return true
@@ -564,5 +580,9 @@ class Transit {
         }
         preview(current.added(point), game)
         return false
+    }
+
+    internal companion object {
+        fun path(id: UInt, game: Game): List<List<Point>> = transitJson.decodeFromString(routes, game.busPaths(id))
     }
 }

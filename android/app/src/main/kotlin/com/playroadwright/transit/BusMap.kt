@@ -41,7 +41,7 @@ internal class BusMap {
     }
     private var transit = Transit()
     private var stops = emptyList<BusStop>()
-    // The routes as paths, made again only when Rust sends new ones.
+    // The routes as paths, each made again only when Rust sends a new one.
     private var lineSource: Map<UInt, List<List<Point>>>? = null
     private var linePaths = emptyMap<UInt, Path>()
     private var planSource: BusPlan? = null
@@ -51,8 +51,9 @@ internal class BusMap {
         if (next !== transit) stops = next.stops.filter(next::shows)
         transit = next
         if (next.paths !== lineSource) {
+            val before = lineSource.orEmpty()
             lineSource = next.paths
-            linePaths = next.paths.mapValues { (_, legs) -> route(legs) }
+            linePaths = next.paths.mapValues { (id, legs) -> linePaths[id]?.takeIf { before[id] === legs } ?: route(legs) }
         }
         if (next.plan !== planSource) {
             planSource = next.plan
