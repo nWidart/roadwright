@@ -217,7 +217,7 @@ final class MapView: UIView {
             redraw()
         }
         let camera = viewCamera
-        showMarks(planner?.marks ?? session.mapMarks) { camera.screen($0, center: midpoint) }
+        bubbles.mark(planner?.marks ?? session.mapMarks, ground: camera.ground(center: midpoint))
         ground.look()
         let highway = planner == nil && session.bar == .play && session.inspector.detail?.frame.road != nil
         ground.tap(highway ? session.inspector.pickedPoint : nil)

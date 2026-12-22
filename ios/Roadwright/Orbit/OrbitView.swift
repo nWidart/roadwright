@@ -538,7 +538,7 @@ final class OrbitView: MTKView {
         markup.isHidden = planner == nil && session.orbitTool == nil && session.map?.townPins.isEmpty != false
             && !controlsVisible && session.overlay == nil && session.inspector.detail == nil
             && session.sketchedStreet == nil && siteMark == nil && session.mapStudy.rings.isEmpty && session.mapStudy.field == nil
-        showMarks(planner?.marks ?? session.mapMarks) { view.project($0, center: midpoint) }
+        bubbles.mark(planner?.marks ?? session.mapMarks, ground: OrbitHighway.ground(camera: view, center: midpoint))
         guard !markup.isHidden else { return }
         markup.display(view, blend: blend)
         guard let finger = edit?.finger, session.layoutChoice?.interchange != true, session.row == nil else { return }

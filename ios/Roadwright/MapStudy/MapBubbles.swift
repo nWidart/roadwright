@@ -2,7 +2,7 @@ import UIKit
 
 // Labels on new roads and the reading under a finger, above the map and below
 // the controls. Touches go to the map. VoiceOver finds here what the map
-// draws: the reading in the middle, the worst junctions and the labels.
+// draws: the reading in the middle, the worst junctions, the labels and marks.
 final class MapBubbles: UIView {
     // How the map that owns this moves for VoiceOver.
     struct Moves {
@@ -21,6 +21,7 @@ final class MapBubbles: UIView {
     private var ground = CGAffineTransform.identity
     private var lift = CGVector.zero
     private var spoken: [MapElement] = []
+    private var marks: [MapMark] = []
 
     init() {
         super.init(frame: .zero)
@@ -41,6 +42,12 @@ final class MapBubbles: UIView {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    // The area planner has marks and no readings.
+    func mark(_ marks: [MapMark], ground: CGAffineTransform) {
+        self.marks = marks
+        self.ground = ground
+    }
 
     func update(_ session: Session, ground: CGAffineTransform, zoom: CGFloat, lift: CGVector = .zero) {
         self.session = session
@@ -142,51 +149,47 @@ final class MapBubbles: UIView {
     }
 
     private func speak() {
-        guard let session, session.bar == .play, let moves else { spoken = []; return }
-        let rings = session.mapStudy.rings
-        let shown = notes.filter { !$0.isHidden }
-        let links = LinkNames.spoken(session.overlay?.names ?? [])
-        let keys = ["map"] + (links.isEmpty ? [] : ["links"]) + rings.map { "ring \($0.rank)" } + shown.map(\.words)
-        if spoken.map(\.key) != keys {
-            // Keep an element that stays, or VoiceOver loses its place.
-            let old = Dictionary(spoken.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
-            spoken = keys.map { old[$0] ?? MapElement(key: $0, in: self) }
+        // Keep an element that stays, or VoiceOver loses its place.
+        let old = Dictionary(spoken.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+        spoken = []
+        func add(_ key: String, _ label: String, _ traits: UIAccessibilityTraits, _ place: @escaping (MapBubbles) -> CGRect) -> MapElement {
+            let element = old[key] ?? MapElement(key: key, in: self)
+            element.accessibilityLabel = label
+            element.accessibilityTraits = traits
+            element.place = place
+            spoken.append(element)
+            return element
         }
-        let map = spoken[0]
-        map.place = { CGRect(x: $0.bounds.midX - 60, y: $0.bounds.midY - 60, width: 120, height: 120) }
-        if map.act == nil { describe(map, moves) }
-        let first = links.isEmpty ? 1 : 2
-        if !links.isEmpty {
-            spoken[1].accessibilityLabel = "Freight of the selected building"
-            spoken[1].accessibilityValue = links.joined(separator: ". ")
-            spoken[1].accessibilityTraits = .staticText
-            spoken[1].place = { CGRect(x: $0.bounds.midX - 60, y: $0.bounds.midY - 120, width: 120, height: 56) }
-        }
-        for (element, ring) in zip(spoken.dropFirst(first), rings) {
-            let at = CGPoint(x: CGFloat(ring.x), y: CGFloat(ring.y))
-            element.accessibilityLabel = "\(ring.rank). \(ring.name), \(ring.label)"
-            element.accessibilityHint = "Shows it in the middle of the map"
-            element.accessibilityTraits = .button
-            element.place = { map in
-                let level = CGFloat(ring.level)
-                let point = CGPoint(x: at.x + map.lift.dx * level, y: at.y + map.lift.dy * level).applying(map.ground)
-                let half = max(22, LostTimeMark.radius(zoom: map.scale) * map.scale + 4)
-                return CGRect(origin: point, size: .zero).insetBy(dx: -half, dy: -half)
+        func square(_ at: CGPoint, _ half: CGFloat) -> CGRect { CGRect(origin: at, size: .zero).insetBy(dx: -half, dy: -half) }
+        if let session, session.bar == .play, let moves {
+            describe(add("map", "Map", .button) { square(CGPoint(x: $0.bounds.midX, y: $0.bounds.midY), 60) }, moves)
+            let links = LinkNames.spoken(session.overlay?.names ?? [])
+            if !links.isEmpty {
+                add("links", "Freight of the selected building", .staticText) {
+                    CGRect(x: $0.bounds.midX - 60, y: $0.bounds.midY - 120, width: 120, height: 56)
+                }.accessibilityValue = links.joined(separator: ". ")
             }
-            element.act = { moves.show(at) }
+            for ring in session.mapStudy.rings {
+                let at = CGPoint(x: CGFloat(ring.x), y: CGFloat(ring.y)), level = CGFloat(ring.level)
+                let element = add("ring \(ring.rank)", "\(ring.rank). \(ring.name), \(ring.label)", .button) { map in
+                    let point = CGPoint(x: at.x + map.lift.dx * level, y: at.y + map.lift.dy * level).applying(map.ground)
+                    return square(point, max(22, LostTimeMark.radius(zoom: map.scale) * map.scale + 4))
+                }
+                element.accessibilityHint = "Shows it in the middle of the map"
+                element.act = { moves.show(at) }
+            }
+            for note in notes where !note.isHidden {
+                _ = add(note.words, note.words, .staticText) { [weak note] _ in note?.frame ?? .zero }
+            }
         }
-        for (element, note) in zip(spoken.dropFirst(first + rings.count), shown) {
-            element.accessibilityLabel = note.words
-            element.accessibilityTraits = .staticText
-            element.place = { [weak note] _ in note?.frame ?? .zero }
-            element.act = nil
+        for mark in marks {
+            _ = add(mark.label, mark.label, .image) { square(mark.at.applying($0.ground), 22) }
         }
     }
 
     private func describe(_ map: MapElement, _ moves: Moves) {
-        map.accessibilityLabel = "Map"
+        guard map.act == nil else { return }
         map.accessibilityHint = "Reads what is in the middle"
-        map.accessibilityTraits = .button
         map.act = { [weak self] in self?.readMiddle() }
         let steps = [("Look left", 1.0, 0.0), ("Look right", -1, 0), ("Look up", 0, 1), ("Look down", 0, -1)]
         map.accessibilityCustomActions = steps.map { name, x, y in
