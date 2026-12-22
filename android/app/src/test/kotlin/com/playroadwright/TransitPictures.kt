@@ -173,6 +173,21 @@ class TransitPictures : Pictures() {
         find("Find stop")
     }
 
+    // The first day of a line has nothing to compare with, so no chart
+    // draws a bar.
+    @Test fun firstDay() = picture("transport-first-day") {
+        run()
+        session.buses(Request.Inspect(Page.Performance(1u)))
+        settle()
+        val report = tool.transit.report!!
+        assertEquals(1, report.days.size)
+        val figure = report.days[0].figures[0]
+        find(figure.title)
+        assertThrows(IllegalStateException::class.java) {
+            find("${report.days[0].title}, ${figure.title}: ${figure.value}")
+        }
+    }
+
     // One line on the map, whole, without the others.
     @Test fun alone() = picture("transport-alone") {
         network()

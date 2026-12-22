@@ -113,6 +113,8 @@ private fun Chart(days: List<BusReportDay>, measure: Int, chosen: Int, choose: (
     BusSection(figure.title) {
         BasicText(figure.value, style = heading.copy(fontSize = 22.sp))
         BasicText(figure.caption, style = reportFootnote)
+        // The first day has nothing to compare with.
+        if (days.size == 1) return@BusSection
         // The bars leave no room for larger figures, so theirs stop growing
         // as those of the bars of the screen do.
         BarText {
