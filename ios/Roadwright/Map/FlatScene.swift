@@ -237,9 +237,6 @@ final class FlatScene: @unchecked Sendable {
         -> [(strips: Pile<Strip>, patches: Pile<Patch>)]
     {
         var layers = Array(repeating: (strips: Pile<Strip>(), patches: Pile<Patch>()), count: art.surfaces.count + 1)
-        func layer(_ speed: Float) -> Int {
-            1 + (art.surfaces.lastIndex { $0.kmh <= Int((speed * 3.6).rounded()) } ?? 0)
-        }
         let twoLanes = 2 * CGFloat(map.laneWidth)
         let deadEnds = Set(ends.map { SIMD2($0.x, $0.y) })
         // A wider outline shows when the camera is far away.
@@ -253,7 +250,7 @@ final class FlatScene: @unchecked Sendable {
             let strip = Strip(path: path, width: width, start: art.surface(head[0]).colour,
                               end: art.surface(head[2]).colour, from: points.first2, to: points.last2)
             let r = width / 2 + edge
-            layers[strip.blended || width < twoLanes ? 0 : layer(head[0])].strips
+            layers[strip.blended || width < twoLanes ? 0 : 1 + art.surfaceIndex(head[0])].strips
                 .add(strip, path.boundingBoxOfPath.insetBy(dx: -r, dy: -r),
                      mark: (mark(head) &* 31 &+ mark(points)) &* 4 &+ (closed.0 ? 1 : 0) &+ (closed.1 ? 2 : 0))
         }
@@ -268,7 +265,7 @@ final class FlatScene: @unchecked Sendable {
             let patch = Patch(path: path, middle: middle, radius: radius, colour: art.surface(head[1]).colour, empty: two)
             let r = radius + edge
             let box = path.boundingBoxOfPath.union(CGRect(origin: middle, size: .zero)).insetBy(dx: -r, dy: -r)
-            layers[layer(head[1])].patches.add(patch, box, mark: mark(head) &* 31 &+ mark(points))
+            layers[1 + art.surfaceIndex(head[1])].patches.add(patch, box, mark: mark(head) &* 31 &+ mark(points))
         }
         return layers
     }

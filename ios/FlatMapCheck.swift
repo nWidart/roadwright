@@ -32,6 +32,7 @@ func checkFlatMap(_ game: Game) throws {
     let art = try FlatArt(folder: URL(fileURLWithPath: "target/mobile/MapArt"))
     checkGrid()
     checkSheets()
+    checkColours(art)
     let map = MapPaths(game)
     guard let reading = FlatReading(map, after: nil) else { fatalError("The town did not move on") }
     precondition(FlatReading(MapPaths(map.snapshot), after: nil) == nil, "A picture without a game has no scenery")
@@ -85,8 +86,19 @@ private func checkGround(_ map: MapPaths, _ scene: FlatScene, _ art: FlatArt) {
     // Previews of a finished road use the same colours.
     let preview = Canvas(CGRect(x: 0, y: 0, width: 40, height: 40), scale: 4)
     FlatPainter(preview.ctx, zoom: 4, scale: 4, art: art).road([0, 20, 40, 20], width: 8, speed: 50 / 3.6)
-    precondition(near(preview[20, 21], art.surface(kmh: 50).colour, by: 1))
+    precondition(near(preview[20, 21], art.surface(50 / 3.6).colour, by: 1))
     precondition(near(preview[20, 24 + art.kerb / 2], art.ink, by: 1) && preview[20, 30][3] == 0)
+}
+
+// The cases of `roadColour` in app/src/theme.ts. An old town can have a road
+// at a speed that no road type has now.
+private func checkColours(_ art: FlatArt) {
+    for (kmh, like) in [(20, 30), (40, 30), (44, 50), (60, 50), (80, 50), (100, 50), (110, 50), (130, 50)] as [(Float, Float)] {
+        precondition(art.surface(kmh / 3.6).colour == art.surface(like / 3.6).colour, "A road at \(kmh) km/h has another colour")
+        precondition(!art.surface(kmh / 3.6).light)
+    }
+    let colours = [30, 50, 70, 90, 120].map { art.surface($0 / 3.6).colour }
+    precondition(Set(colours).count == 5 && art.surface(120 / 3.6).light)
 }
 
 // An edit must leave most tiles as they are.

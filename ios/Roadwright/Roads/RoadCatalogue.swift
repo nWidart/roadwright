@@ -274,7 +274,7 @@ private struct RoadIllustration: View {
             for i in 0..<count {
                 let x = left + CGFloat(i) * lane + (paired && i >= backward ? gap : 0)
                 let rect = CGRect(x: x, y: 0, width: lane, height: size.height)
-                context.fill(Path(rect), with: .color(Color(cgColor: FlatArt.shared.surface(kmh: Int(road.speed)).colour)))
+                context.fill(Path(rect), with: .color(Color(cgColor: FlatArt.shared.surface(Float(road.speed) / 3.6).colour)))
                 for side in [i, i + 1] {
                     let outer = side == 0 || side == count || (paired && side == backward)
                     if !outer && side == i { continue }

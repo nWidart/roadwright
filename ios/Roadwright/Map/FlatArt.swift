@@ -147,9 +147,15 @@ final class FlatArt: @unchecked Sendable {
         else { throw CocoaError(.fileReadCorruptFile) }
     }
 
-    func surface(_ metresPerSecond: Float) -> Surface { surface(kmh: Int((metresPerSecond * 3.6).rounded())) }
+    func surface(_ metresPerSecond: Float) -> Surface { surfaces[surfaceIndex(metresPerSecond)] }
 
-    func surface(kmh: Int) -> Surface { surfaces.last { $0.kmh <= kmh } ?? surfaces[0] }
+    // The cases of `roadColour` in app/src/theme.ts. A road of an old town at
+    // another speed, such as 100 km/h, looks like a street or an avenue.
+    func surfaceIndex(_ metresPerSecond: Float) -> Int {
+        let kmh = Int((metresPerSecond * 3.6).rounded())
+        let like = [120, 90, 70].contains(kmh) ? kmh : metresPerSecond >= 12 ? 50 : 30
+        return surfaces.firstIndex { $0.kmh == like } ?? 0
+    }
 
     // Farms, mines and harbours have smaller plots on tight land. Keep the
     // drive at its real size, and only stretch a plot of an unknown size.
