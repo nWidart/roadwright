@@ -344,8 +344,8 @@ choose its day. In a numbered town, it splits boardings into commutes and shoppi
 pressure** lists the busiest stops, and **Find stop** shows one on the map.
 **How we count** explains each number.
 
-Tap a line on the map to open it. Where lines share a road, the one closest
-to your finger opens.
+Tap a line on the map to open it. Where lines share a road, tap again
+for the next one.
 
 Tap a stop for its arrivals, seats, queues and transfers. A line without a
 bus on the way gives the reason. A stop can go once no line uses it.

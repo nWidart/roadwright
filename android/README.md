@@ -1294,9 +1294,10 @@ statistics windows in
 [MapLayers](game/src/main/kotlin/com/playroadwright/game/overlays/MapLayers.kt) follows the town
 through `Session.Watcher`: it reads the shown layer while the town steps,
 and again after an edit, an undo or a load.
-[OverlayView](app/src/main/kotlin/com/playroadwright/overlays/OverlayView.kt) draws it between
-the map and the traffic, and the lens draws it too. `TrafficView` draws
-the part on raised roads over each deck. The key, the picker and
+[OverlayView](app/src/main/kotlin/com/playroadwright/overlays/OverlayView.kt) draws what it shows on
+the lanes between the map and the traffic. `TrafficView` draws the part on
+raised roads over each deck, and the field, the plots and the freight over
+the vehicles. The lens draws it all too. The key, the picker and
 the statistics live in [app/overlays](app/src/main/kotlin/com/playroadwright/overlays)
 and [app/statistics](app/src/main/kotlin/com/playroadwright/statistics). The
 checks `OverlayCheck` and `SurveyCheck` are ports of the iOS ones and write
