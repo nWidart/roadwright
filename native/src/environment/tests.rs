@@ -35,10 +35,7 @@ fn picture(mode: FieldMode, proposal: Option<(f32, f32, usize)>) -> ([[u8; 4]; 1
     let roads: &[f32] = if mode == FieldMode::Air { &[] } else { &ROADS };
     let (mut air, mut noise) = field(SIZE, frame, &SOURCES, roads, from);
     if let Some((x, y, model)) = proposal {
-        let at = (
-            (f64::from(x) - frame.left) / frame.step - 0.5,
-            (f64::from(y) - frame.top) / frame.step - 0.5,
-        );
+        let at = frame.place(x, y);
         let spec = potential(model).unwrap();
         point((&mut air, &mut noise), SIZE, at, frame.step, &spec);
     }
@@ -170,9 +167,12 @@ fn sources_add_up_but_a_bend_in_a_street_does_not() {
 fn the_detail_reads_as_the_web_writes_it() {
     assert_eq!(
         emissions(&SOURCES, 100., 120.).unwrap(),
-        "Air 38% · 160 m / Noise 25% · 90 m"
+        "Emissions now · Air 38% · 160 m / Noise 25% · 90 m"
     );
-    assert_eq!(emissions(&SOURCES, 180., 150.).unwrap(), "Air 30% · 120 m");
+    assert_eq!(
+        emissions(&SOURCES, 180., 150.).unwrap(),
+        "Emissions now · Air 30% · 120 m"
+    );
     assert_eq!(emissions(&SOURCES, 1., 1.), None);
 }
 

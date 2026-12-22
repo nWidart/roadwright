@@ -62,6 +62,12 @@ pub(crate) fn count(n: u32, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
+/// "4 cars held up", from the seconds lost at a junction each minute.
+pub(crate) fn held_up(lost: f32) -> String {
+    let cars = round(f64::from(lost) / 60.) as u32;
+    format!("{} held up", count(cars, "car", "cars"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

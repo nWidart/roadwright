@@ -3,9 +3,12 @@
 //! Follows inspection/map-tip.ts, map/road-notes.ts and map/lost-time.ts.
 use crate::{
     Game,
-    words::{count, duration, round},
+    inspection::commutes,
+    street_life::{BusShelter, shelters},
+    transit::stop_board,
+    words::held_up,
 };
-use serde_json::Value;
+use serde::Deserialize;
 use sim_wasm::Sim;
 
 #[derive(Clone, Copy, PartialEq, uniffi::Enum)]
@@ -39,7 +42,8 @@ impl ReadingLayer {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "lowercase")]
 pub enum ReadingKind {
     /// Draw `line` as a closed outline.
     Building,
@@ -51,7 +55,8 @@ pub enum ReadingKind {
     Stop,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "lowercase")]
 pub enum ReadingTone {
     Neutral,
     Good,
@@ -59,7 +64,8 @@ pub enum ReadingTone {
     Bad,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+/// The simulation writes those of buildings and roads as JSON.
+#[derive(Clone, Debug, PartialEq, Deserialize, uniffi::Record)]
 pub struct MapReading {
     pub kind: ReadingKind,
     pub title: String,
@@ -69,75 +75,23 @@ pub struct MapReading {
     /// x and y pairs in map metres.
     pub line: Vec<f32>,
     /// Levels above the ground, one for each point. Empty on the ground.
+    #[serde(default)]
     pub levels: Vec<f32>,
     pub width: f32,
 }
 
-fn floats(value: &Value) -> Vec<f32> {
-    value
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|v| Some(v.as_f64()? as f32))
-        .collect()
-}
-
-fn text(value: &Value) -> String {
-    value.as_str().unwrap_or_default().into()
-}
-
-fn parse(raw: &str) -> Option<MapReading> {
-    let value: Value = serde_json::from_str(raw).ok()?;
-    Some(MapReading {
-        kind: match value["kind"].as_str()? {
-            "building" => ReadingKind::Building,
-            "junction" => ReadingKind::Junction,
-            _ => ReadingKind::Road,
-        },
-        title: text(&value["title"]),
-        detail: text(&value["detail"]),
-        status: text(&value["status"]),
-        tone: match value["tone"].as_str()? {
-            "good" => ReadingTone::Good,
-            "warn" => ReadingTone::Warn,
-            "bad" => ReadingTone::Bad,
-            _ => ReadingTone::Neutral,
-        },
-        line: floats(&value["line"]),
-        levels: floats(&value["levels"]),
-        width: value["width"].as_f64().unwrap_or_default() as f32,
-    })
-}
-
 /// With the demand layer open a building says how its workers travel.
 fn demand(sim: &Sim, x: f32, y: f32, reading: &mut MapReading) {
-    let site = sim.building_at(x, y);
-    let index = sim
-        .buildings()
-        .as_chunks::<6>()
-        .0
-        .iter()
-        .position(|b| site.starts_with(&b[..2]));
-    // By bus: no link, one change, direct. Now: on foot, by car, by bus.
-    let (mut access, mut live) = ([0; 3], [0; 3]);
-    for &[home, work, reach, mode] in sim.bus_demand().as_chunks::<4>().0 {
-        for place in [home, work] {
-            if index == Some(place as usize) {
-                access[reach as usize] += 1;
-                if mode >= 0 {
-                    live[mode as usize] += 1;
-                }
-            }
-        }
-    }
-    let [none, change, direct] = access;
+    let &[x, y, ..] = sim.building_at(x, y).as_slice() else {
+        return;
+    };
+    let ([none, change, direct], [walk, drive, bus]) = commutes(sim, x, y);
     let all = none + change + direct;
     if all == 0 {
         reading.status = "No assigned commutes".into();
         reading.tone = ReadingTone::Neutral;
         return;
     }
-    let [walk, drive, bus] = live;
     reading.detail = format!("Now · Walk {walk} · Drive {drive} · Bus {bus}");
     reading.status = format!("Bus reach · {} of {all} workers", direct + change);
     reading.tone = if none > 0 {
@@ -154,12 +108,8 @@ const SHELTER_ZOOM: f64 = 0.55;
 
 /// The corners of a shelter with a little room for the finger. It stays at
 /// least 18 screen points long.
-fn shelter(site: &Value, zoom: f64) -> Vec<f32> {
-    let (kerb, along) = (floats(&site["kerb"]), floats(&site["along"]));
-    let (&[x, y], &[u, v]) = (kerb.as_slice(), along.as_slice()) else {
-        return Vec::new();
-    };
-    let [x, y, u, v] = [x, y, u, v].map(f64::from);
+fn outline(site: &BusShelter, zoom: f64) -> Vec<f32> {
+    let [x, y, u, v] = [site.kerb_x, site.kerb_y, site.along_x, site.along_y].map(f64::from);
     let scale = (18. / (86. * zoom)).max(0.1);
     let pad = (3. / zoom).min(1.);
     let (w, h) = (43. * scale + pad, 25. * scale + pad);
@@ -178,106 +128,20 @@ fn inside(outline: &[f32], x: f32, y: f32) -> bool {
     !turns.is_empty() && (turns.iter().all(|t| *t >= 0.) || turns.iter().all(|t| *t <= 0.))
 }
 
-/// When a line with no bus now runs again.
-fn resumes(periods: &Value, hour: f64) -> String {
-    let running: Vec<f64> = periods
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|p| p[1].as_f64() > Some(0.))
-        .filter_map(|p| p[0].as_f64())
-        .collect();
-    let next = running.iter().find(|start| **start > hour);
-    let minutes = round(next.or(running.first()).copied().unwrap_or_default() * 60.) as u32 % 1440;
-    format!("{:02}:{:02}", minutes / 60, minutes % 60)
-}
-
-/// The next bus at a stop and who waits there.
-fn stop(sim: &Sim, shelter: &Value) -> Option<(String, String, String)> {
-    let stops: Value = serde_json::from_str(&sim.bus_stops()).ok()?;
-    let lines: Value = serde_json::from_str(&sim.bus_lines()).ok()?;
-    let station = stops
-        .as_array()?
-        .iter()
-        .find(|s| s["id"] == shelter["id"])?;
-    let mut waiting = 0;
-    let mut serving = Vec::new();
-    for line in lines.as_array()? {
-        for (i, pos) in line["stops"].as_array()?.iter().enumerate() {
-            if *pos == station["pos"] {
-                serving.push(line);
-                waiting += line["waiting"][i].as_u64().unwrap_or_default();
-            }
-        }
-    }
-    let waiting = format!("{waiting} waiting");
-    let title = text(&station["name"]);
-    let id = station["id"].as_u64()? as u32;
-    let visits: Value = serde_json::from_str(&sim.bus_arrivals(id)).ok()?;
-    let next = visits.as_array().and_then(|visits| visits.first());
-    let found = next.and_then(|visit| {
-        let line = serving.iter().find(|line| line["id"] == visit["line"])?;
-        Some((visit, line))
-    });
-    let Some((visit, line)) = found else {
-        let Some(line) = serving.first() else {
-            return Some((title, "Unassigned bus stop".into(), waiting));
-        };
-        let state = if line["broken"] == true {
-            "No route".into()
-        } else if line["paused"] == true {
-            "Paused".into()
-        } else if line["scheduled"] == true {
-            "No estimate".into()
-        } else {
-            let hour = line["hour"].as_f64().unwrap_or_default();
-            format!("From {}", resumes(&line["periods"], hour))
-        };
-        let more = match serving.len() {
-            1 => String::new(),
-            n => format!(" +{}", n - 1),
-        };
-        let detail = format!("{} · {state}{more}", text(&line["name"]));
-        return Some((title, detail, waiting));
-    };
-    let starts = visit["starts"] == true;
-    let seconds = visit["seconds"].as_f64().unwrap_or_default();
-    let time = if visit["here"] == true {
-        "Here".into()
-    } else if seconds < 1. / 6. {
-        if starts { "Now" } else { "Due" }.into()
-    } else {
-        format!("≈ {}", duration(seconds))
-    };
-    let bus = visit["bus"].as_u64().unwrap_or_default() as usize;
-    Some((
-        title,
-        format!("{} → {}", text(&line["name"]), text(&visit["towards"])),
-        format!(
-            "{}{time} · {}/{} aboard · {waiting}",
-            if starts { "Starts " } else { "" },
-            line["buses"][bus]["load"],
-            line["seats"]
-        ),
-    ))
-}
-
 fn stop_reading(sim: &Sim, x: f32, y: f32, zoom: f64) -> Option<MapReading> {
     if zoom < SHELTER_ZOOM {
         return None;
     }
-    let shelters: Value = serde_json::from_str(&sim.bus_shelters()).ok()?;
-    let (site, line) = shelters
-        .as_array()?
+    let (id, line) = shelters(sim)
         .iter()
-        .map(|site| (site, shelter(site, zoom)))
+        .map(|site| (site.id, outline(site, zoom)))
         .find(|(_, outline)| inside(outline, x, y))?;
-    let (title, detail, status) = stop(sim, site)?;
+    let (title, board) = stop_board(sim, id)?;
     Some(MapReading {
         kind: ReadingKind::Stop,
         title,
-        detail,
-        status,
+        detail: board.summary,
+        status: board.summary_status,
         tone: ReadingTone::Neutral,
         line,
         levels: Vec::new(),
@@ -379,7 +243,7 @@ fn rings(worst: &[f32]) -> Vec<LostTimeRing> {
                 },
                 rank,
                 name: name.into(),
-                label: count(round(f64::from(lost) / 60.) as u32, "car", "cars") + " held up",
+                label: held_up(lost),
             }
         })
         .collect()
@@ -408,13 +272,13 @@ impl Game {
         }
         let raw = sim.building_hover(x, y, layer.key());
         if !raw.is_empty() {
-            let mut reading = parse(&raw)?;
+            let mut reading: MapReading = serde_json::from_str(&raw).ok()?;
             if layer == ReadingLayer::Demand {
                 demand(sim, x, y, &mut reading);
             }
             return Some(reading);
         }
-        parse(&sim.street_hover(x, y, (6. / zoom).min(12.), layer.key()))
+        serde_json::from_str(&sim.street_hover(x, y, (6. / zoom).min(12.), layer.key())).ok()
     }
 
     /// The labels on new roads. Read them about once a second.

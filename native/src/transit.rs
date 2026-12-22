@@ -4,6 +4,7 @@ use crate::{Game, valid_point};
 mod planning;
 mod status;
 pub use planning::{BusDraftNotes, BusProposal, CoverageChange, PeriodNotes};
+pub(crate) use status::stop_board;
 pub use status::{BusArrivalNotes, BusLineNotes, BusQueue, BusStopBoard, BusStopNotes, IdleLine};
 
 #[derive(uniffi::Enum)]

@@ -133,6 +133,16 @@ struct Frame {
     step: f64,
 }
 
+impl Frame {
+    /// A place on the map in pixels, from the middle of the first one.
+    fn place(&self, x: f32, y: f32) -> (f64, f64) {
+        (
+            (f64::from(x) - self.left) / self.step - 0.5,
+            (f64::from(y) - self.top) / self.step - 0.5,
+        )
+    }
+}
+
 #[derive(PartialEq)]
 struct Key {
     frame: Frame,
@@ -273,12 +283,6 @@ fn field(
 ) -> (Vec<f32>, Vec<f32>) {
     let mut air = vec![0.; size * size];
     let mut noise = air.clone();
-    let place = |x: f32, y: f32| {
-        (
-            (f64::from(x) - frame.left) / frame.step - 0.5,
-            (f64::from(y) - frame.top) / frame.step - 0.5,
-        )
-    };
     let mut rest = roads;
     while let [strength, radius, count, ..] = *rest {
         let (line, next) = rest[3..].split_at(2 * count as usize);
@@ -294,7 +298,7 @@ fn field(
                 (f64::from(u) - f64::from(x)) / frame.step,
                 (f64::from(v) - f64::from(y)) / frame.step,
             );
-            spread(&mut noise, size, place(x, y), &of, Some(run));
+            spread(&mut noise, size, frame.place(x, y), &of, Some(run));
         }
     }
     for &[x, y, strength, radius, loud, reach] in sources.as_chunks::<6>().0 {
@@ -310,7 +314,7 @@ fn field(
         point(
             (&mut air, &mut noise),
             size,
-            place(x, y),
+            frame.place(x, y),
             frame.step,
             &source,
         );
@@ -416,10 +420,7 @@ impl Game {
         {
             Some((spec, p)) => {
                 let (mut air, mut noise) = (town.air.clone(), town.noise.clone());
-                let at = (
-                    (f64::from(p.x) - frame.left) / frame.step - 0.5,
-                    (f64::from(p.y) - frame.top) / frame.step - 0.5,
-                );
+                let at = frame.place(p.x, p.y);
                 point((&mut air, &mut noise), SIZE, at, frame.step, &spec);
                 paint(&air, &noise, mode)
             }
@@ -456,11 +457,11 @@ impl Game {
         let mut state = self.0.lock().unwrap();
         let state = &mut *state;
         let reading = state.environment.read(&state.sim, FieldMode::Air)?;
-        emissions(&reading.sources, x, y).map(|text| format!("Emissions now · {text}"))
+        emissions(&reading.sources, x, y)
     }
 }
 
-fn emissions(sources: &[f32], x: f32, y: f32) -> Option<String> {
+pub(crate) fn emissions(sources: &[f32], x: f32, y: f32) -> Option<String> {
     let &[_, _, air, reach, noise, radius] = sources
         .as_chunks::<6>()
         .0
@@ -474,7 +475,7 @@ fn emissions(sources: &[f32], x: f32, y: f32) -> Option<String> {
             format!("{name} {share}% · {} m", round(radius.into()))
         })
         .collect();
-    (!parts.is_empty()).then(|| parts.join(" / "))
+    (!parts.is_empty()).then(|| format!("Emissions now · {}", parts.join(" / ")))
 }
 
 /// Whether a picture still serves a view of the map. It does until the view

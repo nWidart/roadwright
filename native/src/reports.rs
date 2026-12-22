@@ -2,7 +2,7 @@
 //! game. See `app/src/progress/pay.ts` and `progress/road-report.ts`.
 use crate::Game;
 use crate::money::Finances;
-use crate::words::{count, dollars, signed};
+use crate::words::{count, dollars, held_up, signed};
 use serde::Deserialize;
 use sim_wasm::Sim;
 
@@ -117,9 +117,8 @@ fn note(sim: &Sim) -> Option<DayNote> {
         });
     }
     let &[x, y, _, lost] = sim.worst_junctions(1).first_chunk()?;
-    let cars = (lost / 60.).round() as u32;
     Some(DayNote {
-        text: format!("Worst junction: {} held up", count(cars, "car", "cars")),
+        text: format!("Worst junction: {}", held_up(lost)),
         link: DayLink::Junction { x, y },
     })
 }

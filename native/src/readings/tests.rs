@@ -1,5 +1,6 @@
 use super::*;
 use crate::{BusEdit, classic_town};
+use serde_json::Value;
 
 const LAYERS: [ReadingLayer; 10] = [
     ReadingLayer::None,
@@ -39,11 +40,9 @@ fn every_layer_reads_a_building_and_a_road_as_the_web_does() {
         }
         let road = game.map_reading(a, b, 2., layer).unwrap();
         let raw: Value = serde_json::from_str(&web.street_hover(a, b, 3., layer.key())).unwrap();
-        assert_eq!(
-            (road.title, road.status),
-            (text(&raw["title"]), text(&raw["status"]))
-        );
-        assert_eq!(road.line, floats(&raw["line"]));
+        assert_eq!(road.title, raw["title"]);
+        assert_eq!(road.status, raw["status"]);
+        assert_eq!(serde_json::json!(road.line), raw["line"]);
     }
     assert_eq!(game.map_reading(9000., 9000., 2., ReadingLayer::None), None);
     assert_eq!(game.map_reading(x, y, 0., ReadingLayer::None), None);
@@ -83,10 +82,10 @@ fn a_shelter_tells_the_next_bus_and_who_waits() {
     let game = classic_town(Some("river".into())).unwrap();
     let place = game.change_bus(BusEdit::Place { x: 130., y: 360. });
     assert_eq!(place.problem, "");
-    let shelter: Value = serde_json::from_str(&game.0.lock().unwrap().sim.bus_shelters()).unwrap();
-    let (kerb, along) = (floats(&shelter[0]["kerb"]), floats(&shelter[0]["along"]));
+    let shelter = &game.map_details().shelters[0];
     // A metre back from the kerb.
-    let (x, y) = (kerb[0] + along[1], kerb[1] - along[0]);
+    let x = shelter.kerb_x + shelter.along_y;
+    let y = shelter.kerb_y - shelter.along_x;
     let read = |zoom| game.map_reading(x, y, zoom, ReadingLayer::None).unwrap();
     let empty = read(2.);
     assert_eq!(empty.kind, ReadingKind::Stop);
@@ -120,13 +119,6 @@ fn a_shelter_tells_the_next_bus_and_who_waits() {
         "{}",
         read(2.).detail
     );
-}
-
-#[test]
-fn a_line_that_rests_says_when_it_runs_again() {
-    let periods = serde_json::json!([[0, 0], [6, 2], [22, 0]]);
-    assert_eq!(resumes(&periods, 3.), "06:00");
-    assert_eq!(resumes(&periods, 23.), "06:00");
 }
 
 #[test]

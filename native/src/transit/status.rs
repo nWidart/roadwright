@@ -292,7 +292,8 @@ fn stop_notes(sim: &Sim) -> Vec<BusStopNotes> {
     stops.collect()
 }
 
-fn stop_board(sim: &Sim, id: u32) -> Option<BusStopBoard> {
+/// The name of a stop and its board.
+pub(crate) fn stop_board(sim: &Sim, id: u32) -> Option<(String, BusStopBoard)> {
     let stop = stations(sim).into_iter().find(|stop| stop.id == id)?;
     let lines = Line::read(sim);
     let calling = calling(&lines, &stop.pos);
@@ -351,7 +352,7 @@ fn stop_board(sim: &Sim, id: u32) -> Option<BusStopBoard> {
         }
         (None, None) => ("Unassigned bus stop".into(), format!("{waiting} waiting")),
     };
-    Some(BusStopBoard {
+    let board = BusStopBoard {
         unassigned: if calling.is_empty() {
             "Unassigned stop · Start a line here or add this stop to a route.".into()
         } else {
@@ -367,7 +368,8 @@ fn stop_board(sim: &Sim, id: u32) -> Option<BusStopBoard> {
         transfers: count(stop.transfers, "transfer", "transfers"),
         summary,
         summary_status,
-    })
+    };
+    Some((stop.name, board))
 }
 
 #[uniffi::export]
@@ -387,7 +389,8 @@ impl Game {
 
     /// The board of one stop. None once the stop is gone.
     pub fn bus_stop_board(&self, id: u32) -> Option<BusStopBoard> {
-        stop_board(&self.0.lock().unwrap().sim, id)
+        let (_, board) = stop_board(&self.0.lock().unwrap().sim, id)?;
+        Some(board)
     }
 }
 

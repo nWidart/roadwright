@@ -1,6 +1,7 @@
 //! Inspect without making an edit or changing the clock.
 mod building;
 use super::{Game, valid_point};
+pub(crate) use building::commutes;
 pub use building::{BuildingMood, BuildingNotes, BusReach, DrivePace, PanelFact, PersonNotes};
 
 #[derive(Clone, Copy, uniffi::Enum)]

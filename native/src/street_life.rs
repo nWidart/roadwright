@@ -4,7 +4,7 @@
 //! Follows map/lanes.ts, map/decks.ts, transit/shelters.ts and
 //! map/parking.ts.
 use crate::{Game, PackedFloats};
-use serde_json::Value;
+use serde::Deserialize;
 use sim_wasm::Sim;
 use std::collections::HashSet;
 
@@ -221,31 +221,30 @@ fn trace(into: &mut Vec<f32>, row: &[f32; 10]) {
     }
 }
 
-fn shelters(sim: &Sim) -> Vec<BusShelter> {
-    let sites: Value = serde_json::from_str(&sim.bus_shelters()).unwrap_or_default();
-    let pair = |value: &Value| {
-        let at = |i: usize| value[i].as_f64().unwrap_or_default() as f32;
-        (at(0), at(1))
-    };
-    let number = |value: &Value| value.as_u64().unwrap_or_default() as u32;
+/// A row of `Sim::bus_shelters`.
+#[derive(Deserialize)]
+struct Site {
+    id: u32,
+    index: u32,
+    pos: [f32; 2],
+    kerb: [f32; 2],
+    along: [f32; 2],
+}
+
+pub(crate) fn shelters(sim: &Sim) -> Vec<BusShelter> {
+    let sites: Vec<Site> =
+        serde_json::from_str(&sim.bus_shelters()).expect("the shelters of this build");
     sites
-        .as_array()
         .into_iter()
-        .flatten()
-        .map(|site| {
-            let (x, y) = pair(&site["pos"]);
-            let (kerb_x, kerb_y) = pair(&site["kerb"]);
-            let (along_x, along_y) = pair(&site["along"]);
-            BusShelter {
-                id: number(&site["id"]),
-                index: number(&site["index"]),
-                x,
-                y,
-                kerb_x,
-                kerb_y,
-                along_x,
-                along_y,
-            }
+        .map(|site| BusShelter {
+            id: site.id,
+            index: site.index,
+            x: site.pos[0],
+            y: site.pos[1],
+            kerb_x: site.kerb[0],
+            kerb_y: site.kerb[1],
+            along_x: site.along[0],
+            along_y: site.along[1],
         })
         .collect()
 }

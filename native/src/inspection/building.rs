@@ -1,6 +1,7 @@
 //! The words of the web game's building panel, `inspection/building-panel.ts`,
 //! for the report that `inspect_building` gives.
 use crate::Game;
+use crate::environment::emissions;
 use crate::words::tenths;
 use serde::Deserialize;
 use sim_wasm::Sim;
@@ -203,32 +204,6 @@ fn facts(report: &Report, generated: bool) -> Vec<PanelFact> {
     ]
 }
 
-/// What a workplace gives off now. A home gives off nothing.
-fn emissions(sources: &[f32], report: &Report) -> String {
-    if report.kind == "home" {
-        return String::new();
-    }
-    let row = sources
-        .as_chunks::<6>()
-        .0
-        .iter()
-        .find(|row| row[..2] == report.at);
-    let Some(&[_, _, air, air_reach, noise, noise_reach]) = row else {
-        return String::new();
-    };
-    let share = |strength: f32| (f64::from(strength) * 100.).round();
-    let said: Vec<_> = [("Air", air, air_reach), ("Noise", noise, noise_reach)]
-        .into_iter()
-        .filter(|(_, _, reach)| *reach != 0.)
-        .map(|(what, strength, reach)| format!("{what} {}% · {} m", share(strength), reach.round()))
-        .collect();
-    if said.is_empty() {
-        String::new()
-    } else {
-        format!("Emissions now · {}", said.join(" / "))
-    }
-}
-
 fn describe(report: &Report, sources: &[f32], generated: bool) -> BuildingNotes {
     let Report {
         taken,
@@ -316,17 +291,43 @@ fn describe(report: &Report, sources: &[f32], generated: bool) -> BuildingNotes 
                 "Local shoppers can visit between shifts. Staff on site increase capacity.".into(),
             ]
         }),
-        emissions: emissions(sources, report),
+        emissions: emissions(sources, report.at[0], report.at[1]).unwrap_or_default(),
         facts: facts(report, generated),
         people: people.into_iter().map(|p| person(p, generated)).collect(),
     }
 }
 
 pub(super) fn notes(sim: &Sim, report: &str) -> Option<BuildingNotes> {
-    let report = serde_json::from_str(report).ok()?;
-    // Empty without the rules of numbered maps.
-    let sources = sim.environment_sources();
+    let report: Report = serde_json::from_str(report).ok()?;
+    // A home gives off nothing. Empty without the rules of numbered maps.
+    let sources = if report.kind == "home" {
+        Vec::new()
+    } else {
+        sim.environment_sources()
+    };
     Some(describe(&report, &sources, sim.generated_play()))
+}
+
+/// The commutes from and to the building in the middle of its plot. By bus:
+/// no link, one change, direct. Now: on foot, by car, by bus.
+pub(crate) fn commutes(sim: &Sim, x: f32, y: f32) -> ([u32; 3], [u32; 3]) {
+    let (mut access, mut live) = ([0; 3], [0; 3]);
+    let buildings = sim.buildings();
+    let mut rows = buildings.as_chunks::<6>().0.iter();
+    let Some(at) = rows.position(|row| row[..2] == [x, y]) else {
+        return (access, live);
+    };
+    for &[home, job, reach, mode] in sim.bus_demand().as_chunks::<4>().0 {
+        for end in [home, job] {
+            if end == at as i32 {
+                access[reach as usize] += 1;
+                if mode >= 0 {
+                    live[mode as usize] += 1;
+                }
+            }
+        }
+    }
+    (access, live)
 }
 
 #[uniffi::export]
@@ -336,24 +337,7 @@ impl Game {
     /// while the map shows Bus demand.
     pub fn bus_reach(&self, x: f32, y: f32) -> Option<BusReach> {
         let sim = &self.0.lock().unwrap().sim;
-        let at = sim
-            .buildings()
-            .as_chunks::<6>()
-            .0
-            .iter()
-            .position(|row| row[..2] == [x, y])? as i32;
-        let mut access = [0; 3];
-        let mut live = [0; 3];
-        for &[home, job, reach, mode] in sim.bus_demand().as_chunks::<4>().0 {
-            for end in [home, job] {
-                if end == at {
-                    access[reach as usize] += 1;
-                    if mode >= 0 {
-                        live[mode as usize] += 1;
-                    }
-                }
-            }
-        }
+        let (access, live) = commutes(sim, x, y);
         (access != [0; 3]).then(|| BusReach {
             access: format!(
                 "No link {} · 1 change {} · Direct {}",
