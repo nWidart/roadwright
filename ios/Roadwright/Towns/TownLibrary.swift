@@ -161,7 +161,7 @@ struct TownLibrary: View {
                     Text("Up to 48 characters. Some symbols count twice.")
                 }
             }
-            HStack(spacing: 12) {
+            BesidePicture {
                 if let map = session.map { ActiveTownPicture(map: map) }
                 VStack(alignment: .leading, spacing: 4) { title(slot) }
             }
@@ -174,20 +174,9 @@ struct TownLibrary: View {
             Text((size.map { savedTownSummary(people: Int(status.people), bytes: $0) } ?? "\(status.people) people")
                  + " · \(status.clock) · \(status.budgetLabel)")
                 .font(.subheadline).monospacedDigit()
-            HStack {
-                Button {
-                    if session.bar == .menu { session.toggleMenu() }
-                    dismiss()
-                } label: {
-                    Label("Resume", systemImage: "play.fill").capsuleAction(primary: false)
-                }
-                Button { session.save() } label: {
-                    Image(systemName: session.saved ? "checkmark.circle" : "tray.and.arrow.down")
-                        .frame(width: 48, height: 48).contentShape(Rectangle())
-                }
-                .accessibilityLabel(session.saved ? "Saved" : "Save")
-                .accessibilityHint("Save this town now")
-                share(slot)
+            ViewThatFits(in: .horizontal) {
+                HStack { resume; keep(slot) }
+                VStack(alignment: .leading) { resume; HStack { keep(slot) } }
             }
             .padding(.top, 5)
             TownSaveActions(slot: slot, session: session, load: load)
@@ -197,6 +186,25 @@ struct TownLibrary: View {
         }
         .padding(16)
         .catalogueCard(false)
+    }
+
+    private var resume: some View {
+        Button {
+            if session.bar == .menu { session.toggleMenu() }
+            dismiss()
+        } label: {
+            Label("Resume", systemImage: "play.fill").capsuleAction(primary: false)
+        }
+    }
+
+    @ViewBuilder private func keep(_ slot: Slot) -> some View {
+        Button { session.save() } label: {
+            Image(systemName: session.saved ? "checkmark.circle" : "tray.and.arrow.down")
+                .frame(width: 48, height: 48).contentShape(Rectangle())
+        }
+        .accessibilityLabel(session.saved ? "Saved" : "Save")
+        .accessibilityHint("Save this town now")
+        share(slot)
     }
 
     private func savedTown(_ slot: Slot) -> some View {

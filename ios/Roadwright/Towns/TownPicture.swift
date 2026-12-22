@@ -41,18 +41,27 @@ struct TownPicture: View {
     }
 }
 
+// The words go under the picture when they are very large.
+struct BesidePicture<Content: View>: View {
+    @ViewBuilder let content: Content
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
+        layout { content }
+    }
+}
+
 // The picture, the title and what the file holds.
 struct SavedTownLabel<Title: View>: View {
     let slot: Slot
     let towns: SavedTowns
     @ViewBuilder let title: Title
     @State private var details: SavedTown?
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
-        layout {
+        BesidePicture {
             TownPicture(data: details?.picture, missing: details != nil && details?.picture == nil)
             VStack(alignment: .leading, spacing: 4) {
                 title

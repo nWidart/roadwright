@@ -132,7 +132,7 @@ struct CardPress: ButtonStyle {
 
 extension View {
     func capsuleAction(primary: Bool = true) -> some View {
-        font(.headline).fixedSize(horizontal: true, vertical: false)
+        font(.headline)
             .frame(maxWidth: .infinity, minHeight: 48)
             .background(primary ? sun : ink.opacity(0.07), in: Capsule())
             .contentShape(Capsule())

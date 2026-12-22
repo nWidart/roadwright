@@ -71,7 +71,7 @@ struct PlayMenu: View {
             action()
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: symbol).frame(width: 32)
+                Image(systemName: symbol).frame(minWidth: 32)
                 VStack(alignment: .leading) {
                     Text(title)
                     if let hint { Text(hint).font(.caption) }
