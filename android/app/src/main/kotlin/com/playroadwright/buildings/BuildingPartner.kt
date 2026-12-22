@@ -18,9 +18,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -28,12 +32,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.playroadwright.DoneButton
+import com.playroadwright.HintLine
 import com.playroadwright.ToolPartner
 import com.playroadwright.caption
 import com.playroadwright.game.Session
 import com.playroadwright.game.buildings.BuildingTool
+import com.playroadwright.game.buildings.limits
 import com.playroadwright.game.buildings.sourceLines
 import com.playroadwright.game.map.Point
+import com.playroadwright.game.overlays.MapLayer
+import com.playroadwright.game.tools.Tool
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.heading
 import com.playroadwright.map.INK
@@ -48,17 +56,24 @@ import kotlin.math.pow
 import kotlin.math.round
 import uniffi.roadwright_native.BuildingSite
 import uniffi.roadwright_native.BuildingTarget
+import uniffi.roadwright_native.PlacingReach
 
 // The app's half of the building tool. It draws in metres: the site under
-// the finger with how far the building reaches, the rings of the
-// buildings that would spoil it and the selected building. In the tool
-// bar it shows the building, which opens the catalogue.
+// the finger with how far the building reaches, and the selected building.
+// The map shows the noise and air around it as a field. A town with the old
+// rules shows the rings of the buildings that would spoil it instead. In
+// the tool bar it shows the building, which opens the catalogue.
 class BuildingPartner(private val tool: BuildingTool) : ToolPartner {
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private var site: BuildingSite? = null
     private var selection: BuildingTarget? = null
     private var removing = false
+    private var sliding = false
+    private var overField = false
+    private var limits = emptyList<PlacingReach>()
+    // How high the words about the site are, in points.
+    private var wordsHigh = 0.0
     // What of the map the canvas shows, in metres.
     private val clip = Rect()
     // The dashes of a noise ring for the zoom of the map and that of the
@@ -68,22 +83,33 @@ class BuildingPartner(private val tool: BuildingTool) : ToolPartner {
     private val dashes = arrayOfNulls<DashPathEffect>(2)
     private var newest = 0
 
-    override fun read() {
+    override fun read(layer: MapLayer?) {
         site = tool.site
+        sliding = tool.row != null
+        overField = tool.overField
+        limits = site?.limits(layer).orEmpty()
         selection = tool.selection
         removing = tool.mode == BuildingTool.Mode.Remove
     }
 
-    // An allowed site says more in the line above the bar.
-    override val lensRoom: Double get() = if (site?.allowed == true) 134.0 else 110.0
+    // The words about a site may take a few lines. A row is about the road
+    // and not about one spot, so it needs no magnifier.
+    override val lensRoom: Double? get() = if (sliding) null else 110 + maxOf(0.0, wordsHigh - LINE)
 
     override fun draw(canvas: Canvas, shapes: MapShapes, art: MapArtwork, zoom: Float) {
         val site = site
-        site?.let { influences(canvas, it, zoom) }
+        if (site != null && !overField) influences(canvas, site, zoom)
         selection?.let { art.building(canvas, it.plot, zoom, if (removing) RED else YELLOW) }
         val plot = site?.plot ?: return
         val colour = if (site.allowed) GREEN else RED
-        if (site.reach > 0) {
+        if (overField) {
+            for (i in limits.indices) {
+                val limit = limits[i]
+                line.pathEffect = if (limit.noise) dash(zoom) else null
+                stroke(canvas, plot.x, plot.y, limit.radius, paint(if (limit.noise) NOISE else AIR, 0.9f), 1.5f / zoom)
+            }
+            line.pathEffect = null
+        } else if (site.reach > 0) {
             fill.color = paint(colour, 0.12f)
             canvas.drawCircle(plot.x, plot.y, site.reach, fill)
             stroke(canvas, plot.x, plot.y, site.reach, GUIDE, 1.5f / zoom)
@@ -126,9 +152,22 @@ class BuildingPartner(private val tool: BuildingTool) : ToolPartner {
     // The lens keeps a clear view from the finger to each ring that
     // reaches the site.
     override fun lines(camera: Camera, center: Point, finger: Point): List<List<Point>> =
-        site?.sourceLines(finger) {
+        site?.takeUnless { overField }?.sourceLines(finger) {
             Point(center.x + (it.x - camera.x) * camera.zoom, center.y + (it.y - camera.y) * camera.zoom)
         }.orEmpty()
+
+    @Composable
+    override fun Feedback(tool: Tool) {
+        val building = this.tool
+        val site = building.site
+        if (site?.placing == null) {
+            wordsHigh = 0.0
+            HintLine(building.hint, Modifier.semantics { if (building.built != null) liveRegion = LiveRegionMode.Polite })
+        } else {
+            val density = LocalDensity.current.density
+            PlacingNote(site, Modifier.onSizeChanged { wordsHigh = it.height / density.toDouble() })
+        }
+    }
 
     @Composable
     override fun RowScope.Actions(session: Session, sheets: Sheets) {
@@ -166,6 +205,8 @@ class BuildingPartner(private val tool: BuildingTool) : ToolPartner {
         const val YELLOW = 0xffda4f
         const val AIR = 0xf2695c
         const val NOISE = 0xa64df0
+        // One line of words above the bar.
+        const val LINE = 28.0
         val GUIDE = paint(INK, 0.6f)
     }
 }

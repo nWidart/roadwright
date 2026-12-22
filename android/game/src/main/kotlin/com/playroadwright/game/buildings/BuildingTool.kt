@@ -14,7 +14,8 @@ import uniffi.roadwright_native.BuildingSite
 import uniffi.roadwright_native.BuildingTarget
 
 // Place, move and remove buildings. Hold near a street to see the site,
-// lift to place. Ported from the building parts of the iOS session.
+// lift to place. Slide along a street to put up a row. Ported from the
+// building parts of the iOS session.
 class BuildingTool(private val session: Session, mode: Mode) : Tool {
     // What a finger on the map does.
     sealed interface Mode {
@@ -33,6 +34,16 @@ class BuildingTool(private val session: Session, mode: Mode) : Tool {
     // Where the building under the finger would go, and what it would get.
     var site by mutableStateOf<BuildingSite?>(null)
         private set
+    // The field of noise and air shows under the site, in place of the
+    // rings of each source. Towns with the old rules have no field.
+    var overField by mutableStateOf(false)
+        private set
+    // The row that goes up under the finger.
+    var row by mutableStateOf<BuildingRow?>(null)
+        private set
+    // What the last row put up, until the next touch.
+    var built by mutableStateOf<String?>(null)
+        private set
 
     // Switch to another building, or to Move or Remove. Drop the selection.
     fun choose(next: Mode) {
@@ -45,8 +56,13 @@ class BuildingTool(private val session: Session, mode: Mode) : Tool {
     override fun touch(stroke: Stroke, ended: Boolean) {
         // Clear the estimate with the finger, before the queued edit runs.
         if (ended) site = null
-        val request = session.generation
+        built = null
         val current = mode
+        if (current is Mode.Place && (row != null || stroke.slides)) {
+            extend(current.model, stroke, ended)
+            return
+        }
+        val request = session.generation
         session.enqueue {
             if (!ended && request != session.generation) return@enqueue
             val x = stroke.point.x.toFloat()
@@ -63,8 +79,13 @@ class BuildingTool(private val session: Session, mode: Mode) : Tool {
                 }
             }
             if (!ended) {
-                val preview = session.ask { it.buildingSite(x, y, model, source, false) }
-                if (request == session.generation) site = preview
+                val (preview, generated) = session.ask {
+                    it.buildingSite(x, y, model, source, false) to it.generatedPlay()
+                } ?: return@enqueue
+                if (request == session.generation) {
+                    site = preview
+                    overField = generated
+                }
                 return@enqueue
             }
             // One call checks the site and builds, as on iOS. A site that
@@ -80,6 +101,47 @@ class BuildingTool(private val session: Session, mode: Mode) : Tool {
                 return@enqueue
             }
             finish(Cue.PLACE)
+        }
+    }
+
+    // Put up a building at every place the finger passed that has room.
+    private fun extend(model: UInt, stroke: Stroke, ended: Boolean) {
+        site = null
+        // A row starts where the finger came down.
+        val row = row ?: BuildingRow(model, stroke.origin).also { row = it }
+        row.pass(stroke.point)
+        session.enqueue {
+            val places = row.take()
+            if (places.isEmpty()) return@enqueue
+            var words = ""
+            var any = false
+            // A place with no room is passed over without a word.
+            val changed = session.extend { game ->
+                for (place in places) {
+                    val next = game.placeInRow(place.x.toFloat(), place.y.toFloat(), row.model) ?: continue
+                    any = any || next.built
+                    words = next.chips.joinToString(" · ")
+                }
+                any
+            }
+            row.words = words
+            if (changed) session.cue(Cue.PLACE)
+        }
+        if (ended) endRow()
+    }
+
+    // What is up stays, and one Undo takes the whole row away again.
+    private fun endRow() {
+        if (row == null) return
+        row = null
+        val touched = session.generation
+        session.enqueue {
+            var words: String? = null
+            val ended = session.extend(ends = true) { game ->
+                words = game.endBuildingRow()
+                words != null
+            }
+            if (ended && touched == session.generation) built = words
         }
     }
 
@@ -112,6 +174,8 @@ class BuildingTool(private val session: Session, mode: Mode) : Tool {
 
     override fun cancelTouch() {
         site = null
+        built = null
+        endRow()
         session.enqueue { session.ask { it.cancelStreet() } }
     }
 
@@ -142,6 +206,8 @@ class BuildingTool(private val session: Session, mode: Mode) : Tool {
     override val hint: Hint
         get() {
             site?.let { return Hint(it.note, refused = !it.allowed) }
+            row?.let { if (it.words.isNotEmpty()) return Hint(it.words) }
+            built?.let { return Hint(it) }
             session.notice?.let { return Hint(it, refused = true) }
             return Hint(
                 when (val current = mode) {
@@ -149,8 +215,8 @@ class BuildingTool(private val session: Session, mode: Mode) : Tool {
                         val choice = choices.getOrNull(current.model.toInt())
                         when {
                             choice?.remaining == 0u -> "None left · Choose another building"
-                            choice != null && choice.remaining == null -> "Unlimited · Hold to preview · Lift to place"
-                            else -> "Hold to preview · Release beside a road"
+                            choice != null && choice.remaining == null -> "Unlimited · $AIM"
+                            else -> AIM
                         }
                     }
                     Mode.Move -> if (selection == null) "Tap a building to move" else "Choose a new spot beside a road"
@@ -169,6 +235,10 @@ class BuildingTool(private val session: Session, mode: Mode) : Tool {
             Mode.Move -> "Move"
             Mode.Remove -> "Remove"
         }
+
+    private companion object {
+        const val AIM = "Hold to aim one · Slide along a road for a row"
+    }
 }
 
 // Remove a building, as the building tool and the bulldozer do. It is free.

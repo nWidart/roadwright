@@ -3,6 +3,10 @@ package com.playroadwright.game.study
 import com.playroadwright.game.Checking
 import com.playroadwright.game.Session
 import com.playroadwright.game.Source
+import com.playroadwright.game.buildings.BuildingTool
+import com.playroadwright.game.buildings.buildings
+import com.playroadwright.game.buildings.available
+import com.playroadwright.game.buildings.limits
 import com.playroadwright.game.checking
 import com.playroadwright.game.grown
 import com.playroadwright.game.inspection.Inspection
@@ -15,6 +19,7 @@ import com.playroadwright.game.river
 import com.playroadwright.game.roads.street
 import com.playroadwright.game.settle
 import java.io.File
+import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -140,6 +145,48 @@ class TownStudyCheck {
     }
 
     // The field of a factory goes with the factory.
+    // Also with no layer open. The field goes with the finger, and a
+    // building that went up is not counted twice.
+    @Test
+    fun `a building that is placed shows its noise and air`() = checking {
+        val town = town("level-25", steps = 20)
+        val session = town.session
+        val field = town.study.field
+        val model = session.deck.choices.first { it.available && it.name == "Copper factory" }.model
+        session.buildings(BuildingTool.Mode.Place(model))
+        val tool = session.tool as BuildingTool
+        val spot = session.map!!.roads.firstNotNullOf { road ->
+            val line = road.line
+            val dx = (line[2] - line[0]).toDouble()
+            val dy = (line[3] - line[1]).toDouble()
+            val length = hypot(dx, dy)
+            Point(line[0] + dx / 2 - dy / length * 30, line[1] + dy / 2 + dx / length * 30).takeIf { at ->
+                session.ask { it.buildingSite(at.x.toFloat(), at.y.toFloat(), model, null, false).allowed } == true
+            }
+        }
+        val view = Bounds.around(spot.x, spot.y, 300.0)
+        session.touch(Stroke(spot, 1.0), ended = false)
+        session.settle()
+        town.look(view)
+        val both = assertNotNull(field.shown)
+        assertEquals(FieldMode.BOTH, both.subject.mode)
+        assertEquals(tool.site!!.plot!!.x, both.subject.proposal!!.x)
+        assertEquals(listOf(false, true), tool.site!!.limits(null).map { it.noise })
+        assertEquals(listOf(true), tool.site!!.limits(MapLayer.NOISE).map { it.noise })
+
+        town.show(MapLayer.AIR)
+        town.look(view)
+        assertEquals(FieldMode.AIR, field.shown!!.subject.mode)
+        assertNotNull(field.shown!!.subject.proposal)
+
+        session.touch(Stroke(spot, 1.0), ended = true)
+        session.settle()
+        assertNull(field.shown!!.subject.proposal)
+        town.show(null)
+        town.look(view)
+        assertNull(field.shown)
+    }
+
     @Test
     fun `an edit brings its new field with its map`() = checking {
         val town = town("level-25")

@@ -6,10 +6,12 @@ import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import com.playroadwright.game.MapPaths
 import com.playroadwright.game.Session
+import com.playroadwright.game.buildings.BuildingTool
 import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.overlays.MapLayers
 import uniffi.roadwright_native.FieldMode
 import uniffi.roadwright_native.FieldPicture
+import uniffi.roadwright_native.FieldPlace
 import uniffi.roadwright_native.FieldProposal
 import uniffi.roadwright_native.Game
 import uniffi.roadwright_native.Status
@@ -50,7 +52,14 @@ class GroundField(private val session: Session, private val layers: MapLayers) :
         session.watch(this)
     }
 
+    // A building that is being placed shows what it would add, also with no
+    // layer open. One that moves takes along what it adds where it stands.
     private fun subject(): Subject? {
+        val tool = session.tool as? BuildingTool
+        tool?.site?.plot?.takeIf { tool.overField }?.let { plot ->
+            val from = tool.selection?.plot?.let { FieldPlace(it.x, it.y) }
+            return Subject(layers.shownLayer?.field ?: FieldMode.BOTH, FieldProposal(plot.x, plot.y, plot.model, from))
+        }
         val layer = layers.overlay?.takeIf { it.showsField } ?: return null
         return layer.layer.field?.let(::Subject)
     }
@@ -72,7 +81,9 @@ class GroundField(private val session: Session, private val layers: MapLayers) :
             // The player may have turned to something else since.
             val wanted = subject() ?: return@enqueueAside
             val area = view ?: return@enqueueAside
-            show(session.ask { read(it, wanted, area) })
+            val picture = session.ask { read(it, wanted, area) }
+            // Nor may it show a building that went up or away meanwhile.
+            if (subject() != null) show(picture)
         }
     }
 
@@ -91,11 +102,16 @@ class GroundField(private val session: Session, private val layers: MapLayers) :
         next = shown.takeIf { previous != null } ?: return
         val now = next ?: return
         val area = view ?: return
+        val wanted = subject()
+        if (wanted == null) {
+            next = null
+            return
+        }
         val edited = map !== session.map
         if (!edited && previous != null && previous.tick / 10u == status.tick / 10u) return
         next = session.ask { game ->
-            if (!edited && game.environmentRevision(now.subject.mode) == now.picture.revision) now
-            else read(game, now.subject, area)
+            if (!edited && wanted == now.subject && game.environmentRevision(wanted.mode) == now.picture.revision) now
+            else read(game, wanted, area)
         }
     }
 
