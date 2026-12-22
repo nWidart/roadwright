@@ -88,13 +88,7 @@ extension Check {
         // The advice on the longest queue leads to the lanes of its junction.
         session.load(.restore(Data(towns.queue.utf8)))
         await session.waitForInput()
-        session.play(at: .fastest)
-        let start = session.status!.tick
-        await session.play { deadline in
-            if session.status!.tick >= start + 60 { session.playing = false }
-            session.reward = nil
-            return deadline + .milliseconds(100)
-        }
+        await play(session, for: 60)
         let advice = await session.queueAdvice()!
         let lanes = await session.reviewQueue(advice, on: session.map!, lanes: true)
         await session.waitForInput()
@@ -102,12 +96,7 @@ extension Check {
         session.stopDrawing()
 
         // At midnight the card names the queue and leads to the road report.
-        session.play(at: .fastest)
-        await session.play { deadline in
-            if session.daily != nil || session.status!.tick > start + 2600 { session.playing = false }
-            session.reward = nil
-            return deadline + .milliseconds(100)
-        }
+        await play(session, for: 2600) { session.daily != nil }
         let notice = session.daily!
         precondition(notice.report.paid.contains("Operating result") && notice.report.paid.contains("deliveries"))
         precondition(notice.note(at: nil)?.link == .roadReport && session.followDay(notice))
@@ -124,6 +113,21 @@ extension Check {
         session.stopDrawing()
         let notes = try await session.accounts().notes!
         precondition(!notes.days.last!.comparison.isEmpty && !notes.days.last!.attendance.isEmpty)
+    }
+
+    // Play on until `done`, or for `ticks` steps. A level-up window would hold
+    // the clock.
+    @MainActor
+    private static func play(_ session: Session, at speed: Playback.Speed = .fastest, for ticks: UInt64,
+                             until done: () -> Bool = { false }) async {
+        let start = session.status!.tick
+        session.reward = nil
+        session.play(at: speed)
+        await session.play { deadline in
+            session.reward = nil
+            if done() || session.status!.tick >= start + ticks { session.playing = false }
+            return deadline + .milliseconds(100)
+        }
     }
 
     // An edit gives a new map while the clock stands still, so the moment
@@ -166,12 +170,7 @@ extension Check {
         }
         let before = await hint()
         precondition(session.status!.level == 5 && before == nil)
-        let start = session.status!.tick
-        session.play(at: .normal)
-        await session.play { deadline in
-            if session.status!.tick >= start + 50 { session.playing = false }
-            return deadline + .milliseconds(100)
-        }
+        await play(session, at: .normal, for: 50)
         guard case .part(_, let label, let show?, _) = await hint() else { preconditionFailure("No shift hint") }
         precondition(label.contains("06:00 shift") && label.contains("missed two start deadlines"))
         let shown = await session.follow(show, on: session.map!)
@@ -207,16 +206,11 @@ extension Check {
         session.load(.restore(Data(town.utf8)))
         await session.waitForInput()
         session.playing = false
+        // A day card hides the banner.
         func play(_ ticks: UInt64, until done: () -> Bool = { false }) async {
-            let start = session.status!.tick
-            // A level-up window holds the clock.
-            session.reward = nil
-            session.play(at: .fastest)
-            await session.play { deadline in
-                session.reward = nil
+            await Self.play(session, for: ticks) {
                 session.daily = nil
-                if done() || session.status!.tick > start + ticks { session.playing = false }
-                return deadline + .milliseconds(100)
+                return done()
             }
         }
         func edit(_ y: CGFloat) async {

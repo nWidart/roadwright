@@ -28,15 +28,15 @@ extension Check {
             precondition(session.error == nil)
         }
         // Only a numbered map has a guide on its goal card.
-        func numbered() async -> Bool {
+        func numbered(_ session: Session) async -> Bool {
             let town = await session.townProgress()!
-            precondition(town.card == nil || (town.objective == nil) == (town.card?.guide.isEmpty == false))
-            return town.card?.guide.isEmpty == false
+            precondition(town.numbered == (town.card?.guide.isEmpty == false))
+            return town.numbered
         }
         func enter(_ source: Source) async -> Bool {
             session.load(source)
             await settle()
-            return await numbered()
+            return await numbered(session)
         }
         cloud.signIn(session) { _ in "example" }
         await settle()
@@ -59,7 +59,7 @@ extension Check {
         let relaunched = Session(store: store)
         relaunched.load(.resume)
         await relaunched.waitForInput()
-        let again = await relaunched.townProgress()?.card?.guide.isEmpty == false
+        let again = await numbered(relaunched)
         precondition(again)
 
         let river = await enter(.new(.classic(.river), name: "River"))
@@ -79,7 +79,7 @@ extension Check {
         cloud.restore(backup, session: session) {}
         await settle()
         session.playing = false
-        let restored = await numbered()
+        let restored = await numbered(session)
         precondition(restored && session.slots[0].title == "Numbered")
 
         // A copy keeps the rules. Free build does too, but all tools and the
@@ -90,7 +90,7 @@ extension Check {
         precondition(copy && session.slots[0].title == "Copy")
         session.setFreeBuild(true)
         await settle()
-        let free = await numbered()
+        let free = await numbered(session)
         precondition(free && (try? store.resume()?.game.generatedPlay()) == true)
         session.setFreeBuild(false)
         await settle()
@@ -114,7 +114,7 @@ extension Check {
         recovery.error = nil
         recovery.load(.slot(id))
         await recovery.waitForInput()
-        let recovered = await recovery.townProgress()?.card?.guide.isEmpty == false
+        let recovered = await numbered(recovery)
         precondition(recovered && recovery.error == nil)
 
         // Play each town on, so the web game can compare what the rules did.

@@ -38,13 +38,16 @@ function opened(town) {
   return sim;
 }
 
+function walk(sim, steps) {
+  for (let i = 0; i < steps; i++) sim.step();
+}
+
 // The town of that first morning an evening later, 60 steps before it
 // reaches its second level in the very step that ends the day. The level
 // waits for the first delivery to a shop, so where the shop stands along the
 // street sets the step.
 function levelAtMidnight(map, morning) {
   const copy = (sim) => opened({ map, game: sim.save() });
-  const walk = (sim, steps) => { for (let i = 0; i < steps; i++) sim.step(); };
   const day = (sim) => sim.last_day()[0];
   walk(morning, 2300);
   const night = copy(morning);
@@ -75,8 +78,9 @@ function levelAtMidnight(map, morning) {
 }
 
 // A numbered map on its first morning with a job to go to, then on its
-// second level, once at midnight, then on its fifth, just before workers miss the start of
-// their shift again, then on day 12, with a queue to report at midnight.
+// second level, once at midnight, then on its fifth, just before workers miss
+// the start of their shift again, then on day 12, with a queue to report at
+// midnight.
 function numberedTowns() {
   const map = 3733755443;
   const sim = Sim.generated(map);
@@ -106,7 +110,7 @@ function numberedTowns() {
       }
       if (built === 2) write('second');
     }
-    if (day < 12) for (let i = 0; i < steps_per_day(); i++) sim.step();
+    if (day < 12) walk(sim, steps_per_day());
   }
   write('queue');
   sim.free();
