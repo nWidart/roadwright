@@ -52,13 +52,14 @@ struct ClipboardHint: View {
         if tool.pasting {
             let contents = tool.contents ?? ""
             guard let draft = tool.preview else { return "\(contents) · Tap or drag to preview" }
-            return draft.allowed ? "\(contents) · $\(draft.cost)" : draft.note
+            return draft.allowed ? "\(contents) · $\(draft.cost)" + upkeepNote(draft.upkeep) : draft.note
         }
         if !tool.roads && !tool.buildings { return "Choose roads, buildings or both" }
         if tool.first != nil && !tool.moving { return "Tap the opposite corner" }
         if let draft = tool.preview {
             guard draft.allowed else { return "No whole items selected · Try a larger box" }
-            return draft.cost < 0 ? "Cut refunds $\(-draft.cost) · Copy keeps the original" : "Copy keeps the original"
+            return draft.cost < 0 ? "Cut refunds $\(-draft.cost)\(upkeepNote(draft.upkeep)) · Copy keeps the original"
+                : "Copy keeps the original"
         }
         return "Drag or tap two corners · Pan and zoom with two fingers"
     }

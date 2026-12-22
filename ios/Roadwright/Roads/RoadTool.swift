@@ -59,7 +59,7 @@ extension Stroke {
 extension RoadPlan {
     var feedback: String {
         guard allowed && !roads.isEmpty else { return note }
-        return cost < 0 ? "\(note) · Refund $\(-cost)" : "\(note) · $\(cost)"
+        return (cost < 0 ? "\(note) · Refund $\(-cost)" : "\(note) · $\(cost)") + upkeepNote(upkeep)
     }
 }
 

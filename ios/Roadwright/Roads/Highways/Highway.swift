@@ -83,7 +83,7 @@ extension Session {
         }
         let lane = roadMode == .entrance ? "Acceleration lane" : "Deceleration lane"
         let end = preview.snapped ? "Connected · \(RoadOptions.name(preview.toLevel))" : "Open end · Tap a road to connect"
-        return "\(lane) · \(end) · $\(preview.cost)"
+        return "\(lane) · \(end) · $\(preview.cost)" + upkeepNote(preview.upkeep)
     }
 }
 

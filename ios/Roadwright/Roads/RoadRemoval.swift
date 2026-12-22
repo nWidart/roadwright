@@ -8,7 +8,7 @@ extension RoadRemoval {
             let b = line.point(index)
             length += hypot(b.x - a.x, b.y - a.y)
         }
-        let price = refund == 0 ? "No refund" : "\(dollars(Int(refund), signed: false)) refund"
+        let price = refund == 0 ? "No refund" : "\(dollars(Int(refund), signed: false)) refund" + upkeepNote(upkeep)
         let question = auxiliaryLane ? "Remove ramp and auxiliary lane? · \(price)" : "Remove \(Int(length.rounded())) m of road? · \(price)"
         guard lostAccess > 0 else { return question }
         let plots = lostAccess == 1 ? "1 building" : "\(lostAccess) buildings"

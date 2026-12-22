@@ -97,6 +97,11 @@ func dollars(_ value: Double, signed: Bool = true) -> String {
     return sign + "$" + abs(value).formatted()
 }
 
+// Follows a price, as in the web game. Most small edits change nothing.
+func upkeepNote(_ daily: Int32) -> String {
+    daily == 0 ? "" : " · \(dollars(Int(daily)))/day upkeep"
+}
+
 func dollars(_ value: Int, signed: Bool = true) -> String {
     dollars(Double(value), signed: signed)
 }

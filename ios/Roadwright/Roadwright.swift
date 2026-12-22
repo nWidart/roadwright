@@ -563,8 +563,8 @@ struct PlayView: View {
         return "Remove \(choice.name.lowercased())? Free. \(consequence)"
     }
 
-    private func quote(_ note: String, _ cost: Int32, _ allowed: Bool) -> some View {
-        Text(allowed ? "\(note) · \(dollars(Int(cost), signed: false))" : note)
+    private func quote(_ note: String, _ cost: Int32, _ upkeep: Int32, _ allowed: Bool) -> some View {
+        Text(allowed ? "\(note) · \(dollars(Int(cost), signed: false))" + upkeepNote(upkeep) : note)
             .foregroundStyle(allowed ? ink : Color(red: 0.6, green: 0.12, blue: 0.1))
     }
 
@@ -582,10 +582,10 @@ struct PlayView: View {
                 if session.layoutChoice?.interchange == true {
                     HStack(spacing: 6) {
                         InterchangeOverview(draft: draft)
-                        quote(session.interchangeHint(draft), draft.cost, draft.allowed)
+                        quote(session.interchangeHint(draft), draft.cost, draft.upkeep, draft.allowed)
                     }
                 } else {
-                    quote(draft.note, draft.cost, draft.allowed)
+                    quote(draft.note, draft.cost, draft.upkeep, draft.allowed)
                 }
             } else {
                 Text(choice.hint)
@@ -602,7 +602,7 @@ struct PlayView: View {
                 .foregroundStyle(session.roadRefused ? Color(red: 0.6, green: 0.12, blue: 0.1) : ink)
         } else if let draft = session.preview {
             let roads = session.options.assisted ? session.map?.snapshot.roads ?? [] : []
-            quote(draft.feedback(roads: roads), draft.cost, draft.allowed)
+            quote(draft.feedback(roads: roads), draft.cost, draft.upkeep, draft.allowed)
         } else if let notice = session.notice {
             Text(notice)
         } else {
