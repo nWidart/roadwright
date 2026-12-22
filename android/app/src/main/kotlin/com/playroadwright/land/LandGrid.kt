@@ -58,8 +58,14 @@ import kotlinx.coroutines.withContext
 // The picture uses the world coordinates of the main map. A tile next to
 // the town shows a plus when a token can buy it. Each button is a full
 // tile wide, even when its plus is small. Ported from the iOS LandGrid.
+// With `scouting`, every tile next to the town can be chosen, also without
+// a token, and the tiles have the names that Rust writes in the card. A
+// tile in `swaps` can go back for the chosen one.
 @Composable
-internal fun LandGrid(map: MapPaths, selection: LandTile?, enabled: Boolean, choose: (LandTile?) -> Unit, modifier: Modifier) {
+internal fun LandGrid(
+    map: MapPaths, selection: LandTile?, enabled: Boolean, choose: (LandTile?) -> Unit, modifier: Modifier,
+    scouting: Boolean = false, swaps: Set<LandTile> = emptySet(),
+) {
     val radius = map.tileRadius
     val owned = remember(map) { LandTile.tiles(map.snapshot.unlocked) }
     val neighbours = remember(map) { LandTile.tiles(map.snapshot.unlockable) }
@@ -75,7 +81,7 @@ internal fun LandGrid(map: MapPaths, selection: LandTile?, enabled: Boolean, cho
                     for (x in -radius..radius) {
                         val tile = LandTile(x, y)
                         val adjacent = tile in neighbours
-                        val available = adjacent && map.tileTokens > 0
+                        val available = adjacent && (scouting || map.tileTokens > 0)
                         val selected = available && selection == tile
                         Box(
                             Modifier.weight(1f).fillMaxSize()
@@ -86,8 +92,9 @@ internal fun LandGrid(map: MapPaths, selection: LandTile?, enabled: Boolean, cho
                                     choose(if (selected) null else tile)
                                 }
                                 .semantics {
-                                    contentDescription = "Tile ${tile.name(radius)}"
+                                    contentDescription = "Tile ${if (scouting) tile.coordinates else tile.name(radius)}"
                                     stateDescription = when {
+                                        tile in swaps -> "Owned, can be exchanged"
                                         tile in owned -> "Owned"
                                         available -> "Available"
                                         else -> "Locked"
@@ -105,6 +112,7 @@ internal fun LandGrid(map: MapPaths, selection: LandTile?, enabled: Boolean, cho
                             } else if (adjacent) {
                                 GlyphImage(ProgressGlyphs.LOCK, Modifier.alpha(0.65f), size = 13.dp)
                             }
+                            if (scouting && (adjacent || tile in owned)) TileName(tile, tile in swaps)
                         }
                     }
                 }

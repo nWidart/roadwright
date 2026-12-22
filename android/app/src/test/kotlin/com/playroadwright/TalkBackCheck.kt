@@ -14,6 +14,8 @@ import com.playroadwright.areas.openAreas
 import com.playroadwright.game.Source
 import com.playroadwright.game.roads.street
 import com.playroadwright.layouts.layoutsTab
+import com.playroadwright.game.land.LandTile
+import com.playroadwright.land.showLand
 import com.playroadwright.progression.showGoals
 import com.playroadwright.progression.OverviewTop
 import com.playroadwright.progression.showOverview
@@ -71,6 +73,15 @@ class TalkBackCheck : Pictures() {
         screen("guided goals", { showGoals(model.progress, model.sheets); waitFor("Goals") })
         play("level-4")
         screen("new level", { step(600); find("Continue") }, { model.progress.closeLevelUp() })
+        play("last-token")
+        screen("map tiles", { showLand(model.progress, model.sheets); waitForStart("Tap a +") })
+        screen("scouted tile", {
+            showLand(model.progress, model.sheets)
+            waitForStart("Tap a +")
+            session.land.select(LandTile(-1, -1))
+            waitFor("Copper mine")
+        })
+        screen("site on the map", { session.land.run { locate(scout!!.sites[0]) }; settle() }, { session.land.hideSite() })
         play("day-12")
         screen("day card", { step(1801) }, { model.progress.daily = null })
         screen("road report", {

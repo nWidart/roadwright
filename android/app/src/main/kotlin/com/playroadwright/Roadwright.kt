@@ -70,6 +70,7 @@ import com.playroadwright.game.roads.showsRoadHeights
 import com.playroadwright.game.tools.Hint
 import com.playroadwright.game.tools.Tool
 import com.playroadwright.inspection.InspectionCards
+import com.playroadwright.land.LandSiteCard
 import com.playroadwright.map.INK
 import com.playroadwright.map.paint
 import com.playroadwright.overlays.LayerButton
@@ -208,6 +209,8 @@ private fun PlayScreen(model: PlayModel) {
                 if (session.loading) Spinner()
                 // The window of a level, the day report or the commute comparison.
                 BarText { ProgressBanner(model.progress, sheets, Modifier.covering(covers)) }
+                // The site that the land view shows on the map.
+                BarText { LandSiteCard(model, Modifier.covering(covers)) }
                 tool?.let { CompositionLocalProvider(LocalCovers provides covers) { partners.of(it).Feedback(it) } }
                 // The clock goes on with a tool that does not draw, as on iOS.
                 if (ready && tool != null && !session.drawing) {

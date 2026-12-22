@@ -35,7 +35,7 @@ import com.playroadwright.game.land.landSummary
 import com.playroadwright.game.progression.Progress
 import com.playroadwright.game.progression.summary
 import com.playroadwright.heading
-import com.playroadwright.land.LandExpansion
+import com.playroadwright.land.showLand
 import com.playroadwright.letters.LettersLink
 import com.playroadwright.shared.Divider
 import com.playroadwright.shared.Glyph
@@ -262,7 +262,7 @@ private fun LandButton(progress: Progress, sheets: Sheets, missions: Boolean, ba
     val map = progress.session.map ?: return
     if (!map.locked) return
     ReportLink("Map tiles", ProgressGlyphs.TILES, Modifier.reportCard(), map.landSummary) {
-        sheets.show("Map tiles") { LandExpansion(progress, missions, back) }
+        showLand(progress, sheets, back)
     }
 }
 
