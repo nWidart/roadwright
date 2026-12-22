@@ -47,6 +47,10 @@ func checkTransit(input: String, output: String) throws {
     var buses = Transit()
     try buses.refresh(game)
     let line = buses.lines[0]
+    // The list is there before any route is planned. The lines wait their turn.
+    precondition(buses.pending == [line.id] && buses.paths.isEmpty && buses.notes.isEmpty)
+    buses.receive(try BusLineRoute(line.id, game))
+    precondition(buses.pending.isEmpty && buses.notes.count == 1)
     precondition(line.name == "River shuttle" && line.colour == 3)
     precondition(buses.paths[line.id]?.count == 2 && buses.stops.count == 2)
     var draft = BusDraft(line)
@@ -96,7 +100,7 @@ func checkTransit(input: String, output: String) throws {
     precondition(buses.lines[0].periods == draft.periods)
     precondition(buses.stops.count == 3)
     try buses.details(.stop(buses.stops[0].id), game)
-    precondition(buses.board != nil && buses.stopNotes.count == 3)
+    precondition(buses.board != nil)
     try buses.details(.line(line.id), game)
     precondition(buses.notes[line.id]!.times.count == 3 && buses.notes[line.id]!.offDuty.count == buses.lines[0].buses.count)
     // While the clock runs, an open line plans its route once a second at most.
@@ -112,8 +116,12 @@ func checkTransit(input: String, output: String) throws {
     try buses.details(.report(line.id), game)
     precondition(buses.report!.days.last!.figures.count == 6)
 
+    // What the player saw stays while new words are on their way.
+    try buses.details(.line(line.id), game)
+    buses = Transit(reopening: buses)
     _ = try buses.apply(.open, game: game)
-    precondition(buses.page == .manager && buses.notes.count == buses.lines.count)
+    precondition(buses.page == .manager && buses.pending == [line.id])
+    precondition(buses.notes.count == 1 && buses.paths[line.id]?.count == 4 && buses.stopNotes.count == 3)
 
     // A copy takes the stops and the schedule, but not the name.
     _ = try buses.apply(.draft(line: line.id, copy: true, stop: nil, page: nil), game: game)
@@ -215,6 +223,144 @@ func checkBusSession(store: TownStore, input: Data) async throws {
     session.buses(.change(.pause(id: 1, paused: false)))
     await session.waitForInput()
     precondition(session.status!.budget == afterDispatch)
+
+    // Pause on the page of a stop keeps the page and saves the town.
+    let shown = session.transit.stops[0]
+    session.buses(.inspect(.stop(shown.id)))
+    await session.waitForInput()
+    let from = session.status!.tick
+    await session.play { deadline in
+        if session.status!.tick >= from + 10 { session.playing = false }
+        return deadline
+    }
+    session.playing = true
+    precondition(!session.saved)
+    session.togglePlayback()
+    await session.waitForInput()
+    precondition(!session.playing && session.saved && session.transit.page == .stop(shown.id))
+    session.togglePlayback()
+    precondition(session.playing)
+
+    try await checkSchedule(session)
+    try await checkLinesOneByOne(session)
     session.stopDrawing()
     precondition(session.bar == .play && session.transit.lines.isEmpty && session.playing)
+}
+
+// Back and a swipe leave the schedule in the same way.
+@MainActor
+private func checkSchedule(_ session: Session) async throws {
+    func open() async {
+        session.editLine(session.transit.line(1)!, page: .schedule)
+        await session.waitForInput()
+        precondition(session.transit.page == .schedule && session.transit.draft?.id == 1 && !session.playing)
+    }
+    let fleet = session.transit.line(1)!.buses.count
+    for leave in [session.leaveBusPage, session.closeBusSheet] {
+        await open()
+        leave()
+        await session.waitForInput()
+        precondition(session.transit.page == .line(1) && session.transit.draft == nil && session.playing)
+        // With a change, the player decides first.
+        await open()
+        session.transit.draft!.periods = [[6, 1], [16, 1], [20, 0]]
+        leave()
+        await session.waitForInput()
+        precondition(session.transit.leaving && (session.transit.page == .schedule || session.transit.page == nil))
+        session.keepSchedule()
+        precondition(session.transit.page == .schedule && !session.transit.leaving)
+        precondition(session.transit.draft?.periods.count == 3 && !session.playing)
+        session.leaveSchedule()
+        await session.waitForInput()
+        precondition(session.transit.page == .line(1) && session.transit.draft == nil && !session.transit.leaving)
+        precondition(session.playing && session.transit.line(1)!.periods.isEmpty)
+        precondition(session.transit.line(1)!.buses.count == fleet)
+    }
+    // A draft of a route stays when its sheet closes, as the map shows it.
+    session.editLine(session.transit.line(1)!, page: .service)
+    await session.waitForInput()
+    session.closeBusSheet()
+    precondition(session.transit.page == nil && session.transit.draft?.id == 1)
+    session.buses(.open)
+    await session.waitForInput()
+
+    // No bus all day is no service, which cannot be saved.
+    await open()
+    session.transit.draft!.setBuses(0, in: 0)
+    session.reviewBusDraft()
+    await session.waitForInput()
+    precondition(!session.transit.quote!.noService.isEmpty && !session.transit.quote!.canSave)
+    session.leaveSchedule()
+    await session.waitForInput()
+
+    // The schedule of a paused line says when its buses come, also for free.
+    session.buses(.change(.pause(id: 1, paused: true)))
+    await session.waitForInput()
+    await open()
+    precondition(session.transit.fleetNote == "Fleet assigned on resume")
+    session.leaveSchedule()
+    await session.waitForInput()
+    session.stopDrawing()
+    session.setFreeBuild(true)
+    session.buses(.open)
+    await session.waitForInput()
+    await open()
+    precondition(session.transit.fleetNote == "Fleet assigned on resume")
+    session.leaveSchedule()
+    await session.waitForInput()
+    session.buses(.change(.pause(id: 1, paused: false)))
+    await session.waitForInput()
+    session.playing = true
+}
+
+// The list plans one route at a time, and one line stays alone on the map.
+@MainActor
+private func checkLinesOneByOne(_ session: Session) async throws {
+    for _ in 0..<2 {
+        session.editLine(session.transit.line(1)!, copy: true, page: .service)
+        await session.waitForInput()
+        session.buses(.save)
+        await session.waitForInput()
+    }
+    precondition(session.transit.lines.count == 3)
+    session.transit.solo = true
+    session.buses(.open)
+    var turns = 0
+    while session.transit.busy || !session.transit.pending.isEmpty {
+        await session.waitForInput()
+        turns += 1
+    }
+    precondition(turns >= 3 && session.transit.notes.count == 3)
+    // Another line, a draft that is dropped and Undo keep it.
+    precondition(session.transit.solo)
+    session.startLine()
+    await session.waitForInput()
+    session.buses(.open)
+    await session.waitForInput()
+    precondition(session.transit.solo)
+    session.stopDrawing()
+    session.street()
+    for x in [130.0, 370] {
+        session.touch(Stroke(CGPoint(x: x, y: 400), zoom: 1), ended: true)
+        await session.waitForInput()
+    }
+    precondition(session.canUndo)
+    session.stopDrawing()
+    session.buses(.open)
+    await session.waitForInput()
+    session.transit.solo = true
+    for replay in [session.undo, session.redo] {
+        replay()
+        await session.waitForInput()
+        await session.waitForInput()
+        precondition(session.transit.page == .manager && session.transit.solo)
+    }
+    for id in [UInt32(3), 2] {
+        session.buses(.change(.removeLine(id: id)))
+        await session.waitForInput()
+        precondition(session.transit.notes[id] == nil)
+    }
+    // It ends with the last pair of lines, and stays off for a new one.
+    precondition(session.transit.lines.count == 1 && !session.transit.solo)
+    session.playing = true
 }
