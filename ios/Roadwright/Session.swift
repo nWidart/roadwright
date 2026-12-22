@@ -211,9 +211,15 @@ private actor Worker {
         return try Accounts(game: town.game)
     }
 
-    func inspect(_ request: InspectionRequest) -> InspectionDetail? {
-        town?.game.inspect(request: request).map(InspectionDetail.init)
+    // An unchanged answer keeps its detail, so nothing reads its report again.
+    func inspect(_ request: InspectionRequest, current: InspectionDetail? = nil) -> InspectionDetail? {
+        town?.game.inspect(request: request).map { frame in
+            if let current, current.frame == frame { return current }
+            return InspectionDetail(frame)
+        }
     }
+
+    func busReach(at point: CGPoint) -> BusReach? { town?.game.busReach(x: Float(point.x), y: Float(point.y)) }
 
     func statistics() -> [TownReading] { town?.game.statistics() ?? [] }
 
@@ -858,7 +864,7 @@ final class Session: ObservableObject {
                 }
                 var inspection: (UUID, InspectionDetail?)?
                 if let id = inspector.request, inspector.needsRefresh(from: current.tick, to: frame.tick) {
-                    inspection = (id, await worker.inspect(.refresh))
+                    inspection = (id, await worker.inspect(.refresh, current: inspector.detail))
                 }
                 if bar == .buses, let page = transit.page, current.tick / 10 != frame.tick / 10 {
                     let (live, _) = try await worker.buses(.refresh(page), transit)
@@ -887,6 +893,15 @@ final class Session: ObservableObject {
             guard inspector.request == id else { return }
             if let writer = detail?.frame.writer { letters.lastWriter = writer }
             cue(.look)
+        }
+    }
+
+    // How the people of a building can commute by bus and how they commute now,
+    // or nil when nobody commutes. It checks every worker in town, so ask only
+    // while the map shows bus demand. It takes its turn in the queue.
+    func busReach(of building: BuildingReport) async -> BusReach? {
+        await withCheckedContinuation { done in
+            enqueue { [self] in done.resume(returning: await worker.busReach(at: building.at)) }
         }
     }
 
