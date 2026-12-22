@@ -3,11 +3,10 @@
 use super::noise::noise;
 use super::water::{MOUNTAIN, Shape};
 use super::{Coat, CoatKind, Point, lay, middle_of};
-use crate::theme::{INK, ROCK, mix};
+use crate::theme::{INK, ROCK, SHADE, mix};
 
-/// How far the shadow of a mountain falls, m, and how dark it is.
+/// How far the shadow of a mountain falls, m.
 const SHADOW: f64 = 12.;
-const SHADE: f64 = 0.16;
 /// Each level above the foot: its size as a share of the foot, and how far
 /// towards the light it sits, as a share of the size.
 const LEVELS: [(f64, f64); 3] = [(0.7, 0.05), (0.45, 0.09), (0.23, 0.12)];

@@ -80,7 +80,8 @@ final class OrbitMarkup: UIView {
             let selected = session.junction.panel?.node ?? session.junction.hover
             JunctionMap.targets(map.snapshot.junctions, selected: selected, in: ctx, zoom: 1, project: projection.point)
         case .buses:
-            session.transit.draw(in: ctx, zoom: 1, project: projection.point, ground: ground)
+            session.transit.drawRoutes(in: ctx, zoom: 1, project: projection.point, ground: ground)
+            session.transit.drawStops(in: ctx, zoom: 1) { projection.point($0, level: 0) }
         case .street:
             OrbitRoadOverlay.draw(in: ctx, session: session, camera: camera, center: center)
         case .ramp, .layout:

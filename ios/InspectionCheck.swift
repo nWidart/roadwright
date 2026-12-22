@@ -52,6 +52,14 @@ extension Check {
         let building = session.inspector.detail!.building!
         precondition(building.kind == "home" && !building.needs.isEmpty)
         precondition(building.provisional)
+        // The card shows the building as the map does.
+        let looks = session.map!.snapshot.orbit!.designs
+        precondition(Set(looks).count > 1 && session.map!.lots.contains {
+            CGPoint(x: CGFloat($0.plot.x), y: CGFloat($0.plot.y)) == building.at
+        })
+        for (lot, look) in zip(session.map!.lots, looks) {
+            precondition(session.map!.design(at: CGPoint(x: CGFloat(lot.plot.x), y: CGFloat(lot.plot.y))) == look)
+        }
         session.inspectPerson(building.people.first!.id)
         await session.waitForInput()
         precondition(session.inspector.detail!.frame.marks.count >= 6)

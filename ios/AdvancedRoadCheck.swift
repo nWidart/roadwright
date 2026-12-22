@@ -129,7 +129,7 @@ func checkAdvancedRoads(_ session: Session) async throws {
     await session.waitForInput()
     precondition(session.roadPin == nil && session.saved)
     let paint = session.map!.snapshot.markings
-    precondition(session.map!.markings.contains { $0.kind == 7 })
+    precondition(session.map!.lineKinds.contains(7))
     session.export(session.slots[0].id)
     await session.waitForInput()
     try session.document!.data.write(to: URL(fileURLWithPath: CommandLine.arguments[2] + ".lane.json"))
@@ -153,7 +153,7 @@ func checkAdvancedRoads(_ session: Session) async throws {
     precondition(session.pendingRoad != nil && session.map!.snapshot.roads == intact)
     session.confirmRoad()
     await session.waitForInput()
-    precondition(session.saved && !session.canRedo && !session.map!.markings.contains { $0.kind == 7 })
+    precondition(session.saved && !session.canRedo && !session.map!.lineKinds.contains(7))
     let wide = session.map!.snapshot.roads
     session.street(mode: .removeLane)
     tap(600, 677)
@@ -217,4 +217,12 @@ func checkTrafficBrush(_ store: TownStore) async throws {
     precondition(session.saved && !session.canUndo && session.map!.snapshot.roads == town.game.map().roads)
     let reopened = try store.resume()!
     precondition(reopened.game.advance(steps: 0).vehicles == session.status!.vehicles)
+}
+
+private extension MapPaths {
+    var lineKinds: Set<Float> {
+        var kinds = Set<Float>()
+        snapshot.markings.eachLine(2) { head, _ in kinds.insert(head[0]) }
+        return kinds
+    }
 }

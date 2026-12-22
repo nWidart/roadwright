@@ -84,7 +84,7 @@ stacked like the iOS ones:
 
 | View | Draws | When |
 | --- | --- | --- |
-| `OverviewView` | Cached bitmaps: the whole town, plus up to two sharper regions. Port [MapImageRegion](../ios/Roadwright/Map/MapImageRegion.swift) and its 2560 pixel budget | Rendered off the main thread on map change or zoom |
+| `OverviewView` | Cached bitmaps: the whole town, plus up to two sharper regions, each within a budget of 2560 pixels a side | Rendered off the main thread on map change or zoom |
 | `SceneView` | Tool previews, pins, highlights | On state change |
 | `OverlayView` | Map layers | On layer or zoom change |
 | `TrafficView` | Vehicles and signal lamps, blended between steps | Every frame, only while traffic moves |
@@ -464,7 +464,7 @@ Nothing else starts until F4 merges. Two side jobs can run beside F2.
 | --- | --- | --- |
 | **F1 Project** | Gradle, both modules, `scripts/android.sh`, `scripts/build-android.sh`, generated bindings, `cargo ndk`, shrinking rules, `.gitignore`, `android/README.md`. Move `Check.kt` into the first `game` test | A release APK starts on the emulator and shows a tick count from Rust |
 | **F2 Engine core** | `Town`, town file, `TownStore`, `Slot`, `Camera`, `StartMap`, `Playback`, `Worker`, core `Session`. Port `Check`, `TownsCheck`, `PlaybackCheck`, `PlaybackSpeedCheck`, `CameraSaveCheck`. Wire the round trip | The checks pass and the web game opens a town saved by Kotlin |
-| **F3 Map** | `MapPaths`, `MapArtwork`, `OverviewView`, `TrafficView`, `VehiclePose`, pan and pinch, the Compose shell with clock, budget, Play and speed, pause and save on stop, insets. Port `MapCheck`, `MapDetailCheck`, `TrafficCheck` | River crossing opens, plays at three speeds and returns after an offline relaunch |
+| **F3 Map** | `MapPaths`, `MapArtwork`, `OverviewView`, `TrafficView`, `VehiclePose`, pan and pinch, the Compose shell with clock, budget, Play and speed, pause and save on stop, insets. Port `MapCheck`, `TrafficCheck` | River crossing opens, plays at three speeds and returns after an offline relaunch |
 | **F4 One street and the seams** | Draw one street by tap and by drag: target, preview, price, build, Undo. Stroke, hold, magnifier, Back. Then pull out the tool interface, `Tools.kt`, the sheet host and the shared catalogue sheet. Benchmark Alderhaven and settle the float lists. Set up screenshots | The first deliverable in the handoff: open a web export, draw a road, save, relaunch offline, open the result on the web |
 
 Side jobs after F1, each a small PR:

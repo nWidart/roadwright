@@ -25,11 +25,11 @@ vehicle counts too. Slower sweeps play through more ticks.
 
 - Camera time includes zoom math and publishing the camera. Count SwiftUI
   updates separately since several may lead to one UIKit draw.
-- Static time covers terrain, roads and buildings, including choosing
-  and positioning the cached image. Map draw time also includes paused
-  vehicles, lamps and pins. Live traffic draws separately. CPU time counts
-  main thread work on the map. Background image generation, deferred
-  drawing and compositor work are outside these measurements.
+- Static time covers choosing and moving the painted squares of the ground.
+  Map draw time also includes paused vehicles, lamps, signs and pins. Live
+  traffic draws separately. CPU time counts main thread work on the map.
+  Painting the squares on other threads and compositor work are outside
+  these measurements.
 - Scheduled time is the display link target minus its timestamp. Interval
   is elapsed time between main actor wakes. The two budgets correspond
   to 120 and 60 Hz. Expect jitter either side of a budget. A callback

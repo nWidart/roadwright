@@ -20,7 +20,8 @@ fi
 target/debug/bindings generate -n -l swift -o "$out" "target/$profile/libroadwright_native.dylib"
 swiftc -Xcc "-fmodule-map-file=$out/roadwright_nativeFFI.modulemap" "$out/roadwright_native.swift" \
   ios/Roadwright/Orbit/*.swift ios/Roadwright/TrafficView.swift ios/Roadwright/Shared/HistoryButtons.swift \
-  ios/Roadwright/{Map/MapImageRegion,MapPaths,Playback,VehiclePose,Session,Overlays/TrafficOverlay,Towns/TownStore,Towns/SavedTown,Towns/StartMap}.swift \
+  ios/Roadwright/Map/Flat{Art,Scene,Painter,Tiles,Sheets,Traffic}.swift \
+  ios/Roadwright/{MapPaths,Playback,VehiclePose,Session,Overlays/TrafficOverlay,Towns/TownStore,Towns/SavedTown,Towns/StartMap}.swift \
   ios/Roadwright/Roads/Clipboard/ClipboardTool.swift \
   ios/Roadwright/{Buildings/BuildingTool,Junctions/JunctionSelection,Roads/RoadTool,Roads/RoadPins,Layouts/LayoutTool}.swift \
   ios/Roadwright/Progression/{Daily,LevelGuide,StreetSketch}.swift \
@@ -41,7 +42,7 @@ if [[ $profile == release ]]; then
   exit 0
 fi
 node ios/audio.mjs "$out/Audio" takes
-node ios/buildings.mjs "$out/Buildings.xcassets" "$out/Orbit.json"
+node ios/buildings.mjs "$out/Orbit.json"
 node --test ios/art/art.test.mjs
 node ios/map-art.mjs "$out/MapArt"
 node ios/roundtrip.mjs "$out/Placed.json"

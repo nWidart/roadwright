@@ -127,9 +127,9 @@ extension Check {
         }
         precondition(pose(0).point == CGPoint(x: 10, y: 4))
         precondition(pose(0.5).point == CGPoint(x: 12.5, y: 5.75))
-        precondition(abs(pose(0.5).heading - .pi) < 0.00001 && pose(0.5).isBus)
+        precondition(abs(pose(0.5).heading - .pi) < 0.00001)
         precondition(pose(1).point == CGPoint(x: 14, y: 8))
         let stopped = VehiclePose(positions: positions, motion: motion, at: 0, blend: 0.5)
-        precondition(stopped.point == CGPoint(x: 1, y: 2) && !stopped.isBus)
+        precondition(stopped.point == CGPoint(x: 1, y: 2))
     }
 }

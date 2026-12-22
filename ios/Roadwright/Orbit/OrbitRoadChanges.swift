@@ -61,7 +61,7 @@ struct OrbitRoadChanges {
         let ground = camera.world(screen, center: center)
         var best = Hit(point: ground)
         guard mode != .slips, let orbit = map.snapshot.orbit else { return best }
-        let top = camera.world(screen, height: view.levelHeight * Double(map.decks.count - 1), center: center)
+        let top = camera.world(screen, height: view.levelHeight * Double(MapPaths.levels - 1), center: center)
         let search = CGRect(origin: ground, size: .zero).union(CGRect(origin: top, size: .zero))
             .insetBy(dx: -36, dy: -36)
         streets(in: search) { index, road, width in

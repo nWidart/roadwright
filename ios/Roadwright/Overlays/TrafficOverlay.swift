@@ -28,7 +28,8 @@ final class OverlayGeometry {
         func strokeWidth(zoom: CGFloat) -> CGFloat { max(width, 2.5 / zoom) }
     }
     let lines: [Line]
-    let decks: [[Int]]
+    // The lines at each level that has some.
+    let decks: [Int: [Int]]
 
     let buildings: [Float]
     let park: UInt32?
@@ -69,8 +70,7 @@ final class OverlayGeometry {
             lines = []
             levels = []
         }
-        let grouped = Dictionary(grouping: levels.indices) { levels[$0] }
-        decks = grouped.sorted { $0.key < $1.key }.map(\.value)
+        decks = Dictionary(grouping: levels.indices) { Int(levels[$0]) }
     }
 }
 
@@ -142,7 +142,7 @@ struct TrafficOverlay {
         groups[i] >= 0 && (filter == nil || groups[i] == filter)
     }
 
-    private func drawRoads(in ctx: CGContext, zoom: CGFloat, lift: CGVector) {
+    private func drawRoads(_ lines: [Int], in ctx: CGContext, zoom: CGFloat, lift: CGVector) {
         let bands = layer.scale.bands
         let edge = max(0.9, 1 / zoom)
         let visible = ctx.boundingBoxOfClipPath
@@ -153,20 +153,18 @@ struct TrafficOverlay {
         }
         // Outline the whole deck first. When lanes overlap at low zoom,
         // leave the slowest or busiest one visible.
-        for deck in geometry.decks {
-            var fills = Array(repeating: [OverlayGeometry.Line](), count: bands.count)
-            ctx.setStrokeColor(outline)
-            for i in deck where self.visible(i) {
-                let line = geometry.lines[i].lifted(by: lift)
-                let radius = line.strokeWidth(zoom: zoom) / 2 + edge
-                guard visible.intersects(line.path.boundingBox.insetBy(dx: -radius, dy: -radius)) else { continue }
-                stroke(line, extra: 2 * edge)
-                fills[groups[i]].append(line)
-            }
-            for i in bands.indices where !fills[i].isEmpty {
-                ctx.setStrokeColor(bands[i].color)
-                for line in fills[i] { stroke(line) }
-            }
+        var fills = Array(repeating: [OverlayGeometry.Line](), count: bands.count)
+        ctx.setStrokeColor(outline)
+        for i in lines where self.visible(i) {
+            let line = geometry.lines[i].lifted(by: lift)
+            let radius = line.strokeWidth(zoom: zoom) / 2 + edge
+            guard visible.intersects(line.path.boundingBox.insetBy(dx: -radius, dy: -radius)) else { continue }
+            stroke(line, extra: 2 * edge)
+            fills[groups[i]].append(line)
+        }
+        for i in bands.indices where !fills[i].isEmpty {
+            ctx.setStrokeColor(bands[i].color)
+            for line in fills[i] { stroke(line) }
         }
     }
 
@@ -211,7 +209,8 @@ struct TrafficOverlay {
         return CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
     }
 
-    func draw(in ctx: CGContext, zoom: CGFloat, lift: CGVector = .zero) {
+    // On the flat map, `decks` hide what is under them.
+    func draw(in ctx: CGContext, zoom: CGFloat, lift: CGVector = .zero, decks: [FlatScene.Deck] = []) {
         ctx.saveGState()
         defer { ctx.restoreGState() }
         ctx.setLineCap(.round)
@@ -221,13 +220,13 @@ struct TrafficOverlay {
             return
         }
         if let freight {
-            drawFreight(freight, in: ctx, zoom: zoom)
+            ctx.drawLevels([0], under: decks) { _ in drawFreight(freight, in: ctx, zoom: zoom) }
             return
         }
         if geometry.lines.isEmpty {
-            drawPlots(in: ctx, zoom: zoom)
+            ctx.drawLevels([0], under: decks) { _ in drawPlots(in: ctx, zoom: zoom) }
         } else {
-            drawRoads(in: ctx, zoom: zoom, lift: lift)
+            ctx.drawLevels(geometry.decks.keys.sorted(), under: decks) { drawRoads(geometry.decks[$0]!, in: ctx, zoom: zoom, lift: lift) }
         }
         if let selected {
             let at = position(selected, lift: lift)

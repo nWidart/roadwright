@@ -8,9 +8,7 @@ struct VehicleLayer {
     let context = CGContext(
         data: nil, width: 390 * 3, height: 844 * 3, bitsPerComponent: 8, bytesPerRow: 0,
         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-    let car = CGColor(red: 0.95, green: 0.41, blue: 0.36, alpha: 1)
-    let bus = CGColor(red: 1, green: 0.85, blue: 0.3, alpha: 1)
-    let ink = CGColor(red: 0.17, green: 0.2, blue: 0.31, alpha: 1)
+    let art = try! FlatArt(folder: URL(fileURLWithPath: "target/mobile/MapArt"))
 
     func draw(_ status: Status, camera: Camera, blend: CGFloat = 1) {
         context.saveGState()
@@ -20,9 +18,8 @@ struct VehicleLayer {
         context.scaleBy(x: camera.zoom, y: -camera.zoom)
         context.translateBy(x: -camera.x, y: -camera.y)
         context.setLineJoin(.round)
-        status.drawVehicles(
-            in: context, zoom: camera.zoom, blend: blend,
-            carColor: car, busColor: bus, ink: ink)
+        FlatTraffic(context, zoom: camera.zoom, art: art)
+            .draw(status, scene: nil, life: nil, blend: blend, alone: true)
         context.restoreGState()
         context.flush()
     }

@@ -123,6 +123,7 @@ show. A client that never calls one of these pays nothing for it.
 | `place_in_row(x, y, model)`, `end_building_row()` | `BuildingRow`: `built`, `placed`, `chips`, `remaining`. The whole drag is one undo step. A preview or a running town leaves the row open, and any other edit ends it. The second call gives the closing words. | `tools/construction.ts` | Building tool |
 | `map_details()` | `MapDetails`: `arrows` (for each shape its count of points, 1 light or 0 dark paint, deck, then x, y, height), `directions` with a `road` and its `arrows`, `raised`, `raised_junctions`, `level_height`, `sidewalks`, `sidewalk_width`, `parking_plots`, `shelters`. Read it off the main thread. Paint light arrows in `PAPER` at 94% and dark ones in `INK` at 57%. | `map/lanes.ts`, `map/decks.ts`, `map/clearing.ts`, `transit/shelters.ts` | The town map |
 | `highway_at(x, y)` | The `road` of one of the `directions` | `tools/editor.ts` | Road tool: show all with the road or junction tool, or else the touched one |
+| `Parking` | An object that lasts as long as its town. `set_lots(…)` takes the bays of each plot on the map, after each change of the buildings. `vehicles(street_life)` gives `positions` and `motion` as in `Status`, so the vehicle layer can draw them. While somebody still turns in, a map that draws many frames for each look can ask for the rest once with `standing(street_life)`, and per frame only for `arriving(time)`. | `map/parking.ts` | The town map, only while lots show |
 | `closed_buildings()` | Places in `TownMap.buildings`. Empty for now, as no building closes by itself any more. | `map/scene.ts` | The town map, in grey |
 | `street_life(left, top, right, bottom)` | `StreetLife`: `parked` (plot, paint), `arrivals` (plot, paint, class, x, y, heading, time), `queues` by `BusShelter.index`, `time` in s. `waiting_places()` gives the seats and coats of the tilted view. The flat map draws `people` of `art.json` instead. | `map/parking.ts`, `transit/shelters.ts` | The town map, only while lots or shelters show |
 | `Status.raised`, after `enable_raised_traffic()` | For each vehicle off the ground: its place in `positions`, then its previous and current height. Blend the two heights as you blend the positions, then draw the vehicle on that deck. | `map/scene.ts` | iOS vehicle layer, Android `TrafficView` |
@@ -151,17 +152,17 @@ Paint from the ground up, in the order of this table.
 | Fields, water, mountains | `Game.country()` | Coats | `map/fields.ts`, `map/water.ts`, `map/scenery.ts` | Lay the coats in order. Never changes. |
 | Verges, bridges over water | `Game.roadside()` | Coats | `map/roadside.ts`, `map/roads.ts` | Lay its `coats` in order. |
 | Lots and buildings | `lots.json`, `lot_look(design, facing)` | Fills for each look | `map/buildings.ts`, `map/lots.ts` | See below. The web paints the ground of every lot under the roads and the building over the cars. A lot has no fill over the road, so one picture does. |
-| Roads and lines | `Game.map()`, `roads` in `art.json` | Colours, widths, dashes | `map/road-paint.ts`, `map/roads.ts` | Stroke every road `kerb` wider on each side in INK, then the surfaces, then the `markings` in order. Paint faster roads over slower ones. |
+| Roads and lines | `Game.map()`, `roads` in `art.json` | Colours, widths, dashes | `map/road-paint.ts`, `map/roads.ts` | Stroke every road `kerb` wider on each side in INK, then the surfaces, then the `markings` in order. Paint faster roads over slower ones. `raised` of a surface is its colour one level up, then two, for a road that is not in `Game.raised_decks()`, such as a plan. |
 | Asphalt | `ground.asphalt`, `asphalt.png` | Layers, no colour | `map/asphalt.ts` | Lay it inside the road surface, under the lines. |
 | Lane arrows | `arrows` in `map_details()`, then `directions` | Shapes with their deck | `map/lanes.ts` | Only those with deck 0. |
 | Traffic and congestion layers | `traffic_lanes()`, `traffic_values(layer)` | | `map/traffic.ts` | Over the arrows and under the vehicles, on the ground. |
 | Vehicles | `vehicles` in `art.json` | Coats of shapes | `map/cars.ts` | Those on the ground. The middle of the front bumper is at 0, 0, driving along x. Use `kinds[class].looks[paint % looks.length]`. Below zoom `detailFrom`, draw a plain `length` by `width` box in the `far` colour. |
-| Parked cars | `parked` and `arrivals` in `street_life()`, `bays` in `lots.json` | As vehicles | `map/parking.ts` | After the moving vehicles. |
+| Parked cars | `Parking`, with `bays` in `lots.json` and `street_life()` | As vehicles | `map/parking.ts` | After the moving vehicles. |
 | Closed workplaces | `closed_buildings()` | Places in `TownMap.buildings` | `map/scene.ts` | Fill the whole plot, with the cars on it, with `CLOSED` at an alpha of 0.7. |
 | Noise and air, freight | `environment_field(…)`, `freight_links()` | | `map/environment.ts`, `map/logistics.ts` | Only while the layer is on. |
 | Trees | `trees` in `art.json`, `Game.standing_trees()` | Coats of shapes for a crown of radius 1 | `map/scenery.ts` | Lay one coat over every tree before the next coat. Put it at the tree, moved by `x`, `y` times the radius. Turn a `poly` by the tree's turn, but not that offset. |
 | Rings and road plans on the ground | `lost_time_rings()`, `finished` of a preview | | `map/lost-time.ts`, `map/road-plans.ts` | The parts on the ground. |
-| Raised roads | `raised`, `raised_junctions` in `map_details()`, `raised` in `roads.surfaces` | Surfaces and lines with a height for each point | `map/decks.ts` | One level at a time from the lowest: shadow, pillars, deck, lines, then what belongs to that level: its arrows and directions, its traffic layer, its vehicles from `Status.raised`, its rings and its road plans. The exporter does not bake the shadow and the pillars. `raised` in `art.json` has the colour of the surface at level 1, then 2. |
+| Raised roads | `Game.raised_decks()` | Coats, surfaces and lines for each level | `map/decks.ts` | One level at a time from the lowest, in the order that `RaisedDeck` gives: `shadow` as one picture at `shadow_alpha`, `coats`, `surfaces`, `joins`, `lines`. Then what belongs to that level: its arrows and directions, its traffic layer, its vehicles from `Status.raised`, its rings and its road plans. |
 | Bus shelters | `shelters` in `map_details()` and in `art.json`, `queues` in `street_life()` | Coats of shapes | `transit/shelters.ts` | Put 0, 0 at `kerb_x`, `kerb_y`, and x along `along_x`, `along_y`. Draw from zoom `shownFrom`, at least `leastWidth` points wide. Then lay `people[i]` for each person who waits. |
 | Signs and lights, selection, marks of a preview | `signs` in `Game.map()`, `Status.lamps`, `finished` of a preview | | `junctions/signs.ts`, `tools/preview.ts` | Last, over everything. |
 
@@ -172,7 +173,8 @@ Every other colour is in `colours` of `art.json`, by its name in `theme.ts`.
 - `raised`, `raised_junctions`, `level_height`, `sidewalks`, `sidewalk_width`
   and `parking_plots` of `map_details()` are the same as in `OrbitMap`, which
   only a tilted view needs.
-- `raised` of `map_details()` has a height for each point. `TownMap.surfaces`
+- `raised_decks()` is ready to paint. It is made from `raised` and
+  `raised_junctions` of `map_details()`, so do not draw those. `TownMap.surfaces`
   has the same roads with a level at each end: paint all of those as the
   ground roads, and the raised ones again over the trees, as the web does.
 - `country()`, `roadside()` and `standing_trees()` are ready to paint. They are
@@ -240,6 +242,7 @@ only go up, also with an undo, and count for one `Game`.
 | --- | --- | --- |
 | `country()` | Never: once for each `Game` | |
 | `roadside()` | Roads | Its `roads` |
+| `raised_decks()` | Roads | Its `roads` |
 | `standing_trees()` | Roads or buildings | Its `version.roads` and `version.buildings` |
 | `map()` | Edits, buildings or level | Its `revision` and `building_changes`, and the level that you kept |
 | `map_details()` | Edits or buildings | Its `revision` and `buildings` |

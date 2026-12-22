@@ -21,7 +21,7 @@ struct Check {
         let store = TownStore(directory: root)
         let town = try store.add(input)
         checkOrbit(try Town(id: UUID(), data: input).game)
-        checkVehicleDrawing(town.game.advance(steps: 0))
+        try checkFlatMap(town.game)
         let drawing = MapPaths(town.game.map())
         checkMap(drawing.snapshot)
         precondition(drawing.roads.count == 2)

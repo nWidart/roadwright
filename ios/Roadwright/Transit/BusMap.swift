@@ -10,16 +10,21 @@ extension BusLine {
 }
 
 extension Transit {
-    func draw(in ctx: CGContext, zoom: CGFloat,
-              project: (CGPoint, Double) -> CGPoint = { point, _ in point },
-              ground: CGAffineTransform = .identity) {
+    private var selected: UInt32? { draft?.id ?? focus }
+    private var route: [CGPoint] { draft?.stops ?? selected.flatMap { line($0)?.stops } ?? [] }
+    private var accent: UIColor {
+        draft.map { paint(busColours[$0.colour]) } ?? selected.flatMap { line($0)?.color } ?? paint(busColours[0])
+    }
+
+    // The way of each line and the reach of a draft. They lie under the
+    // vehicles, so the buses still show.
+    func drawRoutes(in ctx: CGContext, zoom: CGFloat,
+                    project: (CGPoint, Double) -> CGPoint = { point, _ in point },
+                    ground: CGAffineTransform = .identity) {
         ctx.saveGState()
         defer { ctx.restoreGState() }
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
-        let selected = draft?.id ?? focus
-        let route = draft?.stops ?? selected.flatMap { line($0)?.stops } ?? []
-        let accent = draft.map { paint(busColours[$0.colour]) } ?? selected.flatMap { line($0)?.color } ?? paint(busColours[0])
 
         func trace(_ legs: [[BusPoint]], color: UIColor, width: CGFloat) {
             ctx.setStrokeColor(color.cgColor)
@@ -39,30 +44,35 @@ extension Transit {
             trace(legs, color: .white, width: 6)
             trace(legs, color: accent, width: 4)
         }
-        func circle(_ p: CGPoint, _ radius: CGFloat, _ fill: UIColor, _ edge: UIColor, _ width: CGFloat) {
-            let r = radius / zoom
-            let rect = CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)
-            ctx.setFillColor(fill.cgColor)
-            ctx.setStrokeColor(edge.cgColor)
-            ctx.setLineWidth(width / zoom)
-            ctx.addEllipse(in: rect)
-            ctx.drawPath(using: .fillStroke)
-        }
         if draft != nil {
-            ctx.saveGState()
             ctx.concatenate(ground)
             for p in route {
-                circle(p, (plan?.reach ?? 100) * zoom, accent.withAlphaComponent(0.08),
-                       accent.withAlphaComponent(0.45), 1)
+                circle(ctx, p, plan?.reach ?? 100, accent.withAlphaComponent(0.08),
+                       accent.withAlphaComponent(0.45), 1 / zoom)
             }
-            ctx.restoreGState()
         }
+    }
+
+    private func circle(_ ctx: CGContext, _ p: CGPoint, _ radius: CGFloat, _ fill: UIColor, _ edge: UIColor, _ width: CGFloat) {
+        ctx.setFillColor(fill.cgColor)
+        ctx.setStrokeColor(edge.cgColor)
+        ctx.setLineWidth(width)
+        ctx.addEllipse(in: CGRect(around: p, radius))
+        ctx.drawPath(using: .fillStroke)
+    }
+
+    // The stops and the numbers of the selected line. Over the vehicles and
+    // the signs, so that the numbers can be read.
+    func drawStops(in ctx: CGContext, zoom: CGFloat, project: (CGPoint) -> CGPoint = { $0 }) {
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        let route = route
         for stop in visibleStops where !route.contains(stop.pos) {
-            circle(project(stop.pos, 0), 6, .white, paint(0x2b3350), 2.5)
+            circle(ctx, project(stop.pos), 6 / zoom, .white, paint(0x2b3350), 2.5 / zoom)
         }
         for (index, stop) in route.enumerated() {
-            let point = project(stop, 0)
-            circle(point, 11, accent, .white, 2)
+            let point = project(stop)
+            circle(ctx, point, 11 / zoom, accent, .white, 2 / zoom)
             ctx.saveGState()
             ctx.translateBy(x: point.x, y: point.y)
             ctx.scaleBy(x: 1 / zoom, y: 1 / zoom)

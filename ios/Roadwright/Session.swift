@@ -80,8 +80,9 @@ private actor Worker {
         #if !ZOOM_BENCHMARK
         next.game.enableOrbit()
         #endif
+        next.game.enableRaisedTraffic()
         town = next
-        return (MapPaths(next.game.map()), next.game.advance(steps: 0), next.camera)
+        return (MapPaths(next.game), next.game.advance(steps: 0), next.camera)
     }
 
     func saveCopy(_ name: String, camera: Camera?, owner: UUID?) throws -> [Slot] {
@@ -276,12 +277,12 @@ private actor Worker {
 
     func unlockTile(x: Int32, y: Int32, revision: UInt32) throws -> MapPaths {
         guard let game = town?.game, game.unlockTile(x: x, y: y, revision: revision) else { throw EditError() }
-        return MapPaths(game.map())
+        return MapPaths(game)
     }
 
     func snapshot() throws -> (MapPaths, Status) {
         guard let game = town?.game else { throw EditError() }
-        return (MapPaths(game.map()), game.advance(steps: 0))
+        return (MapPaths(game), game.advance(steps: 0))
     }
 
     func buildStreet(_ id: UInt64) throws -> (MapPaths, Status) {
@@ -299,7 +300,7 @@ private actor Worker {
     func tick(_ buildings: UInt32, level: UInt32, steps: UInt16) -> (Status, MapPaths?)? {
         guard let game = town?.game else { return nil }
         let status = game.advance(steps: steps)
-        return (status, status.buildings == buildings && status.level == level ? nil : MapPaths(game.map()))
+        return (status, status.buildings == buildings && status.level == level ? nil : MapPaths(game))
     }
 }
 
@@ -427,8 +428,11 @@ final class Session: ObservableObject {
             if drawing && !loading { cue(.choose) }
         }
     }
+    // Goes up with each change of the buses. The map draws them again.
+    private(set) var transitChanges = 0
     @Published var transit = Transit() {
         didSet {
+            transitChanges += 1
             if oldValue.editing != transit.editing { updatePlayback() }
         }
     }

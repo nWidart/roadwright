@@ -105,13 +105,38 @@ and zoom. If Metal cannot start, the game keeps the overhead view.
 
 ## Native app structure
 
-[The artwork exporter](buildings.mjs) turns the web game's top-down building
-shapes into an Xcode asset catalogue. Run `scripts/ios.sh` after changing
-the artwork. The picker, placement preview and town all use one image per
-model. Individual roof and garden variations are still saved for the web game.
-[map-art.mjs](map-art.mjs) bakes the rest of the web's flat map into the
-`MapArt` folder. [Flat map art](../docs/native-handoff.md#flat-map-art) says
-how to draw it.
+[map-art.mjs](map-art.mjs) bakes the web's flat map into the `MapArt`
+folder: ground, road colours, lane paint, trees, buildings, shelters and
+vehicles. [Flat map art](../docs/native-handoff.md#flat-map-art) says how to
+draw it. [The building exporter](buildings.mjs) bakes the solid shapes of the
+3D view into `Orbit.json`. Run `scripts/ios.sh` after changing the web's art.
+
+The overhead map is in [Map](Roadwright/Map):
+
+- [FlatArt](Roadwright/Map/FlatArt.swift) reads the baked art.
+- [FlatScene](Roadwright/Map/FlatScene.swift) holds what stands where in one
+  state of the town, from the scenery that Rust works out.
+- [FlatPainter](Roadwright/Map/FlatPainter.swift) paints a scene, or one
+  building or road of it. The picker, placement and removal use it too.
+- [FlatMapView](Roadwright/Map/FlatMapView.swift) keeps the ground as square
+  pictures, which other threads paint. A pan or pinch only moves and
+  stretches them. Once the fingers rest, the view is painted at the new
+  zoom. An edit repaints only the squares that it changes.
+- [FlatSheets](Roadwright/Map/FlatSheets.swift) says which squares to paint
+  and to keep: the view and one square around it, and the whole town at one
+  modest sharpness. A square takes a megabyte, so the rest goes at once.
+  After a memory warning it keeps only the view for two seconds, and longer
+  each time that memory is short again soon after.
+- [FlatTraffic](Roadwright/Map/FlatTraffic.swift) draws vehicles, parked cars
+  and people who wait at a stop over the ground on each frame. Below zoom 2 a
+  vehicle is a plain box in its own colour. Parked cars show from zoom 0.65.
+  Where a deck passes over, it clears their place to show the deck below.
+  Rust's `Parking` says which bay each car stands in. The signal lamps go over
+  the vehicles, then the signs, the stops of the bus map and the names of the
+  towns. The bus lines lie under the vehicles.
+- [TrafficOverlay](Roadwright/Overlays/TrafficOverlay.swift) draws the open
+  map layer, one level of roads at a time. It lies over the lane directions
+  and under the vehicles, and each deck hides what is below it.
 
 The native tools live in [Roads](Roadwright/Roads),
 [Layouts](Roadwright/Layouts), [Buildings](Roadwright/Buildings) and
@@ -217,9 +242,11 @@ any longer backlog. A busy town may run slower than the chosen speed.
 
 During play, a [transparent view](Roadwright/TrafficView.swift) draws
 vehicles and signal lamps over the map. It requests 60 frames per second
-while traffic is active. Between steps, vehicles follow the same positions,
-turns and acceleration curves as on the web. Pausing shows the exact last
-step, including in the magnifier.
+while traffic is active. Another view over it holds the signs and the names of
+the towns, which are drawn again only when the camera or the map changes.
+Between steps, vehicles follow the same positions, turns and acceleration
+curves as on the web. Pausing shows the exact last step, including in the
+magnifier.
 
 ## Inspect the map
 

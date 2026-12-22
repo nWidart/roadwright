@@ -112,9 +112,9 @@ func checkRoadOptions(root: URL, input: Data, output: String) async throws {
     tap(630)
     await session.waitForInput()
     precondition(Array(session.map!.snapshot.levels.suffix(4)) == [1, 0, 2, 1])
-    let decks = session.map!.decks
-    precondition(decks.map { $0.roads.count } == [2, 1, 1])
-    precondition(decks.map { $0.arrows.count } == [0, 1, 1])
+    // Two ramps, each on the deck that it climbs to.
+    precondition(session.map!.game!.raisedDecks().decks.map(\.level) == [1, 2])
+    precondition(session.map!.directions.count == 2)
     session.export(session.slots[0].id)
     await session.waitForInput()
     try session.document!.data.write(to: URL(fileURLWithPath: output + ".ramps.json"))

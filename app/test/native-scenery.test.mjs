@@ -12,9 +12,9 @@ import { initSync, Sim, model_kind, pavement } from '../src/pkg/sim_wasm.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const load = async path => (await runnerImport(path, { root, configFile: false })).module;
-const [scenery, fields, water, side, draw, land, roads, { Clearing }, theme, buildings] = await Promise.all([
+const [scenery, fields, water, side, draw, land, roads, { Clearing }, theme, buildings, { Decks }] = await Promise.all([
   'map/scenery', 'map/fields', 'map/water', 'map/roadside', 'map/draw', 'map/land', 'map/roads', 'map/clearing', 'theme',
-  'map/buildings',
+  'map/buildings', 'map/decks',
 ].map(name => load(`./src/${name}.ts`)));
 initSync({ module: readFileSync(new URL('../src/pkg/sim_wasm_bg.wasm', import.meta.url)) });
 
@@ -116,6 +116,35 @@ function patches() {
   });
 }
 
+/** The raised roads of a town: for each level the total of every coat, by its
+ *  kind, colour and width, as the phones may put two of them in one. */
+function raised(sim) {
+  const decks = new Decks(sim.highest_level());
+  const parts = ['shadow', 'pillars', 'deck'];
+  for (const level of decks.levels.slice(1)) {
+    for (const part of parts) level[part] = recorder();
+    // The lines go through drawMarkings, which has its own check.
+    level.markings = { clear() {}, moveTo() {}, lineTo() {}, stroke() {} };
+  }
+  decks.draw(sim.raised_pavement(), sim.raised_junctions(), 3.5);
+  return decks.levels.slice(1).map(level => ({
+    alpha: rounded(level.shadow.alpha),
+    parts: parts.map(part => {
+      const totals = {};
+      for (const { kind, color, width = 0, shapes } of level[part].coats) {
+        const total = totals[[kind, color, rounded(width)]] ??= [0, 0];
+        for (const shape of shapes) {
+          // The patch at a dead end has two corners, so nothing to fill.
+          if (kind === 'fill' && shape.length === 4) continue;
+          total[0] += shape.length;
+          total[1] += shape.reduce((a, b) => a + b);
+        }
+      }
+      return Object.entries(totals).map(([key, [count, total]]) => [key, count, rounded(total)]).sort();
+    }),
+  }));
+}
+
 const playtest = level => {
   const { game } = JSON.parse(readFileSync(new URL(`../src/towns/playtests/level-${level}.json`, import.meta.url)));
   return Sim.load(Buffer.from(game, 'base64'));
@@ -168,12 +197,13 @@ function town(sim) {
     verge: { points: edge.length / 2, sum: sum(edge) },
     bridges: bridges.coats.map(({ kind, color, alpha = 1, width = 0, shapes }) =>
       [kind, color, alpha, rounded(width), shapes.length, sum(shapes.flat())]),
+    raised: raised(sim),
   };
 }
 
 test('the phones have the numbers that the web map draws', () => {
   const numbers = {
-    shade: theme.SHADE, ...ground(), patches: patches(),
+    shade: theme.SHADE, levelTint: theme.LEVEL_TINT, ...ground(), patches: patches(),
     lights: Array.from({ length: 72 }, (_, i) => (i * 5 + 1 - 180) * Math.PI / 180)
       .map(facing => [Math.fround(facing), light(facing), light(facing + Math.PI / 2)]),
     towns: Object.fromEntries(Object.entries(TOWNS).map(([name, start]) => [name, town(start())])),

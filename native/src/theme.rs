@@ -14,6 +14,17 @@ pub const REFUSED: u32 = colour("REFUSED", 0);
 pub const BUILDABLE: u32 = colour("BUILDABLE", 0);
 pub const NOISY: u32 = colour("NOISY", 0);
 pub const BUS_SIGN: u32 = colour("BUS_SIGN", 0);
+pub const PILLAR: u32 = colour("PILLAR", 0);
+/// The colour that a raised road takes on at each level.
+pub const LEVELS: [u32; 3] = [
+    colour("STREET", 0),
+    colour("LEVELS", 0),
+    colour("LEVELS", 1),
+];
+/// How much of it. The scenery test compares this with the web.
+pub const LEVEL_TINT: f64 = 0.38;
+/// How dark a shadow is.
+pub const SHADE: f64 = 0.16;
 /// The three longest delays at a junction, the shortest of them first.
 pub const LONG_DELAYS: [u32; 3] = [
     colour("DELAYS", 3),
@@ -54,7 +65,7 @@ const fn after(mut at: usize, word: &[u8]) -> usize {
 const fn colour(name: &str, skip: usize) -> u32 {
     let mut at = 0;
     loop {
-        at = after(at, b"export const ");
+        at = after(at, b"const ");
         if starts_with(at, name.as_bytes()) && THEME[at + name.len()] == b' ' {
             break;
         }
@@ -75,6 +86,17 @@ const fn colour(name: &str, skip: usize) -> u32 {
         i += 1;
     }
     value
+}
+
+/// The surface of a road with this speed limit in m/s.
+pub fn road_colour(speed: f32) -> u32 {
+    match (speed * 3.6).round() as u32 {
+        120 => const { colour("MOTORWAY", 0) },
+        90 => const { colour("COUNTRY", 0) },
+        70 => const { colour("BOULEVARD", 0) },
+        _ if speed >= 12. => const { colour("AVENUE", 0) },
+        _ => LEVELS[0],
+    }
 }
 
 /// One colour moved `share` of the way to another.
