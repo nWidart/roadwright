@@ -262,6 +262,15 @@ extension Check {
         await play(4800) { session.visibleCommutes != nil }
         let others = await session.roadReport()!.repair!
         precondition(others.matched >= 3 && session.visibleCommutes == nil, "A closed banner returns without an edit")
+
+        // The sandbox gives the same town back, with the same comparison.
+        session.load(.sandbox)
+        await session.waitForInput()
+        session.load(.exitSandbox)
+        await session.waitForInput()
+        await play(120)
+        precondition(session.visibleCommutes == nil, "A closed banner returns after the sandbox")
+
         await edit(-300)
         precondition(session.visibleCommutes == nil)
         await play(4800) { session.visibleCommutes != nil }

@@ -321,6 +321,8 @@ final class Session: ObservableObject {
     @Published var commutes = CommuteFeedback.waiting
     // The road edits up to the last sample. Rust counts them.
     private var roadEdits: UInt32 = 0
+    // Both, as the player left them for the sandbox. The same town comes back.
+    private var aside: (commutes: CommuteFeedback, roadEdits: UInt32)?
     @Published var daily: DailyNotice?
     @Published var goalHelp = GoalHelp()
     @Published var camera: Camera? {
@@ -607,6 +609,7 @@ final class Session: ObservableObject {
             // Enter only after saving the current view and every edit. Leaving needs no disk access.
             if case .sandbox = source {
                 try await persist()
+                aside = (commutes, roadEdits)
             } else if !sandbox {
                 slots = try await worker.slots()
                 if map != nil && !saved { try await persist() }
@@ -629,7 +632,10 @@ final class Session: ObservableObject {
             }
             switch source {
             case .sandbox: sandbox = true
-            case .exitSandbox: sandbox = false
+            case .exitSandbox:
+                sandbox = false
+                if let aside { (commutes, roadEdits) = aside }
+                aside = nil
             default: slots = try await worker.slots()
             }
             saved = !sandbox
