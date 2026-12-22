@@ -1,13 +1,6 @@
 import UIKit
 
 extension InspectionDetail {
-    // The ends of the freight route, for VoiceOver.
-    var marks: [MapMark] {
-        guard frame.noiseRoute.count >= 4 else { return [] }
-        return [MapMark(label: "Start of the observed freight route", at: frame.noiseRoute.point(0)),
-                MapMark(label: "End of the observed freight route", at: frame.noiseRoute.point(frame.noiseRoute.count - 2))]
-    }
-
     func draw(in ctx: CGContext, status: Status, zoom: CGFloat, blend: CGFloat,
               view: OrbitInspection? = nil) {
         ctx.saveGState()
@@ -55,7 +48,6 @@ extension InspectionDetail {
             return
         }
 
-        let freight = frame.noiseRoute
         if freight.count >= 4 || frame.usual.count >= 4 {
             let path = freight.isEmpty ? path(dashes, frame.usual, levels: frame.usualLevels) : path(dashes, freight, levels: [])
             stroke(path, ink, max(2.4, 8 * pixel))

@@ -102,7 +102,7 @@ struct InspectionSheet: View {
                 }
                 .font(.subheadline.bold())
             }
-            if !detail.frame.noiseRoute.isEmpty { freight }
+            if !detail.freight.isEmpty { freight }
             if expanded {
                 Divider()
                 if scrolls {
@@ -164,7 +164,7 @@ struct InspectionSheet: View {
                         Text("Green · home   Blue · work   Gold · destination")
                     }
                     if !detail.frame.route.isEmpty { Text("Yellow line · route ahead") }
-                    if !detail.frame.noiseRoute.isEmpty {
+                    if !detail.freight.isEmpty {
                         Text("Dashes · observed freight route")
                     } else if !detail.frame.usual.isEmpty {
                         Text("Dashes · usual way to work")

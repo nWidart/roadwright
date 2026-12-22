@@ -82,8 +82,12 @@ struct InspectionDetail {
     let summary: String?
     // In the order that `PeopleOrder` keeps.
     fileprivate(set) var people: [PersonRow] = []
-    // The freight behind a noise letter takes the place of the usual way.
-    let dashes: CGPath
+    // The usual way to work, or the freight in its place.
+    private(set) var dashes: CGPath
+    // The freight behind a noise letter, once the letter is read from its pin.
+    private(set) var freight: [Float] = []
+    // The ends of that route, for VoiceOver.
+    private(set) var marks: [MapMark] = []
     let route: CGPath
     // Where the people of the building work or live, each place once.
     let places: [CGPoint]
@@ -100,13 +104,19 @@ struct InspectionDetail {
         let parts = frame.note.split(separator: "\n", maxSplits: 2)
         title = building?.name ?? parts.first.map(String.init) ?? frame.note
         summary = frame.building?.summary ?? parts.dropFirst().first.map(String.init)
-        let freight = frame.noiseRoute
-        let dashed = freight.isEmpty ? frame.usual : freight
-        dashes = dashed.path(0, dashed.count / 2)
+        dashes = frame.usual.path(0, frame.usual.count / 2)
         route = frame.route.path(0, frame.route.count / 2)
         var places = [CGPoint]()
         for point in building?.people.compactMap(\.other) ?? [] where !places.contains(point) { places.append(point) }
         self.places = places
+    }
+
+    fileprivate mutating func showFreight() {
+        guard frame.noiseRoute.count >= 4 else { return }
+        freight = frame.noiseRoute
+        dashes = freight.path(0, freight.count / 2)
+        marks = [MapMark(label: "Start of the observed freight route", at: freight.point(0)),
+                 MapMark(label: "End of the observed freight route", at: freight.point(freight.count - 2))]
     }
 
     fileprivate mutating func list(_ order: PeopleOrder) {
@@ -172,7 +182,7 @@ struct Inspector {
 
     // Show the route behind a noise letter alone, or the letter again.
     mutating func toggleRoute() {
-        guard detail?.frame.noiseRoute.isEmpty == false else { return }
+        guard detail?.freight.isEmpty == false else { return }
         routeView = nil
         if routeOnly {
             expanded = true
@@ -210,8 +220,9 @@ struct Inspector {
             order.show(result.frame.building?.people.map(\.id) ?? [], of: building.id)
             detail?.list(order)
         }
+        if let letterWriter, result.frame.writer == letterWriter { detail?.showFreight() }
         // The letter comes back when its route is gone.
-        if routeOnly && result.frame.noiseRoute.isEmpty { expanded = true }
+        if routeOnly && detail?.freight.isEmpty != false { expanded = true }
     }
 
     // Only a moving subject needs a new frame at every tick.
@@ -274,7 +285,7 @@ extension Session {
 
     func showingRoute(_ camera: Camera, above sheet: CGRect, center: CGPoint,
                       basis: CGAffineTransform = .identity) -> Camera {
-        guard let route = inspector.detail?.frame.noiseRoute, inspector.routeView ?? camera == camera else { return camera }
+        guard let route = inspector.detail?.freight, inspector.routeView ?? camera == camera else { return camera }
         return camera.showing(route, above: sheet, center: center, basis: basis)
     }
 }

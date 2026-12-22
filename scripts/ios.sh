@@ -19,7 +19,7 @@ else
 fi
 target/debug/bindings generate -n -l swift -o "$out" "target/$profile/libroadwright_native.dylib"
 swiftc -Xcc "-fmodule-map-file=$out/roadwright_nativeFFI.modulemap" "$out/roadwright_native.swift" \
-  ios/Roadwright/Orbit/*.swift ios/Roadwright/TrafficView.swift ios/Roadwright/Shared/HistoryButtons.swift \
+  ios/Roadwright/Orbit/*.swift ios/Roadwright/TrafficView.swift ios/Roadwright/Shared/{HistoryButtons,MapMarks}.swift \
   ios/Roadwright/Map/Flat{Art,Scene,Painter,Tiles,Sheets,Traffic}.swift \
   ios/Roadwright/{MapPaths,Playback,VehiclePose,Session,Overlays/TrafficOverlay,Towns/TownStore,Towns/SavedTown,Towns/StartMap}.swift \
   ios/Roadwright/Roads/Clipboard/ClipboardTool.swift \

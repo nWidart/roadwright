@@ -1,4 +1,7 @@
+import CoreGraphics
+#if canImport(UIKit)
 import UIKit
+#endif
 
 // A mark on the map that VoiceOver can find. The map itself is a picture.
 struct MapMark: Equatable {
@@ -6,6 +9,7 @@ struct MapMark: Equatable {
     let at: CGPoint
 }
 
+#if canImport(UIKit)
 extension UIView {
     // Keep the elements while only the camera moves, or VoiceOver loses its place.
     func showMarks(_ marks: [MapMark]) {
@@ -24,3 +28,4 @@ extension UIView {
         if !same { accessibilityElements = elements }
     }
 }
+#endif

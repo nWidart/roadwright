@@ -288,7 +288,8 @@ A letter about a drive counts the good trips that answer it, by the rules of
 the town, and names the payment when free build is off. Other letters ask for
 quieter roads, a delivery or a way through. When trucks cause the noise, **Show
 freight route** folds the letter and fits their route in the free part of the
-map. **Show letter** brings the letter back. Tap a heart at home or the thank-you in
+map. **Show letter** brings the letter back. A resident opened another way
+keeps the usual way to work on the map. Tap a heart at home or the thank-you in
 **Town overview** to read the reply. Hearts last one game day. Reopening
 a town keeps its letters and remaining hearts without paying twice.
 

@@ -106,6 +106,12 @@ extension Check {
         session.inspect(.entity(id: letter.writer))
         await session.waitForInput()
         precondition(session.selectedLetter?.writer == letter.writer && session.pickedLetter == nil)
+        let resident = session.inspector.detail!
+        precondition(resident.frame.noiseRoute.count >= 4 && resident.frame.usual.count >= 4)
+        precondition(resident.dashes.boundingBox == resident.frame.usual.path(0, resident.frame.usual.count / 2).boundingBox)
+        precondition(session.inspector.detail!.marks.isEmpty)
+        session.inspector.toggleRoute()
+        precondition(!session.inspector.routeOnly)
 
         session.readMark(.envelope(letter))
         await session.waitForInput()
@@ -113,6 +119,8 @@ extension Check {
         precondition(route.count >= 4 && session.inspector.expanded)
         precondition(session.pickedLetter?.writer == letter.writer)
         precondition(session.inspector.detail!.dashes.boundingBox == route.path(0, route.count / 2).boundingBox)
+
+        precondition(session.inspector.detail!.marks.map(\.at) == [route.point(0), route.point(route.count - 2)])
 
         let center = CGPoint(x: 180, y: 400)
         // The card moves off the pin, not off the writer.
