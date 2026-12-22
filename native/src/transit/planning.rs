@@ -1,5 +1,6 @@
 //! What to say while the player plans a bus line. The web works this out in
 //! `app/src/transit/finance.ts`, `timetable.ts` and `buses.ts`.
+use super::service::MOST;
 use super::valid_stops;
 use crate::Game;
 use crate::money::Finances;
@@ -59,7 +60,12 @@ pub(super) struct Bus {
 
 impl Line {
     pub fn read(sim: &Sim) -> Vec<Self> {
-        serde_json::from_str(&sim.bus_lines()).expect("the lines of this build")
+        Self::parse(&sim.bus_lines())
+    }
+
+    /// From the text of `Sim::bus_lines`.
+    pub fn parse(lines: &str) -> Vec<Self> {
+        serde_json::from_str(lines).expect("the lines of this build")
     }
 
     pub fn fleet(&self) -> u32 {
@@ -202,6 +208,31 @@ pub struct BusProposal {
     pub interval: u32,
 }
 
+impl BusProposal {
+    /// The stops and the periods are ones that a draft can have.
+    pub(super) fn valid(&self) -> bool {
+        let hours = self.periods.as_chunks::<2>();
+        let ordered = hours.0.is_sorted_by(|a, b| a[0] < b[0]);
+        let day = hours.0.last().is_some_and(|last| last[0] < 24);
+        valid_stops(&self.stops) && hours.1.is_empty() && ordered && day
+    }
+
+    pub(super) fn hours(&self) -> Vec<(u32, u32)> {
+        let hours = self.periods.as_chunks::<2>().0.iter();
+        let hours = hours.map(|&[start, buses]| (start.into(), buses.into()));
+        hours.collect()
+    }
+
+    /// The most buses that a round trip of this many seconds has use for.
+    /// Without a route there is no round trip yet, and nothing to hold them.
+    pub(super) fn limit(&self, seconds: f64) -> u32 {
+        if seconds <= 0. {
+            return MOST;
+        }
+        ((seconds / f64::from(self.interval.max(1))).ceil() as u32).max(1)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
 pub enum CoverageChange {
     Same,
@@ -230,7 +261,8 @@ pub struct BusDraftNotes {
     pub coverage: String,
     pub coverage_change: CoverageChange,
     pub periods: Vec<PeriodNotes>,
-    /// The most buses that the route and the gap have use for.
+    /// The most buses that the route and the gap have use for, or all that a
+    /// line can have before there is a route.
     pub limit: u32,
     /// Under the periods.
     pub schedule: String,
@@ -271,9 +303,7 @@ fn draft_notes(sim: &Sim, draft: &BusProposal) -> BusDraftNotes {
     let line = line.as_ref();
     let plan = Plan::read(sim, &draft.stops, draft.id);
     let generated = sim.generated_play();
-    let periods: Vec<(u32, u32)> = (draft.periods.as_chunks::<2>().0.iter())
-        .map(|&[start, buses]| (start.into(), buses.into()))
-        .collect();
+    let periods = draft.hours();
     let buses = periods.iter().map(|period| period.1).max().unwrap_or(0);
     let valid = draft.stops.len() >= 4 && plan.problem.is_none();
     let running = valid && buses > 0;
@@ -287,7 +317,7 @@ fn draft_notes(sim: &Sim, draft: &BusProposal) -> BusDraftNotes {
         quote.changes.clone()
     };
     let daily = daily_cost(&periods, f.daily);
-    let limit = ((plan.seconds / f64::from(draft.interval.max(1))).ceil() as u32).max(1);
+    let limit = draft.limit(plan.seconds);
     let changed = line.is_none_or(|line| {
         line.interval != draft.interval
             || line.service() != periods
@@ -410,11 +440,7 @@ impl Game {
     /// Ask when the draft changes, and about once a second while it is open.
     /// None for stops or periods that no draft can have.
     pub fn bus_draft_notes(&self, draft: BusProposal) -> Option<BusDraftNotes> {
-        let hours = draft.periods.as_chunks::<2>();
-        let ordered = hours.0.is_sorted_by(|a, b| a[0] < b[0]);
-        let day = hours.0.last().is_some_and(|last| last[0] < 24);
-        let valid = valid_stops(&draft.stops) && hours.1.is_empty() && ordered && day;
-        valid.then(|| draft_notes(&self.0.lock().unwrap().sim, &draft))
+        (draft.valid()).then(|| draft_notes(&self.0.lock().unwrap().sim, &draft))
     }
 }
 

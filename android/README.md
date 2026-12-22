@@ -667,7 +667,12 @@ tick marks a snap during a drag. A stronger tap confirms a build. An
 invalid placement gives one warning on release. Wind and the river play
 under the map, the river only near water, and traffic only while the town
 plays, so the town gets quieter when you pause it. Now and then a passing
-car, birds by day or the sounds of the night fit the hour. Occasional
+car, birds by day or the sounds of the night fit the hour. Close by,
+from seven in the morning to nine in the evening, you may hear the building nearest to the middle
+instead: the door of a home, steps at a shop or the machines of an
+industry, from the side it stands on. The town has news of its own: a new
+letter rings a bell, a thank-you chimes, and a home that grew by itself
+rings a softer bell when you can see it. Occasional
 music starts after 30 to 75 seconds and leaves three to six minutes of
 quiet between pieces. The clock speed has no effect on this timing. The
 game's sound mixes with what other apps play, and stops for a call, an
@@ -691,7 +696,8 @@ and tries again. After three failures in a row it is not tried again
 until the app restarts. The rules are in
 [game/feedback](game/src/main/kotlin/com/playroadwright/game/feedback): which
 recordings a cue plays, at what pitch and gain, which song comes next and
-how loud each ambience is. [FeedbackCheck](game/src/test/kotlin/com/playroadwright/game/FeedbackCheck.kt)
+how loud each ambience is. `TownNews` cues what the town does by itself,
+and never for what a town holds when it opens. [FeedbackCheck](game/src/test/kotlin/com/playroadwright/game/FeedbackCheck.kt)
 tests them with a speaker that only records what it is asked to play. The
 players, the vibrator and the settings screen are in
 [app/feedback](app/src/main/kotlin/com/playroadwright/feedback).
@@ -758,7 +764,10 @@ Tap **Menu** at the start of the play bar. **Town overview** opens the
 town, its goals and its traffic results; a goal step taken there closes
 the menu too. **Fit town** brings the whole
 town back on screen. **Saved games** opens **Towns**, the towns on this
-phone. **Settings** holds **Sound & haptics** and **Cloud saves**. **All-tools copy** and **Start sandbox**
+phone. **Settings** holds **Sound & haptics** and **Cloud saves**. **Help**
+explains every tool and rule in the web game's words, told for a finger.
+Search it for a tool or a word like "bridge". **Show hints again** there
+brings back the hints beside the level. **All-tools copy** and **Start sandbox**
 sit below, under **Practice**. System Back closes the menu.
 
 In **Towns**, the current town shows first: Resume, the save button,
@@ -774,6 +783,12 @@ the system file saver, or sends it to another app. Either way it is the
 file exactly as the phone keeps it, so a town that will not open can
 still be recovered. If the last town will not open at launch, the bar
 offers **Saved games** in place of the clock.
+
+Each town shows a small picture, how many people live there and how big
+its file is. The app draws the picture of the open town when Towns opens
+and when you leave the app, so a town you have not opened yet has none.
+The pictures stay on this phone: they are in no backup, no cloud save and
+no exported file.
 
 **Save a copy** saves the current town under a new name and keeps
 autosaving the original. **All-tools copy** saves a copy with every
@@ -801,7 +816,12 @@ it. The worker keeps the town the sandbox replaced. The screens are in
 with one `MenuRow` line, and a part of the settings sheet with one entry
 in `settingsSections`. [TownFiles](app/src/main/kotlin/com/playroadwright/towns/TownFiles.kt)
 holds the file picker and saver for as long as the activity shows, so a
-turn of the phone keeps their answer. The checks are
+turn of the phone keeps their answer.
+[TownPictures](app/src/main/kotlin/com/playroadwright/towns/TownPictures.kt)
+draws and keeps the pictures of the towns (raise its `ART` when the map looks
+different, so that all of them are drawn again), and `TownStore.facts` reads the
+people and the size. [Help](app/src/main/kotlin/com/playroadwright/help/HelpSheet.kt)
+takes its text from `help_topics` in Rust, which iOS shows too. The checks are
 [TownsCheck](game/src/test/kotlin/com/playroadwright/game/TownsCheck.kt) and
 [SandboxCheck](game/src/test/kotlin/com/playroadwright/game/SandboxCheck.kt), and the pictures
 [TownsPictures](app/src/test/kotlin/com/playroadwright/TownsPictures.kt).
@@ -1086,26 +1106,40 @@ manager or as **New** in the bar, starts a line: tap streets in order to
 place its stops. Hold or slide a finger for the magnifier, and use two
 fingers to move the map. Tap a stop that is already there to share it
 with another line. The circles show how far people walk to each stop.
-The line above the bar counts who could reach work, directly or with a
-change of bus. It does not predict who will ride. **Place a stop** puts
+The line above the bar counts the commuters in reach and says who gains
+or loses access. It does not predict who will ride. **Place a stop** puts
 down a stop of no line yet, and **Done** ends it.
 
 While you draw a line, the bar shows **Cancel** and Undo and Redo of one
-stop edit. **Review** opens the price, the service hours and the
-timetable each way. The menu beside a stop inserts a stop before or
+stop edit. **Review** opens the plan of the line: its name and colour, the
+residents and jobs at each stop, its service, the demand of each hour and
+the stop times each way. The menu beside a stop inserts a stop before or
 after it, or takes it out of the route. **Start line** buys any buses the
-line needs and saves the stops. **Cancel**, or Back, asks before it
-throws the draft away.
+line needs and saves it. **Cancel**, or Back, asks before it throws the
+draft away. A new line starts with two buses, or three with free building.
 
-Tap a stop to see the next buses, how full they are and who waits for
-where. The page keeps up as the town plays. **Lines** opens the manager.
-Pick a line to edit its stops, name, colour or fleet, pause it, move a
-bus to another line or see how it did each day. Removing a line keeps its
-stops. Under **Fleet and schedule**, choose all day or three to five
-periods. Zero buses turns service off for a period. **Match demand**
-shares the buses out by each period's busiest hour, from nearby shifts
-until the line has recorded trips. The line keeps its peak fleet, and
-the daily cost follows the scheduled hours.
+For the service, choose all day or three to five periods. **Set by**
+changes the buses of a period or the gap between them. **At limit** marks
+a period where more buses would not come more often. Zero buses turns
+service off for a period. Touch the demand chart, or slide along it, to
+read an hour. **Match demand** shares the buses out by each period's
+busiest hour, from nearby shifts until the line has recorded trips. The
+line keeps its peak fleet, and the daily cost follows the scheduled hours.
+
+**Lines** opens the manager. Tap **Name**, **Fleet**, **On board** or
+**Waiting** to sort the lines, and again to turn the order round. A line's
+page shows what each bus does, today's cost and result, and who waits at
+each stop. **Show on map** fits the whole route between the bars, and
+**Show only this line** hides the others. **Schedule** changes its service. **Copy line** starts a new line
+with the same stops and service. Pausing a line, deleting it and buying
+buses to resume it each ask first. Deleting a line keeps its stops.
+
+**Bus performance** has six charts for up to seven days, with the money of the
+chosen day. **Stop pressure** lists the stops with full buses or long
+waits, and **Find stop** shows one on the map. **How we count** explains
+the figures. Tap a stop on the map or in the manager to see the next
+buses, how full they are, who waits for where and why a line does not
+come. Open pages keep up as the town plays.
 
 System Back closes the manager first. Then it asks to discard a draft,
 ends placing a stop, or closes the tool.
@@ -1113,16 +1147,17 @@ ends placing a stop, or closes the tool.
 For developers: [BusTool](game/src/main/kotlin/com/playroadwright/game/transit/BusTool.kt) is the
 tool. It keeps [Transit](game/src/main/kotlin/com/playroadwright/game/transit/Transit.kt), what
 Rust says about lines and stops, and the draft, as the iOS session does.
-Every request goes through `session.change`, since a tap may place a
-stop. Bus edits are ones Rust's Undo cannot take back. Undo and Redo of
+Rust words the pages: `bus_line_page`, `bus_report`, `bus_stop_board`,
+`bus_draft_notes` and `bus_schedule`. Every request goes through
+`session.change`, since a tap may place a stop. Bus edits are ones Rust's Undo cannot take back. Undo and Redo of
 roads start the manager again. The tool follows the town through
-`Tool.stepping`, so an open page stays current. The
+`Tool.stepping`, so an open page stays current. The page of a line plans
+its route again, so it follows only once a second. The
 [partner](app/src/main/kotlin/com/playroadwright/transit/BusPartner.kt) draws the lines and
 fills the bar, and shows the [manager](app/src/main/kotlin/com/playroadwright/transit/BusManager.kt)
 in the shared sheet while the tool has a page. `TransitCheck` ports the
 iOS check, and the round trip checks the timetable and the saved line
-against the web game. `TransitPictures` takes the pictures. The bus
-demand layer belongs with the other map layers.
+against the web game. `TransitPictures` takes the pictures.
 
 ## Road edits
 

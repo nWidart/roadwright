@@ -118,19 +118,20 @@ class AutosaveCheck {
         val opened = open("Steps")
         val (session, store, reference) = opened
         val hold = Hold(session)
+        val saves = session.saves
         opened.autosave(hold) {
             session.step(3)
             withTimeout(5.seconds) { session.waitForQueue() }
             assertEquals(103uL, session.status?.tick)
             // The file and `saved` are as they were until the write ends.
             assertEquals(99uL, store.tick(reference.id))
-            assertFalse(session.saved)
+            assertTrue(!session.saved && session.saves == saves)
             hold.open()
         }
         session.settle()
         assertEquals(100uL, store.tick(reference.id))
         // The town went on after the autosave read it.
-        assertFalse(session.saved)
+        assertTrue(!session.saved && session.saves == saves + 1)
     }
 
     @Test

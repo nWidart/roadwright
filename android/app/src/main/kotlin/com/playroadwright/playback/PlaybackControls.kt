@@ -72,6 +72,13 @@ fun TownBalance(session: Session, modifier: Modifier = Modifier) {
     }
 }
 
+// What every Pause and Play button does. Pausing saves the town.
+internal fun Session.pauseOrPlay() {
+    cue(Cue.PAUSE)
+    playing = !playing
+    if (!playing) save()
+}
+
 // Play or Pause, and the speed beside it.
 @Composable
 fun PlaybackControls(session: Session, enabled: Boolean, modifier: Modifier = Modifier) {
@@ -80,9 +87,7 @@ fun PlaybackControls(session: Session, enabled: Boolean, modifier: Modifier = Mo
             val playing = session.playing
             Box(
                 Modifier.size(48.dp).clickable(enabled, role = Role.Button) {
-                    session.cue(Cue.PAUSE)
-                    session.playing = !session.playing
-                    if (!session.playing) session.save()
+                    session.pauseOrPlay()
                 }.padding(start = 5.dp).semantics { contentDescription = if (playing) "Pause" else "Play" },
                 contentAlignment = Alignment.Center,
             ) {

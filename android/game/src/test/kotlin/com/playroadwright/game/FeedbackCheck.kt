@@ -86,7 +86,7 @@ class FeedbackCheck {
             val length = songSeconds(folder.resolve(song))
             assertTrue(length in 60.0..600.0, "$song lasts $length s")
         }
-        for (name in listOf("wind", "river", "traffic", "car", "birds", "night").map { "$it.wav" }) {
+        for (name in listOf("wind", "river", "traffic", "car", "birds", "night", "door", "steps", "mill").map { "$it.wav" }) {
             val peak = wavePeak(folder.resolve(name))
             assertTrue(peak > 0.0001 && peak < 1, name)
         }
@@ -136,6 +136,18 @@ class FeedbackCheck {
             assertTrue(next != last)
             last = next
         }
+    }
+
+    // A letter and a thank-you borrow the sounds of a new home and a level.
+    @Test
+    fun `news from residents rings higher and chimes softer`() {
+        val effects = Effects(bank, Random(7))
+        val letter = effects.voices(Cue.LETTER).single()
+        assertTrue(letter.sample in bank.effects["grow"]!!.files && letter.rate in 1.42f..1.58f)
+        assertEquals(0.15f, letter.gain, 1e-6f)
+        val thanks = effects.voices(Cue.THANKS).single()
+        assertTrue(thanks.sample in bank.effects["unlock"]!!.files && thanks.rate in 0.95f..1.05f)
+        assertEquals(0.192f, thanks.gain, 1e-6f)
     }
 
     // As on a simulator: with the sounds never loaded, nothing plays, but
@@ -198,6 +210,8 @@ class FeedbackCheck {
             Cue.UNDO to Haptic.SELECTION,
             Cue.GROW to null,
             Cue.UNLOCK to Haptic.SUCCESS,
+            Cue.LETTER to null,
+            Cue.THANKS to null,
         )
         assertEquals(touches, Cue.entries.associateWith { it.haptic })
     }
@@ -352,6 +366,47 @@ class FeedbackCheck {
         assertTrue(songs[1].stopped)
     }
 
+    // By day, close to a home, its door may take the place of the birds. It
+    // comes from the side the home is on.
+    @Test
+    fun `a building near the middle of the view speaks by day`() = checking {
+        val session = soundscape("Street")
+        val map = session.map!!.snapshot.buildings
+        val home = Point(map[0].toDouble(), map[1].toDouble())
+        val speaker = FakeSpeaker(bank)
+        var now = 1_000_000.0
+        val atmosphere = Atmosphere(bank, speaker, FakeDefaults(), clock = { now }, random = Random(3))
+        session.enqueue { session.change { game -> game.advance(100u).let { true } } }
+        session.settle()
+        assertTrue(session.status!!.clock.takeLast(5).take(2).toInt() in 7..20)
+        suspend fun listen(zoom: Double, pause: Boolean = false, stop: Boolean = false): List<String> {
+            session.camera = Camera(home.x + 20, home.y, zoom)
+            val before = speaker.asked.size
+            repeat(30) {
+                now += 100
+                session.playing = true
+                atmosphere.update(session, 400.0, 800.0, SoundMix(frequency = SoundMix.Frequency.OFF))
+                if (pause) atmosphere.pause()
+                if (stop) session.playing = false
+                session.settle()
+            }
+            session.playing = false
+            return speaker.asked.drop(before)
+        }
+        assertTrue("door.wav" !in listen(1.9))
+        val near = listen(2.5)
+        assertTrue("door.wav" in near && "birds.wav" in near)
+        val (pan, pitch) = speaker.voices.last()
+        // The home is 20 m to the left in a view of 160 m.
+        assertEquals(-0.125f, pan, 1e-3f)
+        assertTrue(pitch in 0.9f..1.1f)
+        // A sound that Rust still looked for when the game paused is lost.
+        assertTrue("door.wav" !in listen(2.5, pause = true))
+        // So is one of a town that stopped, as each town does that gives way
+        // to another.
+        assertTrue("door.wav" !in listen(2.5, stop = true))
+    }
+
     // MediaPlayer fails on a bad file each time it tries. A file that
     // cannot open, or breaks before it opens, three times in a row is not
     // tried again in this run. Each try follows a rest of 5 seconds.
@@ -443,7 +498,7 @@ class FeedbackCheck {
         assertEquals("tick", Cue.TICK.sound)
     }
 
-    private class FakeDefaults : Defaults {
+    internal class FakeDefaults : Defaults {
         val values = mutableMapOf<String, String>()
         override fun string(key: String) = values[key]
         override fun set(key: String, value: String) {
@@ -451,7 +506,7 @@ class FeedbackCheck {
         }
     }
 
-    private class FakeTrack(override val file: String, val looping: Boolean) : Track {
+    internal class FakeTrack(override val file: String, val looping: Boolean) : Track {
         override var ready = true
         override var failed = false
         override var playing = false
@@ -476,7 +531,7 @@ class FeedbackCheck {
         }
     }
 
-    private class FakeSpeaker(private val bank: SoundBank?) : Speaker {
+    internal class FakeSpeaker(private val bank: SoundBank?) : Speaker {
         val played = mutableListOf<Pair<Voice, Float>>()
         val buzzes = mutableListOf<Haptic>()
         val tracks = mutableListOf<FakeTrack>()
@@ -487,6 +542,8 @@ class FeedbackCheck {
         // Files whose players break before they open.
         var breaking = emptySet<String>()
         val asked = mutableListOf<String>()
+        // The side and the pitch of each street sound.
+        val voices = mutableListOf<Pair<Float, Float>>()
 
         // The last player of this file.
         fun track(file: String) = tracks.last { it.file == file }
@@ -516,6 +573,12 @@ class FeedbackCheck {
                 tracks += it
             }
         }
+
+        override fun voice(file: String, pan: Float, pitch: Float): Track? {
+            voices += pan to pitch
+            return track(file, looping = false)
+        }
+
         override fun buzz(haptic: Haptic) {
             buzzes += haptic
         }

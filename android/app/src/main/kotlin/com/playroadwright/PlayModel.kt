@@ -17,12 +17,14 @@ import com.playroadwright.game.Session
 import com.playroadwright.game.Source
 import com.playroadwright.game.feedback.Cue
 import com.playroadwright.game.feedback.GameFeedback
+import com.playroadwright.game.feedback.TownNews
 import com.playroadwright.game.inspection.Inspection
 import com.playroadwright.game.progression.Progress
 import com.playroadwright.game.towns.TownError
 import com.playroadwright.game.towns.TownStore
 import com.playroadwright.game.towns.readTownFile
 import com.playroadwright.shared.Sheets
+import com.playroadwright.towns.TownPictures
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -55,6 +57,8 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
     // Town files sent to the app open one at a time.
     private val opening = Mutex()
     val lots = LotArt { app.assets.open("lots.json").use { it.readBytes().decodeToString() } }
+    // The small pictures in the list of towns.
+    val pictures = TownPictures(app, session, lots, scope)
     val partners = Partners()
     // Sound and touch for what the player does. See Feedback.
     val feedback = GameFeedback(PhoneSpeaker(app), PhoneDefaults(app))
@@ -65,6 +69,7 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
 
     init {
         session.cue = feedback::play
+        TownNews(session, feedback)
         // An app opened again at once can find the last town still saving.
         // Read it once it is saved, or this session would write it back
         // older.
@@ -120,6 +125,7 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
     // and save. Coming back leaves the town paused.
     fun stop() {
         session.playing = false
+        pictures.take()
         scope.launch { session.flush() }
     }
 

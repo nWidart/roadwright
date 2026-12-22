@@ -3,6 +3,8 @@ package com.playroadwright
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.MediaPlayer
+import android.media.PlaybackParams
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -12,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.playroadwright.feedback.FeedbackSettings
+import com.playroadwright.feedback.FileTrack
 import com.playroadwright.feedback.GameSound
 import com.playroadwright.feedback.PhoneDefaults
 import com.playroadwright.feedback.delayMillis
@@ -22,6 +25,7 @@ import com.playroadwright.feedback.launchAudio
 import com.playroadwright.feedback.otherSound
 import com.playroadwright.feedback.poolRate
 import com.playroadwright.feedback.poolVolume
+import com.playroadwright.feedback.side
 import com.playroadwright.feedback.silences
 import com.playroadwright.feedback.underTest
 import com.playroadwright.game.feedback.SoundMix
@@ -129,6 +133,36 @@ class FeedbackPictures : Pictures() {
 // The rules that decide when the game may sound. None of these plays a
 // sound: the app never loads its sounds under test.
 class FeedbackPhoneCheck : Pictures() {
+    // A phone may refuse to change the pitch, or to play at all. The game
+    // then goes on without that sound.
+    @Test fun refusedSound() {
+        class Refusing(private val failure: RuntimeException) : MediaPlayer() {
+            lateinit var prepared: OnPreparedListener
+            override fun setOnPreparedListener(listener: OnPreparedListener?) {
+                prepared = listener!!
+            }
+
+            override fun prepareAsync() {}
+            override fun setVolume(left: Float, right: Float) {}
+            override fun setPlaybackParams(params: PlaybackParams) = throw failure
+        }
+        for (failure in listOf(IllegalArgumentException(), IllegalStateException())) {
+            fun track(player: Refusing) = FileTrack("steps.wav", player, 1f, 1f, 1.05f)
+            // Asked to play before the file has opened.
+            var player = Refusing(failure)
+            var track = track(player)
+            assertTrue(track.play())
+            player.prepared.onPrepared(player)
+            assertTrue(track.failed && !track.playing)
+            // Asked to play after it.
+            player = Refusing(failure)
+            track = track(player)
+            player.prepared.onPrepared(player)
+            assertFalse(track.play())
+            assertTrue(track.failed && !track.playing)
+        }
+    }
+
     // A turn of the phone keeps the sound going. Leaving the app stops it.
     // The probe looks once each activity has stopped, after `onPause`.
     @Test fun pause() {
@@ -222,6 +256,10 @@ class FeedbackPhoneCheck : Pictures() {
         assertEquals(0.36f, poolVolume(0.45f, 0.8f), 1e-6f)
         assertEquals(1f, poolVolume(1.6f, 1f))
         assertEquals(0f, poolVolume(0.5f, -1f))
+        // Both ears are as loud together from every side.
+        for (pan in listOf(-0.5f, 0f, 0.3f)) assertEquals(1f, side(pan) * side(pan) + side(-pan) * side(-pan), 1e-5f)
+        assertTrue(side(0.5f) > side(-0.5f))
+        assertEquals(0f, side(-1f), 1e-6f)
         assertEquals(0.5f, poolRate(0.25f))
         assertEquals(2f, poolRate(3f))
         assertEquals(1.28f, poolRate(1.28f))

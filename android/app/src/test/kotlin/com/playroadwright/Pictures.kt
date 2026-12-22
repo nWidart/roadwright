@@ -7,16 +7,19 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.playroadwright.game.Session
 import com.playroadwright.game.Source
 import com.playroadwright.map.OverviewView
+import com.playroadwright.towns.showTowns
 import java.io.File
 import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
@@ -93,6 +96,20 @@ abstract class Pictures {
 
     // A town file from the web game's playtests, such as "level-25".
     fun playtest(name: String): ByteArray = File(property("roadwright.playtests"), "$name.json").readBytes()
+
+    // Leave two towns with a picture each and show Towns over a third.
+    fun Picture.savedTowns() {
+        for (level in listOf("level-10", "level-5")) {
+            open(playtest(level))
+            model.pictures.take()
+            settle()
+        }
+        session.load(Source.Open(session.slots.last().id))
+        settle()
+        showTowns(model)
+        waitFor("a town's people") { it.contains(" people · ") && it.endsWith("KB") }
+        Picture.run("the pictures") { session.slots.all { model.pictures.version(it.id) > 0 } }
+    }
 
     // What every picture needs, with what to do when it is missing.
     private fun prepared() {
@@ -171,6 +188,16 @@ class Picture(val activity: MainActivity) : AutoCloseable {
         gesture(listOf(at[0] + bounds.center.x to at[1] + bounds.center.y))
     }
 
+    // Put these words in the one text field on screen, as a keyboard does.
+    fun type(text: String) {
+        settle()
+        val fields = windows().flatMap { it.all() }.filterIsInstance<ViewRootForTest>()
+            .flatMap { it.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false) }
+            .mapNotNull { it.config.getOrNull(SemanticsActions.SetText) }
+        fields.single().action!!(AnnotatedString(text))
+        settle()
+    }
+
     // The sheets read the town on the worker's thread, which settle() does
     // not wait for. Wait until the screen shows these words.
     fun waitFor(text: String, match: (String) -> Boolean = { it == text }) {
@@ -200,12 +227,12 @@ class Picture(val activity: MainActivity) : AutoCloseable {
         repeat(20) {
             // The camera and the queue reach the map in the next frame.
             frames(Duration.ofMillis(16))
-            val queue = main.launch { session.waitForInput() }
+            val queue = main.launch { session.waitForScreen() }
             run("the town and the map") { queue.isCompleted && ready() }
             // A sharper picture is asked for a moment after the camera
             // stops, and Compose lays out what came with the town.
             frames(Duration.ofMillis(200))
-            if (main.launch { session.waitForInput() }.isCompleted && ready()) {
+            if (main.launch { session.waitForScreen() }.isCompleted && ready()) {
                 session.error?.let { error("The town showed an error: $it") }
                 return
             }
@@ -227,7 +254,8 @@ class Picture(val activity: MainActivity) : AutoCloseable {
     internal val overview: OverviewView?
         get() = activity.window.decorView.all().filterIsInstance<OverviewView>().singleOrNull()
 
-    private fun ready() = !session.loading && overview?.settled(session.map) == true
+    private fun ready() =
+        !session.loading && overview?.settled(session.map) == true && model.pictures.pending == 0
 
     // Send one finger's path, in pixels on the screen, to the window on top
     // where it starts, a frame apart.

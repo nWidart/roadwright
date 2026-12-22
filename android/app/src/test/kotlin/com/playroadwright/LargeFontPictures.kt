@@ -35,6 +35,7 @@ import com.playroadwright.game.transit.BusTool
 import com.playroadwright.game.transit.Transit.Page
 import com.playroadwright.game.transit.Transit.Request
 import com.playroadwright.game.transit.buses
+import com.playroadwright.help.showHelp
 import com.playroadwright.progression.showOverview
 import com.playroadwright.settings.showSettings
 import com.playroadwright.towns.showTowns
@@ -42,6 +43,7 @@ import java.io.File
 import java.nio.file.Files
 import java.util.UUID
 import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -81,6 +83,17 @@ class LargeFontPictures : Pictures() {
     }
 
     @Test fun towns() = picture("towns-largest-font") { showTowns(model) }
+
+    @Test fun help() = picture("help-largest-font") {
+        showHelp(model)
+        waitFor("Lane usage")
+    }
+
+    @Test fun townsSaved() = picture("towns-saved-largest-font") {
+        savedTowns()
+        scrollTo("On this device")
+        drag(200f, 700f, 200f, 300f, steps = 40)
+    }
 
     @Test fun townsCopy() = picture("towns-copy-largest-font") {
         showTowns(model)
@@ -380,14 +393,14 @@ class LargeFontPictures : Pictures() {
 
     @Test fun busTimetable() = picture("transport-schedule-largest-font") {
         timetable()
-        scrollTo("Return")
+        scrollTo("To Stop 1")
     }
 
     // The periods of the day, each with its buses an hour.
     @Test fun busPeriods() = picture("transport-periods-largest-font") {
         timetable()
-        scrollTo("Each period runs until the next starts. Set zero buses for time off.")
-        for (buses in listOf("2 buses", "1 bus", "0 buses")) assertWhole(buses)
+        scrollTo("Each period runs until the next starts. Set 0 buses for no service.")
+        for (period in listOf("Daytime", "Evening", "Night")) assertWhole(period)
     }
 
     // A line under review with three periods in its timetable.
@@ -402,6 +415,27 @@ class LargeFontPictures : Pictures() {
         runLine()
         session.buses(Request.Inspect(Page.Line(1u)))
         settle()
+    }
+
+    @Test fun busLines() = picture("transport-lines-largest-font") {
+        runLine()
+        scrollTo("Line 1, Fleet 2, On board 0, Waiting 0")
+    }
+
+    @Test fun busPerformance() = picture("transport-performance-largest-font") {
+        runLine()
+        session.buses(Request.Inspect(Page.Performance(1u)))
+        settle()
+    }
+
+    // The charts draw bars from the second day.
+    @Test fun busCharts() = picture("transport-charts-largest-font") {
+        runLine()
+        step(2400)
+        session.buses(Request.Inspect(Page.Performance(1u)))
+        settle()
+        assertEquals(2, bus.transit.report?.days?.size)
+        scrollTo("Est. car trips avoided")
     }
 
     @Test fun busStop() = picture("transport-stop-largest-font") {
@@ -835,7 +869,7 @@ class LargeFontPictures : Pictures() {
 
     private fun Picture.runLine() {
         drawLine()
-        session.buses(Request.Change(bus.transit.draft!!.service))
+        session.buses(Request.Save)
         settle()
         step(300)
         session.buses()

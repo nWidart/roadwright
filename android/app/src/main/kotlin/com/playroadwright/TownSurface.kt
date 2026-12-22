@@ -176,6 +176,7 @@ class MapView(
         }
         if (shapes?.paths !== paths && building !== paths) build(paths)
         val camera = viewCamera
+        session.shown = camera
         val status = session.status
         overview.update(shapes, camera)
         layers?.let {

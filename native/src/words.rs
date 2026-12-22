@@ -62,6 +62,30 @@ pub(crate) fn count(n: u32, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
+/// What the list of saved games says about a town file.
+#[derive(Debug, PartialEq, uniffi::Record)]
+pub struct TownFileNotes {
+    /// "12 people", or "Unreadable save".
+    pub people: String,
+    /// "34 KB" or "1.2 MB".
+    pub size: String,
+}
+
+/// `people` is what the file says, or None for a file that nobody can read.
+/// See `summary` in `app/src/towns/library.ts`.
+#[uniffi::export]
+pub fn town_file_notes(people: Option<u32>, bytes: u64) -> TownFileNotes {
+    const MB: u64 = 1024 * 1024;
+    TownFileNotes {
+        people: people.map_or("Unreadable save".into(), |n| count(n, "person", "people")),
+        size: if bytes < MB {
+            format!("{} KB", bytes.div_ceil(1024))
+        } else {
+            format!("{} MB", tenths(bytes as f64 / MB as f64))
+        },
+    }
+}
+
 /// "4 cars held up", from the seconds lost at a junction each minute.
 pub(crate) fn held_up(lost: f32) -> String {
     let cars = round(f64::from(lost) / 60.) as u32;
@@ -85,6 +109,17 @@ mod tests {
         assert_eq!(percent(0.9), "90.0%");
         assert_eq!(whole_percent(0.7), "70%");
         assert_eq!(count(1, "car", "cars"), "1 car");
+    }
+
+    #[test]
+    fn a_saved_town_tells_its_people_and_its_size() {
+        let notes = |people, bytes| {
+            let notes = town_file_notes(people, bytes);
+            [notes.people, notes.size].join(" · ")
+        };
+        assert_eq!(notes(Some(12), 34_000), "12 people · 34 KB");
+        assert_eq!(notes(Some(1), 1), "1 person · 1 KB");
+        assert_eq!(notes(None, 1024 * 1024 * 5 / 4), "Unreadable save · 1.3 MB");
     }
 
     #[test]

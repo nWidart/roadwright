@@ -32,6 +32,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -86,11 +87,11 @@ internal fun ReportSheet(
 
 // A yellow capsule with bold words, such as Done.
 @Composable
-internal fun ReportButton(text: String, fill: Color = sun, action: () -> Unit) {
+internal fun ReportButton(text: String, fill: Color = sun, enabled: Boolean = true, action: () -> Unit) {
     BasicText(
         text,
         Modifier.defaultMinSize(minHeight = 44.dp).background(fill, CircleShape)
-            .clickable(role = Role.Button, onClick = action)
+            .clickable(enabled, role = Role.Button, onClick = action).alpha(if (enabled) 1f else 0.45f)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         style = heading.copy(fontSize = 14.sp, color = ink))
 }

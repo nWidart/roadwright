@@ -1,7 +1,7 @@
 // Bake the web instruments and town sounds for offline playback. No audio
 // device or browser is needed, and the phone never has to synthesize notes.
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SOUNDS } from '../app/src/audio/effects.ts';
 import { compositions, arrange } from '../app/src/audio/score-pieces.ts';
@@ -51,6 +51,71 @@ wave('car.wav', passingCar(context), 2);
 wave('birds.wav', wildlife(context, false), 2);
 wave('night.wav', wildlife(context, true), 2);
 
+// Only a Mac has afconvert. Use ffmpeg where it is missing, or when
+// ROADWRIGHT_FFMPEG is 1 to try that path on a Mac.
+function convert(mac, other) {
+  if (process.env.ROADWRIGHT_FFMPEG !== '1') {
+    try {
+      execFileSync('afconvert', mac, { cwd: dir });
+      return;
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  }
+  execFileSync('ffmpeg', ['-v', 'error', '-y', ...other], { cwd: dir });
+}
+
+// A recording in one channel at 44.1 kHz.
+function recording(name) {
+  const mp3 = name + '.mp3';
+  convert(
+    ['-f', 'WAVE', '-d', 'LEI16@44100', '-c', '1', mp3, 'decoded.wav'],
+    ['-i', mp3, '-ac', '1', '-ar', '44100', '-c:a', 'pcm_s16le', 'decoded.wav']);
+  const file = readFileSync(join(dir, 'decoded.wav'));
+  unlinkSync(join(dir, 'decoded.wav'));
+  // Find the samples behind the chunks that describe them.
+  let at = 12;
+  while (file.toString('latin1', at, at + 4) !== 'data') at += 8 + file.readUInt32LE(at + 4);
+  const count = Math.min(file.readUInt32LE(at + 4), file.length - at - 8) >> 1;
+  return Float32Array.from({ length: count }, (_, i) => file.readInt16LE(at + 8 + 2 * i) / 32768);
+}
+
+// The sounds of `app/src/audio/street.ts`, muffled as from a distance. The
+// phone only moves each to its side and changes its pitch a little.
+function street(name, cutoff, layers) {
+  const rate = 44100;
+  const parts = layers.map(([file, speed, gain, delay = 0]) =>
+    ({ data: recording(file), speed, gain, start: Math.round(delay * rate) }));
+  // A tenth of a second for the filter to fall silent.
+  const ends = parts.map(({ data, speed, start }) => start + data.length / speed);
+  const buffer = context.createBuffer(2, Math.ceil(Math.max(...ends) + rate / 10), rate);
+  const mix = buffer.getChannelData(0);
+  for (const { data, speed, gain, start } of parts) {
+    for (let i = 0; ; i++) {
+      const j = Math.floor(i * speed);
+      if (j + 1 >= data.length) break;
+      mix[start + i] += gain * (data[j] + (data[j + 1] - data[j]) * (i * speed - j));
+    }
+  }
+  // The low pass of a BiquadFilterNode, whose Q of 1 is in decibels.
+  const w = 2 * Math.PI * cutoff / rate;
+  const alpha = Math.sin(w) / (2 * 10 ** (1 / 20));
+  const cos = Math.cos(w);
+  let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+  for (let i = 0; i < mix.length; i++) {
+    const x = mix[i];
+    const y = ((1 - cos) * (x / 2 + x1 + x2 / 2) + 2 * cos * y1 - (1 - alpha) * y2) / (1 + alpha);
+    x2 = x1; x1 = x; y2 = y1; y1 = y;
+    mix[i] = y;
+  }
+  buffer.getChannelData(1).set(mix);
+  wave(name + '.wav', buffer, 2);
+}
+street('door', 1150, [['thump', 0.73, 0.036], ['latch', 0.76, 0.026, 0.04]]);
+street('steps', 1150, [0, 1, 2, 3].map(i =>
+  ['footstep_concrete_00' + i % 3, [0.88, 0.95, 0.85, 0.92][i], 0.028 - i * 0.004, 0.45 * i]));
+street('mill', 350, [['impactMining_001', 0.38, 0.035], ['thump', 0.33, 0.024, 0.27]]);
+
 const sample = keyboard(context);
 const rate = 16000;
 function render(piece) {
@@ -80,18 +145,10 @@ function render(piece) {
   return track;
 }
 
-// Only a Mac has afconvert. Use ffmpeg where it is missing, or when
-// ROADWRIGHT_FFMPEG is 1 to try that path on a Mac.
 function compress(name) {
-  if (process.env.ROADWRIGHT_FFMPEG !== '1') {
-    try {
-      execFileSync('afconvert', ['-f', 'm4af', '-d', 'aac', '-b', '48000', 'score.wav', name], { cwd: dir });
-      return;
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-    }
-  }
-  execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', 'score.wav', '-c:a', 'aac', '-b:a', '48000', name], { cwd: dir });
+  convert(
+    ['-f', 'm4af', '-d', 'aac', '-b', '48000', 'score.wav', name],
+    ['-i', 'score.wav', '-c:a', 'aac', '-b:a', '48000', name]);
 }
 
 const songs = compositions.map(piece => {

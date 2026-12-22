@@ -5,5 +5,5 @@ package com.playroadwright.game.feedback
 // only reports them, through `Session.cue`. It never plays anything.
 enum class Cue {
     TOOL, CHOOSE, TICK, ROAD_START, ROAD_BUILT, REFUSED, UPGRADE, PLACE, DEMOLISH,
-    SIGN, LOOK, CLOSE, PAUSE, UNDO, GROW, UNLOCK,
+    SIGN, LOOK, CLOSE, PAUSE, UNDO, GROW, UNLOCK, LETTER, THANKS,
 }

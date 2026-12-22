@@ -50,7 +50,7 @@ internal fun checking(body: suspend Checking.() -> Unit) = runBlocking {
 }
 
 internal suspend fun Session.settle() {
-    waitForInput()
+    waitForScreen()
     assertNull(error)
 }
 
