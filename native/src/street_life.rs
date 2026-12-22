@@ -9,6 +9,8 @@ use sim::lanes::Arrows;
 use sim_wasm::{EXIT_LEFT, EXIT_RIGHT, MERGE_LEFT, MERGE_RIGHT, Sim};
 use std::collections::HashSet;
 
+mod parking;
+
 /// Lower than this, in levels, a road is drawn on the ground.
 const RAISED_FROM: f32 = 0.02;
 
