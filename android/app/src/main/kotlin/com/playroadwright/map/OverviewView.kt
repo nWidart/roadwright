@@ -18,6 +18,7 @@ import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.MapImageRegion
 import com.playroadwright.game.scenery.deckSquares
 import com.playroadwright.game.towns.Camera
+import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
 import kotlin.time.Duration.Companion.milliseconds
@@ -139,6 +140,8 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
             }
             source = shapes
             town = shapes?.paths?.overview
+            // Towns & districts opens with the picture that the play screen has.
+            shared.get()?.takeIf { it.shapes === shapes && it.region == town }?.let { base = it }
             asked = null
             cancelRequest()
         }
@@ -245,6 +248,7 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
             painted++
             if (next === town) {
                 base = layer
+                shared = WeakReference(layer)
                 details = details.filter { it.shapes === shapes }
             } else {
                 // A picture inside this one is of no more use.
@@ -286,6 +290,8 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
     // must not keep the next one waiting for the main thread.
     private suspend fun paint(region: MapImageRegion, shapes: MapShapes, zoom: Float): Layer = withContext(threads) {
         one.withLock {
+            // Another view may have painted the whole town just now.
+            shared.get()?.takeIf { it.shapes === shapes && it.region == region }?.let { return@withLock it }
             val scale = region.scale
             val image = createBitmap(maxOf(1, region.width), maxOf(1, region.height))
             // First fill the paths, each painter the next that is left.
@@ -432,6 +438,10 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
     override fun onConfigurationChanged(newConfig: Configuration) {}
 
     private companion object {
+        // The last picture of a whole town. The views that show that town
+        // share it. It goes when none of them needs it.
+        @Volatile
+        var shared = WeakReference<Layer>(null)
         // One picture is painted at a time, in the order they were asked for.
         val one = Mutex()
         val PAINTERS = Runtime.getRuntime().availableProcessors().coerceIn(1, 3)

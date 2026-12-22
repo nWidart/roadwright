@@ -322,11 +322,22 @@ class Picture(val activity: MainActivity) : AutoCloseable {
     val scene: SceneView get() = activity.window.decorView.all().filterIsInstance<SceneView>().single()
 
     // The view that draws the map. Compose makes it in its first frame.
-    internal val overview: OverviewView?
-        get() = activity.window.decorView.all().filterIsInstance<OverviewView>().singleOrNull()
+    internal val overview: OverviewView? get() = overviews.firstOrNull()
 
-    private fun ready() = !session.loading && !model.sheets.leaving && overview?.settled(session.map) == true && model.pictures.pending == 0 &&
-        model.lots.vehicles.painted.idle && model.lots.shelters.painted.idle
+    // The same, and then the one of Towns & districts while that is open.
+    internal val overviews: List<OverviewView>
+        get() = activity.window.decorView.all().filterIsInstance<OverviewView>().toList()
+
+    // Compose lays out what is new when it draws, and nothing draws here
+    // between two pictures.
+    private fun layOut() = activity.window.decorView.all().filterIsInstance<ViewRootForTest>()
+        .forEach { it.measureAndLayoutForTest() }
+
+    private fun ready(): Boolean {
+        layOut()
+        return !session.loading && !model.sheets.leaving && overviews.isNotEmpty() && overviews.all { it.settled(session.map) } && model.pictures.pending == 0 &&
+            model.lots.vehicles.painted.idle && model.lots.shelters.painted.idle
+    }
 
     // Send one finger's path, in pixels on the screen, to the window on top
     // where it starts, a frame apart.
