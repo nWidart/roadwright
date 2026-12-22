@@ -152,6 +152,8 @@ final class FlatSheets {
         previous?.layer.removeFromSuperlayer()
         previous = nil
         if let detail { trim(detail, margin: 0) }
+        // Once memory is free again, paint what is just out of view.
+        later(2) { [weak self] in self?.next() }
     }
 
     private func trim(_ sheet: Sheet, margin: Int) {

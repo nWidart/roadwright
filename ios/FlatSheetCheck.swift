@@ -27,7 +27,7 @@ private final class Squares: FlatPicture, @unchecked Sendable {
     }
 }
 
-// A phone, with its threads and its clock held by hand.
+// A phone or a tablet, with its threads and its clock held by hand.
 @MainActor
 private final class Phone {
     var jobs: [(work: @Sendable () -> Void, then: FlatSheets.Then)] = []
@@ -37,15 +37,19 @@ private final class Phone {
     private(set) var view = CGRect.zero
     private(set) var grid = FlatGrid(zoom: 1, scale: 3)
 
-    init() {
+    private let size: CGSize, scale: CGFloat
+
+    init(_ size: CGSize = CGSize(width: 402, height: 874), scale: CGFloat = 3) {
+        self.size = size
+        self.scale = scale
         sheets = FlatSheets(root: CALayer(), work: { [unowned self] in jobs.append(($0, $1)) },
                             later: { [unowned self] in timers.append((now + $0, $1)) })
     }
 
     func look(at x: CGFloat, _ y: CGFloat = 0, zoom: CGFloat) {
-        grid = FlatGrid(zoom: zoom, scale: 3 * zoom)
-        view = CGRect(x: x - 201 / zoom, y: y - 437 / zoom, width: 402 / zoom, height: 874 / zoom)
-        sheets.move(to: view, zoom: zoom, screenScale: 3)
+        grid = FlatGrid(zoom: zoom, scale: scale * zoom)
+        view = CGRect(x: x - size.width / 2 / zoom, y: y - size.height / 2 / zoom, width: size.width / zoom, height: size.height / zoom)
+        sheets.move(to: view, zoom: zoom, screenScale: scale)
     }
 
     func paint() {
@@ -74,6 +78,8 @@ func checkSheets() {
     checkSmallerTown()
     checkLateBatches()
     checkShortMemory()
+    checkMemoryWarning()
+    checkTablet()
     checkCovered()
 }
 
@@ -195,6 +201,67 @@ private func checkShortMemory() {
     empty.wait(1)
     empty.wait(1)
     precondition(empty.sheets.held.detail == empty.ring())
+}
+
+// After a memory warning the map gets whole and sharp again by itself, with
+// no move of the camera.
+@MainActor
+private func checkMemoryWarning() {
+    let (rest, edit, move, zoom) = (Phone(), Phone(), Phone(), Phone())
+    let town = Squares([CGRect(x: -20, y: -20, width: 40, height: 40)])
+    for phone in [rest, edit, move, zoom] {
+        phone.sheets.show(Squares())
+        phone.look(at: 0, zoom: 2)
+        phone.wait(0.1)
+    }
+    rest.sheets.dropSpare()
+    precondition(rest.sheets.held.detail == rest.ring(0))
+    // While the tiles are compared after an edit.
+    edit.sheets.show(town)
+    edit.sheets.dropSpare()
+    // While the camera is on its way elsewhere.
+    move.look(at: 150, zoom: 2)
+    move.sheets.dropSpare()
+    // While a sharper sheet is on its way.
+    zoom.look(at: 0, zoom: 4)
+    zoom.sheets.dropSpare()
+    for (name, phone) in [("rest", rest), ("an edit", edit), ("a move", move), ("a zoom", zoom)] {
+        phone.wait(1)
+        phone.wait(1)
+        precondition(phone.sheets.sharpness == phone.grid.scale && phone.sheets.held.previous.isEmpty)
+        precondition(phone.sheets.held.detail == phone.ring(), "After a warning at \(name) \(phone.sheets.held.detail.count) of \(phone.ring().count) tiles are back")
+    }
+    precondition(town.painted > 0)
+}
+
+// The largest iPad, either way up: sharp at every zoom, and a camera that
+// moves on paints each tile once.
+@MainActor
+private func checkTablet() {
+    for size in [CGSize(width: 1032, height: 1376), CGSize(width: 1376, height: 1032)] {
+        let tablet = Phone(size, scale: 2)
+        tablet.sheets.show(Squares())
+        for zoom in [0.03, 0.1, 0.31, 0.7, 1, 1.9, 3.3, 5, 8] as [CGFloat] {
+            tablet.look(at: 0, zoom: zoom)
+            tablet.wait(0.1)
+            precondition(tablet.sheets.sharpness == 2 * zoom && tablet.sheets.held.detail == tablet.ring(), "The map is soft at zoom \(zoom)")
+        }
+        let town = Squares()
+        tablet.look(at: 0, zoom: 2)
+        tablet.wait(0.1)
+        tablet.sheets.show(town)
+        tablet.paint()
+        var seen = tablet.ring()
+        let before = seen.count
+        for step in 1...600 {
+            tablet.look(at: CGFloat(step), CGFloat(step) / 3, zoom: 2)
+            // A batch takes a few frames.
+            if step % 4 == 0 { tablet.paint() }
+            precondition(tablet.sheets.held.detail.isSuperset(of: tablet.ring(0)), "A gap at step \(step)")
+            seen.formUnion(tablet.ring())
+        }
+        precondition(town.painted <= seen.count - before, "\(town.painted) tiles painted for \(seen.count - before) new ones")
+    }
 }
 
 // A map under another full screen needs no pictures until it shows again.
