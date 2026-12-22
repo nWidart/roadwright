@@ -70,7 +70,7 @@ pub use progression::{
 pub use readings::{
     LostTimeRing, MapReading, ReadingKind, ReadingLayer, ReadingTone, RoadNote, RoadNotes,
 };
-pub use reports::{DayLink, DayNote, DayReport, QueuePeak, RoadRepair, RoadReport};
+pub use reports::{DayLink, DayNote, DayReport, QueueKind, QueuePeak, RoadRepair, RoadReport};
 pub use road_edits::{ChangedRoad, ProjectedTool, RoadEdit, RoadPin, RoadPlan};
 pub use roads::options::{StreetOptions, StreetStart};
 pub use roads::{RoadChoice, RoadRemoval, road_catalogue};

@@ -19,6 +19,7 @@ internal object ProgressGlyphs {
         floatArrayOf(6f, 11f, 18f, 11f, 18f, 20f, 6f, 20f, 6f, 11f),
         floatArrayOf(8.5f, 11f, 8.5f, 8f, 10f, 5f, 14f, 5f, 15.5f, 8f, 15.5f, 11f))
     val PLUS = Glyph(floatArrayOf(12f, 6f, 12f, 18f), floatArrayOf(6f, 12f, 18f, 12f))
+    val MINUS = Glyph(floatArrayOf(6f, 12f, 18f, 12f))
     val ARROW = Glyph(floatArrayOf(5f, 12f, 19f, 12f), floatArrayOf(13f, 6f, 19f, 12f, 13f, 18f))
     val WARNING = Glyph(
         floatArrayOf(12f, 4f, 21f, 20f, 3f, 20f, 12f, 4f),

@@ -5,56 +5,12 @@ import uniffi.roadwright_native.LevelReward
 import uniffi.roadwright_native.NextStep
 import uniffi.roadwright_native.TownProgress
 
-// A row of the goals. Keep the reason, not a row number or a position
-// from an earlier tick. Ported from the iOS LevelGuide.
-sealed interface MissionGoal {
-    data object Placement : MissionGoal
-    data object Trips : MissionGoal
-    data object Challenge : MissionGoal
-    data object Flow : MissionGoal
-    data object Satisfaction : MissionGoal
-    data class Waiting(val reason: String) : MissionGoal
-    data class Penalty(val reason: String) : MissionGoal
-
-    // The row is about people at a building, not the building itself.
-    val showPeople: Boolean
-        get() = this is Waiting && reason in listOf("Trip underway", "Waiting for a gap", "Waiting for a shift")
-}
-
-val TownProgress.trafficBlocked: Boolean
-    get() {
-        val mission = mission ?: return false
-        val flow = mission.flow ?: return false
-        return flow < mission.targetFlow || (level == 4u && mission.challenge?.done == false)
-    }
-
-// Where a goal's button leads, or null when it leads nowhere.
-fun TownProgress.step(goal: MissionGoal): NextStep? {
-    val mission = mission ?: return null
-    return when (goal) {
-        MissionGoal.Placement -> mission.unplacedModel?.let { NextStep.Place(it) }
-        MissionGoal.Trips -> mission.inactive
-        is MissionGoal.Waiting -> mission.waiting.firstOrNull { it.reason == goal.reason }?.action
-        is MissionGoal.Penalty -> mission.penalties.firstOrNull { it.reason == goal.reason }?.action
-        MissionGoal.Satisfaction -> {
-            val score = mission.satisfaction ?: return null
-            if (mission.flow != null && score >= mission.targetSatisfaction) return null
-            mission.penalties.firstNotNullOfOrNull { it.action }
-        }
-        MissionGoal.Challenge -> mission.challenge?.action
-        MissionGoal.Flow -> {
-            val flow = mission.flow ?: return null
-            if (flow >= mission.targetFlow) return null
-            delays.firstOrNull()?.let { NextStep.Locate(it.x, it.y) }
-        }
-    }
-}
-
-// The short hint beside the level button.
+// The short line beside the level button. A made-up town has its next
+// step in a card of its own, so it says how many goals are met.
 val TownProgress.mapHint: String?
     get() {
         val mission = mission ?: return null
-        val objective = objective ?: return null
+        val objective = objective ?: return card?.summary
         val goal = mission.challenge
         if (level == 1u && objective.action == NextStep.Run && goal != null && !goal.done && goal.tally.isNotEmpty()) {
             val arrived = if (scenario == "river") " arrived" else ""

@@ -46,8 +46,9 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
     val session = Session(TownStore(app.filesDir.resolve("towns")), scope) {
         app.assets.open("River.json").use { it.readBytes() }
     }
-    // The sheet over the map, kept through a turn of the phone.
-    val sheets = Sheets { session.cue(Cue.TOOL) }
+    // The sheet over the map, kept through a turn of the phone. A step from
+    // it to the map closes the menu too.
+    val sheets = Sheets(opened = { session.cue(Cue.TOOL) }, left = { menu = false })
     // The card of what the player tapped on the map, and the letters.
     val inspection = Inspection(session)
     // The menu above the play bar is open.

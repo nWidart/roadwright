@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { initSync, Sim, steps_per_day } from '../app/src/pkg/sim_wasm.js';
-import { townFile, readFile } from '../app/src/towns/file.ts';
+import { generatedPlay, townFile, readFile } from '../app/src/towns/file.ts';
 import { departures } from '../app/src/transit/timetable.ts';
 import { letterTowns } from '../app/browser/letter-towns.mjs';
 import { survey } from '../app/src/map/demand-survey.ts';
@@ -29,6 +29,17 @@ const parts = ['letters', 'layers', 'survey', 'copy', 'town', 'ramps', 'grid', '
 for (const part of only ?? []) assert(parts.includes(part), 'No part is called ' + part);
 const has = (part) => !only || only.includes(part);
 const [input, output, bundle] = args.filter((arg) => !arg.startsWith('--'));
+
+// Android plays a numbered map by the rules of the web game. iOS plays it
+// by the classic ones for now.
+const byGenerated = (map) => Boolean(only) && generatedPlay(map, false);
+
+// Open a town as the phone does.
+function opened(town) {
+  const sim = Sim.load(town.game);
+  sim.set_generated_play(byGenerated(town.map));
+  return sim;
+}
 if (!output) {
   writeFileSync(input, file);
   if (has('letters')) {
@@ -84,7 +95,7 @@ if (!output) {
   }
   if (has('survey')) {
     const native = JSON.parse(readFileSync(output + '.survey', 'utf8'));
-    const millbrook = Sim.load(readFile(readFileSync(input + '.bus', 'utf8')).town.game);
+    const millbrook = opened(readFile(readFileSync(input + '.bus', 'utf8')).town);
     const history = new TownHistory(millbrook, steps_per_day());
     for (let i = 0; i < 2000; i++) {
       millbrook.step();
@@ -191,7 +202,7 @@ if (!output) {
     for (const [i, start] of starts.entries()) {
       const { town, name } = readFile(readFileSync(output + '.' + i + '.json', 'utf8'));
       const seeded = typeof start === 'number';
-      const web = seeded ? Sim.made_up(start) : start === 'hamlet' ? new Sim() : Sim.scenario(start);
+      const web = seeded ? byGenerated(start) ? Sim.generated(start) : Sim.made_up(start) : start === 'hamlet' ? new Sim() : Sim.scenario(start);
       assert.equal(name, 'École ' + i);
       assert.equal(town.map, seeded ? start : 'hamlet');
       assert.equal(town.camera, null);

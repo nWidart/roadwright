@@ -76,6 +76,7 @@ import com.playroadwright.overlays.LayerButton
 import com.playroadwright.overlays.MapLayerKey
 import com.playroadwright.playback.PlaybackControls
 import com.playroadwright.playback.TownBalance
+import com.playroadwright.progression.GoalGuideCard
 import com.playroadwright.progression.LevelButton
 import com.playroadwright.progression.ProgressBanner
 import com.playroadwright.progression.showGoals
@@ -183,6 +184,12 @@ private fun PlayScreen(model: PlayModel) {
                                 .shadow(4.dp, CircleShape, ambientColor = ink, spotColor = ink))
                     }
                 }
+                // The next step of a made-up town, under the level.
+                BarText {
+                    GoalGuideCard(
+                        model.progress, sheets,
+                        Modifier.align(Alignment.Start).padding(start = 10.dp, top = 6.dp).covering(covers))
+                }
                 // The key of the map layer, under the balance.
                 MapLayerKey(model.progress.layers, inspection, covers)
             }
@@ -199,7 +206,7 @@ private fun PlayScreen(model: PlayModel) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (session.loading) Spinner()
-                // A level reward, the day report or the commute comparison.
+                // The window of a level, the day report or the commute comparison.
                 BarText { ProgressBanner(model.progress, sheets, Modifier.covering(covers)) }
                 tool?.let { CompositionLocalProvider(LocalCovers provides covers) { partners.of(it).Feedback(it) } }
                 // The clock goes on with a tool that does not draw, as on iOS.

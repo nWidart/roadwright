@@ -1380,6 +1380,7 @@ impl Town {
     /// Compare only a resident's own drives to the same job, before
     /// and after the edit. The baseline is for this play session.
     pub fn start_comparison(&mut self) {
+        self.feedback.edits += 1;
         self.before_edit.retain(|&(id, work), _| {
             self.entities
                 .get::<&Person>(id)

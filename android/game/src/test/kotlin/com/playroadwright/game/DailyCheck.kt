@@ -8,9 +8,7 @@ import com.playroadwright.game.playback.Playback
 import com.playroadwright.game.progression.CommuteFeedback
 import com.playroadwright.game.progression.DailyNotice
 import com.playroadwright.game.progression.Progress
-import com.playroadwright.game.progression.attendance
 import com.playroadwright.game.progression.averages
-import com.playroadwright.game.progression.payment
 import com.playroadwright.game.progression.words
 import com.playroadwright.game.roads.street
 import com.playroadwright.game.towns.Camera
@@ -27,9 +25,9 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import uniffi.roadwright_native.CommuteSample
-import uniffi.roadwright_native.DayResult
+import uniffi.roadwright_native.DayLink
+import uniffi.roadwright_native.DayNote
 import uniffi.roadwright_native.JunctionDelay
-import uniffi.roadwright_native.Midnight
 import uniffi.roadwright_native.NextStep
 
 // Ports ios/DailyCheck.swift. Android has no play menu yet, so the cases
@@ -52,37 +50,42 @@ class DailyCheck {
             deadline + 100.milliseconds
         }
         val notice = progress.daily!!
-        assertTrue(notice.result.day == 1u && notice.remaining == 15.seconds)
+        assertEquals(15.seconds, notice.remaining)
+        // Deliveries and buses are part of the result, as on the web.
+        assertEquals("Day 1 is done", notice.report.title)
+        assertEquals("0 of 12 workers got in on time.", notice.report.attendance)
+        assertEquals("Operating result +$101. Includes deliveries +$12.", notice.report.paid)
         assertNotNull(progress.visibleDay)
         assertFalse(progress.commutes.needsSample(57u, 59u))
         assertTrue(progress.commutes.needsSample(59u, 63u))
         progress.daily = null
         val slower = CommuteSample(count = 3u, before = 31f, after = 42f, faster = 1u)
-        progress.commutes = progress.commutes.receive(CommuteSample(count = 2u, before = 31f, after = 42f, faster = 1u))
+        progress.commutes = progress.commutes.receive(CommuteSample(count = 2u, before = 31f, after = 42f, faster = 1u), 1u)
         assertNull(progress.visibleCommutes)
         progress.daily = notice
-        progress.commutes = progress.commutes.receive(slower)
+        progress.commutes = progress.commutes.receive(slower, 1u)
         assertNull(progress.visibleCommutes)
-        progress.reward = town.game.progression().mission!!.next
-        assertNull(progress.daily)
+        progress.reached(town.game.nextLevelUp())
+        assertNull(progress.visibleDay)
         assertNull(progress.visibleCommutes)
-        // A reward is read once too, and a new reward is read again.
-        assertFalse(progress.rewardAnnounced)
-        progress.announced(progress.reward!!)
-        assertTrue(progress.rewardAnnounced)
-        progress.reward = progress.reward!!.copy(level = 3u)
-        assertFalse(progress.rewardAnnounced)
-        progress.reward = null
+        // The day waits under the window of the level.
+        progress.closeLevelUp()
+        assertEquals(notice, progress.visibleDay)
+        progress.daily = null
         assertEquals(slower, progress.visibleCommutes)
         assertTrue(slower.averages.startsWith("Average 31") && slower.averages.contains("before · 42"))
-        progress.commutes = CommuteFeedback.Dismissed
+        progress.commutes = progress.commutes.close()
         assertFalse(progress.commutes.needsSample(59u, 63u))
         assertTrue(progress.commutes.needsSample(63u, 63u))
-        progress.commutes = progress.commutes.receive(slower)
+        progress.commutes = progress.commutes.receive(slower, 1u)
         assertNull(progress.visibleCommutes)
-        progress.commutes = progress.commutes.receive(null)
+        // Without matches too: the people it matched may be gone.
+        progress.commutes = progress.commutes.receive(null, 1u)
+        progress.commutes = progress.commutes.receive(slower, 1u)
+        assertNull(progress.visibleCommutes)
+        progress.commutes = progress.commutes.receive(null, 2u)
         val quicker = CommuteSample(count = 4u, before = 42f, after = 31f, faster = 3u)
-        progress.commutes = progress.commutes.receive(quicker)
+        progress.commutes = progress.commutes.receive(quicker, 2u)
         assertEquals(quicker, progress.visibleCommutes)
         // The banner hides under a map layer.
         progress.layers.showLayer(MapLayer.FLOW)
@@ -128,22 +131,9 @@ class DailyCheck {
         val map = session.map!!
         assertTrue(progress.guide(NextStep.Locate(delay.x, delay.y), map))
         assertTrue(!session.playing && session.camera == Camera(20.0, 30.0, 1.5))
-        val report = Midnight(
-            revision = map.snapshot.revision,
-            result = DayResult(day = 1u, workers = 0u, onTime = 0u, earned = 80u, upkeep = 85u),
-            worst = delay)
-        val ledger = """
-            {"midnight":{"relief":10},"last":{"deliveries":0,"letters":0,"grants":0,"fares":6,
-             "funding":2,"costs":10,"purchases":0,"roads":0}}
-            """
-        val card = DailyNotice(report, ledger)
-        assertEquals("Repair relief $10 · Buses −$2", card.extra)
-        assertTrue(card.result.payment == "−$5 after $85 upkeep" && card.result.attendance == "Nobody had a shift")
-        assertEquals(
-            "Free build · No payment",
-            DayResult(day = 1u, workers = 1u, onTime = 0u, earned = 0u, upkeep = 0u).payment)
-        val paid = DayResult(day = 1u, workers = 3u, onTime = 3u, earned = 101u, upkeep = 5u)
-        assertTrue(paid.payment == "+$96 after $5 upkeep" && paid.attendance == "3 of 3 workers on time that day")
+        val report = notice.report.copy(
+            note = DayNote("Worst junction: 2 cars held up", DayLink.Junction(delay.x, delay.y)))
+        val card = DailyNotice(report, map.snapshot.revision)
         progress.daily = card
         session.camera = null
         progress.locateWorst(card)
@@ -151,18 +141,18 @@ class DailyCheck {
         // The button and the banners hide while a tool is open.
         progress.commutes = CommuteFeedback.Showing(quicker)
         assertEquals(quicker, progress.visibleCommutes)
-        progress.reward = town.game.progression().mission!!.next
-        assertNotNull(progress.visibleReward)
-        progress.reward = null
+        progress.reached(town.game.nextLevelUp())
+        assertNotNull(progress.visibleLevelUp)
+        progress.closeLevelUp()
         progress.daily = card
         assertTrue(progress.visibleLevel != null && progress.visibleDay != null)
         session.street()
         assertTrue(progress.visibleLevel == null && progress.visibleDay == null)
         progress.daily = null
         assertNull(progress.visibleCommutes)
-        progress.reward = town.game.progression().mission!!.next
-        assertNull(progress.visibleReward)
-        progress.reward = null
+        progress.reached(town.game.nextLevelUp())
+        assertNull(progress.visibleLevelUp)
+        progress.closeLevelUp()
         progress.daily = card
         session.touch(Stroke(Point(400.0, 500.0), 1.0), ended = true)
         session.touch(Stroke(Point(560.0, 500.0), 1.0), ended = true)

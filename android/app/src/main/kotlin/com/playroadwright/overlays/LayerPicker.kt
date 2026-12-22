@@ -55,7 +55,6 @@ import com.playroadwright.BarText
 import com.playroadwright.Covers
 import com.playroadwright.caption
 import com.playroadwright.covering
-import com.playroadwright.game.MapPaths
 import com.playroadwright.game.accounts.wholeNumber
 import com.playroadwright.game.inspection.Inspection
 import com.playroadwright.game.overlays.MapLayer
@@ -66,7 +65,6 @@ import com.playroadwright.heading
 import com.playroadwright.ink
 import com.playroadwright.map.paint
 import com.playroadwright.paper
-import com.playroadwright.roads.ROAD
 import com.playroadwright.roads.RoadSegments
 import com.playroadwright.shared.Glyph
 import com.playroadwright.shared.GlyphImage
@@ -106,22 +104,6 @@ fun LayerButton(progress: Progress, sheets: Sheets) {
             }
             .padding(horizontal = 4.dp),
         selected = active != null)
-}
-
-// The overview's way to the congestion layer, for the map it was read
-// from. Once the layer shows it runs `leave`, which closes the overview
-// and the menu behind it.
-@Composable
-fun ShowCongestionButton(progress: Progress, survey: MapPaths?, leave: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp).background(sun, CircleShape)
-            .clickable(role = Role.Button) { if (survey?.let(progress::showCongestion) == true) leave() },
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        GlyphImage(Glyph.ROAD, size = 18.dp)
-        BasicText("Show congestion", style = heading)
-    }
 }
 
 fun showLayerPicker(progress: Progress, sheets: Sheets) = sheets.show("Map layers") { LayerPicker(progress, sheets) }

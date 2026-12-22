@@ -48,6 +48,7 @@ import uniffi.roadwright_native.TownProgress
 @Composable
 internal fun TrafficResults(
     town: TownProgress,
+    comparison: String,
     queue: QueueAdvice?,
     guide: (NextStep) -> Unit,
     review: (QueueAdvice) -> Unit,
@@ -72,9 +73,9 @@ internal fun TrafficResults(
             BasicText("Waiting for commutes or deliveries.", style = reportBody)
         }
         if (town.mission == null) BasicText(town.growth, style = reportBody)
-        if (town.comparison.isNotEmpty()) {
+        if (comparison.isNotEmpty()) {
             Divider()
-            BasicText(town.comparison, style = heading)
+            BasicText(comparison, style = heading)
         }
         queue?.let {
             Divider()
@@ -82,7 +83,7 @@ internal fun TrafficResults(
             BasicText(it.evidence, style = reportBody)
             BasicText(it.idea, style = reportBody)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ReportButton("Open junction") { review(it) }
+                ReportButton("Junction lanes") { review(it) }
                 laneDelay?.let { show -> ReportButton("Lane delay", ink.copy(alpha = 0.08f)) { show(it) } }
             }
         }

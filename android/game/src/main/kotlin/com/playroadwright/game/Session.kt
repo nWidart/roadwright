@@ -13,6 +13,7 @@ import com.playroadwright.game.map.Stroke
 import com.playroadwright.game.playback.Moment
 import com.playroadwright.game.playback.Playback
 import com.playroadwright.game.playback.Wait
+import com.playroadwright.game.progression.StreetSketch
 import com.playroadwright.game.tools.Tool
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.game.towns.Slot
@@ -119,7 +120,7 @@ class Session(
     var trafficDeadline: Moment? = null
         private set
 
-    // Keep the player's choice while a tool needs a still map. Leaving
+    // Keep the player's choice while a tool or a window needs a still map. Leaving
     // the app or pausing during an edit cancels the automatic restart.
     private var wantsPlay = false
     var playing: Boolean
@@ -177,8 +178,19 @@ class Session(
     // later in the queue, so for a moment it is the deck from before.
     val deck = BuildingDeck(this)
 
+    // The first street that a made-up town sketches on its map.
+    val streetSketch = StreetSketch(this)
+
+    // A window covers the game, as that of a new level does. The clock waits
+    // while it shows, whatever the player chose, and then goes on as before.
+    var covered = false
+        set(value) {
+            field = value
+            updatePlayback()
+        }
+
     private fun updatePlayback() {
-        val run = wantsPlay && tool?.stopsClock != true
+        val run = wantsPlay && !covered && tool?.stopsClock != true
         if (running == run) return
         running = run
         if (run) playback = Playback(speed = speed) else trafficDeadline = null

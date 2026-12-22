@@ -62,6 +62,9 @@ reader. The same step writes the starter town to
 needs: Node.js 22.18 or newer, the `wasm32-unknown-unknown` Rust target and
 the wasm-bindgen version in [wasm/Cargo.toml](../wasm/Cargo.toml).
 
+[grown.mjs](grown.mjs) writes one made-up town as it grows to
+`target/mobile/android/grown`, for the tests and the pictures.
+
 The round trip only checks the parts that Kotlin can write so far. They are
 named after `--only=` in the script. Add a name there when a port starts to
 write that part.
@@ -428,7 +431,9 @@ is taken once the app shows all of it. In the block:
   tool would call. `activity` is the running `MainActivity`.
 - `open(town)` opens a town file in place of River crossing.
   `playtest("level-25")` reads one from the web game's playtests in
-  `app/src/towns/playtests`.
+  `app/src/towns/playtests`. `grown("level-2")` reads a made-up town that
+  [grown.mjs](grown.mjs) grew for the script: `level-1` to `level-4`, and
+  `day-12` with a queue to report at midnight.
 - `step(steps)` pauses the town, then steps it by exactly that many
   steps. A town hour is 100 steps and a day 2,400. River crossing
   has no traffic until a street crosses the river.
@@ -834,7 +839,7 @@ message and leaves the open town, Towns and the cloud as they were.
 ### Round trip between the three games
 
 `scripts/interop.sh` proves that a town file goes from any of the three
-games to any other and arrives the same. The web game makes four towns
+games to any other and arrives the same. The web game makes five towns
 with its own code and writes them as Export does:
 
 - **Île-aux-Ponts**, River crossing with a name in non-ASCII letters,
@@ -853,6 +858,9 @@ with its own code and writes them as Export does:
   two of the six workers have crossed, so the tally is partway and the
   money has moved. It has no saved camera.
 - **Alderhaven**, the benchmark town, with six bus lines and timetables.
+- **Numbered**, a numbered map on its first morning. Its file says which
+  map it is, and nothing else says that it plays by the rules of numbered
+  maps.
 
 Then the towns go web → iOS → Android → web and web → Android → iOS →
 web. Each hop imports every file into a fresh `TownStore`, as Import
@@ -870,9 +878,14 @@ own reader that:
 - the game is byte for byte the web game's own copy played the same
   number of ticks, so Rust on the phone and WebAssembly play the same;
 - the summary the hop read on import matches what the web game reads
-  from the same file: name, map title, level, money, clock, people,
-  roads, buildings, tile tokens, bus lines, stops, and the goal's
-  buildings left to place, count and tally.
+  from the same file: name, whether it plays by the rules of numbered
+  maps, map title, level, money, clock, people, roads, buildings, tile
+  tokens, bus lines, stops, and the goal's buildings left to place, count
+  and tally.
+
+The iOS app does not play numbered maps by their own rules yet. While its
+summary leaves out `generated_play`, the check expects the classic rules of
+the iOS hop alone.
 
 `scripts/android.sh` runs it at the end of its checks. To run it again
 alone, run `scripts/interop.sh`. It takes under a minute on a quiet
@@ -938,26 +951,46 @@ checks in the round trip.
 
 ## Town progress
 
-The level button sits left of the balance at the top of the map. Tap it
-for the goals of this level, the next reward and the level guide. The
-yellow action opens the suggested tool, picks the building to place,
-opens the card of a building or a commuter, shows a problem on the map,
-opens a map layer or runs the clock. The button stays while the menu is
-open, hides while a tool or a card is open, and never shows in a sandbox.
+The level button sits left of the balance at the top of the map, with a
+short hint under the level. Tap it for the goals of this level and the
+next reward. A goal with a mark at its end takes you to what it is about:
+it opens the suggested tool, picks the building to place, opens the card
+of a building or a commuter, shows a problem on the map, opens a map layer
+or runs the clock. The button stays while the menu is open, hides while a
+tool or a card is open, and never shows in a sandbox.
 
-A banner above the tools shows, in this order, a level reward, the report
-at midnight and the comparison of commutes after a road edit. The reward
-of level 2 offers **Roads** and **Buildings**, which opens the building
-catalogue on Homes. A banner
-hides while a sheet is open. The midnight report stays for 15 seconds of
-play.
+A random map or a map from a seed plays by the rules of the web game's
+made-up towns, also after an import, a copy or a cloud restore. A town
+with every tool, a sandbox, Hamlet and the scenarios keep their own rules.
+Levels 1 to 3 of a made-up town show a guided card under the level: the
+next street or building, one worker's way to work with **Follow worker**
+and **Run fast**, or the shops that wait for supplies. Tap **−** to fold
+it. **Show map hints** in the town overview hides it. In a new town,
+**Preview a street** draws a first street to copy, with its length and
+price.
 
-The town overview holds the town, its letters, its traffic results, free
-build and links to the accounts and the map tiles. In a sandbox a note
-takes the place of free build and the accounts. The accounts show today, the
-recent days and the forecast. Map tiles shows the town's land. With a
-token, tap a + next to the town, then **Unlock**. From level 2, a town
-with people is told there is room for a second town.
+A new level opens a window with its money, the map tokens and the goals.
+The clock waits until you close it with **Continue**, Back or one of its
+buttons. Tap a new building to place it. At level 2, tap a new road or
+layout to use it. Later levels only name them.
+
+A banner above the tools shows the day that ended at midnight, and the
+comparison of commutes after a road edit. Close the comparison and it stays
+away until the next road edit. A banner hides while a sheet is open. The
+day stays for 15 seconds of play. It tells how many workers were on time
+and the operating result, with deliveries and buses in it. Tap its last
+line to see the worst junction, or the road report of a made-up town.
+
+The town overview holds the town, its letters, its last day, its traffic
+results, free build and links to the accounts and the map tiles. In a
+made-up town **Road changes and queues** compares commutes before and
+after a road edit. Tap a queue to open the lanes of its junction. In a
+sandbox a note takes the place of free build and the accounts. The
+accounts show today, the recent days, the forecast and what changes the
+balance. The price of a road edit says what it adds to the daily upkeep.
+Map tiles shows the town's land. With a token, tap a + next to the town,
+then **Unlock**. From level 2, a town with people is told there is room
+for a second town.
 
 [Progress](game/src/main/kotlin/com/playroadwright/game/progression/Progress.kt) follows the town
 through `Session.Watcher`. It reads the reward, the day report and the
@@ -966,8 +999,11 @@ reward or midnight is never missed between two frames, nor when a load
 that began during a step fails. The
 screens live in [Progression](app/src/main/kotlin/com/playroadwright/progression),
 [Accounts](app/src/main/kotlin/com/playroadwright/accounts) and [Land](app/src/main/kotlin/com/playroadwright/land).
-The checks are ports of the iOS ones: `ProgressionCheck`, `DailyCheck` and
-`AccountsCheck`.
+Rust writes the words of the goals, the days and the accounts, so both
+phones say what the web says. `StreetSketch` keeps the street to copy.
+`ProgressionCheck`, `DailyCheck` and `AccountsCheck` are ports of the iOS
+checks. `GoalGuideCheck` and `GeneratedTownsCheck` cover made-up towns, and
+`GoalPictures` takes their pictures.
 
 ## Towns and districts
 
@@ -1015,7 +1051,7 @@ Tap **Junctions** on the play bar. The clock stops, and every junction
 shows a yellow ring. Tap a ring, or slide to it with the magnifier, to
 open its panel; the ring turns white. On a new River crossing map, build
 the bridge first to get a junction at each end. In the town overview,
-**Open junction** beside the worst queue centres it and opens its panel.
+**Junction lanes** beside the worst queue centres it and opens its lanes.
 
 - **Signs**. Pick the direction traffic comes from in the diagram or
   the row below. Choose None, Yield or Stop. Priority applies along the
@@ -1071,9 +1107,9 @@ next match and folds the key. On the bus map it follows one commute at a
 time, from the busiest group of homes and jobs. Tap the title to fold or
 unfold the key, **All** to clear the filter and **×** to turn the layer off.
 The key hides while you draw a road. The layer stays on when you open
-another town. The Access and Logistics goal steps, **Show congestion** and the
+another town. The Access and Logistics goal steps, **Review traffic** and the
 queue's **Lane delay** in the town overview open their layers and close the
-menu, and the commute banner hides while a layer shows. Lane delay centres
+menu, and the commute banner and the guided card hide while a layer shows. Lane delay centres
 the queue and shows the traffic flow.
 
 **Town statistics** opens from the layers sheet and from the town overview.

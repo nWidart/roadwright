@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Take four towns made by the web game across every hop between the three
+# Take five towns made by the web game across every hop between the three
 # games, and prove each arrives the same: web → iOS → Android → web, and
 # web → Android → iOS → web. Off a Mac, as in CI, only web → Android →
 # web. scripts/android.sh runs it once it has built the host Rust

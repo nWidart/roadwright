@@ -86,7 +86,7 @@ internal fun JunctionPanel(session: Session, tool: JunctionTool, sheets: Sheets)
     val gone = junction == null || session.tool !== tool || session.error != null
     LaunchedEffect(gone) { if (gone) sheets.close() }
     if (junction == null) return
-    var tab by rememberSaveable { mutableIntStateOf(SIGNS) }
+    var tab by rememberSaveable { mutableIntStateOf(if (tool.showsLanes) LANES else SIGNS) }
     var picked by rememberSaveable { mutableLongStateOf(-1) }
     var confirmReset by rememberSaveable { mutableStateOf(false) }
     fun choose(lane: JunctionLane) {
