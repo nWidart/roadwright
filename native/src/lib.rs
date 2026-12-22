@@ -241,7 +241,11 @@ pub struct TownMap {
     pub tiles: Vec<f32>,
     pub unlocked: Vec<i32>,
     pub unlockable: Vec<i32>,
+    /// The `edits` of the `SceneryVersion` it was made from.
     pub revision: u32,
+    /// The `buildings` of the `SceneryVersion` it was made from. The list of
+    /// the buildings has that name here.
+    pub building_changes: u32,
     pub junctions: Vec<JunctionPoint>,
     pub signs: Vec<f32>,
     pub orbit: Option<OrbitMap>,
@@ -446,6 +450,7 @@ impl Game {
             unlocked: sim.unlocked_tiles(),
             unlockable: sim.unlockable_tiles(),
             revision: sim.edit_revision(),
+            building_changes: sim.building_changes(),
             signs: sim.road_signs(),
             junctions: sim
                 .junction_targets()

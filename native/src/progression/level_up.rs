@@ -233,7 +233,15 @@ mod tests {
             .preview_street(130., 400., 370., 400., 6., StreetShape::Straight)
             .unwrap();
         assert!(game.build_street(bridge.id));
+        let before = game.map();
         assert_eq!(game.advance(4000).level, 2);
+        // Only the level says that the map has a new token.
+        let after = game.map();
+        assert_eq!(
+            (after.revision, after.building_changes),
+            (before.revision, before.building_changes)
+        );
+        assert_eq!(after.tiles[5], before.tiles[5] + 1.);
         let reward = game.take_reward().unwrap();
         let money = reward.money;
         let batch: Vec<_> = Sim::level_building_batch(2);

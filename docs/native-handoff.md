@@ -225,36 +225,41 @@ polygon of three numbers is a disc of x, y and radius. `bays`, `heading`,
 
 ### When to read again
 
-One rule holds for all that the map draws. Three counts say what changed. They
+One rule holds for all that the map draws. Four counts say what changed. They
 only go up, also with an undo, and count for one `Game`.
 
 | Count | Where to see it | Goes up |
 | --- | --- | --- |
-| Edits | `TownMap.revision` | With each edit, undo and redo, also one that moves nothing on the map |
+| Edits | `scenery_version().edits` | With each edit, undo and redo, also one that moves nothing on the map |
 | Roads | `scenery_version().roads` | When a road is laid, changed or removed |
 | Buildings | `scenery_version().buildings` and `Status.buildings`, the same number | When a building goes up, comes down or turns. Homes grow without an edit |
+| Level | `Status.level` | When the town reaches a new level. That adds tokens to `TownMap.tiles`, and no other count goes up |
 
 | Reading | Read it again when these go up | What it was made from |
 | --- | --- | --- |
 | `country()` | Never: once for each `Game` | |
 | `roadside()` | Roads | Its `roads` |
-| `standing_trees()` | Roads or buildings | Its `version` |
-| `map()` | Edits or buildings | Its `revision` |
+| `standing_trees()` | Roads or buildings | Its `version.roads` and `version.buildings` |
+| `map()` | Edits, buildings or level | Its `revision` and `building_changes`, and the level that you kept |
 | `map_details()` | Edits or buildings | Its `revision` and `buildings` |
-| `closed_buildings()` | Buildings, together with `map()` | |
+| `closed_buildings()` | Buildings, together with `map()` | The buildings that you kept |
 | `street_life()` | After each batch of steps, while lots or shelters show | Its `time` |
 
 1. Ask for `scenery_version()` after every edit, undo and redo, and after every
-   batch of steps. It is cheap.
+   batch of steps. It is cheap. The batch itself returns `Status.level`.
 2. Start the readings that the table names, away from the main thread. Run one
-   reading of each at a time.
-3. When a result arrives, compare what it was made from with the latest counts.
-   If they differ, drop it and start again. Drop it too when the player has
-   opened another town since.
+   reading of each at a time. Two results do not say all that they were made
+   from. Before you start `map()`, keep the latest `Status.level`. Before you
+   start `closed_buildings()`, keep the latest `scenery_version().buildings`.
+3. When a result arrives, compare what it was made from with the latest counts:
+   `revision` with `edits`, `building_changes` with `buildings`, and the rest
+   with the count of the same name. If they differ, drop it and start again.
+   Drop it too when the player has opened another town since.
 
-`closed_buildings()` and `parking_plots` go by the place of a building in
-`TownMap.buildings`. Use them only with a `map()` from the same count of
-buildings.
+`TownMap.buildings` is the list of the buildings, not a count.
+`closed_buildings()` and `parking_plots` go by the place of a building in that
+list. Use them only with a `map()` whose `building_changes` is the count of
+buildings that they were made from.
 
 The tests keep the two sides together.
 [native-scenery.test.mjs](../app/test/native-scenery.test.mjs) fails when the

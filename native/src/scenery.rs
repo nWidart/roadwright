@@ -89,11 +89,13 @@ impl Coat {
     }
 }
 
-/// Counts that go up when the roads or the buildings change, and never come
-/// back to an earlier value, not even with an undo. They say whether what was
-/// read from this game still holds. They mean nothing for another game.
+/// Counts that go up when the town changes, and never come back to an earlier
+/// value, not even with an undo. They say whether what was read from this
+/// game still holds. They mean nothing for another game.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
 pub struct SceneryVersion {
+    /// Goes up with each edit, undo and redo, also one that moves nothing.
+    pub edits: u32,
     pub roads: u32,
     pub buildings: u32,
 }
@@ -159,7 +161,7 @@ impl Game {
         coats
     }
 
-    /// What the roadside and the trees would be made from now. Cheap: ask
+    /// What a reading of the map would be made from now. Cheap: ask
     /// after every edit and every batch of steps, as homes grow by
     /// themselves.
     pub fn scenery_version(&self) -> SceneryVersion {
@@ -184,8 +186,8 @@ impl Game {
     }
 
     /// The trees that no road or building has taken the place of. Read them
-    /// again when anything in `scenery_version` changes, and drop a result
-    /// whose `version` is not the latest any more.
+    /// again when `roads` or `buildings` in `scenery_version` changes, and
+    /// drop a result whose `version` has not the latest of these two.
     pub fn standing_trees(&self) -> StandingTrees {
         let state = self.0.lock().unwrap();
         let sim = &state.sim;
@@ -207,6 +209,7 @@ impl Game {
 
 fn version(sim: &sim_wasm::Sim) -> SceneryVersion {
     SceneryVersion {
+        edits: sim.edit_revision(),
         roads: sim.road_changes(),
         buildings: sim.building_changes(),
     }

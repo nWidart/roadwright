@@ -406,26 +406,34 @@ fn a_reading_says_which_roads_and_buildings_it_was_made_from() {
             game.standing_trees(),
         );
         assert_eq!((side.roads, trees.version), (version.roads, version));
+        let map = game.map();
+        assert_eq!(
+            (map.revision, map.building_changes),
+            (version.edits, version.buildings)
+        );
         version
     };
     let start = read();
     // An edit that moves no road.
     let area = r#"[{"id":1,"name":"West","parent":0,"market":1,"cells":[[-1,2]]}]"#;
-    let revision = game.map().revision;
-    assert!(game.set_areas(area.into(), revision).is_empty());
-    assert_ne!(game.map().revision, revision);
-    assert_eq!(read(), start);
+    assert!(game.set_areas(area.into(), start.edits).is_empty());
+    let named = read();
+    assert!(named.edits > start.edits);
+    assert_eq!(
+        (named.roads, named.buildings),
+        (start.roads, start.buildings)
+    );
 
     let road = (0..200)
         .find_map(|road| game.road_removal_by_id(road))
         .unwrap();
     assert!(game.remove_road(road.road, road.revision));
     let cut = read();
-    assert!(cut.roads != start.roads);
+    assert!(cut.roads > start.roads);
     // The road is back, but a reading from in between is still told apart.
     assert!(game.undo());
     let back = read();
-    assert!(![start.roads, cut.roads].contains(&back.roads));
+    assert!(back.roads > cut.roads && back.edits > cut.edits);
 }
 
 #[test]
