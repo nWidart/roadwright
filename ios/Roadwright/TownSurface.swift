@@ -175,6 +175,8 @@ final class MapView: UIView {
             redraw()
         }
         ground.look()
+        let highway = planner == nil && session.bar == .play && session.inspector.detail?.frame.road != nil
+        ground.tap(highway ? session.inspector.pickedPoint : nil)
         letterPins.isHidden = planner != nil || session.bar != .play || session.loading
         if !letterPins.isHidden { letterPins.update(session, camera: viewCamera, center: midpoint) }
         session.updateOverlayZoom(viewCamera.zoom)
@@ -436,9 +438,10 @@ final class MapView: UIView {
         #if ZOOM_BENCHMARK
         ZoomBenchmark.frame.staticMs += (CACurrentMediaTime() - start) * 1000
         #endif
-        // The road tools need the lane directions of every highway.
-        if planner == nil && (session.bar == .street || session.bar == .junction) {
-            ground.directions(in: ctx, zoom: c.zoom, of: .all)
+        // The road tools need the lane directions of every highway, and a tap
+        // shows those of one.
+        if planner == nil {
+            ground.directions(in: ctx, zoom: c.zoom, all: session.bar == .street || session.bar == .junction)
         }
         art.landBoundary(ctx, paths: paths, zoom: c.zoom)
         if planner == nil && session.bar == .street {
@@ -456,11 +459,6 @@ final class MapView: UIView {
         FlatTraffic(ctx, zoom: zoom).draw(status, scene: ground.scene, life: ground.life, blend: blend, alone: alone)
         JunctionMap.controls(status.lamps, in: ctx, zoom: zoom)
         session.inspector.detail?.draw(in: ctx, status: status, zoom: zoom, blend: blend)
-        // The lane directions of a tapped highway, over the line that marks it.
-        if planner == nil, session.bar == .play, session.inspector.detail?.frame.road != nil,
-           let point = session.inspector.pickedPoint {
-            ground.directions(in: ctx, zoom: zoom, of: .at(point))
-        }
     }
 
     private func drawTools(_ ctx: CGContext, camera c: Camera, center: CGPoint) {

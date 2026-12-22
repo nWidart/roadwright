@@ -111,6 +111,7 @@ final class FlatMapView: UIView {
                 self.scene = scene
                 self.sheets.show(scene)
                 self.look()
+                self.findHighway()
                 self.onScene?()
             }
         }
@@ -162,28 +163,35 @@ final class FlatMapView: UIView {
 
     // MARK: Directions
 
-    enum Directions { case all, at(CGPoint) }
-    private var touched: (point: CGPoint, state: Int, road: UInt32?)?
+    private var tapped: (point: CGPoint, road: UInt32?)?
 
-    // The arrows on every lane of a highway. They come and go with the tools,
-    // so they are not in the tiles.
-    func directions(in ctx: CGContext, zoom: CGFloat, of shown: Directions) {
-        guard let scene, zoom * screenScale > 0.8 else { return }
-        var road: UInt32?
-        switch shown {
-        case .all: break
-        case .at(let point):
-            if touched?.point != point || touched?.state != sheets.state {
-                touched = (point, sheets.state, source?.game?.highwayAt(x: Float(point.x), y: Float(point.y)))
+    // The place that the player tapped, if there is a road.
+    func tap(_ point: CGPoint?) {
+        guard tapped?.point != point else { return }
+        let shown = tapped?.road != nil
+        tapped = point.map { ($0, nil) }
+        if shown { onScene?() }
+        findHighway()
+    }
+
+    // The answer can wait for a step of the town.
+    private func findHighway() {
+        guard let point = tapped?.point, let game = source?.game else { return }
+        Self.reader.async { [weak self] in
+            let road = game.highwayAt(x: Float(point.x), y: Float(point.y))
+            DispatchQueue.main.async {
+                guard let self, self.tapped?.point == point, self.tapped?.road != road else { return }
+                self.tapped?.road = road
+                self.onScene?()
             }
-            guard let found = touched?.road else { return }
-            road = found
         }
-        let painter = FlatPainter(ctx, zoom: zoom, scale: zoom * screenScale)
-        let box = FlatScene.box(ctx.boundingBoxOfClipPath)
-        for entry in scene.directions where road == nil || entry.road == road {
-            painter.arrows(entry.arrows.visible(box))
-        }
+    }
+
+    // The arrows on every lane of all highways, or of the tapped one. They
+    // come and go with the tools, so they are not in the tiles.
+    func directions(in ctx: CGContext, zoom: CGFloat, all: Bool) {
+        guard let scene, zoom * screenScale > 0.8, all || tapped?.road != nil else { return }
+        FlatPainter(ctx, zoom: zoom, scale: zoom * screenScale).directions(scene, of: all ? nil : tapped?.road)
     }
 
     // MARK: The magnifier
