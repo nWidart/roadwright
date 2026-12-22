@@ -2,6 +2,7 @@ package com.playroadwright.game.scenery
 
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
 import kotlinx.serialization.Serializable
 import uniffi.roadwright_native.LoadingBay
@@ -33,9 +34,10 @@ class PlotLook(
     val bays: List<FloatArray> = emptyList(), val heading: Float = 0f,
     val loading: FloatArray? = null, val loadingHeading: Float? = null,
 ) {
-    // How far the art reaches from the middle, before it is turned.
+    // How far the art and its shadows reach from the middle, whichever way
+    // the building faces.
     val reach: Float by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        fills.maxOf { fill -> fill.reach + (fill.fall?.maxOf { abs(it) } ?: 0f) }
+        fills.maxOf { fill -> fill.reach + (fill.fall?.let { hypot(it[0], it[1]) } ?: 0f) }
     }
 }
 
@@ -52,11 +54,8 @@ class PlotFill(
     // How far the shapes reach from the middle of the plot.
     val reach: Float by lazy(LazyThreadSafetyMode.PUBLICATION) {
         polygons.maxOf { shape ->
-            if (shape.size == 3) {
-                maxOf(abs(shape[0]), abs(shape[1])) + shape[2]
-            } else {
-                shape.maxOf { abs(it) }
-            }
+            if (shape.size == 3) return@maxOf hypot(shape[0], shape[1]) + shape[2]
+            (shape.indices step 2).maxOf { hypot(shape[it], shape[it + 1]) }
         }
     }
 
@@ -75,7 +74,10 @@ class PlotFill(
 }
 
 // The art of a building on its plot, and how much to stretch it to fit.
-class PlottedArt(val look: PlotLook, val light: LotLook, val scaleX: Float, val scaleY: Float)
+class PlottedArt(val look: PlotLook, val light: LotLook, val scaleX: Float, val scaleY: Float) {
+    // How far it reaches from the middle of its plot, in metres.
+    val reach: Float get() = look.reach * maxOf(scaleX, scaleY, 1f)
+}
 
 fun List<PlotModel>.art(plot: Plot): PlottedArt? {
     val size = getOrNull(plot.model.toInt())?.of(plot.width, plot.depth) ?: return null

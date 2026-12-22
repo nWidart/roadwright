@@ -72,10 +72,13 @@ class MapArtwork(private val lots: LotArt) {
         val visible = visible(canvas) ?: return
         lay(canvas, shapes.country, visible, zoom, pixelsPerMetre)
         lay(canvas, shapes.roadside, visible, zoom, pixelsPerMetre)
-        val near = visible.inset(-LOT_REACH, -LOT_REACH)
         shapes.paths.lots.forEachIndexed { i, place ->
+            val plot = place.plot
             val art = shapes.buildings[i] ?: return@forEachIndexed
-            if (near.intersects(place.bounds)) building(canvas, place.plot, art, pixelsPerMetre)
+            val reach = art.reach
+            if (plot.x + reach < visible.minX || plot.x - reach > visible.maxX) return@forEachIndexed
+            if (plot.y + reach < visible.minY || plot.y - reach > visible.maxY) return@forEachIndexed
+            building(canvas, plot, art, pixelsPerMetre)
         }
         val haze = lots.map.roads.farKerb.alpha(zoom)
         if (haze > 0) {
@@ -397,8 +400,6 @@ class MapArtwork(private val lots: LotArt) {
         // Shapes of a building that are smaller than this, in pixels, are
         // left out.
         private const val SMALLEST = 1.2f
-        // How far a drive and a shadow reach past a plot, in metres.
-        private const val LOT_REACH = 8.0
         private val ARROW = Path().apply {
             moveTo(-5f, 0f)
             lineTo(5f, 0f)

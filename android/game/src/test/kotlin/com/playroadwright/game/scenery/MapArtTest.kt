@@ -13,6 +13,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import uniffi.roadwright_native.Game
 import uniffi.roadwright_native.Plot
+import uniffi.roadwright_native.lotLook
 
 class MapArtTest {
     // The files scripts/android.sh bakes from the web game's drawing code.
@@ -80,7 +81,7 @@ class MapArtTest {
                 for (look in size.looks) {
                     for (fill in look.fills) {
                         assertTrue(fill.polygons.all { shape -> shape.size == 3 || (shape.size >= 6 && shape.size % 2 == 0) })
-                        assertTrue(fill.size > 0 && fill.reach > 0 && fill.reach <= look.reach)
+                        assertTrue(fill.size > 0)
                     }
                 }
             }
@@ -113,6 +114,31 @@ class MapArtTest {
                 val lot = art.parking(plot, 7u)
                 assertEquals(7u, lot.plot)
                 assertEquals(art.look.bays.size * 2, lot.bays.size)
+    // The map leaves a building out once this much room around its middle
+    // is off the picture.
+    @Test
+    fun `no art lies further from its plot than it says`() {
+        for (model in plots) {
+            for (size in model.plots) {
+                for (look in size.looks) {
+                    for ((x, y) in listOf(1f to 1f, 1.1f to 0.9f)) {
+                        val reach = PlottedArt(look, lotLook(0, 0f), x, y).reach
+                        for (fill in look.fills) {
+                            val fall = fill.fall?.let { hypot(it[0], it[1]) } ?: 0f
+                            for (shape in fill.polygons) {
+                                val round = if (shape.size == 3) shape[2] * maxOf(x, y) else 0f
+                                for (i in 0 until (if (shape.size == 3) 2 else shape.size) step 2) {
+                                    assertTrue(hypot(shape[i] * x, shape[i + 1] * y) + round + fall <= reach + 1e-3f)
+                                }
+                            }
+                        }
+                        assertTrue(reach < hypot(size.width, size.depth))
+                    }
+                }
+            }
+        }
+    }
+
                 val reach = hypot(plot.width, plot.depth) / 2
                 for (i in lot.bays.indices step 2) assertTrue(hypot(lot.bays[i] - 100, lot.bays[i + 1] - 200) <= reach)
                 assertEquals(art.look.loading != null, lot.loading != null)
