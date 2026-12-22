@@ -29,87 +29,55 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.playroadwright.caption
-import com.playroadwright.game.accounts.tenths
 import com.playroadwright.game.progression.Progress
 import com.playroadwright.game.progression.words
 import com.playroadwright.heading
 import com.playroadwright.ink
-import com.playroadwright.shared.Divider
 import com.playroadwright.shared.GlyphImage
 import com.playroadwright.sun
-import kotlin.math.roundToInt
+import uniffi.roadwright_native.JunctionDelay
 import uniffi.roadwright_native.NextStep
 import uniffi.roadwright_native.Objective
 import uniffi.roadwright_native.QueueAdvice
-import uniffi.roadwright_native.TownProgress
 
-// How long trips take, the worst queue and the worst junctions. Ported
-// from the iOS TrafficResults.
+// The longest queue, what to try, and the two ways to look at it. `title`
+// goes on its first line.
 @Composable
-internal fun TrafficResults(
-    town: TownProgress,
-    comparison: String,
-    queue: QueueAdvice?,
-    guide: (NextStep) -> Unit,
-    review: (QueueAdvice) -> Unit,
-    // Shows the traffic flow at the queue, as iOS's Lane delay.
-    laneDelay: ((QueueAdvice) -> Unit)? = null,
+internal fun QueueCard(
+    queue: QueueAdvice, title: Modifier, lanes: (QueueAdvice) -> Unit, laneDelay: (QueueAdvice) -> Unit,
 ) {
-    Column(Modifier.reportCard(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ReportHeader("Commutes and deliveries")
-        val ratio = town.commute
-        if (ratio != null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                GlyphImage(if (ratio > town.slows) ProgressGlyphs.WARNING else ProgressGlyphs.CAR, size = 18.dp)
-                BasicText("${multiple(ratio)} as long as on empty roads", style = reportBody)
-            }
-            town.driveTime?.let { ReportRow("Completed trips", "${it.roundToInt()} s on average") }
-            if (town.mission == null) {
-                BasicText(
-                    "Growth slows past ${multiple(town.slows)} and stops at ${multiple(town.stops)}.",
-                    style = reportFootnote)
-            }
-        } else {
-            BasicText("Waiting for commutes or deliveries.", style = reportBody)
-        }
-        if (town.mission == null) BasicText(town.growth, style = reportBody)
-        if (comparison.isNotEmpty()) {
-            Divider()
-            BasicText(comparison, style = heading)
-        }
-        queue?.let {
-            Divider()
-            ReportHeader("Queue at ${it.clock}")
-            BasicText(it.evidence, style = reportBody)
-            BasicText(it.idea, style = reportBody)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ReportButton("Junction lanes") { review(it) }
-                laneDelay?.let { show -> ReportButton("Lane delay", ink.copy(alpha = 0.08f)) { show(it) } }
-            }
-        }
-        if (town.delays.isNotEmpty()) {
-            Divider()
-            ReportHeader("Worst junctions")
-            for ((index, delay) in town.delays.withIndex()) {
-                Row(
-                    Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
-                        .clickable(onClickLabel = "Show on the map", role = Role.Button) {
-                            guide(NextStep.Locate(delay.x, delay.y))
-                        }
-                        .clearAndSetSemantics { contentDescription = "Junction ${index + 1}, ${delay.words}" },
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Rank(index + 1, delay.lost)
-                    BasicText(delay.words, Modifier.weight(1f), style = heading)
-                    GlyphImage(ProgressGlyphs.SCOPE, size = 18.dp)
-                }
-            }
+    Column(Modifier.sunCard(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ReportHeader(queue.title, title)
+        BasicText(queue.detail, style = reportBody)
+        BasicText(queue.idea, style = reportBody)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ReportButton("Junction lanes") { lanes(queue) }
+            ReportButton("Lane delay", ink.copy(alpha = 0.08f)) { laneDelay(queue) }
         }
     }
 }
 
-private fun multiple(number: Float): String = tenths(number) + "×"
+@Composable
+internal fun WorstJunctions(delays: List<JunctionDelay>, guide: (NextStep) -> Unit) {
+    Column(Modifier.reportCard(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ReportHeader("Worst junctions")
+        for ((index, delay) in delays.withIndex()) {
+            Row(
+                Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+                    .clickable(onClickLabel = "Show on the map", role = Role.Button) {
+                        guide(NextStep.Locate(delay.x, delay.y))
+                    }
+                    .clearAndSetSemantics { contentDescription = "Junction ${index + 1}, ${delay.words}" },
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Rank(index + 1, delay.lost)
+                BasicText(delay.words, Modifier.weight(1f), style = heading)
+                GlyphImage(ProgressGlyphs.SCOPE, size = 18.dp)
+            }
+        }
+    }
+}
 
 // Ten cars held up for a full minute fill the web game's ring.
 @Composable
@@ -149,7 +117,7 @@ internal fun ObjectiveCard(objective: Objective, guide: (NextStep) -> Unit) {
         // Steps that need a tool Android does not have yet show no button.
         if (Progress.guides(objective.action)) {
             Row(
-                Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp).background(sun, CircleShape)
+                Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).background(sun, CircleShape)
                     .clickable(role = Role.Button) { guide(objective.action) }.padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

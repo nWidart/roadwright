@@ -41,9 +41,9 @@ import kotlin.coroutines.cancellation.CancellationException
 
 // The town's money: today so far, the last seven days and the forecast.
 // It opens from the overview, and Back goes back there. Ported from the
-// iOS TownAccounts.
+// iOS CityFinances.
 @Composable
-internal fun TownAccounts(progress: Progress, back: () -> Unit) {
+internal fun CityFinances(progress: Progress, back: () -> Unit) {
     BackHandler(onBack = back)
     var books by remember { mutableStateOf<TownBooks?>(null) }
     var day by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -59,7 +59,7 @@ internal fun TownAccounts(progress: Progress, back: () -> Unit) {
             }
         }
     }
-    ReportSheet("Town accounts", "Back", back) {
+    ReportSheet("City finances", "Back", back) {
         val current = books
         when {
             current != null -> {
@@ -72,7 +72,7 @@ internal fun TownAccounts(progress: Progress, back: () -> Unit) {
                 if (!report.free) Forecast(current)
             }
             failed -> BasicText(
-                "Couldn’t read this town’s accounts. Close and reopen Town accounts to try again.", style = reportBody)
+                "Couldn’t read the finances of this town. Close and reopen City finances to try again.", style = reportBody)
             else -> Box(Modifier.fillMaxWidth().height(120.dp))
         }
     }

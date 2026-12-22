@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
@@ -92,25 +93,25 @@ internal fun ReportSheet(
 internal fun ReportButton(text: String, fill: Color = sun, enabled: Boolean = true, action: () -> Unit) {
     BasicText(
         text,
-        Modifier.defaultMinSize(minHeight = 44.dp).background(fill, CircleShape)
+        Modifier.defaultMinSize(minHeight = 48.dp).background(fill, CircleShape)
             .clickable(enabled, role = Role.Button, onClick = action).alpha(if (enabled) 1f else 0.45f)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         style = heading.copy(fontSize = 14.sp, color = ink))
 }
 
 // A white card with a thin edge, as the catalogue cards.
-internal fun Modifier.reportCard(): Modifier {
+internal fun Modifier.reportCard(padding: Dp = 14.dp): Modifier {
     val shape = RoundedCornerShape(15.dp)
-    return fillMaxWidth().background(Color.White, shape).border(1.dp, ink.copy(alpha = 0.2f), shape).padding(14.dp)
+    return fillMaxWidth().background(Color.White, shape).border(1.dp, ink.copy(alpha = 0.2f), shape).padding(padding)
 }
 
-// A card tinted with the sun, for the summary of a sheet.
+// A card tinted with the sun, for what matters most on a sheet.
 internal fun Modifier.sunCard(): Modifier =
     fillMaxWidth().background(sun.copy(alpha = 0.28f), RoundedCornerShape(16.dp)).padding(14.dp)
 
 @Composable
-internal fun ReportHeader(text: String) {
-    BasicText(text, Modifier.semantics { heading() }, style = reportHeadline)
+internal fun ReportHeader(text: String, modifier: Modifier = Modifier) {
+    BasicText(text, modifier.semantics { heading() }, style = reportHeadline)
 }
 
 // A title on the left and its value on the right, or below it when the
@@ -138,7 +139,7 @@ internal fun ReportRow(
 @Composable
 internal fun ReportToggle(title: String, on: Boolean, change: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
+        Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
             .toggleable(on, role = Role.Switch, onValueChange = change),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -152,17 +153,27 @@ internal fun ReportToggle(title: String, on: Boolean, change: (Boolean) -> Unit)
     }
 }
 
-// A row that opens to show more, as the iOS DisclosureGroup. `opened` is
-// how it starts.
+// A row that opens to show more, as the iOS DisclosureGroup.
+@Composable
+internal fun ReportDisclosure(label: @Composable Modifier.() -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    ReportDisclosure(label, open, { open = it }, content = content)
+}
+
+// The same for a caller that keeps whether it is open. `title` goes on the
+// row that opens it.
 @Composable
 internal fun ReportDisclosure(
-    label: @Composable Modifier.() -> Unit, opened: Boolean = false, content: @Composable ColumnScope.() -> Unit,
+    label: @Composable Modifier.() -> Unit,
+    open: Boolean,
+    change: (Boolean) -> Unit,
+    title: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
-    var open by rememberSaveable { mutableStateOf(opened) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
-            Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
-                .toggleable(open, role = Role.DropdownList) { open = it },
+            title.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+                .toggleable(open, role = Role.DropdownList, onValueChange = change),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Modifier.weight(1f).label()

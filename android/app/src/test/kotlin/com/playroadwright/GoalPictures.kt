@@ -10,6 +10,7 @@ import com.playroadwright.game.roads.street
 import com.playroadwright.game.towns.StartMap
 import com.playroadwright.progression.showGoals
 import com.playroadwright.progression.showOverview
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -19,7 +20,7 @@ import uniffi.roadwright_native.CommuteSample
 
 // The goals and the money of a made-up town: the guided card, the street
 // to copy, the window of a new level, the day card, the road report and
-// the accounts. Each also at the largest font, and on its side where the
+// City finances. Each also at the largest font, and on its side where the
 // room is short.
 class GoalPictures : Pictures() {
     private fun Picture.fresh() {
@@ -220,20 +221,20 @@ class GoalPictures : Pictures() {
         waitForStart("Choose a lane by where traffic comes from")
     }
 
-    // Review traffic brings the traffic back into sight each time.
+    // Review traffic brings the queue back into sight each time.
     @Test fun review() = app {
         play("day-12")
         showOverview(model.progress, model.sheets)
-        waitForStart("City Level")
-        fun trafficShows() = !find("Commutes and deliveries").second.boundsInRoot.isEmpty
+        waitFor("Junction lanes")
+        fun queueShows() = !find("Junction lanes").second.boundsInRoot.isEmpty
         repeat(2) {
             scrollTo("Review traffic")
+            assertFalse(queueShows())
             click("Review traffic")
-            Picture.run("the traffic to show again") { trafficShows() }
+            Picture.run("the queue to show again") { queueShows() }
             settle()
         }
-        // The queue under it opens the lanes of its junction.
-        scrollTo("Junction lanes")
+        // It opens the lanes of its junction.
         click("Junction lanes")
         Picture.run("the junction to open") { session.tool is JunctionTool }
         settle()
@@ -244,7 +245,7 @@ class GoalPictures : Pictures() {
         dayCard()
         model.progress.daily = null
         showOverview(model.progress, model.sheets)
-        waitForStart("City Level")
+        waitFor("Jobs filled")
     }
 
     private fun Picture.accounts() {
@@ -253,9 +254,9 @@ class GoalPictures : Pictures() {
         model.progress.closeLevelUp()
         model.progress.daily = null
         showOverview(model.progress, model.sheets)
-        waitFor("Town accounts")
-        scrollTo("Town accounts")
-        click("Town accounts")
+        waitFor("City finances")
+        scrollTo("City finances")
+        click("City finances")
         waitFor("History")
     }
 

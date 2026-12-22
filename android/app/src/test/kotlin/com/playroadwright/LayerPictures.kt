@@ -139,7 +139,7 @@ class LayerPictures : Pictures() {
     @Test fun statistics() = picture("statistics") {
         millbrook()
         click("Map layers")
-        click("Town statistics")
+        click("Statistics")
         waitFor("Average trip time")
     }
 
@@ -147,7 +147,7 @@ class LayerPictures : Pictures() {
     @Test fun reading() = picture("statistics-reading") {
         millbrook()
         click("Map layers")
-        click("Town statistics")
+        click("Statistics")
         waitFor("Average trip time")
         click("6 h")
         tap(120f, 320f)
@@ -157,7 +157,7 @@ class LayerPictures : Pictures() {
     @Test fun statisticsLandscape() = picture("statistics-landscape") {
         millbrook()
         click("Map layers")
-        click("Town statistics")
+        click("Statistics")
         waitFor("Average trip time")
     }
 
@@ -167,9 +167,9 @@ class LayerPictures : Pictures() {
         millbrook()
         click("Menu")
         click("Town overview")
-        waitFor("Town statistics")
-        scrollTo("Town statistics")
-        click("Town statistics")
+        waitFor("Statistics")
+        scrollTo("Statistics")
+        click("Statistics")
         waitFor("Average trip time")
         leavesForFlow("Traffic flow")
     }
