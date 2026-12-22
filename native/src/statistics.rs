@@ -30,6 +30,10 @@ impl History {
         history
     }
 
+    pub fn samples(&self) -> &[TownReading] {
+        &self.samples
+    }
+
     pub fn step(&mut self, sim: &Sim) {
         self.steps += 1;
         if self.steps == self.interval {

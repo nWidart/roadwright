@@ -75,7 +75,7 @@ struct MissionCard: View {
     }
 }
 
-private extension GoalTone {
+extension GoalTone {
     var color: Color {
         switch self {
         case .plain: ink

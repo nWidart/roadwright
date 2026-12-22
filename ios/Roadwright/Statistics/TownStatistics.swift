@@ -9,7 +9,7 @@ struct StatisticsLink: View {
     var body: some View {
         Button { showing = true } label: {
             HStack {
-                Label("Town statistics", systemImage: "chart.xyaxis.line")
+                Label("Statistics", systemImage: "chart.xyaxis.line")
                 Spacer()
                 Image(systemName: "chevron.right").font(.caption.bold())
             }

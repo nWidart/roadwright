@@ -64,70 +64,85 @@ struct PracticeButton<Content: View>: View {
     let load: (Source) -> Void
     @ViewBuilder let label: () -> Content
     @State private var showing = false
-    @State private var name = ""
-    @State private var freeBuild = true
     @State private var pending: Source?
 
     var body: some View {
         if let original = session.slots.first, !session.sandbox {
-            Button {
-                name = session.slots.suggestedName(original.title, copy: true)
-                freeBuild = true
-                showing = true
-            } label: { label() }
-            .sheet(isPresented: $showing, onDismiss: {
-                if let pending {
-                    self.pending = nil
-                    load(pending)
-                }
-            }) {
-                NavigationStack {
-                    Form {
-                        Section {
-                            TextField("Copy name", text: $name)
-                                .autocorrectionDisabled()
-                        } header: {
-                            Text("Copy name")
-                        } footer: {
-                            Text("Choose a unique name up to 48 characters. The copy autosaves on this device. Open “\(original.title)” from your saved games to return.")
-                        }
-                        Section {
-                            Toggle("Free roads and buses", isOn: $freeBuild)
-                        } header: {
-                            Text("All tools, all tiles, unlimited buildings")
-                        } footer: {
-                            Text(freeBuild
-                                ? "No missions or daily earnings. You can turn Free build off in the town overview."
-                                : "Roads and buses cost money. You keep your budget and daily earnings. Missions are off.")
-                        }
-                        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let valid = session.slots.accepts(title)
-                        Button {
-                            pending = .allTools(name: title, freeBuild: freeBuild)
-                            showing = false
-                        } label: {
-                            Text("Create and open copy").capsuleAction()
-                        }
-                        .buttonStyle(CardPress())
-                        .disabled(!valid || session.loading)
-                        .opacity(valid ? 1 : 0.45)
-                        .listRowBackground(Color.clear)
+            Button { showing = true } label: { label() }
+                .sheet(isPresented: $showing, onDismiss: {
+                    if let pending {
+                        self.pending = nil
+                        load(pending)
                     }
-                    .scrollContentBackground(.hidden)
-                    .background(paper)
-                    .navigationTitle("All-tools copy")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Cancel", systemImage: "xmark") { showing = false }
-                                .labelStyle(.iconOnly)
-                        }
-                    }
+                }) {
+                    PracticeForm(original: original.title, session: session) { pending = $0 }
                 }
-                .tint(ink)
-                .preferredColorScheme(.light)
+        }
+    }
+}
+
+// It holds the name itself, so that the sheet opens with the suggested one.
+private struct PracticeForm: View {
+    let original: String
+    @ObservedObject var session: Session
+    let create: (Source) -> Void
+    @State private var name: String
+    @State private var freeBuild = true
+    @Environment(\.dismiss) private var dismiss
+
+    init(original: String, session: Session, create: @escaping (Source) -> Void) {
+        self.original = original
+        self.session = session
+        self.create = create
+        _name = State(initialValue: session.slots.suggestedName(original, copy: true))
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Copy name", text: $name)
+                        .autocorrectionDisabled()
+                } header: {
+                    Text("Copy name")
+                } footer: {
+                    Text("Choose a unique name up to 48 characters. The copy autosaves on this device. Open “\(original)” from your saved games to return.")
+                }
+                Section {
+                    Toggle("Free roads and buses", isOn: $freeBuild)
+                } header: {
+                    Text("All tools, all tiles, unlimited buildings")
+                } footer: {
+                    Text(freeBuild
+                        ? "No missions or daily earnings. Turn off Free build in Settings to pay again."
+                        : "Roads and buses cost money. You keep your budget and daily earnings. Missions are off.")
+                }
+                let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                let valid = session.slots.accepts(title)
+                Button {
+                    create(.allTools(name: title, freeBuild: freeBuild))
+                    dismiss()
+                } label: {
+                    Text("Create and open copy").capsuleAction()
+                }
+                .buttonStyle(CardPress())
+                .disabled(!valid || session.loading)
+                .opacity(valid ? 1 : 0.45)
+                .listRowBackground(Color.clear)
+            }
+            .scrollContentBackground(.hidden)
+            .background(paper)
+            .navigationTitle("All-tools copy")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", systemImage: "xmark") { dismiss() }
+                        .labelStyle(.iconOnly)
+                }
             }
         }
+        .tint(ink)
+        .preferredColorScheme(.light)
     }
 }
 

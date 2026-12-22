@@ -67,8 +67,21 @@ pub struct QueueAdvice {
     pub node: u32,
     pub x: f32,
     pub y: f32,
+    /// The title and the detail in one line. Read those instead.
     pub evidence: String,
     pub idea: String,
+    /// How many wait, and which side they come from.
+    #[uniffi(default = "")]
+    pub title: String,
+    /// "At 00:30, 86 s lane delay." and where they are going.
+    #[uniffi(default = "")]
+    pub detail: String,
+}
+
+/// The queue stays on screen while the clock runs, so say when it was read.
+fn read_at(clock: &str, detail: &str) -> String {
+    let time = clock.rsplit(", ").next().unwrap_or(clock);
+    format!("At {time}, {detail}")
 }
 
 #[uniffi::export]
@@ -76,13 +89,29 @@ impl Game {
     pub fn queue_advice(&self) -> Option<QueueAdvice> {
         let state = self.0.lock().unwrap();
         let report = state.sim.queue_advice()?;
+        let clock = state.sim.clock();
         Some(QueueAdvice {
-            clock: state.sim.clock(),
+            detail: read_at(&clock, &report.detail),
+            clock,
             node: report.node,
             x: report.x,
             y: report.y,
             evidence: format!("{} · {}", report.title, report.detail),
             idea: report.idea,
+            title: report.title,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_at;
+
+    #[test]
+    fn a_queue_says_when_it_was_read() {
+        assert_eq!(
+            read_at("Day 13, 00:30", "86 s lane delay."),
+            "At 00:30, 86 s lane delay."
+        );
     }
 }

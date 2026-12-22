@@ -5,7 +5,7 @@ fn money(cash: f64, available: u32) -> Finances {
     serde_json::from_value(serde_json::json!({
         "cash": cash, "free": false, "price": 250, "daily": 60, "fare": 2,
         "funding": 9, "baseFunding": 3, "owned": available, "available": available,
-        "last": null, "midnight": null,
+        "unfunded": 0, "last": null, "midnight": null,
     }))
     .unwrap()
 }

@@ -3,19 +3,25 @@ import SwiftUI
 struct LettersLink: View {
     @ObservedObject var session: Session
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let mail = session.letters
+        // The largest text sizes leave no room for two columns.
+        let line = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout())
         if let next = mail.next {
             Button {
                 session.nextLetter()
                 dismiss()
             } label: {
                 HStack {
-                    Label(mail.open.count == 1 ? "1 letter" : "\(mail.open.count) letters",
-                          systemImage: "envelope.fill").bold()
-                    Spacer()
-                    Text("Next · " + next.said.prefix { $0 != ":" }).lineLimit(1)
+                    line {
+                        Label(mail.open.count == 1 ? "1 letter" : "\(mail.open.count) letters",
+                              systemImage: "envelope.fill").bold()
+                        Text("Next · " + next.said.prefix { $0 != ":" })
+                            .frame(maxWidth: .infinity, alignment: typeSize.isAccessibilitySize ? .leading : .trailing)
+                    }
                     Image(systemName: "chevron.right").font(.caption.bold())
                 }.frame(minHeight: 44).contentShape(Rectangle())
             }

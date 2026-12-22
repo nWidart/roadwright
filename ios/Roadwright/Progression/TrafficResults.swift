@@ -1,85 +1,60 @@
 import SwiftUI
 
-struct TrafficResults: View {
-    let town: TownProgress
-    let guide: (NextStep) -> Void
-
-    let queue: QueueAdvice?
+// The longest queue, what to try, and the two ways to look at it.
+struct QueueCard: View {
+    let queue: QueueAdvice
     let review: (QueueAdvice, Bool) -> Void
-    let roads: RoadReport?
-    @Binding var roadsOpen: Bool
-    let openQueue: (QueuePeak) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Commutes and deliveries").font(.headline).accessibilityAddTraits(.isHeader)
-            if let ratio = town.commute {
-                Label("\(multiple(ratio)) as long as on empty roads",
-                      systemImage: ratio > town.slows ? "exclamationmark.triangle" : "car")
-                if let average = town.driveTime {
-                    LabeledContent("Completed trips", value: "\(Int(average.rounded())) s on average")
-                }
-                if town.mission == nil {
-                    Text("Growth slows past \(multiple(town.slows)) and stops at \(multiple(town.stops)).")
-                        .font(.footnote)
-                }
-            } else {
-                Text("Waiting for commutes or deliveries.")
-            }
-            if town.mission == nil { Text(town.growth) }
-            if !town.comparison.isEmpty {
-                Divider()
-                Text(town.comparison).bold()
-            }
-            if let roads {
-                Divider()
-                RoadChanges(report: roads, expanded: $roadsOpen, open: openQueue).id("roads")
-            }
-            if let queue {
-                Divider()
-                Text("Queue at \(queue.clock)").font(.headline).accessibilityAddTraits(.isHeader)
-                Text(queue.evidence)
-                Text(queue.idea)
-                ViewThatFits(in: .horizontal) {
-                    HStack { actions(queue) }
-                    VStack { actions(queue) }
-                }
-            }
-            if !town.delays.isEmpty {
-                Divider()
-                Text("Worst junctions").font(.headline).accessibilityAddTraits(.isHeader)
-                ForEach(town.delays.indices, id: \.self) { index in
-                    let delay = town.delays[index]
-                    Button { guide(.locate(x: delay.x, y: delay.y)) } label: {
-                        HStack(spacing: 12) {
-                            rank(index + 1, delay.lost)
-                            Text(delay.words)
-                            Spacer()
-                            Image(systemName: "scope")
-                        }
-                        .bold().frame(minHeight: 44).contentShape(Rectangle())
-                    }
-                    .accessibilityLabel("Junction \(index + 1), \(delay.words)")
-                    .accessibilityHint("Show on the map")
-                }
+            Text(queue.title).font(.headline).accessibilityAddTraits(.isHeader)
+            Text(queue.detail)
+            Text(queue.idea)
+            ViewThatFits(in: .horizontal) {
+                HStack { actions }
+                VStack(alignment: .leading) { actions }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(14).catalogueCard(false)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading).padding(14)
+        .background(sun.opacity(0.28), in: RoundedRectangle(cornerRadius: 16))
     }
 
-    @ViewBuilder private func actions(_ report: QueueAdvice) -> some View {
-        Button { review(report, true) } label: {
+    @ViewBuilder private var actions: some View {
+        Button { review(queue, true) } label: {
             Text("Junction lanes").bold().padding(.horizontal, 12)
                 .frame(minHeight: 44).background(sun, in: Capsule())
         }
-        Button { review(report, false) } label: {
+        Button { review(queue, false) } label: {
             Text("Lane delay").bold().padding(.horizontal, 12)
                 .frame(minHeight: 44).background(ink.opacity(0.08), in: Capsule())
         }
     }
+}
 
-    private func multiple(_ number: Float) -> String {
-        number.formatted(.number.precision(.fractionLength(1))) + "×"
+struct WorstJunctions: View {
+    let delays: [JunctionDelay]
+    let guide: (NextStep) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Worst junctions").font(.headline).accessibilityAddTraits(.isHeader)
+            ForEach(delays.indices, id: \.self) { index in
+                let delay = delays[index]
+                Button { guide(.locate(x: delay.x, y: delay.y)) } label: {
+                    HStack(spacing: 12) {
+                        rank(index + 1, delay.lost)
+                        Text(delay.words)
+                        Spacer()
+                        Image(systemName: "scope")
+                    }
+                    .bold().frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Junction \(index + 1), \(delay.words)")
+                .accessibilityHint("Show on the map")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(14).catalogueCard(false)
     }
 
     // Ten cars held up for a full minute fill the web game's ring.

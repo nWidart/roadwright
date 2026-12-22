@@ -4,6 +4,7 @@ use crate::Game;
 use crate::money::Finances;
 use crate::words::{count, dollars, held_up, signed};
 use serde::Deserialize;
+use sim::budget::Day;
 use sim_wasm::Sim;
 
 /// Where a tap on the note of a day goes.
@@ -50,18 +51,46 @@ fn share(workers: u32, on_time: u32, ending: &str) -> String {
     )
 }
 
+/// The sums of the last day that ended, without the words.
+pub(crate) struct DaySums {
+    pub day: Day,
+    pub operating: f64,
+    pub deliveries: f64,
+    pub buses: f64,
+    pub relief: f64,
+    pub missed: Option<u32>,
+}
+
+impl DaySums {
+    pub fn read(sim: &Sim, money: &Finances) -> Option<Self> {
+        let (day, _) = sim.last_day_with_upkeep()?;
+        let (upkeep, relief) =
+            (money.midnight.as_ref()).map_or((0., 0.), |night| (night.maintenance, night.relief));
+        let deliveries = money.last.map_or(0., |last| last.deliveries);
+        let buses = money.last.map_or(0., |last| last.buses());
+        Some(Self {
+            day,
+            operating: f64::from(day.earned) - upkeep + deliveries + buses,
+            deliveries,
+            buses,
+            relief,
+            missed: sim.missed_pay(),
+        })
+    }
+}
+
 impl DayReport {
     /// The last day that ended. Read it soon after midnight for the note.
     pub(crate) fn read(sim: &Sim) -> Option<Self> {
-        let (day, _) = sim.last_day_with_upkeep()?;
         let money = Finances::read(sim);
-        let (upkeep, relief) = money
-            .midnight
-            .map_or((0., 0.), |night| (night.maintenance, night.relief));
-        let deliveries = money.last.map_or(0., |last| last.deliveries);
-        let buses = money.last.map_or(0., |last| last.buses());
-        let operating = f64::from(day.earned) - upkeep + deliveries + buses;
-        let missed = sim.missed_pay();
+        let DaySums {
+            day,
+            operating,
+            deliveries,
+            buses,
+            relief,
+            missed,
+        } = DaySums::read(sim, &money)?;
 
         let free = if day.earned == 0 {
             " Free build at midnight."
@@ -200,7 +229,7 @@ pub struct QueuePeak {
     pub node: Option<u32>,
 }
 
-/// The panel "Road changes and queues". The lines go in this order, with the
+/// The panel "Road report". The lines go in this order, with the
 /// queues before the loads.
 #[derive(Debug, PartialEq, uniffi::Record)]
 pub struct RoadReport {

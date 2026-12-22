@@ -92,7 +92,7 @@ fn the_money_says_when_its_records_are_not_whole() {
         report.days[0].money_note.clone()
     };
     let riders =
-        "Riders pay once. Each line earns funding at drop-off. Purchases are in Town accounts.";
+        "Riders pay once. Each line earns funding at drop-off. Purchases are in City finances.";
     assert_eq!(note(json!({})), riders);
     assert_eq!(
         note(json!({ "partialFinances": true })),

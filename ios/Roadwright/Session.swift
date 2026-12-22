@@ -244,6 +244,8 @@ private actor Worker {
 
     func progress() -> TownProgress? { town?.game.progression() }
 
+    func townGlance() -> TownGlance? { town?.game.townGlance() }
+
     // Read the window before the clock runs on: it shows the level just reached.
     func takeReward() -> LevelUpWindow? {
         guard let game = town?.game, let reward = game.takeReward() else { return nil }
@@ -527,6 +529,11 @@ final class Session: ObservableObject {
         return await worker.progress()
     }
 
+    func townGlance() async -> TownGlance? {
+        await waitForInput()
+        return await worker.townGlance()
+    }
+
     // Keep gestures, background saves and file changes in submission order.
     private func enqueue(_ action: @escaping @MainActor () async throws -> Void) {
         let previous = last
@@ -708,8 +715,11 @@ final class Session: ObservableObject {
         }
     }
 
+    // The sandbox is always free, and without a town there is nothing to switch.
+    var hasFreeBuild: Bool { !sandbox && status != nil }
+
     func setFreeBuild(_ on: Bool) {
-        guard !loading, !sandbox, !drawing, status != nil else { return }
+        guard hasFreeBuild, !loading, !drawing else { return }
         enqueue { [self] in
             try await display(worker.setFreeBuild(on))
             try await persist()

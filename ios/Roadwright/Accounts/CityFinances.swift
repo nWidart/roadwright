@@ -1,23 +1,23 @@
 import SwiftUI
 
-struct AccountsLink: View {
+struct FinancesLink: View {
     let session: Session
     @State private var showing = false
 
     var body: some View {
         Button { showing = true } label: {
             HStack {
-                Label("Town accounts", systemImage: "list.bullet.rectangle")
+                Label("City finances", systemImage: "list.bullet.rectangle")
                 Spacer()
                 Image(systemName: "chevron.right").font(.caption.bold())
             }
             .bold().frame(minHeight: 44).contentShape(Rectangle())
         }
-        .sheet(isPresented: $showing) { TownAccounts(session: session) }
+        .sheet(isPresented: $showing) { CityFinances(session: session) }
     }
 }
 
-private struct TownAccounts: View {
+private struct CityFinances: View {
     let session: Session
     @Environment(\.dismiss) private var dismiss
     @State private var report: Accounts?
@@ -26,7 +26,7 @@ private struct TownAccounts: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack {
-                Text("Town accounts").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Text("City finances").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button("Back") { dismiss() }
                     .buttonStyle(.plain).bold().padding(.horizontal, 16).frame(minHeight: 44)
@@ -44,7 +44,7 @@ private struct TownAccounts: View {
                 }
                 .scrollBounceBehavior(.basedOnSize)
             } else if failed {
-                Text("Couldn’t read this town’s accounts. Close and reopen Town accounts to try again.")
+                Text("Couldn’t read the finances of this town. Close and reopen City finances to try again.")
                     .frame(maxHeight: .infinity)
             } else {
                 ProgressView().frame(maxHeight: .infinity)
