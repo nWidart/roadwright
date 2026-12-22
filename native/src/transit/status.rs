@@ -50,6 +50,8 @@ pub struct BusLineNotes {
     /// For each bus: "To stop 2", "At stop 1", "Finishing trip" or "Off duty".
     /// Empty while paused.
     pub buses: Vec<String>,
+    /// Whether each of those buses is off duty, so there is nothing to look at.
+    pub off_duty: Vec<bool>,
     /// For each stop: "+12 min" from the first one.
     pub times: Vec<String>,
     /// "≈ 1 h 20 min" or "No route".
@@ -66,6 +68,29 @@ pub struct BusLineNotes {
     /// Ask this before a line resumes. Empty when it resumes without a
     /// purchase, and then there is nothing to ask.
     pub resume_question: String,
+}
+
+/// What each bus does, and whether it is off duty.
+fn bus_states(line: &Line) -> Vec<(String, bool)> {
+    if line.paused {
+        return Vec::new();
+    }
+    let buses = line.buses.iter().enumerate();
+    let state = buses.map(|(i, bus)| {
+        let finishing = i as u32 >= line.scheduled;
+        let off_duty = line.broken || (finishing && !bus.moving && bus.load == 0);
+        let state = if off_duty {
+            "Off duty".into()
+        } else if finishing {
+            "Finishing trip".into()
+        } else if bus.moving {
+            format!("To stop {}", bus.next + 1)
+        } else {
+            format!("At stop {}", bus.at + 1)
+        };
+        (state, off_duty)
+    });
+    state.collect()
 }
 
 fn line_notes(sim: &Sim, line: &Line) -> BusLineNotes {
@@ -89,6 +114,7 @@ fn line_notes(sim: &Sim, line: &Line) -> BusLineNotes {
         };
         format!("{action} {}?{after}", line.name)
     };
+    let (buses, off_duty) = bus_states(line).into_iter().unzip();
     let state = if line.paused {
         "Paused".into()
     } else if plan.problem.is_some() {
@@ -125,24 +151,8 @@ fn line_notes(sim: &Sim, line: &Line) -> BusLineNotes {
         } else {
             "Edit or pause this line to free buses for another route.".into()
         },
-        buses: if line.paused {
-            Vec::new()
-        } else {
-            let buses = line.buses.iter().enumerate();
-            let state = buses.map(|(i, bus)| {
-                let finishing = i as u32 >= line.scheduled;
-                if line.broken || (finishing && !bus.moving && bus.load == 0) {
-                    "Off duty".into()
-                } else if finishing {
-                    "Finishing trip".into()
-                } else if bus.moving {
-                    format!("To stop {}", bus.next + 1)
-                } else {
-                    format!("At stop {}", bus.at + 1)
-                }
-            });
-            state.collect()
-        },
+        buses,
+        off_duty,
         times: (0..line.stops.len())
             .map(|i| match plan.times.get(i) {
                 Some(&time) if time > 0. => format!("+{}", duration(time)),
