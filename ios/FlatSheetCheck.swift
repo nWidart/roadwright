@@ -37,12 +37,18 @@ private final class Phone {
     private(set) var view = CGRect.zero
     private(set) var grid = FlatGrid(zoom: 1, scale: 3)
 
-    private let size: CGSize, scale: CGFloat
+    private let root = CALayer(), size: CGSize, scale: CGFloat
+
+    // Every layer below the map.
+    var layers: [CALayer] {
+        func below(_ layer: CALayer) -> [CALayer] { (layer.sublayers ?? []).flatMap { [$0] + below($0) } }
+        return below(root)
+    }
 
     init(_ size: CGSize = CGSize(width: 402, height: 874), scale: CGFloat = 3) {
         self.size = size
         self.scale = scale
-        sheets = FlatSheets(root: CALayer(), work: { [unowned self] in jobs.append(($0, $1)) },
+        sheets = FlatSheets(root: root, work: { [unowned self] in jobs.append(($0, $1)) },
                             later: { [unowned self] in timers.append((now + $0, $1)) })
     }
 
@@ -75,6 +81,7 @@ private final class Phone {
 func checkSheets() {
     checkFollowing()
     checkZoom()
+    checkStill()
     checkSmallerTown()
     checkLateBatches()
     checkShortMemory()
@@ -124,6 +131,24 @@ private func checkZoom() {
     precondition(phone.sheets.held.detail == old, "\(phone.sheets.held.detail.count) old tiles beside the new ones, for \(old.count)")
     phone.paint()
     precondition(phone.sheets.sharpness == 9 && phone.sheets.held.detail == phone.ring() && phone.sheets.held.previous.isEmpty)
+}
+
+// A plain layer fades for a moment when it changes, and then the old streets
+// show beside the new ones while the camera moves. On a Mac nothing fades, so
+// ask each layer: it has to answer that it does nothing.
+@MainActor
+private func checkStill() {
+    let phone = Phone()
+    phone.sheets.cover((FlatGrid(zoom: 0.3, scale: 1), CGRect(x: 0, y: 0, width: 2000, height: 500)))
+    phone.sheets.show(Squares())
+    phone.look(at: 0, zoom: 2)
+    phone.wait(0.1)
+    precondition(phone.layers.count > 2)
+    for layer in phone.layers {
+        for change in ["sublayers", "contents", "position", "transform", kCAOnOrderIn, kCAOnOrderOut] {
+            precondition(layer.action(forKey: change) is NSNull, "The ground fades when its \(change) change")
+        }
+    }
 }
 
 // The base covers the town. It must not keep what is outside a smaller one.

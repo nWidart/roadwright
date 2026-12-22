@@ -20,6 +20,12 @@ extension FlatScene: FlatPicture {
 final class FlatSheets {
     typealias Then = @MainActor @Sendable () -> Void
 
+    // A plain layer fades for a moment at each change, also when a tile goes.
+    // While the camera moves, that shows two towns at once.
+    private final class StillLayer: CALayer {
+        override func action(forKey event: String) -> (any CAAction)? { NSNull() }
+    }
+
     private struct Entry {
         let layer: CALayer
         var signature: Int
@@ -29,7 +35,7 @@ final class FlatSheets {
 
     private final class Sheet {
         let grid: FlatGrid
-        let layer = CALayer()
+        let layer = StillLayer()
         var entries: [FlatGrid.Tile: Entry] = [:]
 
         init(_ grid: FlatGrid, screenScale: CGFloat) {
@@ -203,8 +209,6 @@ final class FlatSheets {
     }
 
     private func place() {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
         let origin = view.origin
         // On the pixels of the screen, a tile at its own scale stays sharp.
         func snap(_ value: CGFloat) -> CGFloat { (value * screenScale).rounded() / screenScale }
@@ -214,7 +218,6 @@ final class FlatSheets {
             sheet.layer.position = CGPoint(x: snap(-origin.x * zoom), y: snap(-origin.y * zoom))
             sheet.layer.setAffineTransform(CGAffineTransform(scaleX: stretch, y: stretch))
         }
-        CATransaction.commit()
     }
 
     // MARK: Painting
@@ -274,8 +277,6 @@ final class FlatSheets {
         self.batch = nil
         let sheet = batch.sheet, points = CGFloat(sheet.grid.side) / screenScale
         var failed = false
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
         for (i, (tile, last)) in batch.tiles.enumerated() {
             guard let (image, signature) = results[i] else { continue }
             guard image != nil || signature == last else {
@@ -289,7 +290,7 @@ final class FlatSheets {
                 entry.state = batch.state
                 sheet.entries[tile] = entry
             } else if let image {
-                let layer = CALayer()
+                let layer = StillLayer()
                 layer.isOpaque = true
                 layer.contentsScale = screenScale
                 layer.frame = CGRect(x: CGFloat(tile.x) * points, y: CGFloat(tile.y) * points, width: points, height: points)
@@ -314,7 +315,6 @@ final class FlatSheets {
         if let detail, detail.covers(detail.grid.tiles(covering: view)) {
             dropPrevious()
         }
-        CATransaction.commit()
         place()
         if failed {
             resting = true
