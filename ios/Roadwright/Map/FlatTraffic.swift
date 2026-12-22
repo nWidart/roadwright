@@ -155,30 +155,20 @@ struct FlatTraffic {
 struct FlatLife {
     // Smaller than this, a parked car is a speck.
     static let shownFrom: CGFloat = 0.65
+    // The longest that a vehicle takes to turn in, in seconds.
+    private static let turning = 5.0
 
-    private struct Arrival {
-        let car: FlatTraffic.Car
-        let start: Double
-    }
-
-    private struct Lot {
-        var bays: [CGPoint] = []
-        var heading: CGFloat = 0
-        var loading: CGPoint?
-        var loadingHeading: CGFloat = 0
-        var slots: [Int?] = []
-        var entering: [Int: Arrival] = [:]
-        var delivery: Arrival?
-    }
-
-    private var lots: [UInt32: Lot] = [:]
+    // Knows who stands in which bay.
+    private let parking = Parking()
+    private var standing: [FlatTraffic.Car] = []
+    // Until then one of them still turns in.
+    private var busy = -Double.infinity
     // How many wait, by the id of the stop: its place in a look changes with
     // the stops of the town.
     private var queues: [UInt32: Int] = [:]
     // What this was made from.
     private var look: (life: StreetLife, edits: UInt32)?
 
-    // The same rules as Parking.update and pullIn in app/src/map/parking.ts.
     // False if everyone is where they were. `edits` is the state of the town
     // that the look saw. The stops and lots of another state are not those of
     // the scene, so such a look is no use.
@@ -187,51 +177,14 @@ struct FlatLife {
         guard edits == scene.edits else { return false }
         if let look, look.edits == edits, look.life.parked == life.parked, look.life.arrivals == life.arrivals,
            look.life.queues == life.queues { return false }
+        if look?.edits != edits { parking.setLots(lots: scene.parking) }
         look = (life, edits)
         queues = [:]
         for stop in scene.shelters where life.queues.indices.contains(Int(stop.index)) {
             queues[stop.id] = Int(life.queues[Int(stop.index)])
         }
-        var people: [UInt32: Set<Int>] = [:]
-        life.parked.eachPair { people[UInt32($0), default: []].insert(Int($1)) }
-        var next: [UInt32: Lot] = [:]
-        func lot(_ id: UInt32) -> Lot? {
-            if let lot = next[id] { return lot }
-            guard let site = scene.parking[id] else { return nil }
-            var lot = Lot()
-            lot.bays = site.look.bays.map { $0.applying(site.place) }
-            lot.heading = site.look.heading + site.facing
-            lot.loading = site.look.loading?.applying(site.place)
-            lot.loadingHeading = site.look.loadingHeading + site.facing
-            lot.slots = lots[id]?.slots ?? []
-            if lot.slots.count != lot.bays.count { lot.slots = Array(repeating: nil, count: lot.bays.count) }
-            return lot
-        }
-        for i in stride(from: 0, to: life.arrivals.count - 6, by: 7) {
-            let row = life.arrivals[i..<(i + 7)].map { $0 }
-            guard var place = lot(UInt32(row[0])) else { continue }
-            let arrival = Arrival(car: FlatTraffic.Car(point: row.point(3), heading: CGFloat(row[5]),
-                kind: Int(row[2]), paint: Int(row[1])), start: Double(row[6]))
-            if arrival.car.kind > 0 { place.delivery = arrival } else { place.entering[arrival.car.paint] = arrival }
-            next[UInt32(row[0])] = place
-        }
-        for (id, waiting) in people {
-            guard var place = lot(id) else { continue }
-            var waiting = waiting
-            for i in place.slots.indices {
-                if let person = place.slots[i], waiting.remove(person) == nil { place.slots[i] = nil }
-            }
-            // A full lot shows some of them. Give one who drives in a space.
-            for person in waiting.sorted() {
-                let free = place.slots.firstIndex { $0 == nil }
-                    ?? (place.entering[person] == nil ? nil : place.slots.firstIndex { place.entering[$0!] == nil })
-                if let free { place.slots[free] = person }
-            }
-            next[id] = place
-        }
-        // A lot that nobody uses any more keeps no one.
-        for (id, place) in next where people[id] == nil { next[id]!.slots = place.slots.map { _ in nil } }
-        lots = next
+        standing = vehicles(life, at: .infinity)
+        busy = stride(from: 6, to: life.arrivals.count, by: 7).map { Double(life.arrivals[$0]) + Self.turning }.max() ?? -.infinity
         return true
     }
 
@@ -243,47 +196,17 @@ struct FlatLife {
     }
 
     func cars(at now: Double, in view: CGRect) -> [FlatTraffic.Car] {
-        var cars: [FlatTraffic.Car] = []
-        for lot in lots.values {
-            guard let first = lot.bays.first, view.insetBy(dx: -80, dy: -80).contains(first) else { continue }
-            for (bay, person) in zip(lot.bays, lot.slots) {
-                if let person { cars.append(Self.pullIn(person, bay, lot.heading, now, lot.entering[person])) }
-            }
-            if let truck = lot.delivery, let bay = lot.loading {
-                cars.append(Self.pullIn(truck.car.paint, bay, lot.loadingHeading, now, truck))
-            }
-        }
+        let cars = look.map { now < busy ? vehicles($0.life, at: now) : standing } ?? []
         return cars.filter { view.contains($0.point) }
     }
 
-    // A place on the road is the front bumper. Turn the whole vehicle round
-    // its middle, ending nose first against the wheel stop.
-    private static func pullIn(_ paint: Int, _ bay: CGPoint, _ heading: CGFloat, _ now: Double, _ from: Arrival?) -> FlatTraffic.Car {
-        let kind = from?.car.kind ?? 0
-        let half = [2.25, 3.25, 5.25][min(kind, 2)]
-        var (x, y, heading) = (bay.x, bay.y, heading)
-        if let from, now < from.start + 5 {
-            let dx = cos(from.car.heading), dy = sin(from.car.heading)
-            let sx = from.car.point.x - half * dx, sy = from.car.point.y - half * dy
-            let distance = hypot(x - sx, y - sy)
-            let t = min(1, max(0, now - from.start) / min(5, 1 + distance / 5))
-            let u = 1 - t, reach = distance * 0.4
-            func axis(_ a: Double, _ b: Double, _ d: Double, _ end: Double) -> (Double, Double) {
-                let c = a + reach * d, e = b - reach * end
-                return (u * u * u * a + 3 * u * u * t * c + 3 * u * t * t * e + t * t * t * b,
-                        u * u * (c - a) + 2 * u * t * (e - c) + t * t * (b - e))
-            }
-            let (px, vx) = axis(sx, x, dx, cos(heading))
-            let (py, vy) = axis(sy, y, dy, sin(heading))
-            (x, y, heading) = (px, py, atan2(vy, vx))
+    private func vehicles(_ life: StreetLife, at now: Double) -> [FlatTraffic.Car] {
+        var life = life
+        life.time = Float(now)
+        let rows = parking.vehicles(life: life)
+        return stride(from: 0, to: rows.motion.count, by: VehiclePose.stride).map { i in
+            FlatTraffic.Car(point: rows.motion.point(i), heading: CGFloat(rows.motion[i + 2]),
+                            kind: Int(rows.positions[i + 4]), paint: Int(rows.positions[i + 3]))
         }
-        return FlatTraffic.Car(point: CGPoint(x: x + half * cos(heading), y: y + half * sin(heading)),
-                               heading: heading, kind: kind, paint: paint)
-    }
-}
-
-private extension Array where Element == Float {
-    func eachPair(_ visit: (Float, Float) -> Void) {
-        for i in stride(from: 0, to: count - 1, by: 2) { visit(self[i], self[i + 1]) }
     }
 }

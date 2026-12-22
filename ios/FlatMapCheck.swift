@@ -156,12 +156,12 @@ private func checkVehicles(_ frame: Status, _ map: MapPaths, _ reading: FlatRead
 
 private func checkParking(_ map: MapPaths, _ reading: FlatReading, _ art: FlatArt) {
     let scene = FlatScene(map, reading, art: art)
-    guard let (id, place) = scene.parking.first(where: { $0.value.look.bays.count > 2 }) else {
+    guard let lot = scene.parking.first(where: { $0.bays.count > 4 }) else {
         fatalError("No lot with parking in the test town")
     }
     let everywhere = CGRect(x: -10_000, y: -10_000, width: 20_000, height: 20_000)
     func life(_ people: [Float], arrivals: [Float] = [], time: Float = 0) -> StreetLife {
-        StreetLife(parked: people.flatMap { [Float(id), $0] }, arrivals: arrivals, queues: [], time: time)
+        StreetLife(parked: people.flatMap { [Float(lot.plot), $0] }, arrivals: arrivals, queues: [], time: time)
     }
     var parked = FlatLife()
     precondition(parked.update(life([1, 2, 3]), scene: scene, edits: scene.edits))
@@ -173,10 +173,10 @@ private func checkParking(_ map: MapPaths, _ reading: FlatReading, _ art: FlatAr
     let after = Dictionary(uniqueKeysWithValues: parked.cars(at: 100, in: everywhere).map { ($0.paint, $0.point) })
     precondition(after[1] == before[1] && after[3] == before[3] && after[4] == before[2] && after[2] == nil)
     // Someone who has just turned in starts on the road and ends in a bay.
-    let bay = place.look.bays[0].applying(place.place)
+    let bay = lot.bays.point(0)
     let road = CGPoint(x: bay.x + 15, y: bay.y)
     var arriving = FlatLife()
-    arriving.update(life([9], arrivals: [Float(id), 9, 0, Float(road.x), Float(road.y), 0, 50]), scene: scene, edits: scene.edits)
+    arriving.update(life([9], arrivals: [Float(lot.plot), 9, 0, Float(road.x), Float(road.y), 0, 50]), scene: scene, edits: scene.edits)
     let start = arriving.cars(at: 50, in: everywhere)[0].point, end = arriving.cars(at: 60, in: everywhere)[0].point
     precondition(hypot(start.x - road.x, start.y - road.y) < 0.01 && hypot(end.x - bay.x, end.y - bay.y) < 3)
     precondition(arriving.cars(at: 100, in: CGRect(x: 9_000, y: 9_000, width: 10, height: 10)).isEmpty)

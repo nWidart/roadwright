@@ -132,14 +132,8 @@ final class FlatScene: @unchecked Sendable {
     let locked: Bool
     let unlocked: [CGRect]
     let closedPlots: [Plot]
-    let parking: [UInt32: ParkingLot]
+    let parking: [ParkingLot]
     let edits: UInt32
-
-    struct ParkingLot {
-        let place: CGAffineTransform
-        let look: FlatLot.Look
-        let facing: CGFloat
-    }
 
     init(_ map: MapPaths, _ reading: FlatReading, art: FlatArt) {
         let town = map.snapshot
@@ -150,7 +144,7 @@ final class FlatScene: @unchecked Sendable {
         unlocked = map.unlocked
 
         var lots = Pile<Lot>()
-        var parking: [UInt32: ParkingLot] = [:]
+        var parking: [ParkingLot] = []
         for (i, entry) in map.lots.enumerated() {
             var plot = entry.plot
             if reading.designs.indices.contains(i) { plot.design = reading.designs[i] }
@@ -162,7 +156,7 @@ final class FlatScene: @unchecked Sendable {
             // Room for the shadow and the end of the drive.
             lots.add(lot, entry.bounds.insetBy(dx: -4, dy: -4), mark: hasher.finalize())
             if reading.details.parkingPlots.indices.contains(i), !lot.look.bays.isEmpty {
-                parking[reading.details.parkingPlots[i]] = ParkingLot(place: lot.place, look: lot.look, facing: lot.facing)
+                parking.append(lot.parking(plot: reading.details.parkingPlots[i]))
             }
         }
         self.lots = lots
@@ -324,6 +318,19 @@ extension FlatScene.Lot {
         facing = CGFloat(plot.facing) - .pi / 2
         place = CGAffineTransform(translationX: CGFloat(plot.x), y: CGFloat(plot.y))
             .rotated(by: facing).scaledBy(x: scale.width, y: scale.height)
+    }
+
+    // The bays, on the map.
+    func parking(plot: UInt32) -> ParkingLot {
+        ParkingLot(plot: plot, heading: Float(look.heading + facing),
+            bays: look.bays.flatMap { bay in
+                let bay = bay.applying(place)
+                return [Float(bay.x), Float(bay.y)]
+            },
+            loading: look.loading.map {
+                let bay = $0.applying(place)
+                return LoadingBay(x: Float(bay.x), y: Float(bay.y), heading: Float(look.loadingHeading + facing))
+            })
     }
 }
 
