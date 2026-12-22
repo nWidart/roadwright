@@ -12,6 +12,7 @@ struct TownLibrary: View {
     let export: (Slot) -> Void
     @State private var renaming = false
     @State private var name = ""
+    @State private var deleting: Slot?
     @State private var towns: SavedTowns
     @Environment(\.dismiss) private var dismiss
 
@@ -89,7 +90,7 @@ struct TownLibrary: View {
 
     private var localTowns: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 14) {
                 if let current, let status = session.status {
                     activeTown(current, status)
                 }
@@ -109,8 +110,10 @@ struct TownLibrary: View {
                         Text("If a town won’t open, use its share button to recover the original file.")
                             .font(.subheadline)
                     }
-                    ForEach(others) { slot in
-                        savedTown(slot)
+                    LazyVStack(alignment: .leading, spacing: 14) {
+                        ForEach(others) { slot in
+                            savedTown(slot)
+                        }
                     }
                 } else if cloud.user == nil {
                     Text("New games and imports are saved separately on this device.")
@@ -118,6 +121,16 @@ struct TownLibrary: View {
                 }
             }
             .padding(18)
+        }
+        // A row can leave the screen while its question is open.
+        .alert(
+            "Delete “\(deleting?.title ?? "")” from this device?",
+            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting
+        ) { slot in
+            Button("Delete local save", role: .destructive) { session.deleteLocal(slot, pictures: towns) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("This cannot be undone. Changes that haven’t backed up will be lost. Cloud versions stay available. Export first to keep a copy.")
         }
     }
 
@@ -225,7 +238,12 @@ struct TownLibrary: View {
                 .accessibilityHint("Open this town")
                 share(slot)
                 if slot.id != session.slots.first?.id {
-                    DeleteLocalButton(slot: slot, session: session, towns: towns).padding(.trailing, 8)
+                    Button(role: .destructive) { deleting = slot } label: {
+                        Image(systemName: "trash").foregroundStyle(.red)
+                            .frame(width: 44, height: 48).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Delete \(slot.title) from this device")
+                    .padding(.trailing, 8)
                 }
             }
             if let owner = cloud.user?.id {
