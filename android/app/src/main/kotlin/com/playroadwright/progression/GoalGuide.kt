@@ -165,8 +165,8 @@ internal fun Pill(
 ) {
     BasicText(
         label,
-        modifier.defaultMinSize(minHeight = 44.dp)
-            .background(if (primary) sun else ink.copy(alpha = 0.08f), RoundedCornerShape(22.dp))
-            .clickable(enabled, role = Role.Button, onClick = action).padding(horizontal = 14.dp, vertical = 12.dp),
+        modifier.defaultMinSize(minHeight = 48.dp)
+            .background(if (primary) sun else ink.copy(alpha = 0.08f), RoundedCornerShape(24.dp))
+            .clickable(enabled, role = Role.Button, onClick = action).padding(horizontal = 14.dp, vertical = 14.dp),
         style = heading.copy(fontWeight = if (primary) FontWeight.Bold else FontWeight.Medium))
 }

@@ -59,7 +59,7 @@ fun LandSiteCard(model: PlayModel, modifier: Modifier = Modifier) {
             }
         }
         Box(
-            Modifier.size(44.dp).clickable(role = Role.Button) { land.hideSite() }
+            Modifier.size(48.dp).clickable(role = Role.Button) { land.hideSite() }
                 .semantics { contentDescription = "Hide the site" },
             contentAlignment = Alignment.Center,
         ) {

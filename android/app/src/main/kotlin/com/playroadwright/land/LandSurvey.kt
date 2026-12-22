@@ -163,7 +163,7 @@ private fun Notice(title: String, text: String, button: @Composable () -> Unit) 
 @Composable
 private fun SiteRow(site: LandSite, show: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
+        Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
             .clickable(onClickLabel = "Show on the map", role = Role.Button, onClick = show),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -60,7 +60,7 @@ internal fun People(inspection: Inspection, building: BuildingReport, notes: Bui
 private fun PersonLine(row: PersonRow, open: () -> Unit) {
     val person = row.person
     Row(
-        Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp).clickable(role = Role.Button, onClick = open)
+        Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).clickable(role = Role.Button, onClick = open)
             .clearAndSetSemantics {
                 contentDescription = row.notes.label + if (person.letter) " Has an open letter." else ""
             },
