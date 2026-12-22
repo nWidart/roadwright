@@ -43,9 +43,11 @@ struct TownNumbers: View {
                 HStack(spacing: 12) {
                     words(vital, on: on)
                     Spacer(minLength: 0)
-                    TrendLine(lines: vital.trend)
-                        .stroke(ink, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                        .frame(width: 72, height: 22)
+                    if !vital.trend.isEmpty {
+                        TrendLine(lines: vital.trend)
+                            .stroke(ink, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                            .frame(width: 72, height: 22)
+                    }
                     value(vital).frame(minWidth: valueWidth, alignment: .trailing)
                     layers(on)
                 }
