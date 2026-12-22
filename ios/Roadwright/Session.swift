@@ -824,13 +824,8 @@ final class Session: ObservableObject {
                     inspection = (id, await worker.inspect(.refresh))
                 }
                 if bar == .buses, let page = transit.page, current.tick / 10 != frame.tick / 10 {
-                    let (live, _) = try await worker.buses(.inspect(page), transit)
-                    if bar == .buses && transit.page == live.page {
-                        transit.history = live.history
-                        transit.arrivals = live.arrivals
-                        transit.lines = live.lines
-                        transit.budget = live.budget
-                    }
+                    let (live, _) = try await worker.buses(.refresh(page), transit)
+                    if bar == .buses && transit.page == live.page { transit.receive(live) }
                 }
                 await display((changed, frame))
                 // No suspension between publishing a vehicle row and its matching poses.
@@ -883,6 +878,19 @@ final class Session: ObservableObject {
                 try await persist()
             }
             cue(next.problem != nil ? .refused : frame != nil ? .place : .choose)
+        }
+    }
+
+    // Price a draft while the player changes its buses. This makes no sound
+    // and never locks the sheet.
+    func reviewBusDraft() {
+        enqueue { [self] in
+            guard bar == .buses, let draft = transit.draft else { return }
+            let (next, _) = try await worker.buses(.preview, transit)
+            guard bar == .buses, transit.draft?.proposal == draft.proposal else { return }
+            transit.plan = next.plan
+            transit.quote = next.quote
+            transit.schedule = next.schedule
         }
     }
 

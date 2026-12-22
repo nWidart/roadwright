@@ -4,7 +4,6 @@ let busColours = [0x006e67, 0x255cc4, 0xb64a0c, 0x7741b5, 0xb9275b, 0x39732e, 0x
 let busNames = ["Teal", "Blue", "Orange", "Violet", "Rose", "Green", "Indigo", "Brown"]
 
 extension BusLine {
-    var tint: Int { (colour ?? Int(id) - 1) % busColours.count }
     var color: UIColor { paint(busColours[tint]) }
 }
 
@@ -18,7 +17,8 @@ extension Transit {
         ctx.setLineJoin(.round)
         let selected = draft?.id ?? focus
         let route = draft?.stops ?? selected.flatMap { line($0)?.stops } ?? []
-        let accent = selected.flatMap { line($0)?.color } ?? paint(busColours[0])
+        let accent = draft.map { paint(busColours[$0.colour]) } ?? selected.flatMap { line($0)?.color } ?? paint(busColours[0])
+        let alone = solo && focus != nil && draft == nil
 
         func trace(_ legs: [[BusPoint]], color: UIColor, width: CGFloat) {
             ctx.setStrokeColor(color.cgColor)
@@ -29,7 +29,7 @@ extension Transit {
             }
         }
 
-        for line in lines where line.id != selected {
+        for line in lines where line.id != selected && !alone {
             let opacity = selected == nil && !line.paused ? 0.8 : 0.28
             trace(paths[line.id] ?? [], color: line.color.withAlphaComponent(opacity), width: 3)
         }
@@ -56,7 +56,7 @@ extension Transit {
             }
             ctx.restoreGState()
         }
-        for stop in stops where !route.contains(stop.pos) {
+        for stop in stops where !alone && !route.contains(stop.pos) {
             circle(project(stop.pos, 0), 6, .white, paint(0x2b3350), 2.5)
         }
         for (index, stop) in route.enumerated() {

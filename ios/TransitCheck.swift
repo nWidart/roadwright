@@ -1,6 +1,35 @@
 import Foundation
 
+private func busLine(_ id: Int, _ name: String, loads: [Int], waiting: Int, paused: Bool = false) throws -> BusLine {
+    let buses = loads.map { #"{"load":\#($0),"pos":[0,0]}"# }.joined(separator: ",")
+    let json = #"{"id":\#(id),"name":"\#(name)","paused":\#(paused),"broken":false,"stops":[[0,0],[9,30]],"buses":[\#(buses)],"#
+        + #""waiting":[0,\#(waiting)],"seats":12,"boarded":0,"completed":0,"missed":0,"periods":[],"interval":10}"#
+    return try JSONDecoder().decode(BusLine.self, from: Data(json.utf8))
+}
+
+func checkBusList() throws {
+    let lines = try [
+        busLine(1, "Line 10", loads: [2], waiting: 5),
+        busLine(2, "Line 2", loads: [1, 4], waiting: 0),
+        busLine(3, "Airport", loads: [0, 0, 0], waiting: 5, paused: true),
+    ]
+    func order(_ sort: BusSort, _ reversed: Bool = false) -> [UInt32] {
+        sort.order(lines, reversed: reversed).map(\.id)
+    }
+    precondition(order(.number) == [1, 2, 3] && order(.number, true) == [3, 2, 1])
+    precondition(order(.name) == [3, 2, 1] && order(.name, true) == [1, 2, 3])
+    // A paused line has no buses on the road, and equal lines keep their order.
+    precondition(order(.fleet) == [2, 1, 3] && order(.fleet, true) == [3, 1, 2])
+    precondition(order(.aboard) == [2, 1, 3])
+    precondition(order(.waiting) == [1, 3, 2] && order(.waiting, true) == [2, 1, 3])
+    var transit = Transit()
+    transit.lines = lines
+    precondition(transit.frame(lines[0]) == CGRect(x: 0, y: 0, width: 9, height: 30))
+    precondition(busClock(1439.6) == "00:00" && busClock(65) == "01:05")
+}
+
 func checkTransit(input: String, output: String) throws {
+    try checkBusList()
     let town = try Town(id: UUID(), data: Data(contentsOf: URL(fileURLWithPath: input + ".shuttle")))
     let game = town.game
     var buses = Transit()
@@ -27,24 +56,58 @@ func checkTransit(input: String, output: String) throws {
     draft.add(CGPoint(x: 130, y: 500))
     precondition(!draft.canRedo)
     draft.periods = [[0,0],[6,2],[19,1]]
-    precondition(draft.peak == 2 && draft.daily(60) == 77.5)
+    precondition(draft.peak == 2)
     let plan = try draft.plan(game)
     precondition(plan.problem == nil && plan.paths.count == 4)
     let projections = [0, plan.times.last!].map { draft.departures(plan, offset: $0) }
     try JSONEncoder().encode(projections).write(to: URL(fileURLWithPath: output + ".trips"))
+    let names = ["First", "Middle", "Last"]
+    let out = BusTrips(draft, plan, names: names, returning: false)
+    let back = BusTrips(draft, plan, names: names, returning: true)
+    precondition(out.stops == names && back.stops == names.reversed())
+    precondition(out.times.count == projections[0].count && back.times.count == projections[1].count)
+    precondition(out.times[0][0] == "06:00" && back.times[0][0] == busClock(projections[1][0]))
+    precondition(out.times.allSatisfy { $0.count == 3 } && back.times.allSatisfy { $0.count == 3 })
     var rush = draft
     rush.periods = [[6, 2], [12, 2], [19, 2]]
     var demand = Array(repeating: 0, count: 24)
     demand[2] = 8
     rush.matchDemand(demand, seconds: 100)
     precondition(rush.periods == [[6, 1], [12, 1], [19, 2]])
-    precondition(game.changeBus(edit: draft.service).problem.isEmpty)
-    try buses.refresh(game)
+    func save() throws {
+        let saved = try buses.apply(.save, game: game)
+        precondition(saved && buses.draft == nil)
+    }
+    buses.draft = draft
+    try save()
+    precondition(buses.focus == line.id)
     precondition(buses.lines[0].periods == draft.periods)
     precondition(buses.stops.count == 3)
-    try buses.details(.stop(buses.stops[0].id), game)
-    try buses.details(.line(line.id), game)
-    precondition(!buses.history.isEmpty)
+    buses.details(.stop(buses.stops[0].id), game)
+    precondition(buses.board != nil && buses.stopNotes.count == 3)
+    buses.details(.line(line.id), game)
+    precondition(buses.notes[line.id]!.times.count == 3)
+    buses.details(.report(line.id), game)
+    precondition(buses.report!.days.last!.figures.count == 6)
+
+    // A copy takes the stops and the schedule, but not the name.
+    _ = try buses.apply(.draft(line: line.id, copy: true, stop: nil, page: nil), game: game)
+    let copy = buses.draft!
+    precondition(copy.id == 0 && copy.stops == buses.lines[0].stops && copy.periods == draft.periods)
+    precondition(!copy.name.isEmpty && copy.name != line.name && copy.colour != line.colour)
+    precondition(buses.quote!.stops.count == 3 && buses.schedule!.periods.count == 3)
+    // A new name and colour do not touch the service.
+    _ = try buses.apply(.draft(line: line.id, copy: false, stop: nil, page: .service), game: game)
+    precondition(buses.page == .service)
+    buses.draft!.name = "Hill shuttle"
+    buses.draft!.colour = 5
+    try save()
+    precondition(buses.lines[0].name == "Hill shuttle" && buses.lines[0].colour == 5)
+    precondition(buses.lines[0].periods == draft.periods)
+    buses.draft = BusDraft(buses.lines[0])
+    buses.draft!.name = line.name
+    buses.draft!.colour = line.tint
+    try save()
     try town.export().write(to: URL(fileURLWithPath: output + ".shuttle"))
 }
 
@@ -83,15 +146,20 @@ func checkBusSession(store: TownStore, input: Data) async throws {
     precondition(session.transit.problem != nil && session.transit.draft?.stops.count == 1)
     await tap(460)
     precondition(session.transit.plan?.paths.count == 2 && session.transit.stops.isEmpty)
-    var draft = session.transit.draft!
-    draft.fleet = 6
-    session.buses(.change(draft.service))
+    let fleet = session.transit.draft!.fleet
+    precondition(session.transit.draft!.name == "Line 1" && fleet > 0)
+    session.transit.draft!.fleet = 6
+    session.reviewBusDraft()
+    await session.waitForInput()
+    precondition(session.transit.quote!.short && !session.transit.quote!.canSave)
+    session.buses(.save)
     await session.waitForInput()
     precondition(session.transit.problem != nil && session.status?.budget == cash)
     precondition(session.transit.stops.isEmpty && session.transit.draft != nil)
-    session.buses(.change(session.transit.draft!.service))
+    session.transit.draft!.fleet = fleet
+    session.buses(.save)
     await session.waitForInput()
-    precondition(session.status!.budget == cash - 800 && session.saved)
+    precondition(session.status!.budget == cash - 1600 && session.saved)
     precondition(session.transit.lines.count == 1 && session.transit.draft == nil)
     let reopened = try store.open(slot.id)
     var saved = Transit()
@@ -99,7 +167,7 @@ func checkBusSession(store: TownStore, input: Data) async throws {
     precondition(saved.stops.count == 2 && saved.lines.count == 1)
     session.buses(.tap(Stroke(CGPoint(x: 130, y: 360), zoom: 1)))
     await session.waitForInput()
-    precondition(session.transit.arrivals.first?.line == 1)
+    precondition(session.transit.board!.arrivals.first?.line == 1)
     precondition(session.playing && session.speed == .fast)
     session.buses(.inspect(.line(1)))
     await session.waitForInput()
@@ -117,7 +185,7 @@ func checkBusSession(store: TownStore, input: Data) async throws {
     let afterDispatch = session.status!.budget
     session.buses(.change(.pause(id: 1, paused: true)))
     await session.waitForInput()
-    precondition(session.playing && session.transit.budget?.available == 1)
+    precondition(session.playing && session.transit.budget?.available == 2)
     precondition(session.overlay!.groups.allSatisfy { $0 == 0 })
     session.buses(.change(.pause(id: 1, paused: false)))
     await session.waitForInput()

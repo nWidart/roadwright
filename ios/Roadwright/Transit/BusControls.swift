@@ -81,12 +81,16 @@ struct BusHint: View {
     @ObservedObject var session: Session
     private var hint: String {
         let state = session.transit
-        if let issue = state.problem ?? state.plan?.problem { return issue }
+        if let issue = state.problem { return issue }
         if state.placing { return "Tap a street to place a stop" }
         if let draft = state.draft {
+            if let issue = state.plan?.problem { return issue }
             if let i = draft.insertAt { return "Tap to insert stop \(i + 1)" }
-            if draft.stops.count < 2 { return draft.stops.isEmpty ? "Tap a street or a stop to begin" : "Tap another street or stop" }
-            if let plan = state.plan { return "\(plan.demand) direct · \(plan.connections) with a change" }
+            if draft.stops.isEmpty { return "Tap a stop or a street near homes" }
+            if draft.stops.count == 1 {
+                return (state.quote?.stops.first.map { $0 + "\n" } ?? "") + "Tap another stop or a street near jobs"
+            }
+            if let quote = state.quote { return quote.reach + "\n" + quote.coverage }
         }
         return state.focus.flatMap { state.line($0)?.name } ?? "Tap a stop for arrivals"
     }

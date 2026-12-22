@@ -6,70 +6,66 @@ private func decode<T: Decodable>(_ text: String) throws -> T {
 
 struct BusLine: Decodable, Identifiable {
     struct Vehicle: Decodable {
-        let load, next: Int
+        let load: Int
         let pos: CGPoint
     }
     let id: UInt32
     let name: String
     let colour: Int?
-    let paused, broken, unfunded: Bool
+    let paused, broken: Bool
     let stops: [CGPoint]
     let buses: [Vehicle]
     let waiting: [Int]
-    let seats, scheduled: Int
+    let seats, boarded, completed, missed: Int
     let periods: [[Int]]
     let interval: UInt32
 
-    var status: String {
-        if broken { return "Route broken" }
-        if paused { return "Paused" }
-        if unfunded { return "Out of funds" }
-        return scheduled == 0 ? "Off duty" : "\(scheduled) in service"
-    }
+    // A place in the eight colours of a line.
+    var tint: Int { (colour ?? Int(id) - 1) % 8 }
+    var fleet: Int { paused ? 0 : buses.count }
+    var aboard: Int { buses.reduce(0) { $0 + $1.load } }
+    var queue: Int { waiting.reduce(0, +) }
 }
 
 struct BusStop: Decodable, Identifiable {
     let id: UInt32
     let name: String
     let pos: CGPoint
-    let transfers: Int
 }
 
-struct BusArrival: Decodable {
-    let line: UInt32
-    let bus: Int
-    let towards: String
-    let seconds: Double
-    let here, starts: Bool
-    var estimate: String {
-        if here { return "Here" }
-        if seconds < 1 / 6 { return starts ? "Now" : "Due" }
-        return "≈ " + busDuration(seconds)
-    }
-    let queue: [Destination]
+enum BusSort: String, CaseIterable {
+    case number = "Line", name = "Name", fleet = "Fleet", aboard = "On board", waiting = "Waiting"
 
-    struct Destination: Decodable {
-        let name: String
-        let count: Int
-        init(from decoder: Decoder) throws {
-            var pair = try decoder.unkeyedContainer()
-            name = try pair.decode(String.self)
-            count = try pair.decode(Int.self)
+    private func precedes(_ a: BusLine, _ b: BusLine) -> ComparisonResult {
+        func compare(_ a: Int, _ b: Int) -> ComparisonResult {
+            a == b ? .orderedSame : a < b ? .orderedAscending : .orderedDescending
+        }
+        return switch self {
+        case .number: .orderedSame
+        case .name: a.name.localizedStandardCompare(b.name)
+        case .fleet: compare(a.fleet, b.fleet)
+        case .aboard: compare(a.aboard, b.aboard)
+        case .waiting: compare(a.queue, b.queue)
+        }
+    }
+
+    // Start with the busiest line, but with the first name.
+    var descends: Bool { self != .number && self != .name }
+
+    // Lines that are equal keep the order of their numbers.
+    func order(_ lines: [BusLine], reversed: Bool) -> [BusLine] {
+        let down = descends != reversed
+        if self == .number { return lines.sorted { down ? $0.id > $1.id : $0.id < $1.id } }
+        return lines.sorted {
+            let result = precedes($0, $1)
+            if result == .orderedSame { return $0.id < $1.id }
+            return result == (down ? .orderedDescending : .orderedAscending)
         }
     }
 }
 
-struct BusDay: Decodable {
-    let day, boarded, completed, connections, missed, full, departures: Int
-    let partial, partialFinances: Bool
-    let left, missedConnections: Int
-    let avgWait: Double?
-    let costs, fares, funding, cars: Int?
-    let hourly: [[Int]]
-}
-
 struct BusBudget: Decodable {
-    let cash, price, daily, owned, available, running: Int
+    let cash, available, running: Int
     let free: Bool
 }
 
@@ -89,10 +85,9 @@ struct BusPoint: Decodable {
 struct BusPlan: Decodable {
     let problem: String?
     let paths: [[BusPoint]]
-    let demand, connections, gained, lost: Int
+    let demand, connections: Int
     let seconds, reach: Double
     let legs, times: [Double]
-    let shifts: [Int]
 }
 
 func busDuration(_ seconds: Double) -> String {
@@ -102,7 +97,10 @@ func busDuration(_ seconds: Double) -> String {
 }
 
 struct BusDraft {
+    static let nameLimit = 32
     let id: UInt32
+    var name: String
+    var colour: Int
     var stops: [CGPoint]
     var insertAt: Int?
     private var previous: [[CGPoint]] = []
@@ -111,26 +109,32 @@ struct BusDraft {
     var interval: UInt32
     var periods: [[Int]]
 
-    init(_ line: BusLine? = nil) {
-        id = line?.id ?? 0
+    init(_ line: BusLine) {
+        self.init(id: line.id, name: line.name, colour: line.tint, from: line, fleet: line.buses.count)
+    }
+
+    // A new line, with the stops and the schedule of another one for a copy.
+    init(_ label: NewBusLine, copying line: BusLine?, fleet: UInt32) {
+        self.init(id: 0, name: label.name, colour: Int(label.colour), from: line, fleet: line?.buses.count ?? Int(fleet))
+    }
+
+    private init(id: UInt32, name: String, colour: Int, from line: BusLine?, fleet: Int) {
+        self.id = id
+        self.name = name
+        self.colour = colour
+        self.fleet = fleet
         stops = line?.stops ?? []
-        fleet = line?.buses.count ?? 1
         interval = line?.interval ?? 10
         periods = line?.periods ?? []
     }
 
-    func purchase(_ budget: BusBudget, replacing line: BusLine?) -> Int {
-        guard !budget.free, line?.paused != true else { return 0 }
-        return max(0, peak - (line?.buses.count ?? 0) - budget.available) * budget.price
-    }
-
     var peak: Int { periods.map { $0[1] }.max() ?? fleet }
 
-    func daily(_ cost: Int) -> Double {
-        guard let first = periods.first else { return Double(fleet * cost) }
-        let ends = periods.dropFirst().map { $0[0] } + [first[0] + 24]
-        let hours = zip(periods, ends).reduce(0) { $0 + ($1.1 - $1.0[0]) * $1.0[1] }
-        return Double(hours * cost) / 24
+    // One period stands for the same service all day.
+    var hours: [[Int]] { periods.isEmpty ? [[0, fleet]] : periods }
+
+    mutating func setBuses(_ count: UInt32, in period: Int) {
+        if periods.isEmpty { fleet = Int(count) } else { periods[period][1] = Int(count) }
     }
 
     var canUndo: Bool { !previous.isEmpty }
@@ -161,9 +165,8 @@ struct BusDraft {
     }
 
     private var coordinates: [Float] { stops.flatMap { [Float($0.x), Float($0.y)] } }
-    var service: BusEdit {
-        let hours = periods.isEmpty ? [[0, fleet]] : periods
-        return .service(id: id, stops: coordinates, periods: Data(hours.joined().map { UInt8($0) }), interval: interval)
+    var proposal: BusProposal {
+        BusProposal(id: id, stops: coordinates, periods: Data(hours.joined().map { UInt8($0) }), interval: interval)
     }
     func plan(_ game: Game) throws -> BusPlan {
         guard let json = game.busPlan(stops: coordinates, id: id) else { throw TownError.damaged }
@@ -172,52 +175,126 @@ struct BusDraft {
 }
 
 struct Transit {
-    enum Page: Hashable { case manager, line(UInt32), stop(UInt32), service }
+    enum Page: Hashable { case manager, line(UInt32), report(UInt32), stop(UInt32), service, schedule }
     enum Request {
-        case open, inspect(Page), tap(Stroke), preview, change(BusEdit)
+        case open, inspect(Page), refresh(Page), tap(Stroke), preview, save, change(BusEdit)
+        // A new line from a stop, a copy of a line or a change to it.
+        case draft(line: UInt32?, copy: Bool, stop: UInt32?, page: Page?)
     }
 
     var lines: [BusLine] = []
     var stops: [BusStop] = []
     var paths: [UInt32: [[BusPoint]]] = [:]
     var budget: BusBudget?
-    var arrivals: [BusArrival] = []
-    var history: [BusDay] = []
-    var draft: BusDraft?
+    // The words for lines and stops, by their number.
+    var notes: [UInt32: BusLineNotes] = [:]
+    var stopNotes: [UInt32: BusStopNotes] = [:]
+    var board: BusStopBoard?
+    var report: BusReport?
+    var move: BusMove?
+    // The route of the open line, or of the draft.
     var plan: BusPlan?
+    var draft: BusDraft?
+    var quote: BusDraftNotes?
+    var schedule: BusSchedule?
     var placing = false
     var editing: Bool { placing || draft != nil }
     var page: Page?
     var focus: UInt32?
+    // Hide the other lines while one is selected.
+    var solo = false
     var problem: String?
     var busy = false
+    private var turn = 0
 
     func line(_ id: UInt32) -> BusLine? { lines.first { $0.id == id } }
     func stop(_ point: CGPoint) -> BusStop? { stops.first { $0.pos == point } }
+
+    // Every point of a route, to show all of it on the map.
+    func frame(_ line: BusLine) -> CGRect {
+        let points = line.stops + (paths[line.id] ?? []).joined().map(\.point)
+        return points.reduce(CGRect.null) { $0.union(CGRect(origin: $1, size: .zero)) }
+    }
 
     mutating func refreshService(_ game: Game) throws {
         lines = try decode(game.busLines())
         budget = try decode(game.busFinances()) as BusBudget
     }
 
+    private mutating func describeStops(_ game: Game) {
+        stopNotes = Dictionary(uniqueKeysWithValues: game.busStopNotes().map { ($0.id, $0) })
+    }
+
     mutating func refresh(_ game: Game) throws {
         try refreshService(game)
         stops = try decode(game.busStops())
+        describeStops(game)
+        notes.removeAll()
         paths.removeAll()
         for line in lines { paths[line.id] = try decode(game.busPaths(id: line.id)) as [[BusPoint]] }
     }
 
-    mutating func details(_ next: Page, _ game: Game) throws {
+    // Describing a line plans its route, which takes milliseconds in a large
+    // town. While the clock runs, the list renews one line each time.
+    mutating func details(_ next: Page, _ game: Game, live: Bool = false) {
         page = next
         switch next {
         case .line(let id):
             focus = id
-            history = try decode(game.busHistory(id: id))
+            notes[id] = game.busLineNotes(id: id)
+            move = game.busMove(id: id)
+            describeStops(game)
+            if !live, let line = line(id) { plan = try? BusDraft(line).plan(game) }
+        case .report(let id):
+            focus = id
+            report = game.busReport(id: id)
         case .stop(let id):
-            arrivals = try decode(game.busArrivals(id: id))
-        case .manager: focus = nil
-        case .service: break
+            board = game.busStopBoard(id: id)
+        case .manager:
+            focus = nil
+            describeStops(game)
+            turn += 1
+            for (i, line) in lines.enumerated() where !live || i == turn % lines.count {
+                notes[line.id] = game.busLineNotes(id: line.id)
+            }
+        case .service, .schedule: break
         }
+    }
+
+    // Take new readings only. The player may have opened something meanwhile.
+    mutating func receive(_ live: Transit) {
+        lines = live.lines
+        budget = live.budget
+        notes = live.notes
+        stopNotes = live.stopNotes
+        board = live.board
+        report = live.report
+        move = live.move
+        turn = live.turn
+    }
+
+    // Price the draft and plan its route again after every change to it.
+    mutating func review(_ game: Game) throws {
+        guard let draft else { return }
+        let proposal = draft.proposal
+        plan = try draft.plan(game)
+        quote = game.busDraftNotes(draft: proposal)
+        schedule = game.busSchedule(draft: proposal)
+    }
+
+    mutating func discard() {
+        draft = nil
+        plan = nil
+        quote = nil
+        schedule = nil
+    }
+
+    private mutating func saved(_ result: BusResult, _ game: Game) throws -> Bool {
+        guard result.problem.isEmpty else { problem = result.problem; return false }
+        discard()
+        placing = false
+        try refresh(game)
+        return true
     }
 
     // Only the session worker touches the game. Map movement never requests a route survey.
@@ -229,7 +306,21 @@ struct Transit {
             page = .manager
         case .inspect(let next):
             try refreshService(game)
-            try details(next, game)
+            details(next, game)
+        case .refresh(let current):
+            try refreshService(game)
+            details(current, game, live: true)
+        case .draft(let id, let copy, let from, let next):
+            let old = id.flatMap(line)
+            if let old, !copy {
+                draft = BusDraft(old)
+            } else {
+                draft = BusDraft(game.newBusLine(copy: id ?? 0), copying: old, fleet: game.defaultBusFleet())
+            }
+            if let stop = stops.first(where: { $0.id == from }) { draft?.add(stop.pos) }
+            placing = false
+            page = next
+            try review(game)
         case .tap(let stroke):
             let p = stroke.point
             func distance(_ stop: BusStop) -> CGFloat { stroke.screenDistance(to: stop.pos) }
@@ -237,7 +328,7 @@ struct Transit {
             if draft == nil, let nearby {
                 placing = false
                 try refreshService(game)
-                try details(.stop(nearby.id), game)
+                details(.stop(nearby.id), game)
                 return false
             }
             guard editing else { focus = nil; return false }
@@ -259,23 +350,27 @@ struct Transit {
                 return false
             }
             next.add(point)
-            plan = try next.plan(game)
             draft = next
-        case .preview:
-            if let draft, draft.id == 0 { budget = try decode(game.busFinances()) as BusBudget }
-            plan = try draft?.plan(game)
+            try review(game)
+        case .preview: try review(game)
+        case .save:
+            guard let draft else { return false }
+            let result = game.saveBusLine(draft: draft.proposal, name: draft.name, colour: UInt8(draft.colour))
+            guard try saved(result, game) else { return false }
+            if page == .schedule {
+                details(.line(result.id), game)
+            } else {
+                focus = result.id
+                page = nil
+            }
+            return true
         case .change(let edit):
             let result = game.changeBus(edit: edit)
-            guard result.problem.isEmpty else { problem = result.problem; return false }
-            draft = nil
-            plan = nil
-            placing = false
-            try refresh(game)
+            guard try saved(result, game) else { return false }
             switch edit {
-            case .place, .renameStop: try details(.stop(result.id), game)
-            case .removeStop, .removeLine: try details(.manager, game)
-            case .service: focus = result.id; page = nil
-            default: try details(.line(result.id), game)
+            case .place, .renameStop: details(.stop(result.id), game)
+            case .removeStop, .removeLine: details(.manager, game)
+            default: details(.line(result.id), game)
             }
             return true
         }
@@ -284,12 +379,22 @@ struct Transit {
 }
 
 extension Session {
-    func startLine(_ line: BusLine? = nil, from stop: BusStop? = nil) {
+    func startLine(from stop: BusStop? = nil) {
+        buses(.draft(line: nil, copy: false, stop: stop?.id, page: nil))
+    }
+
+    func editLine(_ line: BusLine, copy: Bool = false, page: Transit.Page? = nil) {
+        buses(.draft(line: line.id, copy: copy, stop: nil, page: page))
+    }
+
+    func showRoute(_ line: BusLine) {
+        frame(transit.frame(line))
         transit.page = nil
-        transit.placing = false
-        transit.plan = nil
-        transit.draft = BusDraft(line)
-        if let stop { transit.draft?.add(stop.pos) }
-        buses(.preview)
+    }
+
+    func showOnMap(_ point: CGPoint, zoom: CGFloat = 1.5) {
+        stopFollowing()
+        camera = Camera(x: point.x, y: point.y, zoom: max(zoom, camera?.zoom ?? 1))
+        transit.page = nil
     }
 }

@@ -2,80 +2,137 @@ import SwiftUI
 
 struct BusManager: View {
     @ObservedObject var session: Session
+    // The day of the report stays when the player looks at another line.
+    @State private var day: UInt32?
     private var state: Transit { session.transit }
 
     private var title: String {
         switch state.page {
         case .line(let id): state.line(id)?.name ?? "Line"
+        case .report: "Bus performance"
         case .stop(let id): state.stops.first { $0.id == id }?.name ?? "Stop"
-        case .service: "Review route"
-        default: "Buses"
+        case .service: state.draft?.id == 0 ? "New bus line" : "Edit line"
+        case .schedule: "Service schedule"
+        case .manager, nil: "Buses"
         }
     }
 
     var body: some View {
         NavigationStack {
-            List {
-                switch state.page {
-                case .manager: manager
-                case .line(let id):
-                    if let line = state.line(id) {
-                        LineDetails(session: session, line: line).id(id)
+            content
+                .id(state.page)
+                .scrollContentBackground(.hidden).background(paper)
+                .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    if state.page != .manager {
+                        ToolbarItem(placement: .topBarLeading) { Button("Back", action: back) }
                     }
-                case .stop(let id):
-                    if let stop = state.stops.first(where: { $0.id == id }) {
-                        StopDetails(session: session, stop: stop).id(id)
-                    }
-                case .service:
-                    if let draft = state.draft {
-                        BusService(session: session, draft: Binding(
-                            get: { session.transit.draft ?? draft },
-                            set: { session.transit.draft = $0 }))
-                    }
-                case nil: EmptyView()
-                }
-            }
-            .id(state.page)
-            .scrollContentBackground(.hidden).background(paper)
-            .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if state.page != .manager && state.page != .service {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("Back") { session.buses(.inspect(.manager)) }
+                    if state.draft == nil {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Close") { session.transit.page = nil }
+                        }
                     }
                 }
-                if state.page == .service {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("Back") { session.transit.page = nil }
-                    }
-                } else {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Close") { session.transit.page = nil }
-                    }
-                }
-            }
-            .safeAreaInset(edge: .bottom) {
-                VStack(spacing: 0) {
-                    if state.page == .service, let draft = state.draft, let budget = state.budget {
-                        BusPurchase(session: session, draft: draft, budget: budget)
-                    }
-                    if let issue = state.problem {
-                        Text(issue).font(.callout.bold()).foregroundStyle(.red)
-                            .padding().frame(maxWidth: .infinity).background(paper)
+                .safeAreaInset(edge: .bottom) {
+                    VStack(spacing: 0) {
+                        if state.page == .service || state.page == .schedule, let draft = state.draft {
+                            BusSave(session: session, draft: draft)
+                        }
+                        if let issue = state.problem {
+                            Text(issue).font(.callout.bold()).foregroundStyle(.red)
+                                .padding().frame(maxWidth: .infinity).background(paper)
+                        }
                     }
                 }
-            }
         }
         .tint(ink).disabled(state.busy).interactiveDismissDisabled(state.busy)
         .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
     }
 
-    @ViewBuilder private var manager: some View {
+    @ViewBuilder private var content: some View {
+        if case .report(let id) = state.page {
+            ScrollView {
+                if let line = state.line(id), let report = state.report {
+                    BusPerformance(session: session, line: line, report: report, day: $day)
+                }
+            }
+        } else {
+            List {
+                switch state.page {
+                case .line(let id):
+                    if let line = state.line(id), let notes = state.notes[id] {
+                        BusLinePage(session: session, line: line, notes: notes)
+                    }
+                case .stop(let id):
+                    if let stop = state.stops.first(where: { $0.id == id }), let board = state.board {
+                        BusStopPage(session: session, stop: stop, board: board)
+                    }
+                case .service, .schedule:
+                    if let draft = state.draft {
+                        BusService(session: session, scheduling: state.page == .schedule, draft: Binding(
+                            get: { session.transit.draft ?? draft },
+                            set: { session.transit.draft = $0 }))
+                    }
+                default: BusList(session: session)
+                }
+            }
+        }
+    }
+
+    private func back() {
+        switch state.page {
+        case .service: session.transit.page = nil
+        case .schedule:
+            let id = state.draft?.id ?? 0
+            session.transit.discard()
+            session.buses(.inspect(.line(id)))
+        case .report(let id): session.buses(.inspect(.line(id)))
+        default: session.buses(.inspect(.manager))
+        }
+    }
+}
+
+// The number of a line in its colour, as on the web.
+struct LineBadge: View {
+    let id: UInt32
+    let tint: Int
+
+    init(_ line: BusLine) {
+        id = line.id
+        tint = line.tint
+    }
+
+    var body: some View {
+        Text("\(id)").font(.caption.bold()).foregroundStyle(.white).padding(.horizontal, 6)
+            .frame(minWidth: 26, minHeight: 26)
+            .background(Color(paint(busColours[tint])), in: RoundedRectangle(cornerRadius: 8))
+            .accessibilityHidden(true)
+    }
+}
+
+// The card fills the width of its row and keeps the whole text.
+struct BusAction: View {
+    let title: String
+    let symbol: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol).bold().multilineTextAlignment(.center).padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, minHeight: 44).background(sun, in: Capsule())
+        }.buttonStyle(.plain)
+    }
+}
+
+private struct BusList: View {
+    @ObservedObject var session: Session
+    @SceneStorage("busSort") private var sort = BusSort.number
+    @SceneStorage("busSortReversed") private var reversed = false
+    private var state: Transit { session.transit }
+
+    var body: some View {
         Section {
-            Button { session.startLine() } label: {
-                Label("New line", systemImage: "plus").bold()
-                    .frame(maxWidth: .infinity, minHeight: 44).background(sun, in: Capsule())
-            }.buttonStyle(.plain)
+            BusAction(title: "New line", symbol: "plus") { session.startLine() }
             Button {
                 session.transit.placing = true
                 session.transit.page = nil
@@ -84,164 +141,82 @@ struct BusManager: View {
             if state.lines.isEmpty { Text("Tap streets in order to draw a line. Stops can be shared across lines.") }
         }
         if let f = state.budget {
-            Section("Fleet · \(f.running) in service · \(f.available) available") {
-                ForEach(state.lines) { line in
-                    Button { session.buses(.inspect(.line(line.id))) } label: {
-                        HStack {
-                            Image(systemName: "bus.fill").foregroundStyle(Color(line.color))
-                            VStack(alignment: .leading) {
-                                Text(line.name).bold()
-                                Text("\(line.status) · \(line.stops.count) stops").font(.caption)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right").font(.caption.bold())
-                        }.frame(minHeight: 44)
-                    }
+            Section {
+                if state.lines.count > 1 { sorting }
+                ForEach(sort.order(state.lines, reversed: reversed)) { line in
+                    Button { session.buses(.inspect(.line(line.id))) } label: { row(line) }
                 }
                 if !f.free { LabeledContent("Cash", value: dollars(f.cash, signed: false)) }
+            } header: {
+                Text("Fleet · \(f.running) in service · \(f.available) available")
             }
         }
         if !state.stops.isEmpty {
-            Section("Stops") {
+            Section("Bus stops · \(state.stops.count)") {
                 ForEach(state.stops) { stop in
-                    Button(stop.name) { session.buses(.inspect(.stop(stop.id))) }
+                    Button { session.buses(.inspect(.stop(stop.id))) } label: { row(stop) }
                 }
             }
         }
     }
-}
 
-private struct StopDetails: View {
-    @ObservedObject var session: Session
-    let stop: BusStop
-    @State private var remove = false
-    @State private var name = ""
-    private var lines: [BusLine] { session.transit.lines.filter { $0.stops.contains(stop.pos) } }
-
-    var body: some View {
-        Section {
-            if session.transit.arrivals.isEmpty { Text("No buses due") }
-            ForEach(session.transit.arrivals.indices, id: \.self) { i in
-                let visit = session.transit.arrivals[i]
-                let line = session.transit.line(visit.line)
-                VStack(alignment: .leading, spacing: 4) {
-                    LabeledContent(visit.towards, value: visit.estimate).bold()
-                    if let line, line.buses.indices.contains(visit.bus) {
-                        Text("\(line.name) · \(line.buses[visit.bus].load)/\(line.seats) seats taken")
-                    }
-                    ForEach(visit.queue.indices, id: \.self) { j in
-                        let destination = visit.queue[j]
-                        Text("\(destination.count) waiting for \(destination.name)").font(.caption)
-                    }
-                }
-            }
-        } header: {
-            HStack {
-                Text("Arrivals · \(session.status?.clock ?? "")")
-                Spacer()
-                Button(session.playing ? "Pause" : "Play") { session.playing.toggle() }
-            }
-        }
-        Section {
-            Button("Show on map") {
-                session.camera = Camera(x: stop.pos.x, y: stop.pos.y, zoom: max(1.5, session.camera?.zoom ?? 1))
-                session.transit.page = nil
-            }
-            Button("Start line here") { session.startLine(from: stop) }
-            ForEach(lines) { line in
-                Button(line.name) { session.buses(.inspect(.line(line.id))) }
-            }
-            LabeledContent("Transfers", value: "\(stop.transfers)")
-        }
-        Section("Stop name") {
-            TextField("Stop name", text: $name)
-            Button("Rename") { session.buses(.change(.renameStop(id: stop.id, name: name))) }
-                .disabled(name == stop.name)
-            if lines.isEmpty {
-                Button("Remove stop", role: .destructive) { remove = true }
-                    .confirmationDialog("Remove this stop?", isPresented: $remove, titleVisibility: .visible) {
-                        Button("Remove stop", role: .destructive) { session.buses(.change(.removeStop(id: stop.id))) }
-                    }
-            }
-        }
-        .onAppear { name = stop.name }
-    }
-}
-
-private struct LineDetails: View {
-    @ObservedObject var session: Session
-    let line: BusLine
-    @State private var name = ""
-    @State private var tint = 0
-    @State private var remove = false
-
-    var body: some View {
-        Section {
-            LabeledContent(line.status, value: "\(line.buses.count) assigned")
-            Button("Show route") {
-                if let p = line.stops.first {
-                    session.camera = Camera(x: p.x, y: p.y, zoom: max(1, session.camera?.zoom ?? 1))
-                }
-                session.transit.page = nil
-            }
-            Button("Edit stops") { session.startLine(line) }
-            Button("Fleet and schedule") {
-                session.startLine(line)
-                session.transit.page = .service
-            }
-            if line.paused, let f = session.transit.budget, !f.free {
-                let cost = max(0, line.buses.count - f.available) * f.price
-                LabeledContent("Purchase on resume", value: dollars(cost, signed: false))
-            }
-            Button(line.paused ? "Resume service" : "Pause service") {
-                session.buses(.change(.pause(id: line.id, paused: !line.paused)))
-            }
-        }
-        Section("Stops") {
-            ForEach(line.stops.indices, id: \.self) { i in
-                if let stop = session.transit.stop(line.stops[i]) {
-                    Button { session.buses(.inspect(.stop(stop.id))) } label: {
-                        LabeledContent("\(i + 1). \(stop.name)", value: "\(line.waiting[i]) waiting")
-                    }
-                }
-            }
-        }
-        Section("Fleet") {
-            ForEach(line.buses.indices, id: \.self) { i in
-                let vehicle = line.buses[i]
+    // Choose the same column again to turn the order round, like the web.
+    private var sorting: some View {
+        Menu {
+            ForEach(BusSort.allCases, id: \.self) { column in
                 Button {
-                    session.camera = Camera(x: vehicle.pos.x, y: vehicle.pos.y, zoom: max(2, session.camera?.zoom ?? 1))
-                    session.transit.page = nil
+                    reversed = column == sort && !reversed
+                    sort = column
                 } label: {
-                    LabeledContent("Bus \(i + 1)", value: "\(vehicle.load)/\(line.seats) · Next stop \(vehicle.next + 1)")
-                }
-            }
-            if !line.paused && line.buses.count > 1 {
-                ForEach(session.transit.lines) { other in
-                    if other.id != line.id && !other.paused && !other.broken && other.buses.count < 6 {
-                        Button("Move one bus to \(other.name)") {
-                            session.buses(.change(.transfer(from: line.id, to: other.id)))
-                        }
+                    if column == sort {
+                        Label(column.rawValue, systemImage: arrow)
+                    } else {
+                        Text(column.rawValue)
                     }
                 }
+                .accessibilityAddTraits(column == sort ? .isSelected : [])
             }
+        } label: {
+            Label("Sort by \(sort.rawValue.lowercased())", systemImage: arrow)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
         }
-        BusPerformance(history: session.transit.history)
-        Section("Line details") {
-            TextField("Line name", text: $name)
-            Picker("Colour", selection: $tint) {
-                ForEach(busNames.indices, id: \.self) { i in
-                    Label(busNames[i], systemImage: "circle.fill").tint(Color(paint(busColours[i]))).tag(i)
-                }
+        .accessibilityValue(sort.descends != reversed ? "Largest first" : "Smallest first")
+        .accessibilityHint("Choose the same order again to reverse it")
+    }
+
+    private var arrow: String { sort.descends != reversed ? "arrow.down" : "arrow.up" }
+
+    private func row(_ line: BusLine) -> some View {
+        let notes = state.notes[line.id]
+        return HStack(alignment: .top, spacing: 12) {
+            LineBadge(line)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(line.name).font(.headline)
+                if let notes { Text(notes.status) }
+                Text("\(line.fleet) \(line.fleet == 1 ? "bus" : "buses") · \(line.aboard) on board · \(line.queue) waiting")
+                if let notes, !notes.money.isEmpty { Text(notes.money) }
             }
-            Button("Save details") {
-                session.buses(.change(.label(id: line.id, name: name, colour: UInt8(tint))))
-            }.disabled(name == line.name && tint == line.tint)
-            Button("Remove line", role: .destructive) { remove = true }
-                .confirmationDialog("Remove this line and keep its stops?", isPresented: $remove, titleVisibility: .visible) {
-                    Button("Remove line", role: .destructive) { session.buses(.change(.removeLine(id: line.id))) }
-                }
+            .font(.subheadline).multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.caption.bold()).padding(.top, 5).accessibilityHidden(true)
         }
-        .onAppear { name = line.name; tint = line.tint }
+        .frame(minHeight: 44).accessibilityElement(children: .combine)
+    }
+
+    private func row(_ stop: BusStop) -> some View {
+        let notes = state.stopNotes[stop.id]
+        let lines = (notes?.lines ?? []).compactMap(state.line)
+        return HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(stop.name).font(.headline)
+                if let notes { Text(notes.status).font(.subheadline) }
+            }
+            .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+            ForEach(lines.prefix(4)) { LineBadge($0) }
+            if lines.count > 4 { Text("+\(lines.count - 4)").font(.caption.bold()).accessibilityHidden(true) }
+        }
+        .frame(minHeight: 44).accessibilityElement(children: .combine)
+        .accessibilityHint(lines.map(\.name).joined(separator: ", "))
     }
 }
