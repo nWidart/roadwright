@@ -15,12 +15,13 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
-import uniffi.roadwright_native.BusDemand
 import uniffi.roadwright_native.BusDraftNotes
 import uniffi.roadwright_native.BusEdit
 import uniffi.roadwright_native.BusLineNotes
+import uniffi.roadwright_native.BusMove
 import uniffi.roadwright_native.BusProposal
 import uniffi.roadwright_native.BusReport
+import uniffi.roadwright_native.BusSchedule
 import uniffi.roadwright_native.BusStopBoard
 import uniffi.roadwright_native.BusStopNotes
 import uniffi.roadwright_native.Game
@@ -149,7 +150,7 @@ data class BusDraft(
     // A new line with the name, the colour and the buses it starts with.
     fun named(game: Game): BusDraft {
         if (name != null) return this
-        val label = game.newBusLabel(copied)
+        val label = game.newBusLine(copied)
         return copy(
             name = label.name, colour = label.colour.toInt(),
             fleet = if (copied == 0u) game.defaultBusFleet().toInt() else fleet)
@@ -191,10 +192,6 @@ data class BusDraft(
 
     // What Rust words the notes from.
     val proposal: BusProposal get() = BusProposal(id, coordinates, schedule, interval)
-
-    // Whether the line needs `service` saved. A new name or colour alone
-    // must not stop the buses or send the riders away.
-    fun changes(line: BusLine?): Boolean = line == null || !runsAs(BusDraft(line))
 
     // Whether both have the same stops and service.
     fun runsAs(other: BusDraft): Boolean = stops == other.stops && interval == other.interval && hours == other.hours
@@ -265,8 +262,8 @@ class Transit {
         data object Manager : Page
         data class Line(val id: UInt) : Page
         data class Stop(val id: UInt) : Page
-        // How a line did on `day`, or today for null.
-        data class Performance(val id: UInt, val day: UInt? = null) : Page
+        // How a line did, day by day.
+        data class Performance(val id: UInt) : Page
         // The review of the draft: its label, route, service and timetable.
         data object Service : Page
     }
@@ -295,6 +292,9 @@ class Transit {
     // The words of the open page.
     var about: BusLineNotes? = null
         internal set
+    // Where the last bus of the open line can go. Null for nowhere.
+    var move: BusMove? = null
+        internal set
     var report: BusReport? = null
         internal set
     var board: BusStopBoard? = null
@@ -303,11 +303,11 @@ class Transit {
         internal set
     var plan: BusPlan? = null
         internal set
-    // The words beside the draft, and the demand of each hour. They follow
-    // the draft a moment later.
+    // The words beside the draft, and its periods with the demand of each
+    // hour. They follow the draft a moment later.
     var notes: BusDraftNotes? = null
         internal set
-    var demand: BusDemand? = null
+    var schedule: BusSchedule? = null
         internal set
     // The player places a lone stop with the next tap.
     var placing = false
@@ -333,12 +333,13 @@ class Transit {
         it.budget = budget
         it.stations = stations
         it.about = about
+        it.move = move
         it.report = report
         it.board = board
         it.draft = draft
         it.plan = plan
         it.notes = notes
-        it.demand = demand
+        it.schedule = schedule
         it.placing = placing
         it.page = page
         it.focus = focus
@@ -377,10 +378,11 @@ class Transit {
             is Page.Line -> {
                 focus = next.id
                 about = game.busLineNotes(next.id)
+                move = game.busMove(next.id)
             }
             is Page.Performance -> {
                 focus = next.id
-                report = game.busReport(next.id, next.day)
+                report = game.busReport(next.id)
             }
             is Page.Stop -> board = game.busStopBoard(next.id)
             Page.Manager -> {
@@ -401,7 +403,7 @@ class Transit {
     // Word the draft again. Its route stays.
     internal fun study(game: Game) {
         notes = draft?.let { game.busDraftNotes(it.proposal) }
-        demand = draft?.let { game.busDemand(it.proposal) }
+        schedule = draft?.let { game.busSchedule(it.proposal) }
     }
 
     // Answers whether the town changed. Only the session's worker calls
@@ -453,19 +455,13 @@ class Transit {
 
     private fun save(game: Game): Boolean {
         val draft = draft ?: return false
-        val line = line(draft.id)
-        var id = draft.id
-        if (draft.changes(line)) {
-            val result = game.changeBus(draft.service)
-            if (result.problem.isNotEmpty()) {
-                problem = result.problem
-                return false
-            }
-            id = result.id
+        val result = game.saveBusLine(draft.proposal, draft.name.orEmpty(), draft.colour.toUByte())
+        if (result.problem.isNotEmpty()) {
+            problem = result.problem
+            return false
         }
-        game.changeBus(BusEdit.Label(id, draft.name.orEmpty(), draft.colour.toUByte()))
         settled(game)
-        focus = id
+        focus = result.id
         page = null
         return true
     }

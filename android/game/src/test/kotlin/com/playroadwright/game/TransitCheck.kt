@@ -8,7 +8,6 @@ import com.playroadwright.game.transit.BusColumn
 import com.playroadwright.game.transit.BusDraft
 import com.playroadwright.game.transit.BusLine
 import com.playroadwright.game.transit.BusOrder
-import com.playroadwright.game.transit.BusSteps
 import com.playroadwright.game.transit.BusTool
 import com.playroadwright.game.transit.Transit
 import com.playroadwright.game.transit.buses
@@ -79,7 +78,7 @@ class TransitCheck {
         buses.details(Transit.Page.Line(line.id), game)
         assertTrue(buses.report == null && buses.about != null)
         buses.details(Transit.Page.Performance(line.id), game)
-        assertEquals(6, buses.report?.charts?.size)
+        assertEquals(6, buses.report?.days?.last()?.figures?.size)
         output(".shuttle").writeBytes(town.export())
     }
 
@@ -267,7 +266,7 @@ class TransitCheck {
         bus.schedule(bus.transit.draft!!.copy(name = "Harbour", colour = 5))
         session.settle()
         assertEquals("Peak 3 buses · \$180/day", bus.transit.notes?.peak)
-        assertEquals(listOf("All day"), bus.transit.demand?.names)
+        assertEquals(listOf("All day"), bus.transit.schedule?.periods?.map { it.label })
         session.buses(Transit.Request.Save)
         session.settle()
         val line = bus.transit.lines.single()
@@ -283,7 +282,6 @@ class TransitCheck {
         val places = bus.transit.lines[0].buses.map { it.pos }
         bus.startLine(bus.transit.lines[0])
         session.settle()
-        assertFalse(bus.transit.draft!!.changes(bus.transit.lines[0]))
         bus.schedule(bus.transit.draft!!.copy(name = "Harbour loop"))
         session.buses(Transit.Request.Save)
         session.settle()
@@ -326,20 +324,6 @@ class TransitCheck {
         assertEquals(listOf(3, 1, 2), ids(BusOrder().by(BusColumn.FLEET).by(BusColumn.FLEET)))
         assertEquals(listOf(1, 2, 3), ids(BusOrder().by(BusColumn.ON_BOARD)))
         assertEquals(listOf(1, 2, 3), ids(BusOrder().by(BusColumn.WAITING)))
-    }
-
-    @Test
-    fun `a period steps by buses or by gap up to the limit`() {
-        val buses = BusSteps(limit = 3, byGap = false, fewest = 0)
-        assertEquals(listOf(1, 3, null), listOf(0, 2, 3).map { buses.step(it, plus = true) })
-        assertEquals(listOf(4, 0, null), listOf(5, 1, 0).map { buses.step(it, plus = false) })
-        // A longer gap takes buses away, and skips those that change nothing.
-        val gap = buses.copy(byGap = true)
-        assertEquals(listOf(2, 2, 0, null), listOf(5, 3, 1, 0).map { gap.step(it, plus = true) })
-        assertEquals(listOf(2, null), listOf(1, 3).map { gap.step(it, plus = false) })
-        // One service all day keeps a bus. Without a route six is the most.
-        val all = BusSteps(limit = null, byGap = false, fewest = 1)
-        assertEquals(listOf(null, 6, null), listOf(all.step(1, false), all.step(5, true), all.step(6, true)))
     }
 
     // Undo, Back and Discard start again from the manager. One that comes

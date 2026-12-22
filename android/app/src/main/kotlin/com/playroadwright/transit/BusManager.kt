@@ -97,10 +97,8 @@ internal fun BusManager(tool: BusTool, session: Session) {
                     }
                 }
             }
-            // Each page starts at its top. Another day of the same line does
-            // not move the page.
-            val shown = if (page is Page.Performance) page.copy(day = null) else page
-            key(shown) {
+            // Each page starts at its top.
+            key(page) {
                 Column(
                     Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -108,9 +106,9 @@ internal fun BusManager(tool: BusTool, session: Session) {
                     when (page) {
                         Page.Manager -> ManagerPage(tool, session, transit)
                         is Page.Line -> transit.line(page.id)?.let { BusLinePage(tool, session, transit, it) }
-                        is Page.Performance -> transit.report?.let { BusPerformance(tool, session, page.id, it) }
+                        is Page.Performance -> transit.report?.let { BusPerformance(tool, session, it) }
                         is Page.Stop -> transit.stop(page.id)?.let { BusStopPage(tool, session, transit, it) }
-                        Page.Service -> transit.draft?.let { BusService(tool, transit, it) }
+                        Page.Service -> transit.draft?.let { BusService(tool, session, transit, it) }
                     }
                 }
             }

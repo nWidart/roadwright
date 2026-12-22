@@ -40,7 +40,6 @@ import com.playroadwright.BarText
 import com.playroadwright.caption
 import com.playroadwright.game.Session
 import com.playroadwright.game.transit.BusDraft
-import com.playroadwright.game.transit.BusSteps
 import com.playroadwright.game.transit.BusTool
 import com.playroadwright.game.transit.Transit
 import com.playroadwright.game.transit.Transit.Request
@@ -64,7 +63,7 @@ import uniffi.roadwright_native.CoverageChange
 // The review of a draft: its name and colour, its route, its service and
 // its timetable.
 @Composable
-internal fun BusService(tool: BusTool, transit: Transit, draft: BusDraft) {
+internal fun BusService(tool: BusTool, session: Session, transit: Transit, draft: BusDraft) {
     val plan = transit.plan
     val notes = transit.notes
     val routed = plan != null && plan.problem == null && draft.stops.size >= 2
@@ -103,8 +102,7 @@ internal fun BusService(tool: BusTool, transit: Transit, draft: BusDraft) {
         ) { count -> tool.schedule(periodsFor(draft, count)) }
         var byGap by rememberSaveable { mutableStateOf(false) }
         BusPicker("Set by", listOf(false, true), byGap, { if (it) "Gap" else "Buses" }) { byGap = it }
-        val steps = BusSteps(notes?.limit?.toInt()?.takeIf { routed }, byGap, if (draft.periods.isEmpty()) 1 else 0)
-        for (i in draft.hours.indices) Period(tool, draft, i, transit, steps)
+        for (i in draft.hours.indices) Period(tool, draft, i, transit, byGap)
         notes?.let {
             BasicText(it.schedule, style = reportFootnote)
             if (it.noService.isNotEmpty()) BusError(it.noService)
@@ -116,10 +114,12 @@ internal fun BusService(tool: BusTool, transit: Transit, draft: BusDraft) {
             if (text.isNotEmpty()) BasicText(text, style = reportFootnote)
         }
     }
-    val demand = transit.demand
-    if (plan != null && routed) {
+    val schedule = transit.schedule
+    if (plan != null && schedule != null && routed) {
+        // The clock reads "Day 3 07:12".
+        val hour = session.status?.clock?.substringAfterLast(' ')?.substringBefore(':')?.toIntOrNull() ?: 0
         BusTimetable(
-            tool, draft, plan, demand, draft.stops.mapIndexed { i, p -> transit.stop(p)?.name ?: "Stop ${i + 1}" })
+            tool, draft, plan, schedule, hour, draft.stops.mapIndexed { i, p -> transit.stop(p)?.name ?: "Stop ${i + 1}" })
     }
 }
 
@@ -140,17 +140,19 @@ private fun periodsFor(draft: BusDraft, count: Int): BusDraft {
 // One period: its name, when it starts, its buses and the gap between them.
 // The stepper changes the buses or the gap, and the other one follows.
 @Composable
-private fun Period(tool: BusTool, draft: BusDraft, i: Int, transit: Transit, steps: BusSteps) {
+private fun Period(tool: BusTool, draft: BusDraft, i: Int, transit: Transit, byGap: Boolean) {
     val periods = draft.periods
     val count = draft.hours[i][1]
-    val name = transit.demand?.names?.takeIf { it.size == draft.hours.size }?.get(i) ?: "Period ${i + 1}"
+    // Rust still words the draft before the last press for a moment.
+    val steps = transit.schedule?.periods?.takeIf { it.size == draft.hours.size }?.get(i)
+    val name = steps?.label ?: "Period ${i + 1}"
     val note = transit.notes?.periods?.getOrNull(i)
     val every = if (count == 0) "Off" else note?.every ?: "—"
     val buses = if (count == 1) "1 bus" else "$count buses"
     @Composable
     fun Words(modifier: Modifier = Modifier) = Column(modifier) {
         BasicText(name, style = reportBody.copy(fontWeight = FontWeight.Bold))
-        BasicText(if (steps.byGap) buses else if (count == 0) every else "Every $every", style = caption)
+        BasicText(if (byGap) buses else if (count == 0) every else "Every $every", style = caption)
         if (note?.atLimit == true) BasicText("At limit", style = caption.copy(color = danger, fontWeight = FontWeight.Bold))
     }
     @Composable
@@ -164,11 +166,12 @@ private fun Period(tool: BusTool, draft: BusDraft, i: Int, transit: Transit, ste
     }
     @Composable
     fun Count() {
-        val less = steps.step(count, plus = false)
-        val more = steps.step(count, plus = true)
+        // A shorter gap takes one more bus.
+        val less = if (byGap) steps?.more else steps?.fewer
+        val more = if (byGap) steps?.longer else steps?.more
         BusSteps(
-            "$name ${if (steps.byGap) "gap" else "buses"}", if (steps.byGap) every else "$count", less != null, more != null,
-        ) { step -> (if (step > 0) more else less)?.let { tool.schedule(draft.running(i, it)) } }
+            "$name ${if (byGap) "gap" else "buses"}", if (byGap) every else "$count", less != null, more != null,
+        ) { step -> (if (step > 0) more else less)?.let { tool.schedule(draft.running(i, it.toInt())) } }
     }
     // The words go above the two steppers, which leave them too little room
     // beside. One service all day has a single stepper.

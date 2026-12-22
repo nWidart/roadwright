@@ -167,7 +167,7 @@ class TransitPictures : Pictures() {
         click("Transport")
         session.buses(Request.Inspect(Page.Performance(1u)))
         settle()
-        assertTrue(tool.transit.report!!.pressure.isNotEmpty())
+        assertTrue(tool.transit.report!!.days.last().pressure.isNotEmpty())
         reach("How we count")
         find("Find stop")
     }
@@ -243,7 +243,7 @@ class TransitPictures : Pictures() {
         network()
         session.buses(Request.Inspect(Page.Performance(1u)))
         settle()
-        assertEquals(6, tool.transit.report?.charts?.size)
+        assertEquals(6, tool.transit.report?.days?.last()?.figures?.size)
     }
 
     private fun Picture.touch(point: Point) {

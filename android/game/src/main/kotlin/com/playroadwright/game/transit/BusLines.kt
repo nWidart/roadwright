@@ -48,29 +48,3 @@ private fun compareNames(a: String, b: String): Int {
     }
     return left.size - right.size
 }
-
-// The buses of the periods of a draft, set by their number or by the gap
-// between them, as the web's schedule does it.
-data class BusSteps(
-    // The most buses the route and the minimum gap have use for. Null before
-    // there is a route.
-    val limit: Int?,
-    val byGap: Boolean,
-    // The fewest buses. A period may have none, a service all day may not.
-    val fewest: Int,
-) {
-    // The buses after a press on plus or minus. Null when that does nothing.
-    fun step(buses: Int, plus: Boolean): Int? {
-        // A longer gap means fewer buses.
-        val more = plus != byGap
-        if (more) return (buses + 1).takeIf { buses < MOST && (limit == null || buses < limit) }
-        // Buses past the limit do not change the gap, so skip them.
-        val next = if (byGap && limit != null && buses > limit) limit - 1 else buses - 1
-        return maxOf(next, fewest).takeIf { it < buses }
-    }
-
-    companion object {
-        // A line has at most this many buses.
-        const val MOST = 6
-    }
-}

@@ -41,7 +41,6 @@ import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.viewing
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.game.transit.BusLine
-import com.playroadwright.game.transit.BusSteps
 import com.playroadwright.game.transit.BusTool
 import com.playroadwright.game.transit.Transit
 import com.playroadwright.game.transit.Transit.Page
@@ -140,21 +139,16 @@ private fun Fleet(tool: BusTool, session: Session, transit: Transit, line: BusLi
                 ReportRow("Bus ${i + 1}", "$state · ${vehicle.load} / ${line.seats}")
             }
         }
-        val spare = line.buses.lastOrNull()?.takeIf { !line.paused && line.buses.size > 1 }
-        val targets = transit.lines.filter {
-            it.id != line.id && !it.paused && !it.broken && it.buses.size < BusSteps.MOST
-        }
-        if (spare == null || targets.isEmpty()) {
+        val move = transit.move
+        if (move == null) {
             BasicText(about.tip, style = reportFootnote)
         } else {
-            // The last bus moves, and only with nobody on it.
-            val number = line.buses.size
-            for (other in targets) {
-                BusAction("Move Bus $number to ${other.name}", enabled = spare.load == 0) {
+            for (other in move.targets) {
+                BusAction("Move ${move.bus} to ${other.name}", enabled = move.wait.isEmpty()) {
                     session.buses(Request.Change(BusEdit.Transfer(line.id, other.id)))
                 }
             }
-            if (spare.load > 0) BasicText("Wait for Bus $number to empty before moving it.", style = reportFootnote)
+            if (move.wait.isNotEmpty()) BasicText(move.wait, style = reportFootnote)
         }
     }
 }

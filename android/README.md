@@ -1128,8 +1128,8 @@ For developers: [BusTool](game/src/main/kotlin/com/playroadwright/game/transit/B
 tool. It keeps [Transit](game/src/main/kotlin/com/playroadwright/game/transit/Transit.kt), what
 Rust says about lines and stops, and the draft, as the iOS session does.
 Rust words the pages: `bus_line_notes`, `bus_report`, `bus_stop_board`,
-`bus_draft_notes` and `bus_demand`. Every request goes through `session.change`, since a tap may place a
-stop. Bus edits are ones Rust's Undo cannot take back. Undo and Redo of
+`bus_draft_notes` and `bus_schedule`. Every request goes through
+`session.change`, since a tap may place a stop. Bus edits are ones Rust's Undo cannot take back. Undo and Redo of
 roads start the manager again. The tool follows the town through
 `Tool.stepping`, so an open page stays current. The
 [partner](app/src/main/kotlin/com/playroadwright/transit/BusPartner.kt) draws the lines and

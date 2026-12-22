@@ -107,7 +107,7 @@ class BusTool(private val session: Session) : Tool {
             placing = false
             plan = null
             notes = null
-            demand = null
+            schedule = null
             draft = from?.let { next.added(it.pos) } ?: next
         }
         request(Transit.Request.Preview)
@@ -154,7 +154,7 @@ class BusTool(private val session: Session) : Tool {
             if (session.tool !== this || transit.draft == null) return@enqueue
             update {
                 notes = next.notes
-                demand = next.demand
+                schedule = next.schedule
             }
         }
     }
@@ -245,10 +245,11 @@ class BusTool(private val session: Session) : Tool {
         }
         if (session.tool !== this || transit.page != live.page) return
         val shown = transit
-        if (live.about == shown.about && live.report == shown.report && live.board == shown.board &&
+        if (live.about == shown.about && live.move == shown.move && live.report == shown.report && live.board == shown.board &&
             live.stations == shown.stations && live.lines == shown.lines && live.budget == shown.budget) return
         update {
             about = live.about
+            move = live.move
             report = live.report
             board = live.board
             stations = live.stations

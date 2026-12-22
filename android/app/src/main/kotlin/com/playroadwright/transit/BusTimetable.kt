@@ -47,30 +47,30 @@ import com.playroadwright.progression.reportBody
 import com.playroadwright.progression.reportFootnote
 import com.playroadwright.sun
 import kotlin.math.roundToInt
-import uniffi.roadwright_native.BusDemand
+import uniffi.roadwright_native.BusSchedule
 
 // The demand of each hour beside the buses, and the stop times of the first
 // trips each way.
 @Composable
-internal fun BusTimetable(tool: BusTool, draft: BusDraft, plan: BusPlan, demand: BusDemand?, names: List<String>) {
-    if (demand != null) BusSection("Hourly demand") {
+internal fun BusTimetable(tool: BusTool, draft: BusDraft, plan: BusPlan, schedule: BusSchedule, clock: Int, names: List<String>) {
+    BusSection("Hourly demand") {
         var hour by rememberSaveable { mutableStateOf<Int?>(null) }
-        BasicText(hour?.let { demand.readings[it] } ?: demand.legend, style = reportFootnote)
+        BasicText(hour?.let { schedule.hours[it].reading } ?: schedule.legend, style = reportFootnote)
         // Every label must stand under its bar, so none of this grows past
         // the size of the bars of the screen.
         BarText {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                HourBars(draft, demand, hour) { hour = it }
+                HourBars(schedule, clock, hour) { hour = it }
                 Row(Modifier.fillMaxWidth().clearAndSetSemantics {}, horizontalArrangement = Arrangement.SpaceBetween) {
                     for (label in listOf(0, 6, 12, 18, 24)) BasicText("%02d:00".format(label), style = caption)
                 }
-                ServiceStrip(draft, demand)
+                ServiceStrip(draft, schedule, clock)
             }
         }
-        if (demand.nobody.isNotEmpty()) BasicText(demand.nobody, style = reportBody)
+        if (schedule.noDemand.isNotEmpty()) BasicText(schedule.noDemand, style = reportBody)
         if (draft.periods.isNotEmpty()) {
-            BusAction("Match demand", enabled = demand.nobody.isEmpty()) {
-                tool.schedule(draft.matched(demand.hours.map { it.toInt() }, plan.seconds))
+            BusAction("Match demand", enabled = schedule.noDemand.isEmpty()) {
+                tool.schedule(draft.matched(schedule.hours.map { it.demand.toInt() }, plan.seconds))
             }
         }
     }
@@ -88,14 +88,11 @@ internal fun BusTimetable(tool: BusTool, draft: BusDraft, plan: BusPlan, demand:
     }
 }
 
-// The period that an hour falls in. The last one runs past midnight.
-private fun BusDraft.periodAt(hour: Int): Int = hours.indexOfLast { it[0] <= hour }.takeIf { it >= 0 } ?: (hours.size - 1)
-
 // A bar for each hour, yellow in the period of the town clock. Touch or
 // slide to read an hour. A screen reader changes the hour as on a slider.
 @Composable
-private fun HourBars(draft: BusDraft, demand: BusDemand, chosen: Int?, choose: (Int) -> Unit) {
-    val most = maxOf(1u, demand.hours.max()).toFloat()
+private fun HourBars(schedule: BusSchedule, clock: Int, chosen: Int?, choose: (Int) -> Unit) {
+    val most = maxOf(1u, schedule.hours.maxOf { it.demand }).toFloat()
     Row(
         Modifier.fillMaxWidth().height(96.dp)
             .pointerInput(Unit) { detectTapGestures { choose((it.x / size.width * 24).toInt().coerceIn(0, 23)) } }
@@ -106,7 +103,7 @@ private fun HourBars(draft: BusDraft, demand: BusDemand, chosen: Int?, choose: (
             }
             .clearAndSetSemantics {
                 contentDescription = "Demand by hour"
-                stateDescription = demand.readings[chosen ?: 0]
+                stateDescription = schedule.hours[chosen ?: 0].reading
                 progressBarRangeInfo = ProgressBarRangeInfo((chosen ?: 0).toFloat(), 0f..23f, steps = 22)
                 setProgress { value ->
                     choose(value.roundToInt().coerceIn(0, 23))
@@ -115,15 +112,15 @@ private fun HourBars(draft: BusDraft, demand: BusDemand, chosen: Int?, choose: (
             },
         verticalAlignment = Alignment.Bottom,
     ) {
-        for ((hour, value) in demand.hours.withIndex()) {
+        for ((hour, bar) in schedule.hours.withIndex()) {
             Box(
                 Modifier.weight(1f).fillMaxHeight().padding(horizontal = 1.dp)
                     .background(if (hour == chosen) ink.copy(alpha = 0.12f) else Color.Transparent, RoundedCornerShape(3.dp)),
                 contentAlignment = Alignment.BottomCenter,
             ) {
                 Box(
-                    Modifier.fillMaxWidth().fillMaxHeight(maxOf(0.02f, value.toFloat() / most))
-                        .background(if (draft.periodAt(hour) == demand.current.toInt()) sun else ink, RoundedCornerShape(2.dp)))
+                    Modifier.fillMaxWidth().fillMaxHeight(maxOf(0.02f, bar.demand.toFloat() / most))
+                        .background(if (bar.period == schedule.hours[clock].period) sun else ink, RoundedCornerShape(2.dp)))
             }
         }
     }
@@ -131,18 +128,19 @@ private fun HourBars(draft: BusDraft, demand: BusDemand, chosen: Int?, choose: (
 
 // The buses of each period, under the hours it runs.
 @Composable
-private fun ServiceStrip(draft: BusDraft, demand: BusDemand) {
+private fun ServiceStrip(draft: BusDraft, schedule: BusSchedule, clock: Int) {
     val starts = (listOf(0) + draft.hours.map { it[0] }).distinct().sorted()
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         for ((i, start) in starts.withIndex()) {
             val hours = (starts.getOrNull(i + 1) ?: 24) - start
-            val period = draft.periodAt(start)
-            val count = draft.hours[period][1]
+            val period = schedule.hours[start].period
+            // A moment ago the draft had other periods.
+            val count = draft.hours.getOrNull(period.toInt())?.get(1) ?: 0
             BasicText(
                 if (count == 0) "Off" else if (hours < 4) "$count" else if (count == 1) "1 bus" else "$count buses",
                 Modifier.weight(hours.toFloat())
                     .background(
-                        if (period == demand.current.toInt()) sun else ink.copy(alpha = 0.08f), RoundedCornerShape(5.dp))
+                        if (period == schedule.hours[clock].period) sun else ink.copy(alpha = 0.08f), RoundedCornerShape(5.dp))
                     .padding(vertical = 4.dp),
                 style = caption.copy(textAlign = TextAlign.Center), maxLines = 1,
                 autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = 12.sp))

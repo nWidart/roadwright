@@ -13,6 +13,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -37,36 +41,39 @@ import com.playroadwright.progression.reportBody
 import com.playroadwright.progression.reportFootnote
 import com.playroadwright.sun
 import com.playroadwright.towns.danger
-import uniffi.roadwright_native.BusChart
 import uniffi.roadwright_native.BusReport
+import uniffi.roadwright_native.BusReportDay
 
 // How a line did, day by day: money, six charts and the stops that need
 // more room. Rust words all of it.
 @Composable
-internal fun BusPerformance(tool: BusTool, session: Session, line: UInt, report: BusReport) {
-    val day = report.days.indexOfFirst { it.day == report.day }
-    fun choose(day: UInt) = session.buses(Request.Inspect(Page.Performance(line, day)))
+internal fun BusPerformance(tool: BusTool, session: Session, report: BusReport) {
+    // Null for today, so the page moves on to the next day at midnight.
+    var chosen by rememberSaveable { mutableStateOf<Int?>(null) }
+    val today = report.days.lastIndex
+    val shown = report.days.indexOfFirst { it.day.toInt() == chosen }.takeIf { it >= 0 } ?: today
+    val day = report.days.getOrNull(shown) ?: return
+    fun choose(i: Int) {
+        chosen = report.days[i].day.toInt().takeIf { i < today }
+    }
     BusSection("Performance") {
         BasicText(report.summary, style = reportFootnote)
-        if (day >= 0 && report.days.size > 1) {
-            BusStepper(report.days[day].title, day, report.days.indices, "${report.day}") { choose(report.days[it].day) }
+        if (today > 0) BusStepper(day.title, shown, report.days.indices, "${day.day}", ::choose)
+        for ((i, sum) in day.money.withIndex()) {
+            if (i < day.money.lastIndex) ReportRow(sum.title, sum.value)
+            else ReportRow(
+                sum.title, sum.value,
+                style = reportBody.copy(fontWeight = FontWeight.Bold, color = if (sum.loss) danger else ink))
         }
-        report.money?.let { money ->
-            ReportRow("Fares", money.fares)
-            ReportRow("Funding", money.funding)
-            ReportRow("Running costs", money.costs)
-            ReportRow(
-                "Operating result", money.result,
-                style = reportBody.copy(fontWeight = FontWeight.Bold, color = if (money.loss) danger else ink))
+        for (note in listOf(day.moneyNote, day.trips, report.rules)) {
+            if (note.isNotEmpty()) BasicText(note, style = reportFootnote)
         }
-        BasicText(report.moneyNote, style = reportFootnote)
-        for (note in report.notes) BasicText(note, style = reportFootnote)
     }
-    for (chart in report.charts) Chart(chart, report.day, ::choose)
-    BasicText(report.chartsNote, style = reportFootnote)
-    BusSection(report.pressureTitle) {
-        if (report.noPressure.isNotEmpty()) BasicText(report.noPressure, style = reportBody)
-        for (stop in report.pressure) {
+    for (i in day.figures.indices) Chart(report.days, i, shown, ::choose)
+    BasicText(day.recording, style = reportFootnote)
+    BusSection("Stop pressure · Day ${day.day}") {
+        if (day.noPressure.isNotEmpty()) BasicText(day.noPressure, style = reportBody)
+        for (stop in day.pressure) {
             Row(
                 Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -100,33 +107,36 @@ internal fun StopNumber(number: Int) = BarText {
 
 // One measure: its figure for the chosen day, over a bar for each day.
 @Composable
-private fun Chart(chart: BusChart, chosen: UInt, choose: (UInt) -> Unit) {
-    BusSection(chart.title) {
-        BasicText(chart.value, style = heading.copy(fontSize = 22.sp))
-        BasicText(chart.caption, style = reportFootnote)
+private fun Chart(days: List<BusReportDay>, measure: Int, chosen: Int, choose: (Int) -> Unit) {
+    val figure = days[chosen].figures[measure]
+    val most = days.maxOf { it.figures[measure].amount ?: 0.0 }.coerceAtLeast(1e-9)
+    BusSection(figure.title) {
+        BasicText(figure.value, style = heading.copy(fontSize = 22.sp))
+        BasicText(figure.caption, style = reportFootnote)
         // The bars leave no room for larger figures, so theirs stop growing
         // as those of the bars of the screen do.
         BarText {
             Row(Modifier.fillMaxWidth()) {
-                for (bar in chart.bars) {
-                    val on = bar.day == chosen
+                for ((i, day) in days.withIndex()) {
+                    val on = i == chosen
+                    val bar = day.figures[measure]
                     val words = caption.copy(fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
                     Column(
-                        Modifier.weight(1f).selectable(on, role = Role.Tab) { choose(bar.day) }
-                            .clearAndSetSemantics { contentDescription = bar.spoken },
+                        Modifier.weight(1f).selectable(on, role = Role.Tab) { choose(i) }
+                            .clearAndSetSemantics { contentDescription = "${day.title}, ${bar.title}: ${bar.value}" },
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Column(
                             Modifier.height(76.dp), verticalArrangement = Arrangement.Bottom,
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            BasicText(bar.value, style = words, maxLines = 1)
+                            BasicText(bar.short, style = words, maxLines = 1)
                             Box(
-                                Modifier.size(22.dp, maxOf(2f, 52f * bar.height).dp)
+                                Modifier.size(22.dp, maxOf(2.0, 52 * (bar.amount ?: 0.0) / most).dp)
                                     .background(if (on) sun else ink, RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)))
                         }
                         Box(Modifier.fillMaxWidth().height(1.dp).background(ink.copy(alpha = 0.35f)))
-                        BasicText(bar.label, style = words, maxLines = 1)
+                        BasicText(if (day.partial) "${day.day}*" else "${day.day}", style = words, maxLines = 1)
                     }
                 }
             }
