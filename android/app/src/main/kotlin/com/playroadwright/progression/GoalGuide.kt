@@ -79,8 +79,8 @@ fun GoalGuideCard(progress: Progress, sheets: Sheets, modifier: Modifier = Modif
     val short = windowHeight() < 480.dp
     if (guide.isEmpty() || !levelHints().shown || progress.layers.overlay != null) return
     if (level == null && !drawing) return
-    // A phone on its side has room for the day report or for this.
-    if (short && progress.visibleDay != null) return
+    // A phone on its side has room for a banner or for this.
+    if (short && (progress.visibleDay != null || progress.visibleCommutes != null)) return
     val folded = progress.guideFolded
     val shape = RoundedCornerShape(18.dp)
     Row(

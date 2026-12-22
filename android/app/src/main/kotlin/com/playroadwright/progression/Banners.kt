@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -37,6 +38,7 @@ import com.playroadwright.shared.GlyphImage
 import com.playroadwright.shared.Sheets
 import kotlin.time.TimeSource
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import uniffi.roadwright_native.CommuteSample
 import uniffi.roadwright_native.DayLink
 
@@ -45,6 +47,7 @@ import uniffi.roadwright_native.DayLink
 // the area planner.
 @Composable
 fun ProgressBanner(progress: Progress, sheets: Sheets, modifier: Modifier = Modifier) {
+    val scope = rememberCoroutineScope()
     if (sheets.shown != null || progress.session.tool is AreaPlanner) return
     val levelUp = progress.visibleLevelUp
     val day = progress.visibleDay
@@ -56,7 +59,11 @@ fun ProgressBanner(progress: Progress, sheets: Sheets, modifier: Modifier = Modi
             sample, modifier,
             details = {
                 progress.commutes = CommuteFeedback.Dismissed
-                showOverview(progress, sheets, trafficFirst = true)
+                scope.launch {
+                    // A made-up town compares commutes in its road report.
+                    val roads = progress.roadReport()?.repair != null
+                    showOverview(progress, sheets, trafficFirst = !roads, roadsFirst = roads)
+                }
             },
             dismiss = { progress.commutes = CommuteFeedback.Dismissed })
     }

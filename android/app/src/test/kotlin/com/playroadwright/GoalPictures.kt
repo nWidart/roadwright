@@ -2,8 +2,12 @@ package com.playroadwright
 
 import com.playroadwright.game.Source
 import com.playroadwright.game.junctions.JunctionTool
+import com.playroadwright.game.map.Point
+import com.playroadwright.game.map.Stroke
+import com.playroadwright.game.progression.CommuteFeedback
 import com.playroadwright.game.progression.streetSketch
 import com.playroadwright.game.roads.StreetTool
+import com.playroadwright.game.roads.street
 import com.playroadwright.game.towns.StartMap
 import com.playroadwright.progression.showGoals
 import com.playroadwright.progression.showOverview
@@ -12,6 +16,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
+import uniffi.roadwright_native.CommuteSample
 
 // The goals and the money of a made-up town: the guided card, the street
 // to copy, the window of a new level, the day card, the road report and
@@ -98,6 +103,26 @@ class GoalPictures : Pictures() {
         find("Show the next step")
     }
 
+    // Undo in a paused town moves no clock. The guide reads the town again,
+    // and its buttons work at once.
+    @Test fun undo() = app {
+        play("level-2")
+        waitFor("Follow worker")
+        session.street()
+        val road = session.map!!.roads.first().line
+        session.touch(Stroke(Point(road[0].toDouble(), road[1].toDouble()), 1.0), ended = true)
+        session.touch(Stroke(Point(road[0] - 60.0, road[1] + 60.0), 1.0), ended = true)
+        settle()
+        session.stopDrawing()
+        assertTrue(session.canUndo)
+        session.undo()
+        settle()
+        assertTrue(session.canRedo)
+        waitFor("Follow worker")
+        click("Follow worker")
+        assertTrue(model.inspection.inspector.following)
+    }
+
     @Test fun shops() = picture("goal-guide-shops") {
         play("level-3")
         waitForStart("Shops supplied")
@@ -182,6 +207,15 @@ class GoalPictures : Pictures() {
     @Config(qualifiers = "+land")
     fun dayLandscape() = picture("goal-day-card-landscape") { dayCard() }
 
+    // The commutes since a road edit, and the report they lead to.
+    @Test fun comparison() = picture("goal-commute-banner") {
+        dayCard()
+        model.progress.daily = null
+        model.progress.commutes = CommuteFeedback.Showing(CommuteSample(count = 4u, before = 42f, after = 31f, faster = 3u))
+        settle()
+        find("Dismiss commute comparison")
+    }
+
     private fun Picture.roads() {
         dayCard()
         val note = model.progress.daily!!.report.note!!.text
@@ -204,6 +238,26 @@ class GoalPictures : Pictures() {
         Picture.run("the lanes to open") { words { it.startsWith("Last rush · ") } == null }
         settle()
         assertTrue(session.tool is JunctionTool)
+        waitForStart("Choose a lane by where traffic comes from")
+    }
+
+    // Review traffic brings the traffic back into sight each time.
+    @Test fun review() = app {
+        play("day-12")
+        showOverview(model.progress, model.sheets)
+        waitForStart("City Level")
+        fun trafficShows() = !find("Commutes and deliveries").second.boundsInRoot.isEmpty
+        repeat(2) {
+            scrollTo("Review traffic")
+            click("Review traffic")
+            Picture.run("the traffic to show again") { trafficShows() }
+            settle()
+        }
+        // The queue under it opens the lanes of its junction.
+        scrollTo("Open junction")
+        click("Open junction")
+        Picture.run("the junction to open") { session.tool is JunctionTool }
+        settle()
         waitForStart("Choose a lane by where traffic comes from")
     }
 

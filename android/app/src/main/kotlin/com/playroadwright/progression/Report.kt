@@ -2,6 +2,7 @@ package com.playroadwright.progression
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -65,6 +66,7 @@ internal fun ReportSheet(
     button: String,
     action: () -> Unit,
     subtitle: String? = null,
+    scroll: ScrollState = rememberScrollState(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)) {
@@ -77,7 +79,7 @@ internal fun ReportSheet(
         }
         Spacer(Modifier.height(10.dp))
         Column(
-            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(2.dp)
+            Modifier.weight(1f, fill = false).verticalScroll(scroll).padding(2.dp)
                 .padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             content = content,

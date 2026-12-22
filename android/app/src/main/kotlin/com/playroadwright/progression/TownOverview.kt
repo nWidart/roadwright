@@ -1,5 +1,6 @@
 package com.playroadwright.progression
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,8 +59,13 @@ import uniffi.roadwright_native.TownProgress
 fun showOverview(
     progress: Progress, sheets: Sheets, trafficFirst: Boolean = false, roadsFirst: Boolean = false,
     leaving: () -> Unit = {},
-) = sheets.show(overviewTitle(progress, goalsOnly = false)) {
-    TownOverview(progress, sheets, trafficFirst = trafficFirst, roadsFirst = roadsFirst, leaving = leaving)
+) {
+    // An overview that is open already goes back to its top.
+    val scroll = ScrollState(0)
+    sheets.show(overviewTitle(progress, goalsOnly = false)) {
+        TownOverview(
+            progress, sheets, trafficFirst = trafficFirst, roadsFirst = roadsFirst, scroll = scroll, leaving = leaving)
+    }
 }
 
 // Open the goals of the level, from the level button or a reward.
@@ -79,6 +86,7 @@ private fun TownOverview(
     goalsOnly: Boolean = false,
     trafficFirst: Boolean = false,
     roadsFirst: Boolean = false,
+    scroll: ScrollState = rememberScrollState(),
     leaving: () -> Unit = {},
 ) {
     val session = progress.session
@@ -109,7 +117,7 @@ private fun TownOverview(
     // Come back here from a page that opened from this one.
     val reopen = {
         sheets.show(overviewTitle(progress, goalsOnly)) {
-            TownOverview(progress, sheets, goalsOnly, trafficFirst, roadsFirst, leaving)
+            TownOverview(progress, sheets, goalsOnly, trafficFirst, roadsFirst, scroll, leaving)
         }
     }
     // Go to the map, to a step or a letter.
@@ -143,7 +151,7 @@ private fun TownOverview(
     val level by remember(session) { derivedStateOf { session.status?.level ?: 1u } }
     ReportSheet(
         if (goalsOnly) "City Level $level" else "Town overview", "Done", sheets::close,
-        subtitle = current?.clock,
+        subtitle = current?.clock, scroll = scroll,
     ) {
         if (current == null) {
             Box(Modifier.fillMaxWidth().height(120.dp))
