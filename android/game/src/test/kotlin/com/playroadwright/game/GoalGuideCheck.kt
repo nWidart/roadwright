@@ -5,6 +5,7 @@ import com.playroadwright.game.junctions.JunctionTool
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.Stroke
 import com.playroadwright.game.playback.Playback
+import com.playroadwright.game.progression.CommuteFeedback
 import com.playroadwright.game.progression.DailyNotice
 import com.playroadwright.game.progression.Progress
 import com.playroadwright.game.progression.mapHint
@@ -13,6 +14,7 @@ import com.playroadwright.game.roads.StreetTool
 import com.playroadwright.game.roads.street
 import com.playroadwright.game.towns.StartMap
 import com.playroadwright.game.towns.Town
+import java.io.File
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -21,6 +23,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import uniffi.roadwright_native.DayLink
+import uniffi.roadwright_native.GoalRow
 import uniffi.roadwright_native.GuideItem
 import uniffi.roadwright_native.GuideStep
 import uniffi.roadwright_native.NewTool
@@ -40,6 +43,14 @@ class GoalGuideCheck {
     }
 
     private fun fresh() = Town.create(StartMap.Seed(0u), "Fresh").export()
+
+    // A short street from the end of the first road of the town.
+    private fun Session.lane(across: Double, down: Double = 60.0) {
+        val road = map!!.roads.first().line
+        street()
+        touch(Stroke(Point(road[0].toDouble(), road[1].toDouble()), 1.0), ended = true)
+        touch(Stroke(Point(road[0] + across, road[1] + down), 1.0), ended = true)
+    }
 
     private val Progress.guide: List<GuideItem> get() = goals!!.card!!.guide
 
@@ -141,6 +152,88 @@ class GoalGuideCheck {
         progress.use(NewTool.RaisedRoads)
         assertTrue(session.tool is StreetTool)
         session.stopDrawing()
+    }
+
+    // Undo, Redo, a map tile and Free build change the town but not its
+    // clock. The map waits for a new reading, and its buttons then work.
+    @Test
+    fun `an edit in a paused town asks for the goals again`() = checking {
+        val progress = open("edits", grown("level-3"))
+        val session = progress.session
+        assertFalse(session.playing)
+        val tick = session.status!!.tick
+        suspend fun edited(name: String, edit: () -> Unit) {
+            assertNotNull(progress.goals, name)
+            edit()
+            session.settle()
+            assertNull(progress.goals, name)
+            progress.readGoals()
+            assertEquals(tick, session.status!!.tick, name)
+            session.stopDrawing()
+            val step = progress.guide.firstNotNullOf { (it as? GuideItem.Buttons)?.buttons?.first()?.step }
+            assertTrue(progress.take(step, session.map!!), name)
+            session.settle()
+            session.stopDrawing()
+        }
+        edited("Free build") { progress.setFreeBuild(true) }
+        edited("Street") { session.lane(-60.0) }
+        assertTrue(session.canUndo)
+        edited("Undo") { session.undo() }
+        assertTrue(session.canRedo)
+        edited("Redo") { session.redo() }
+        val map = session.map!!
+        val (column, row) = map.snapshot.unlockable
+        edited("Map tile") { progress.unlockTile(column, row, map) }
+        assertTrue(session.map!!.snapshot.unlocked.size > map.snapshot.unlocked.size)
+    }
+
+    // The comparison of a made-up town starts empty after an edit, where
+    // that of Hamlet is not there at all.
+    @Test
+    fun `the next road edit brings the closed comparison back`() = checking {
+        val progress = open("comparison", grown("level-3"))
+        val session = progress.session
+        progress.setFreeBuild(true)
+        // A save holds no trips, so play a day to compare with.
+        session.step(2400)
+        session.lane(-60.0)
+        session.settle()
+        session.stopDrawing()
+        session.settle()
+        assertEquals(0u, progress.roadReport()!!.repair!!.matched)
+        repeat(8) { if (progress.commutes !is CommuteFeedback.Showing) { session.step(600); session.settle() } }
+        val shown = progress.commutes as CommuteFeedback.Showing
+        val repair = progress.roadReport()!!.repair!!
+        assertEquals(repair.matched, shown.sample.count)
+        assertEquals(repair.after, shown.sample.after)
+        progress.commutes = CommuteFeedback.Dismissed
+        session.step(600)
+        session.settle()
+        assertEquals(CommuteFeedback.Dismissed, progress.commutes)
+        session.lane(-120.0, -60.0)
+        session.settle()
+        session.stopDrawing()
+        session.settle()
+        assertEquals(CommuteFeedback.Waiting, progress.commutes)
+        repeat(8) { if (progress.commutes !is CommuteFeedback.Showing) { session.step(600); session.settle() } }
+        assertTrue(progress.commutes is CommuteFeedback.Showing)
+    }
+
+    @Test
+    fun `a goal names the workplace whose shifts two workers missed`() = checking {
+        // Millbrook, with the bus line that ios/roundtrip.mjs gives it.
+        val progress = open("shift", File(System.getProperty("roadwright.town") + ".bus").readBytes())
+        val session = progress.session
+        assertEquals(5u, session.status!!.level)
+        fun hint() = progress.goals!!.card!!.rows.filterIsInstance<GoalRow.Part>()
+            .firstOrNull { "missed two start deadlines" in it.label }
+        assertNull(hint())
+        session.step(3000)
+        session.settle()
+        progress.readGoals()
+        val late = hint()!!
+        assertEquals("Show workplace and workers", late.showLabel)
+        assertTrue(progress.take(late.show!!, session.map!!))
     }
 
     @Test

@@ -72,6 +72,17 @@ class GeneratedTownsCheck {
         assertFalse(rules(), "Unlimited buildings")
     }
 
+    // The web makes a map up again until its land can be played on, and so
+    // must the phone. No number is known that the web makes up twice, so
+    // this holds the land of the rule itself.
+    @Test
+    fun `a made-up map has the land of the web's`() {
+        for (seed in listOf(0u, 42u, 3733755443u, UInt.MAX_VALUE)) {
+            val town = Town.create(StartMap.Seed(seed), "Land")
+            assertContentEquals(Game.generated(seed).save(), town.game.save(), "Map $seed")
+        }
+    }
+
     @Test
     fun `Hamlet and the scenarios keep their own rules`() {
         for (map in ClassicMap.entries) {
