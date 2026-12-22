@@ -92,7 +92,9 @@ class CloudPictures : Pictures() {
         signIn(CloudPictureServer.backups)
         showSettings(model)
         scrollTo("player@example.com")
-        scrollTo("Sign out")
+        // The buttons end above the next section.
+        scrollTo("This town")
+        assertOnScreen("Sign out")
     }
 
     @Test fun cloudSignOut() = picture("cloud-sign-out") {
