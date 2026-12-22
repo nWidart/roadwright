@@ -194,6 +194,7 @@ Normal on a fresh launch. The speed is kept out of town saves.
 
 The clock keeps running while you browse menus, goals, layers, catalogues
 and bus lines. Map edits and the district planner hold the clock still.
+The level up window holds it too.
 Finish or cancel to return to the same speed. If you paused first, the town
 stays paused. Undo and Redo leave the clock stopped so you can check the edit.
 
@@ -297,48 +298,62 @@ filters and chart readings stay out of saves and exports.
 
 ## Check town progress
 
-Tap **Level** at the top of the map to see the next reward
-and check your goals. The yellow action takes you to the suggested tool,
-shows a problem on the map or runs the clock.
+Tap **Level** at the top of the map to check your goals and see the next
+reward. A row with a target shows the place on the map. Open **Other level
+goals** for the rest.
 
-Levels 1 and 2 show a short hint beside the star. Turn off **Show map hints**
-in the level sheet to keep just the level button. The button disappears
-while you build, inspect or use a layer. Sandbox and unlimited towns hide it.
-Free build keeps the goals.
+On a numbered map, levels 1 to 3 show the next step under the level button.
+Its buttons pick the right tool, open the building or its people, follow a
+worker or run the clock fast. On an empty map, **Preview a street** sketches
+a first street beside farmland, with its length and price. Join the two
+circles to build it. Fold the card with the arrow, or turn off **Show map
+hints** in the level sheet to keep just the level button. Hamlet and the
+scenarios show a short hint beside the star instead. The hints make way while
+you build, inspect or use a layer. Sandbox and unlimited towns have no goals.
+Free build keeps them.
 
 Open the menu and tap the bar chart for the [town overview](Roadwright/Progression).
 Check the current goals, what is holding up trips, what the next level
-gives you and how the last day went.
-Traffic and satisfaction only count once trips have been measured at this
-level. Towns with unlimited buildings have no missions.
+gives you, how the last day went and how the town earns money. Towns with
+unlimited buildings have no missions.
 
-**Next step** can open a tool, inspect a building or worker, or show trip
-access. Tap one of the three worst junctions to centre the map there. The
-number of cars held up is the time drivers lose each minute divided by 60.
+Tap one of the three worst junctions to centre the map there. The number of
+cars held up is the time drivers lose each minute divided by 60. **Review
+traffic** in the goals opens the longest queue with advice. Without a queue
+it shows Congestion at the worst junction.
 After a road edit the comparison appears once people travel to the same job
 again. Once at least three commuters repeat the trip, a banner compares
 their average commute times before and after the edit. Other changes in town
 can affect those times too. Tap the banner for live results or close it
 with the cross. Opening a save starts a fresh comparison.
 
-At midnight a short report appears above the controls. It shows who made
-it to work on time and the payment after upkeep. Tap the worst junction to
-find it, or tap the report to dismiss it. The report waits for level rewards
-and stays for 15 seconds of play. Reopening a town keeps its last result in
-the overview without showing the report again.
+On a numbered map, **Road changes and queues** says who was faster or slower
+after the last edit, and how many loads arrived. Tap a queue to open the
+lanes where it stood.
+
+At midnight a short report appears above the controls. It shows who got to
+work on time and the operating result, with deliveries and buses. On a
+numbered map it also names the shift income that late workers missed. The
+last line opens the road report or finds the worst junction. Tap the report
+to dismiss it. The report waits for level rewards and stays for 15 seconds
+of play. Reopening a town keeps its last result in the overview without
+showing the report again.
 
 Open [Town accounts](Roadwright/Accounts) under Budget for today's income,
 expenses and cash change. Tap **Cash change** to see each payment. Select
 a day in **History** to inspect up to seven saved statements. **Operating**
 shows recurring income less service and upkeep. **Cash change** also counts
-rewards, purchases, road edits, refunds and repair relief.
+rewards, purchases, road edits, refunds and repair relief. On a numbered map
+each day is compared with the one before.
 
-Open **Daily forecast** to check current taxes, upkeep and scheduled buses.
-The forecast skips the opening day and days that ended in free build when
-estimating variable income. Free build hides the forecast.
+Open **Daily forecast** to check current taxes, upkeep and scheduled buses,
+and what changes the balance. The forecast skips the opening day and days
+that ended in free build when estimating variable income. Free build hides
+the forecast.
 
-When you level up, the rewards appear briefly above the play controls.
-You can keep playing. The new buildings are ready in the picker.
+When you level up, a window shows the reward and holds the clock. Tap a new
+building to place it. From the window you can also expand the map, plan a
+second town or see the next goals. At level 2 you can pick a new road there.
 
 ### Free build
 
@@ -365,6 +380,9 @@ Tap **Roads**. Choose Streets, One-way or Highways. Each card shows the
 lane directions, speed and number of lanes. Drag the sheet up for more
 choices. A lock shows the city level that opens that road. Highways also
 offers **Slip road** and **Interchanges**.
+
+Every price for a road edit is followed by the change in daily upkeep, when
+there is one.
 
 **Try all in a copy** creates a separate town with all roads, buildings
 and tiles unlocked. It keeps your budget. The original stays in Towns.
@@ -650,6 +668,9 @@ play the original **Hamlet**. The three web scenarios are here too.
 Choose **River crossing**, **Freight district** or **Morning peak** to
 start with a challenge.
 
+A numbered map plays by the same rules as in the web game, also after an
+import, a cloud download or **Save a copy**.
+
 Type a name or keep the suggested one. **Start game** and **Import** each
 create a separate local save. Older saves and copies stay in the same list.
 Tap a town to resume it, the pencil to rename the current town or the share
@@ -685,6 +706,9 @@ run in `scripts/ios.sh`. They compare a straight bridge with the web
 editor, reload from disk and check another 50 simulation ticks.
 The [town checks](TownsCheck.swift) compare native starts with web saves,
 switch slots, rename a town and recover a damaged file.
+The [numbered town checks](NumberedTownCheck.swift) take every way into a
+town and see which rules it plays by. The [goal checks](GoalsCheck.swift)
+follow the guide from an empty map to a worker and read a day with a queue.
 The [sandbox checks](SandboxCheck.swift) cover failed saves, returning
 to the original, deleting local copies, offline backup and cloud recovery
 with a test server. The web game also reads a named copy with Free build on.
