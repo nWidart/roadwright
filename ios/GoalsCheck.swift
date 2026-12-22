@@ -114,7 +114,10 @@ extension Check {
         precondition(report.repair == nil && report.counts.isEmpty && report.loads.hasSuffix("loads delivered last day."))
         let queue = report.queues.first { $0.label.hasPrefix("Last rush") }!
         precondition(queue.label.hasSuffix("Open lanes"))
-        let opened = await session.review(queue, on: session.map!)
+        // The kind finds the queue again, whatever the label says.
+        var reworded = queue
+        reworded.label = "Another language"
+        let opened = await session.review(reworded, on: session.map!)
         await session.waitForInput()
         precondition(opened && session.junction.panel?.node == queue.node && session.junction.lanesFirst)
         session.stopDrawing()

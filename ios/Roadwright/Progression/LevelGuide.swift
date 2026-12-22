@@ -213,8 +213,7 @@ extension Session {
     // The junction can be gone by now. Ask for the queue again, then open its
     // lanes, or the place where it was.
     func review(_ queue: QueuePeak, on survey: MapPaths) async -> Bool {
-        let first = queue.label.prefix { $0 != "·" }
-        let latest = await roadReport()?.queues.first { $0.label.prefix { $0 != "·" } == first }
+        let latest = await roadReport()?.queues.first { $0.kind == queue.kind }
         guard !Task.isCancelled, let latest else { return false }
         let panel = if let node = latest.node { await junctionPanel(node) } else { JunctionView?.none }
         guard !Task.isCancelled, guide(.locate(x: latest.x, y: latest.y), on: survey) else { return false }
