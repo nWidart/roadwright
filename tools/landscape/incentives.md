@@ -15,7 +15,7 @@ bun tools/landscape/incentives.mjs > target/c11.jsonl
 cargo test -p sim --lib freight_alternatives -- --nocapture
 cargo test -p sim --lib a_shop_that_lost_its_supply
 cargo test -p sim --lib a_steel_shortage
-(cd app && PORT=54341 ROADWRIGHT_SHOTS=1 ./node_modules/.bin/playwright test economy.spec.mjs --workers=1)
+(cd app && PORT=54341 ROADWRIGHT_SHOTS=1 bun run playwright test economy.spec.mjs --workers=1)
 ```
 
 ## Matched repairs

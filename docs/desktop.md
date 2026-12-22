@@ -65,7 +65,7 @@ earned Level 5 on day five. These are sample towns, not a balance target.
 With 1,089 segments and one home, the local release build took about
 0.02 ms per step and 0.05 ms for a step plus both reports. With 1,094
 segments, 12 buildings and 15 vehicles, the latter took about 0.25 ms.
-These are medians in Node. Browser rendering and large populations are
+These are medians in Node, from before the move to Bun. Browser rendering and large populations are
 separate costs.
 
 ## Repeating the checks

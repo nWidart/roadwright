@@ -5,7 +5,7 @@ Run with the [replay bindings](README.md) and a built web game.
 ```sh
 bun test --timeout 0 ./tools/landscape/progression.test.mjs
 bun tools/landscape/progression.mjs > target/progression.jsonl
-(cd app && PORT=54340 ROADWRIGHT_SHOTS=1 ./node_modules/.bin/playwright test progression.spec.mjs --workers=1)
+(cd app && PORT=54340 ROADWRIGHT_SHOTS=1 bun run playwright test progression.spec.mjs --workers=1)
 ```
 
 The two generated maps use the control layouts, ordinary money and the same

@@ -3,9 +3,8 @@
 // takes the place of Pixi. A web module that needs a new name from Pixi
 // fails to load here, with the name in the message.
 import { plugin } from 'bun';
-import { fileURLToPath } from 'node:url';
 
-const path = fileURLToPath(new URL('./pixi.mjs', import.meta.url));
+const path = import.meta.dirname + '/pixi.mjs';
 
 plugin({
   name: 'pixi-stand-in',

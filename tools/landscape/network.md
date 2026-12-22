@@ -8,7 +8,7 @@ bun test --timeout 0 ./tools/landscape/network.test.mjs
 bun tools/landscape/network.mjs > target/network.jsonl
 bun tools/landscape/network.mjs --cold > target/network-cold.jsonl
 STOCK=1 bun tools/landscape/network.mjs > target/network-stock.jsonl
-(cd app && ./node_modules/.bin/playwright test network.spec.mjs --workers=1)
+(cd app && bun run playwright test network.spec.mjs --workers=1)
 ```
 
 Each JSON line records one town, including the opening and all three
