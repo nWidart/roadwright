@@ -90,19 +90,43 @@ struct LayerPicker: View {
 struct LayerKey: View {
     let session: Session
     let overlay: TrafficOverlay
+    @ObservedObject private var study: MapStudy
     @State private var collapsed = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    init(session: Session, overlay: TrafficOverlay) {
+        self.session = session
+        self.overlay = overlay
+        study = session.mapStudy
+    }
 
     private var layer: MapLayer { overlay.layer }
     private var bands: [TrafficScale.Band] { layer.scale.bands }
+
+    // Noise and air show one field of colour until the player opens a group.
+    private var showsField: Bool { overlay.hasField && overlay.filter == nil }
 
     private var detail: String {
         if let survey = overlay.survey, let i = overlay.selected {
             let count = survey.corridors[i].count
             return "Corridor \(i + 1)/\(survey.corridors.count) · \(count) worker" + (count == 1 ? "" : "s")
         }
+        if let freight = overlay.freight { return "\(freight.title) · \(freight.total)" }
         let count = overlay.counts.reduce(0, +)
-        let measure = overlay.freight?.grouped == true ? "Districts · worst supply" : layer.measure
-        return "\(measure) · \(count.formatted()) \(layer.unit)" + (count == 1 ? "" : "s")
+        return "\(layer.measure) · \(count.formatted()) \(layer.unit)" + (count == 1 ? "" : "s")
+    }
+
+    private var hint: String {
+        if overlay.filter != nil { return "" }
+        return overlay.hasField ? study.hint : overlay.freight?.hint ?? ""
+    }
+
+    private var large: Bool { typeSize >= .xxLarge }
+
+    private var columns: Int {
+        if typeSize.isAccessibilitySize { return 2 }
+        if large { return min(3, bands.count) }
+        return bands.count > 6 ? 4 : bands.count
     }
 
     var body: some View {
@@ -117,66 +141,102 @@ struct LayerKey: View {
                                     .font(.caption.bold())
                                 Text(detail).font(.caption2)
                             }
+                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                         }
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .padding(.leading, 10).contentShape(Rectangle())
+                        .padding(.leading, 10).padding(.vertical, large ? 4 : 0).contentShape(Rectangle())
                     }
                     .accessibilityHint(collapsed ? "Show legend" : "Hide legend")
-                    if let filter = overlay.filter {
-                        let found = overlay.counts[filter] > 0
-                        Button { collapsed = false; session.filterLayer(nil) } label: {
-                            Text("All").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-                        }.accessibilityLabel("Show all groups")
-                        Button {
-                            collapsed = true
-                            session.dismissInspection()
-                            session.findNext(in: CGSize(width: proxy.size.width, height: max(60, proxy.size.height - 132)))
-                        } label: {
-                            Text(found ? "Find next" : "No matches").font(.caption.bold())
-                                .padding(.horizontal, 8).frame(minHeight: 44)
-                                .background(found ? sun : .clear, in: Capsule())
-                                .contentShape(Rectangle())
-                        }.disabled(!found)
-                    }
+                    if !typeSize.isAccessibilitySize { filterButtons(proxy.size) }
                     Button { session.showLayer(nil) } label: {
                         Image(systemName: "xmark").font(.subheadline.bold())
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                            .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                     }.accessibilityLabel("Turn off map layer")
                 }
+                if typeSize.isAccessibilitySize && overlay.filter != nil {
+                    HStack(spacing: 0) { filterButtons(proxy.size) }
+                }
                 if !collapsed {
-                    if layer.isDemand {
-                        Picker("Bus demand", selection: Binding(get: { layer }, set: { session.showLayer($0) })) {
-                            Text(MapLayer.demand.measure).tag(MapLayer.demand)
-                            Text(MapLayer.live.measure).tag(MapLayer.live)
-                        }
-                        .pickerStyle(.segmented).labelsHidden().padding(.bottom, 4)
-                        Text("● Home    ■ Work    ·    Larger marks mean more workers").font(.caption2)
-                    }
-                    Canvas { context, size in
-                        var x: CGFloat = 0
-                        let total = max(1, overlay.counts.reduce(0, +))
-                        for (i, count) in overlay.counts.enumerated() {
-                            let width = size.width * CGFloat(count) / CGFloat(total)
-                            let rect = CGRect(x: x, y: 0, width: width, height: size.height)
-                            context.fill(Path(rect), with: .color(Color(cgColor: bands[i].color)))
-                            x += width
-                        }
-                    }
-                    .frame(height: 4).clipShape(Capsule()).padding(.top, 3)
-                    HStack(spacing: 1) {
-                        ForEach(bands.indices, id: \.self) { i in bandButton(i) }
-                    }
-                    .padding(.vertical, 4)
+                    // The largest text needs more room than a phone on its side has.
+                    LegendRoom(most: max(120, proxy.size.height * 0.4)) { legend }
                 }
             }
-            .lineLimit(1).minimumScaleFactor(0.7)
             .font(.caption).buttonStyle(.plain)
-            .padding(.horizontal, 4).frame(maxWidth: 382)
+            .padding(.horizontal, 4).frame(maxWidth: typeSize.isAccessibilitySize ? 520 : 382)
             .background(paper, in: RoundedRectangle(cornerRadius: 18))
             .shadow(color: ink.opacity(0.18), radius: 4, y: 2)
             .frame(maxWidth: .infinity).padding(.horizontal, 6).padding(.top, 6)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { session.legendHeight = $0 }
-            .onDisappear { session.legendHeight = 0 }
+            // The key of the next layer has set its own height by now.
+            .onDisappear { if session.overlay == nil { session.legendHeight = 0 } }
+        }
+    }
+
+    @ViewBuilder private func filterButtons(_ room: CGSize) -> some View {
+        if let filter = overlay.filter {
+            let found = overlay.counts[filter] > 0
+            Button { collapsed = false; session.filterLayer(nil) } label: {
+                Text("All").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+            }.accessibilityLabel("Show all groups")
+            Button {
+                collapsed = true
+                session.dismissInspection()
+                session.findNext(in: CGSize(width: room.width, height: max(60, room.height - 132)))
+            } label: {
+                Text(found ? "Find next" : "No matches").font(.caption.bold())
+                    .padding(.horizontal, 8).frame(minHeight: 44)
+                    .background(found ? sun : .clear, in: Capsule())
+                    .contentShape(Rectangle())
+            }.disabled(!found)
+        }
+    }
+
+    private var legend: some View {
+        VStack(spacing: 0) {
+            if layer.isDemand {
+                Picker("Bus demand", selection: Binding(get: { layer }, set: { session.showLayer($0) })) {
+                    Text(MapLayer.demand.measure).tag(MapLayer.demand)
+                    Text(MapLayer.live.measure).tag(MapLayer.live)
+                }
+                .pickerStyle(.segmented).labelsHidden().padding(.bottom, 4)
+                words("● Home    ■ Work    ·    Larger marks mean more workers")
+            }
+            if !hint.isEmpty { words(hint).padding(.bottom, 3) }
+            shares.frame(height: showsField ? 7 : 4).clipShape(Capsule()).padding(.top, 3).accessibilityHidden(true)
+            if showsField { words("Filter plots by penalty").padding(.top, 5) }
+            Grid(horizontalSpacing: 1, verticalSpacing: 1) {
+                ForEach(Array(stride(from: 0, to: bands.count, by: columns)), id: \.self) { row in
+                    GridRow {
+                        ForEach(row..<min(row + columns, bands.count), id: \.self) { i in bandButton(i) }
+                    }
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    private func words(_ text: String) -> some View {
+        Text(text).font(.caption2).multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 6)
+    }
+
+    // How the field gets darker, or how many are in each group.
+    @ViewBuilder private var shares: some View {
+        if showsField {
+            let ends = (layer == .air ? [0xff9014, 0xff1e14] : [0x9049ef, 0x4a0dcd]).map { Color(cgColor: FlatArt.colour($0)) }
+            LinearGradient(stops: [.init(color: paper, location: 0), .init(color: ends[0], location: 0.1),
+                                   .init(color: ends[1], location: 1)], startPoint: .leading, endPoint: .trailing)
+        } else {
+            Canvas { context, size in
+                var x: CGFloat = 0
+                let total = max(1, overlay.counts.reduce(0, +))
+                for (i, count) in overlay.counts.enumerated() {
+                    let width = size.width * CGFloat(count) / CGFloat(total)
+                    let rect = CGRect(x: x, y: 0, width: width, height: size.height)
+                    context.fill(Path(rect), with: .color(Color(cgColor: bands[i].color)))
+                    x += width
+                }
+            }
         }
     }
 
@@ -187,8 +247,8 @@ struct LayerKey: View {
             VStack(spacing: 1) {
                 Capsule().fill(Color(cgColor: band.color))
                     .frame(height: 7).overlay(Capsule().strokeBorder(ink, lineWidth: 0.6))
-                Text(band.label)
-                Text(overlay.counts[i].formatted()).bold()
+                Text(band.label).lineLimit(large ? 2 : 1).minimumScaleFactor(0.7).multilineTextAlignment(.center)
+                Text(overlay.counts[i].formatted()).bold().lineLimit(1).minimumScaleFactor(0.7)
             }
             .font(.caption2).padding(.horizontal, 2)
             .frame(maxWidth: .infinity, minHeight: 44)
@@ -197,5 +257,20 @@ struct LayerKey: View {
         }
         .accessibilityAddTraits(active ? .isSelected : [])
         .accessibilityHint(active ? "Show all" : "Show only this group")
+    }
+}
+
+// As tall as what it holds, up to a limit. Then it scrolls.
+private struct LegendRoom<Content: View>: View {
+    let most: CGFloat
+    @ViewBuilder let content: Content
+    @State private var height: CGFloat = 0
+
+    var body: some View {
+        ScrollView {
+            content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: min(most, height))
     }
 }

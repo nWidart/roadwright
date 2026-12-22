@@ -303,6 +303,8 @@ private actor Worker {
         return try snapshot()
     }
 
+    func study<T: Sendable>(_ read: @Sendable (Game) -> T) -> T? { town.map { read($0.game) } }
+
     func tick(_ buildings: UInt32, level: UInt32, steps: UInt16) -> (Status, MapPaths?)? {
         guard let game = town?.game else { return nil }
         let status = game.advance(steps: steps)
@@ -496,6 +498,10 @@ final class Session: ObservableObject {
     }
 
     func queueAdvice() async -> QueueAdvice? { await worker.queueAdvice() }
+
+    // Let the map read what it shows. This does not wait for queued edits.
+    let mapStudy = MapStudy()
+    func study<T: Sendable>(_ read: @escaping @Sendable (Game) -> T) async -> T? { await worker.study(read) }
 
     func roadReport() async -> RoadReport? { await worker.roadReport() }
 
@@ -892,6 +898,7 @@ final class Session: ObservableObject {
             guard inspector.request == id else { return }
             let detail = await worker.inspect(request)
             inspector.receive(detail, for: id)
+            await showOwnLinks()
             guard inspector.request == id else { return }
             if let writer = detail?.frame.writer { letters.lastWriter = writer }
             cue(.look)
@@ -911,7 +918,16 @@ final class Session: ObservableObject {
         if letters.reading != nil { letters.reading = nil }
         guard inspector.request != nil else { return }
         inspector = Inspector()
-        enqueue { [self] in _ = await worker.inspect(.clear) }
+        enqueue { [self] in
+            _ = await worker.inspect(.clear)
+            await showOwnLinks()
+        }
+    }
+
+    // The freight layer shows only the links of the picked building.
+    private func showOwnLinks() async {
+        guard let current = overlay, current.layer == .logistics, let map else { return }
+        overlay = await worker.overlay(.logistics, on: map, size: 0, filter: current.filter, previous: current)
     }
 
     func buses(_ request: Transit.Request) {

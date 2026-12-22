@@ -66,16 +66,20 @@ extension TrafficOverlay {
         }
     }
 
-    func drawFreight(_ freight: FreightMap, in ctx: CGContext, zoom: CGFloat) {
-        let bands = layer.scale.bands
-        for i in groups.indices where visible(i) && i != selected {
-            arc(ctx, freight.links.point(i * 5), freight.links.point(i * 5 + 2),
-                color: bands[groups[i]].color, width: max(1.3, 2.8 / zoom), zoom: zoom)
+    func drawFreight(_ freight: FreightLayer, in ctx: CGContext, zoom: CGFloat) {
+        let states = freight.states
+        let view = ctx.boundingBoxOfClipPath
+        func draw(_ i: Int, wide: Bool) {
+            let link = freight.links[i], state = states[groups[i]]
+            // A curve stays inside the triangle of its three points.
+            let reach = max(3, 5 / zoom) * 1.6
+            let box = [link.from, link.to, link.control].reduce(CGRect.null) { $0.union(CGRect(origin: $1, size: .zero)) }
+            guard view.intersects(box.insetBy(dx: -reach, dy: -reach)) else { return }
+            link.draw(in: ctx, colour: layer.scale.bands[groups[i]].color, edge: outline, zoom: zoom,
+                      alpha: CGFloat(state.alpha), wide: wide)
         }
-        if let i = selected {
-            arc(ctx, freight.links.point(i * 5), freight.links.point(i * 5 + 2),
-                color: bands[groups[i]].color, width: max(2.6, 6 / zoom), zoom: zoom)
-        }
+        for i in groups.indices where visible(i) && i != selected { draw(i, wide: false) }
+        if let selected { draw(selected, wide: true) }
     }
 
     private func arc(_ ctx: CGContext, _ a: CGPoint, _ b: CGPoint, color: CGColor, width: CGFloat, zoom: CGFloat) {
@@ -92,10 +96,6 @@ extension TrafficOverlay {
             ctx.strokePath()
         }
         ctx.setFillColor(color)
-        if layer == .logistics {
-            let r = max(3, 5 / zoom)
-            ctx.fillEllipse(in: CGRect(origin: b, size: .zero).insetBy(dx: -r, dy: -r))
-        }
         guard length * zoom > 36 else { return }
         let x = (a.x + 2 * control.x + b.x) / 4, y = (a.y + 2 * control.y + b.y) / 4
         let scale = (5 / zoom + width / 3) / length
@@ -106,6 +106,40 @@ extension TrafficOverlay {
         ctx.closePath()
         ctx.setStrokeColor(outline)
         ctx.setLineWidth(1.5 / zoom)
+        ctx.drawPath(using: .fillStroke)
+    }
+}
+
+extension FreightLink {
+    var from: CGPoint { CGPoint(x: CGFloat(fromX), y: CGFloat(fromY)) }
+    var control: CGPoint { CGPoint(x: CGFloat(controlX), y: CGFloat(controlY)) }
+    var to: CGPoint { CGPoint(x: CGFloat(toX), y: CGFloat(toY)) }
+    var middle: CGPoint { CGPoint(x: CGFloat(middleX), y: CGFloat(middleY)) }
+
+    // A dot marks the buyer, and an arrow half way shows how the goods go.
+    fileprivate func draw(in ctx: CGContext, colour: CGColor, edge: CGColor, zoom: CGFloat, alpha: CGFloat, wide: Bool) {
+        let length = hypot(to.x - from.x, to.y - from.y)
+        guard length > 0 else { return }
+        let more: CGFloat = wide ? 2 : 1
+        let faint = edge.copy(alpha: 0.55 * alpha)!, clear = colour.copy(alpha: 0.92 * alpha)!, full = colour.copy(alpha: alpha)!
+        for (colour, width) in [(faint, max(2.2, 4.5 / zoom)), (clear, max(1.3, 2.8 / zoom))] {
+            ctx.setStrokeColor(colour)
+            ctx.setLineWidth(width * more)
+            ctx.move(to: from)
+            ctx.addQuadCurve(to: to, control: control)
+            ctx.strokePath()
+        }
+        let r = max(3, 5 / zoom)
+        ctx.setFillColor(full)
+        ctx.fillEllipse(in: CGRect(origin: to, size: .zero).insetBy(dx: -r, dy: -r))
+        let head = r * 1.6 / length
+        let u = (to.x - from.x) * head, v = (to.y - from.y) * head
+        ctx.move(to: CGPoint(x: middle.x + u, y: middle.y + v))
+        ctx.addLine(to: CGPoint(x: middle.x - u - v, y: middle.y - v + u))
+        ctx.addLine(to: CGPoint(x: middle.x - u + v, y: middle.y - v - u))
+        ctx.closePath()
+        ctx.setStrokeColor(faint)
+        ctx.setLineWidth(max(0.6, 1.2 / zoom))
         ctx.drawPath(using: .fillStroke)
     }
 }

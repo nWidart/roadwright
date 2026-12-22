@@ -61,7 +61,8 @@ enum MapLayer: CaseIterable {
         case .flow: return .flow
         case .usage: return .usage
         case .logistics: return TrafficScale([
-            (-1, 0xb4babb, "Buyers full"), (0, 0xee4a3c, "Poor"),
+            (-3, 0xbd254a, "No route"), (-2.5, 0x868e96, "Buyer full"), (-1.5, 0xb4babb, "Could supply"),
+            (-0.5, 0x4dabf7, "On the way"), (Float(Double.ulpOfOne), 0xee4a3c, "Poor"),
             (0.3, 0xffd43b, "Delayed"), (0.7, 0x51cf66, "Flowing")])
         case .demand: return TrafficScale([
             (0, 0xff665e, "No link"), (1, 0xffc64a, "1 change"), (2, 0x24d4b0, "Direct")])

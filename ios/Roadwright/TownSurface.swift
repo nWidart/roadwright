@@ -46,6 +46,7 @@ final class MapView: UIView {
     private let traffic = TrafficView()
     private let labels = MapCanvas()
     private let letterPins = LetterPins()
+    private var displayedStudy = 0
     private weak var displayedMap: MapPaths?
     private var displayedSketch: SuggestedStreet?
     private var displayedCamera: Camera?
@@ -59,6 +60,7 @@ final class MapView: UIView {
     private var stroke: Stroke?
     private var hold: Task<Void, Never>?
     private var openingFrame: CGRect?
+    private var overlaysLanes: Bool?
     private var displayedSheet: CGRect?
     private var viewCamera: Camera {
         if let c = planner?.camera ?? session.camera, abs(c.x) < 1e6, abs(c.y) < 1e6 {
@@ -188,6 +190,8 @@ final class MapView: UIView {
             revealSelection()
         }
         let playing = session.playing && !session.drawing
+        let study = session.mapStudy
+        updateStudy()
         let site = planner == nil ? session.landSite : nil
         let moved = siteMark?.site != site
         if moved { siteMark = site.map(LandSiteMark.init) }
@@ -200,7 +204,8 @@ final class MapView: UIView {
         // On pause, draw the exact pose in the map again so the editing
         // tools and magnifier can draw on top of it.
         if !playing || traffic.isHidden || displayedMap !== session.map || displayedCamera != viewCamera
-            || displayedSketch != session.sketchedStreet || displayedBuses != buses || moved {
+            || displayedSketch != session.sketchedStreet || displayedBuses != buses || displayedStudy != study.version
+            || moved {
             redraw()
         }
         let camera = viewCamera
@@ -221,7 +226,20 @@ final class MapView: UIView {
 
     private func updateOverlay() {
         let playing = session.playing && !session.drawing
-        overlay.update(playing ? session.overlay : nil, camera: viewCamera, scene: ground.scene)
+        // Lanes take their colour under the vehicles. All else lies over them.
+        if overlaysLanes != session.overlay?.coversLanes, let lanes = session.overlay?.coversLanes {
+            overlaysLanes = lanes
+            if lanes { insertSubview(overlay, belowSubview: traffic) } else { insertSubview(overlay, aboveSubview: traffic) }
+        }
+        overlay.update(playing ? session.overlay : nil, camera: viewCamera, scene: ground.scene, study: session.mapStudy)
+    }
+
+    private func updateStudy() {
+        guard planner == nil, !bounds.isEmpty else { return }
+        let camera = viewCamera, study = session.mapStudy
+        study.changed = { [weak self] in self?.refresh() }
+        let ground = camera.ground(center: midpoint)
+        study.look(session, view: bounds.applying(ground.inverted()))
     }
 
     required init?(coder: NSCoder) { nil }
@@ -380,6 +398,7 @@ final class MapView: UIView {
         displayedCamera = c
         displayedSketch = session.sketchedStreet
         displayedBuses = buses
+        displayedStudy = session.mapStudy.version
         // The simulation pauses during a stroke. Reuse the full-size map
         // and draw only the changing draft and the small, sharp lens. A pan
         // of the planner has another map each time, so it needs no copy.
@@ -401,6 +420,9 @@ final class MapView: UIView {
         if let planner {
             planner.draw(in: ctx, bounds: bounds, camera: c)
             return
+        }
+        if traffic.isHidden && !session.drawing {
+            session.overlay?.drawNames(in: ctx, view: bounds, ground: c.ground(center: midpoint))
         }
         if traffic.isHidden && !session.drawing {
             drawAreaPins(paths.townPins, in: ctx, bounds: bounds, camera: c)
@@ -493,12 +515,17 @@ final class MapView: UIView {
             art.roadTargets(ctx, paths: paths, mode: session.roadMode, zoom: c.zoom)
         }
         // Paused roads also appear in the lens, beneath tools and vehicles.
-        if traffic.isHidden && planner == nil {
-            session.overlay?.draw(in: ctx, zoom: c.zoom, decks: ground.scene?.decks ?? [])
+        let layer = traffic.isHidden && planner == nil ? session.overlay : nil
+        if let layer, layer.coversLanes {
+            layer.draw(in: ctx, zoom: c.zoom, decks: ground.scene?.decks ?? [])
         }
         if session.bar == .buses { session.transit.drawRoutes(in: ctx, zoom: c.zoom) }
         if traffic.isHidden {
             drawTraffic(ctx, zoom: c.zoom, blend: 1, alone: false)
+            let decks = ground.scene?.decks ?? []
+            // With a tool the field follows the finger, so it joins the tools.
+            if planner == nil && !session.drawing { session.mapStudy.drawField(in: ctx, decks: decks) }
+            if let layer, !layer.coversLanes { layer.draw(in: ctx, zoom: c.zoom, decks: decks) }
             drawOverTraffic(ctx, paths: paths, zoom: c.zoom)
         }
     }
@@ -539,10 +566,12 @@ final class MapView: UIView {
             sketch.draw(in: ctx, metre: 1, point: 1 / c.zoom)
             ctx.restoreGState()
         }
-        guard session.drawing, session.bar != .buses else { return }
+        guard session.drawing else { return }
         ctx.saveGState()
         defer { ctx.restoreGState() }
         transform(ctx, camera: c, center: center)
+        session.mapStudy.drawField(in: ctx, decks: ground.scene?.decks ?? [])
+        guard session.bar != .buses else { return }
         if session.bar == .removeRoad {
             if let target = session.selection ?? session.plotPreview {
                 art.building(ctx, target.plot, zoom: c.zoom, outline: paint(0xf24b44))

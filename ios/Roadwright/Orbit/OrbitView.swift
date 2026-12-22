@@ -369,6 +369,14 @@ final class OrbitView: MTKView {
         rebase()
     }
 
+    private func updateStudy(_ inspection: OrbitInspection) {
+        let study = session.mapStudy, view = inspection.camera
+        study.changed = { [weak self] in self?.updateMarkup() }
+        let ground = OrbitHighway.ground(camera: view, center: midpoint)
+        // A very flat view reaches far away, where a field would be coarse.
+        study.look(session, view: bounds.applying(ground.inverted()))
+    }
+
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let first = fingers.first else { return }
         let p = first.location(in: self)
@@ -478,6 +486,7 @@ final class OrbitView: MTKView {
         if planner == nil, let map = session.map {
             let inspection = OrbitInspection(camera: view, center: midpoint, map: map)
             session.updateOverlayZoom(view.camera.zoom, basis: inspection.basis, lift: inspection.levelOffset)
+            updateStudy(inspection)
             if !pins.isHidden { pins.update(session) { inspection.roof($0.point) } }
         }
         let site = planner == nil ? session.landSite : nil
@@ -486,7 +495,7 @@ final class OrbitView: MTKView {
             && (session.map?.snapshot.signs.isEmpty == false || session.status?.lamps.isEmpty == false)
         markup.isHidden = planner == nil && session.orbitTool == nil && session.map?.townPins.isEmpty != false
             && !controlsVisible && session.overlay == nil && session.inspector.detail == nil
-            && session.sketchedStreet == nil && siteMark == nil
+            && session.sketchedStreet == nil && siteMark == nil && session.mapStudy.field == nil
         showMarks(planner?.marks ?? session.mapMarks) { view.project($0, center: midpoint) }
         guard !markup.isHidden else { return }
         markup.display(view, blend: blend)

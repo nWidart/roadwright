@@ -44,6 +44,13 @@ final class OrbitMarkup: UIView {
         guard let map = session.map else { return }
         let ground = OrbitHighway.ground(camera: camera, center: center)
         let inspection = OrbitInspection(camera: camera, center: center, map: map)
+        let study = session.mapStudy
+        if study.field != nil {
+            ctx.saveGState()
+            ctx.concatenate(ground)
+            study.drawField(in: ctx)
+            ctx.restoreGState()
+        }
         if let overlay = session.overlay {
             ctx.saveGState()
             if let survey = overlay.survey {
@@ -53,6 +60,7 @@ final class OrbitMarkup: UIView {
                 overlay.draw(in: ctx, zoom: camera.camera.zoom, lift: inspection.levelOffset)
             }
             ctx.restoreGState()
+            overlay.drawNames(in: ctx, view: bounds, ground: ground)
         }
         // Over the signs and the tools, as on the flat map.
         defer { site?.draw(in: ctx, metre: camera.camera.zoom) { camera.project($0, center: center) } }
