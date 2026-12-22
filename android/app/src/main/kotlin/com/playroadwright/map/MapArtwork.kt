@@ -12,6 +12,7 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
+import androidx.core.graphics.withMatrix
 import androidx.core.graphics.withTranslation
 import com.playroadwright.buildings.FULL_ART
 import com.playroadwright.buildings.LotArt
@@ -322,11 +323,10 @@ class MapArtwork(private val lots: LotArt) {
                 floatArrayOf(
                     cos * art.scaleX, -sin * art.scaleY, plot.x + (fall?.get(0) ?: 0f),
                     sin * art.scaleX, cos * art.scaleY, plot.y + (fall?.get(1) ?: 0f), 0f, 0f, 1f))
-            val count = canvas.save()
-            canvas.concat(matrix)
-            fill.color = paint(coat.colour(art.light), coat.alpha)
-            canvas.drawPath(paths[i], fill)
-            canvas.restoreToCount(count)
+            canvas.withMatrix(matrix) {
+                fill.color = paint(coat.colour(art.light), coat.alpha)
+                drawPath(paths[i], fill)
+            }
         }
     }
 
