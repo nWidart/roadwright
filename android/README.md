@@ -321,6 +321,11 @@ ticks on, the evening town of the other benchmark. Then:
   from Rust and painting it. Until then the map shows the last picture,
   with a new road over it. Two more lines say how long such a road took to
   show, and how long the frames took meanwhile.
+- **Road previews.** The runner drags a finger over open land with each
+  road tool, a roundabout, an interchange and a paste, one move for each
+  frame, with the magnifier open. A step runs from the move until its
+  preview is there, so it holds the plan that Rust makes. The frames say
+  what drawing the previews costs.
 - **Towns & districts.** The runner opens the planner and pans its map,
   at 0.3× and at 1×, and times every frame as above. Then it samples
   memory, before and after a collection.
@@ -344,7 +349,7 @@ ticks on, the evening town of the other benchmark. Then:
   60 minutes for a real answer.
 
 To run only some parts, add `-e only` with their names and commas between
-them: `frames`, `settle`, `edits`, `planner` and `memory`.
+them: `frames`, `settle`, `edits`, `previews`, `planner` and `memory`.
 
 `adb logcat -s RoadwrightMapBenchmark` shows the same lines. The JSON
 holds every frame time and every sample. A failed check prints `Failed:`.
