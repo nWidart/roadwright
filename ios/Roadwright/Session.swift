@@ -955,10 +955,11 @@ final class Session: ObservableObject {
         }
     }
 
-    // The freight layer shows only the links of the picked building.
+    // The freight layer shows only the links of the picked building. A mark on
+    // one of the links before goes.
     private func showOwnLinks() async {
         guard let current = overlay, current.layer == .logistics, let map else { return }
-        overlay = await worker.overlay(.logistics, on: map, size: 0, filter: current.filter, previous: current)
+        overlay = await worker.overlay(.logistics, on: map, size: 0, filter: current.filter)
     }
 
     func buses(_ request: Transit.Request) {

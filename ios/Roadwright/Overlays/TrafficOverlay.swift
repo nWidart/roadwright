@@ -136,7 +136,7 @@ struct TrafficOverlay {
             if let demand, let old = previous.survey {
                 let key = old.corridors[index].key
                 selected = demand.corridors.firstIndex { $0.key == key }
-            } else if groups.indices.contains(index), groups[index] == filter, previous.freight?.links.count == supply?.links.count {
+            } else if groups.indices.contains(index), groups[index] == filter, previous.freight?.links[index].sameWay(as: supply?.links[index]) ?? true {
                 selected = index
             }
         }

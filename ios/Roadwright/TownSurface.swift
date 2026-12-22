@@ -246,7 +246,7 @@ final class MapView: UIView {
         guard planner == nil, !bounds.isEmpty else { return }
         let camera = viewCamera, study = session.mapStudy
         // A map that moves by itself takes the reading away.
-        if let heldCamera, heldCamera != camera { study.release() }
+        if let heldCamera, heldCamera != camera { study.lose() }
         study.changed = { [weak self] in self?.refresh() }
         let ground = camera.ground(center: midpoint)
         study.look(session, view: bounds.applying(ground.inverted()))
@@ -259,9 +259,7 @@ final class MapView: UIView {
                     look(at: CGPoint(x: camera.x - step.x / camera.zoom, y: camera.y - step.y / camera.zoom))
                 })
         }
-        let room = ReadingPlace.room(in: bounds.inset(by: safeAreaInsets), key: session.legendHeight,
-                                     onItsSide: traitCollection.verticalSizeClass == .compact)
-        bubbles.update(session, ground: ground, zoom: camera.zoom, room: room)
+        bubbles.update(session, ground: ground, zoom: camera.zoom)
     }
 
     private func look(at point: CGPoint) {

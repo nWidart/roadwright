@@ -395,7 +395,7 @@ final class OrbitView: MTKView {
 
     private func updateStudy(_ inspection: OrbitInspection) {
         let study = session.mapStudy, view = inspection.camera
-        if let heldCamera, heldCamera != view { study.release() }
+        if let heldCamera, heldCamera != view { study.lose() }
         study.changed = { [weak self] in self?.updateMarkup() }
         let ground = OrbitHighway.ground(camera: view, center: midpoint)
         // A very flat view reaches far away, where a field would be coarse.
@@ -413,9 +413,7 @@ final class OrbitView: MTKView {
                 },
                 pan: { [weak self] in self?.adjust(pan: $0) })
         }
-        let room = ReadingPlace.room(in: bounds.inset(by: safeAreaInsets), key: session.legendHeight,
-                                     onItsSide: traitCollection.verticalSizeClass == .compact)
-        bubbles.update(session, ground: ground, zoom: view.camera.zoom, lift: inspection.levelOffset, room: room)
+        bubbles.update(session, ground: ground, zoom: view.camera.zoom, lift: inspection.levelOffset)
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {

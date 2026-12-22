@@ -383,7 +383,7 @@ estimated penalty at each place. Pick one group in the key to see its plots.
 
 Rings with a number mark the three junctions where drivers lost the most
 time. A road you built or changed gets a label that tells how drivers took to
-it. Neither shows while you edit.
+it. In a numbered town the labels hide while you edit.
 
 **Bus demand** starts with **Estimated reach**. It counts workers with no
 link, one change or a direct bus between stops within 100 metres of home

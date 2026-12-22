@@ -49,6 +49,8 @@ final class MapStudy: ObservableObject {
     private(set) var field: Field?
     // Only while the finger is down.
     @Published private(set) var reading: MapReading?
+    // The key of the layer leaves its place to a reading that fits nowhere else.
+    @Published private(set) var coversKey = false
     // What the key says about the colours of the field.
     @Published private(set) var hint = ""
     // Towns with the old rules colour the plots and have no field.
@@ -203,9 +205,20 @@ extension MapStudy {
         return shown
     }
 
+    func cover(key: Bool) {
+        if coversKey != key { coversKey = key }
+    }
+
+    // The map moves by itself, so the finger no longer points at the same thing.
+    func lose() {
+        hold.lose()
+        hide()
+    }
+
     private func hide() {
         watch?.cancel()
         watch = nil
+        cover(key: false)
         if reading != nil {
             reading = nil
             changed()

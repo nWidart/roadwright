@@ -111,6 +111,8 @@ extension TrafficOverlay {
 }
 
 extension FreightLink {
+    func sameWay(as other: FreightLink?) -> Bool { from == other?.from && to == other?.to }
+
     var from: CGPoint { CGPoint(x: CGFloat(fromX), y: CGFloat(fromY)) }
     var control: CGPoint { CGPoint(x: CGFloat(controlX), y: CGFloat(controlY)) }
     var to: CGPoint { CGPoint(x: CGFloat(toX), y: CGFloat(toY)) }

@@ -4,24 +4,32 @@ import CoreGraphics
 enum ReadingPlace {
     // The part of the map between the bars and the key of the open layer. The
     // bar at the bottom has one row on a phone on its side, and else two.
-    static func room(in safe: CGRect, key: CGFloat, onItsSide: Bool) -> CGRect {
-        let top = 62 + key
+    static func room(in safe: CGRect, bar: CGFloat, key: CGFloat, onItsSide: Bool) -> CGRect {
+        let top = bar + 8 + key
         return CGRect(x: safe.minX, y: safe.minY + top, width: safe.width,
                       height: max(0, safe.height - top - (onItsSide ? 68 : 116)))
     }
 
-    // Clear of the bars and of the finger. On a phone on its side there is no
-    // room over or under the finger, so the card goes beside it. When that is
-    // too little as well, the card may cover a bar.
-    static func frame(_ size: CGSize, finger: CGPoint, target: CGRect?, in clear: CGRect, else whole: CGRect) -> CGRect {
-        let most = max(finger.y - 44 - clear.minY, clear.maxY - finger.y - 44)
-        if size.height <= most { return frame(size, finger: finger, target: target, in: clear) }
-        let left = finger.x < clear.midX ? finger.x + 44 : finger.x - size.width - 44
-        if size.height <= clear.height, left >= clear.minX, left + size.width <= clear.maxX {
-            return CGRect(x: left, y: max(clear.minY, min(finger.y - size.height / 2, clear.maxY - size.height)),
-                          width: size.width, height: size.height)
-        }
-        return frame(size, finger: finger, target: target, in: whole)
+    // Clear of the bars and of the finger. The bars and the key lie over the
+    // card, so when only the place of the key is left, the key has to go.
+    static func frame(_ size: CGSize, finger: CGPoint, target: CGRect?, in safe: CGRect, bar: CGFloat, key: CGFloat,
+                      onItsSide: Bool) -> (card: CGRect, overKey: Bool) {
+        let clear = room(in: safe, bar: bar, key: key, onItsSide: onItsSide).insetBy(dx: 8, dy: 8)
+        if let card = fit(size, finger: finger, target: target, in: clear) { return (card, false) }
+        let free = room(in: safe, bar: bar, key: 0, onItsSide: onItsSide).insetBy(dx: 8, dy: 8)
+        return (fit(size, finger: finger, target: target, in: free) ?? frame(size, finger: finger, target: target, in: free), key > 0)
+    }
+
+    // On a phone on its side there is often no room over or under the finger,
+    // and then the card goes beside it.
+    private static func fit(_ size: CGSize, finger: CGPoint, target: CGRect?, in room: CGRect) -> CGRect? {
+        guard !room.isNull else { return nil }
+        let most = max(finger.y - 44 - room.minY, room.maxY - finger.y - 44)
+        if size.height <= most { return frame(size, finger: finger, target: target, in: room) }
+        let left = finger.x < room.midX ? finger.x + 44 : finger.x - size.width - 44
+        guard size.height <= room.height, left >= room.minX, left + size.width <= room.maxX else { return nil }
+        return CGRect(x: left, y: max(room.minY, min(finger.y - size.height / 2, room.maxY - size.height)),
+                      width: size.width, height: size.height)
     }
 
     static func frame(_ size: CGSize, finger: CGPoint, target: CGRect?, in room: CGRect) -> CGRect {

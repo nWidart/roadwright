@@ -169,6 +169,7 @@ struct LayerKey: View {
             .shadow(color: ink.opacity(0.18), radius: 4, y: 2)
             .frame(maxWidth: .infinity).padding(.horizontal, 6).padding(.top, 6)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { session.legendHeight = $0 }
+            .opacity(study.coversKey ? 0 : 1)
             // The key of the next layer has set its own height by now.
             .onDisappear { if session.overlay == nil { session.legendHeight = 0 } }
         }

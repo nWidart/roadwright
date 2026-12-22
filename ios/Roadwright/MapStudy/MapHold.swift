@@ -30,4 +30,7 @@ struct MapHold {
     }
 
     mutating func end() { self = MapHold() }
+
+    // The map moved under the finger. A reading it got still makes it no tap.
+    mutating func lose() { rest = IdleTap() }
 }

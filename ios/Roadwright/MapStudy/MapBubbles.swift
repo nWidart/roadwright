@@ -16,7 +16,8 @@ final class MapBubbles: UIView {
     private weak var session: Session?
     private var notes: [NoteBubble] = []
     private let card = ReadingCard()
-    private var reading: MapReading?
+    // The outline of what the finger reads, with a white line in a dark one.
+    private let outer = CAShapeLayer(), inner = CAShapeLayer()
     private var ground = CGAffineTransform.identity
     private var lift = CGVector.zero
     private var spoken: [MapElement] = []
@@ -25,7 +26,13 @@ final class MapBubbles: UIView {
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         isOpaque = false
-        contentMode = .redraw
+        for line in [outer, inner] {
+            line.fillColor = nil
+            line.lineJoin = .round
+            line.lineCap = .round
+            line.actions = ["path": NSNull(), "lineWidth": NSNull(), "strokeColor": NSNull()]
+            layer.addSublayer(line)
+        }
         // Like the bars, so the map stays in sight under the largest text.
         maximumContentSizeCategory = .extraExtraExtraLarge
         card.isHidden = true
@@ -35,30 +42,28 @@ final class MapBubbles: UIView {
 
     required init?(coder: NSCoder) { nil }
 
-    // `room` is the part of the map that no bar covers.
-    func update(_ session: Session, ground: CGAffineTransform, zoom: CGFloat, lift: CGVector = .zero, room: CGRect) {
+    func update(_ session: Session, ground: CGAffineTransform, zoom: CGFloat, lift: CGVector = .zero) {
         self.session = session
         let study = session.mapStudy
-        let moved = self.ground != ground || self.lift != lift
         self.ground = ground
         self.lift = lift
-        if reading != study.reading || (moved && reading != nil) {
-            reading = study.reading
-            setNeedsDisplay()
-        }
+        let safe = bounds.inset(by: safeAreaInsets), onItsSide = traitCollection.verticalSizeClass == .compact
+        let outline = study.reading.flatMap(outline)
+        trace(outline, study.reading)
         var taken: [CGRect] = []
-        if let reading, let finger = study.hold.point {
+        if let reading = study.reading, let finger = study.hold.point {
             card.show(reading, width: bounds.width - 16)
-            card.frame = ReadingPlace.frame(card.size, finger: finger, target: outline(reading)?.boundingBoxOfPath,
-                                            in: room.insetBy(dx: 8, dy: 8),
-                                            else: bounds.inset(by: safeAreaInsets).insetBy(dx: 8, dy: 8))
+            let (frame, overKey) = ReadingPlace.frame(card.size, finger: finger, target: outline?.boundingBoxOfPath, in: safe,
+                                                      bar: session.barHeight, key: session.legendHeight, onItsSide: onItsSide)
+            card.frame = frame
+            study.cover(key: overKey)
             card.isHidden = false
             taken = [card.frame.union(CGRect(origin: finger, size: .zero).insetBy(dx: -12, dy: -12))]
         } else {
             card.isHidden = true
         }
+        let room = ReadingPlace.room(in: safe, bar: session.barHeight, key: session.legendHeight, onItsSide: onItsSide)
         place(notes(session, zoom: zoom), zoom: zoom, session: session, room: room, taken: taken)
-        speak(session)
     }
 
     private func notes(_ session: Session, zoom: CGFloat) -> [RoadNote] {
@@ -113,31 +118,31 @@ final class MapBubbles: UIView {
 
     private var scale: CGFloat { hypot(ground.a, ground.b) }
 
-    override func draw(_ rect: CGRect) {
-        guard let ctx = UIGraphicsGetCurrentContext(), let reading, let path = outline(reading) else { return }
-        ctx.setLineJoin(.round)
-        ctx.setLineCap(.round)
-        func stroke(_ colour: UIColor, _ width: CGFloat) {
-            ctx.addPath(path)
-            ctx.setStrokeColor(colour.cgColor)
-            ctx.setLineWidth(width)
-            ctx.strokePath()
-        }
+    private func trace(_ path: CGPath?, _ reading: MapReading?) {
+        outer.path = path
+        inner.path = reading?.kind == .road ? nil : path
+        guard let reading else { return }
         if reading.kind == .road {
-            stroke(paint(0x429aff).withAlphaComponent(0.32), CGFloat(reading.width) * scale + 3)
+            outer.strokeColor = paint(0x429aff).withAlphaComponent(0.32).cgColor
+            outer.lineWidth = CGFloat(reading.width) * scale + 3
         } else {
-            stroke(paint(0x2b3350), 4)
-            stroke(.white, 2)
+            outer.strokeColor = paint(0x2b3350).cgColor
+            outer.lineWidth = 4
+            inner.strokeColor = UIColor.white.cgColor
+            inner.lineWidth = 2
         }
     }
 
     // MARK: VoiceOver
 
-    private func speak(_ session: Session) {
-        guard session.bar == .play, let moves else {
-            if !spoken.isEmpty { spoken = []; accessibilityElements = [] }
-            return
-        }
+    // Only what reads the screen asks for these, so a frame costs nothing.
+    override var accessibilityElements: [Any]? {
+        get { speak(); return spoken }
+        set {}
+    }
+
+    private func speak() {
+        guard let session, session.bar == .play, let moves else { spoken = []; return }
         let rings = session.mapStudy.rings
         let shown = notes.filter { !$0.isHidden }
         let links = LinkNames.spoken(session.overlay?.names ?? [])
@@ -146,33 +151,34 @@ final class MapBubbles: UIView {
             // Keep an element that stays, or VoiceOver loses its place.
             let old = Dictionary(spoken.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
             spoken = keys.map { old[$0] ?? MapElement(key: $0, in: self) }
-            accessibilityElements = spoken
         }
         let map = spoken[0]
-        map.accessibilityFrameInContainerSpace = CGRect(x: bounds.midX - 60, y: bounds.midY - 60, width: 120, height: 120)
+        map.place = { CGRect(x: $0.bounds.midX - 60, y: $0.bounds.midY - 60, width: 120, height: 120) }
         if map.act == nil { describe(map, moves) }
         let first = links.isEmpty ? 1 : 2
         if !links.isEmpty {
             spoken[1].accessibilityLabel = "Freight of the selected building"
             spoken[1].accessibilityValue = links.joined(separator: ". ")
             spoken[1].accessibilityTraits = .staticText
-            spoken[1].accessibilityFrameInContainerSpace = CGRect(x: bounds.midX - 60, y: bounds.midY - 120, width: 120, height: 56)
+            spoken[1].place = { CGRect(x: $0.bounds.midX - 60, y: $0.bounds.midY - 120, width: 120, height: 56) }
         }
         for (element, ring) in zip(spoken.dropFirst(first), rings) {
             let at = CGPoint(x: CGFloat(ring.x), y: CGFloat(ring.y))
             element.accessibilityLabel = "\(ring.rank). \(ring.name), \(ring.label)"
             element.accessibilityHint = "Shows it in the middle of the map"
             element.accessibilityTraits = .button
-            let level = CGFloat(ring.level)
-            let point = CGPoint(x: at.x + lift.dx * level, y: at.y + lift.dy * level).applying(ground)
-            let half = max(22, LostTimeMark.radius(zoom: scale) * scale + 4)
-            element.accessibilityFrameInContainerSpace = CGRect(origin: point, size: .zero).insetBy(dx: -half, dy: -half)
+            element.place = { map in
+                let level = CGFloat(ring.level)
+                let point = CGPoint(x: at.x + map.lift.dx * level, y: at.y + map.lift.dy * level).applying(map.ground)
+                let half = max(22, LostTimeMark.radius(zoom: map.scale) * map.scale + 4)
+                return CGRect(origin: point, size: .zero).insetBy(dx: -half, dy: -half)
+            }
             element.act = { moves.show(at) }
         }
         for (element, note) in zip(spoken.dropFirst(first + rings.count), shown) {
             element.accessibilityLabel = note.words
             element.accessibilityTraits = .staticText
-            element.accessibilityFrameInContainerSpace = note.frame
+            element.place = { [weak note] _ in note?.frame ?? .zero }
             element.act = nil
         }
     }
@@ -207,10 +213,19 @@ final class MapBubbles: UIView {
 private final class MapElement: UIAccessibilityElement {
     let key: String
     var act: (() -> Void)?
+    // The map moves under an element, so its place is worked out when asked.
+    var place: (MapBubbles) -> CGRect = { _ in .zero }
+    private weak var map: MapBubbles?
 
-    init(key: String, in view: UIView) {
+    init(key: String, in map: MapBubbles) {
         self.key = key
-        super.init(accessibilityContainer: view)
+        self.map = map
+        super.init(accessibilityContainer: map)
+    }
+
+    override var accessibilityFrame: CGRect {
+        get { map.map { UIAccessibility.convertToScreenCoordinates(place($0), in: $0) } ?? .zero }
+        set {}
     }
 
     override func accessibilityActivate() -> Bool {
@@ -276,6 +291,7 @@ private final class NoteBubble: UIView {
 }
 
 private final class ReadingCard: UIView {
+    private var shown: (MapReading, CGFloat, UIContentSizeCategory)?
     private let title = UILabel(), detail = UILabel(), status = UILabel(), dot = UIView()
     private let row = UIStackView(), stack = UIStackView()
     private(set) var size = CGSize.zero
@@ -310,6 +326,9 @@ private final class ReadingCard: UIView {
     required init?(coder: NSCoder) { nil }
 
     func show(_ reading: MapReading, width: CGFloat) {
+        let text = traitCollection.preferredContentSizeCategory
+        if let shown, shown == (reading, width, text) { return }
+        shown = (reading, width, text)
         for (label, style, size, weight) in [(title, UIFont.TextStyle.subheadline, 15.0, UIFont.Weight.bold),
                                              (detail, .footnote, 13, .regular), (status, .footnote, 13, .bold)] {
             label.font = UIFontMetrics(forTextStyle: style)

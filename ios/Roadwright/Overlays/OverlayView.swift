@@ -22,7 +22,12 @@ final class OverlayView: UIView {
     func update(_ next: TrafficOverlay?, camera: Camera, scene: FlatScene?, study: MapStudy) {
         self.study = study
         isHidden = next == nil
-        guard let next else { overlay = nil; self.scene = nil; return }
+        // A picture as large as the screen takes a lot of memory.
+        guard let next else {
+            (overlay, self.scene, field) = (nil, nil, nil)
+            layer.contents = nil
+            return
+        }
         guard self.camera != camera || self.scene !== scene || overlay?.geometry !== next.geometry || overlay?.groups != next.groups
             || overlay?.filter != next.filter || overlay?.selected != next.selected || overlay?.survey !== next.survey
             || overlay?.freight != next.freight || field !== study.field?.image
