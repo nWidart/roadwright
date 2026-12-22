@@ -332,6 +332,7 @@ class Transit {
     // The map hides the lines beside it.
     var solo = false
         internal set
+    val alone: Boolean get() = solo && draft == null && focus != null
     var order = BusOrder()
         internal set
     var problem: String? = null
@@ -365,6 +366,14 @@ class Transit {
 
     fun stop(id: UInt): BusStop? = stops.firstOrNull { it.id == id }
 
+    // Whether the map shows a stop. A line alone hides those that only other
+    // lines use.
+    fun shows(stop: BusStop): Boolean {
+        if (!alone) return true
+        val users = lines.filter { stop.pos in it.stops }
+        return users.isEmpty() || users.any { it.id == focus }
+    }
+
     // The box around the route of a line, for the camera.
     fun frame(id: UInt): Bounds? {
         val line = line(id) ?: return null
@@ -374,10 +383,11 @@ class Transit {
 
     internal fun refreshService(game: Game) = refreshService(game, game.busLines())
 
-    // `text` is what `busLines` answered.
+    // `text` is what `busLines` answered. One line has no others to hide.
     private fun refreshService(game: Game, text: String) {
         lines = decodeTransit(text)
         budget = decodeTransit<BusBudget>(game.busFinances())
+        if (lines.size < 2) solo = false
     }
 
     internal fun refresh(game: Game) {

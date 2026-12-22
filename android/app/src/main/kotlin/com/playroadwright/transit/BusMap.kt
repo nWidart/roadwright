@@ -71,9 +71,8 @@ internal class BusMap {
         val selected = draft?.id ?: state.focus
         val route = draft?.stops ?: selected?.let { state.line(it)?.stops }.orEmpty()
         val tone = draft?.let { transitColours[it.colour] } ?: selected?.let { state.line(it)?.rgb } ?: transitColours[0]
-        val alone = state.solo && draft == null && selected != null
         val accent = paint(tone)
-        if (!alone) for (other in state.lines) {
+        if (!state.alone) for (other in state.lines) {
             if (other.id == selected) continue
             val opacity = if (selected == null && !other.paused) 0.8f else 0.28f
             linePaths[other.id]?.let { trace(canvas, it, paint(other.rgb, opacity), 3f, zoom) }
@@ -89,8 +88,8 @@ internal class BusMap {
             val reach = (state.plan?.reach ?: 100.0).toFloat()
             for (p in route) circle(canvas, p, reach * zoom, paint(tone, 0.08f), paint(tone, 0.45f), 1f, zoom)
         }
-        if (!alone) for (stop in state.stops) {
-            if (stop.pos !in route) circle(canvas, stop.pos, 6f, Color.WHITE, STOP_EDGE, 2.5f, zoom)
+        for (stop in state.stops) {
+            if (stop.pos !in route && state.shows(stop)) circle(canvas, stop.pos, 6f, Color.WHITE, STOP_EDGE, 2.5f, zoom)
         }
         for ((index, point) in route.withIndex()) {
             circle(canvas, point, 11f, accent, Color.WHITE, 2f, zoom)

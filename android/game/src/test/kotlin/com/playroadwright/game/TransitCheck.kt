@@ -8,6 +8,7 @@ import com.playroadwright.game.transit.BusColumn
 import com.playroadwright.game.transit.BusDraft
 import com.playroadwright.game.transit.BusLine
 import com.playroadwright.game.transit.BusOrder
+import com.playroadwright.game.transit.BusStop
 import com.playroadwright.game.transit.BusTool
 import com.playroadwright.game.transit.Transit
 import com.playroadwright.game.transit.buses
@@ -296,6 +297,16 @@ class TransitCheck {
         assertEquals(Triple(0u, "Copy of Harbour loop", 0), Triple(copy.id, copy.name, copy.colour))
         assertEquals(bus.transit.lines[0].stops to 3, copy.stops to copy.fleet)
 
+        session.enqueue {
+            session.change {
+                it.setFreeBuild(true)
+                true
+            }
+        }
+        session.buses(Transit.Request.Save)
+        session.settle()
+        assertEquals(2, bus.transit.lines.size)
+
         // The view of the lines stays when the manager opens again.
         bus.showAlone(true)
         bus.sort(BusColumn.WAITING)
@@ -305,6 +316,10 @@ class TransitCheck {
         assertEquals("0 waiting", bus.transit.stations.first().status)
         val frame = bus.transit.frame(1u)!!
         assertTrue(frame.minY <= 360.0 && frame.maxY >= 460.0)
+        // It ends when one line is left, which has no switch for it.
+        session.buses(Transit.Request.Change(BusEdit.RemoveLine(2u)))
+        session.settle()
+        assertTrue(!bus.transit.solo && bus.transit.lines.size == 1)
     }
 
     // What the player types or presses while Rust answers a request stays.
@@ -381,6 +396,27 @@ class TransitCheck {
         session.settle()
         assertNotSame(shown.lines, bus.transit.lines)
         assertEquals(session.ask { it.busLineNotes(1u) }, bus.transit.about)
+    }
+
+    // Showing one line hides the others, and the stops that only they use.
+    @Test
+    fun `a line alone on the map keeps its stops and those of no line`() {
+        val at = List(4) { Point(it * 100.0, 0.0) }
+        fun line(id: Int, vararg stops: Int) = BusLine(
+            id.toUInt(), "Line $id", null, paused = false, broken = false, unfunded = false,
+            stops = stops.map { at[it] }, buses = emptyList(), waiting = emptyList(), seats = 12, scheduled = 0,
+            periods = emptyList(), interval = 10u, completed = 0)
+        val transit = Transit().apply {
+            lines = listOf(line(1, 0, 1), line(2, 1, 2))
+            stops = at.mapIndexed { i, pos -> BusStop(i.toUInt(), "Stop $i", pos) }
+            focus = 1u
+        }
+        fun shown() = transit.stops.filter(transit::shows).map { it.id.toInt() }
+        assertEquals(listOf(0, 1, 2, 3), shown())
+        transit.solo = true
+        assertEquals(listOf(0, 1, 3), shown())
+        transit.focus = null
+        assertEquals(listOf(0, 1, 2, 3), shown())
     }
 
     @Test
