@@ -60,10 +60,10 @@ class DailyCheck {
         assertTrue(progress.commutes.needsSample(59u, 63u))
         progress.daily = null
         val slower = CommuteSample(count = 3u, before = 31f, after = 42f, faster = 1u)
-        progress.commutes = progress.commutes.receive(CommuteSample(count = 2u, before = 31f, after = 42f, faster = 1u))
+        progress.commutes = progress.commutes.receive(CommuteSample(count = 2u, before = 31f, after = 42f, faster = 1u), 1u)
         assertNull(progress.visibleCommutes)
         progress.daily = notice
-        progress.commutes = progress.commutes.receive(slower)
+        progress.commutes = progress.commutes.receive(slower, 1u)
         assertNull(progress.visibleCommutes)
         progress.reached(town.game.nextLevelUp())
         assertNull(progress.visibleDay)
@@ -74,14 +74,18 @@ class DailyCheck {
         progress.daily = null
         assertEquals(slower, progress.visibleCommutes)
         assertTrue(slower.averages.startsWith("Average 31") && slower.averages.contains("before · 42"))
-        progress.commutes = CommuteFeedback.Dismissed
+        progress.commutes = progress.commutes.close()
         assertFalse(progress.commutes.needsSample(59u, 63u))
         assertTrue(progress.commutes.needsSample(63u, 63u))
-        progress.commutes = progress.commutes.receive(slower)
+        progress.commutes = progress.commutes.receive(slower, 1u)
         assertNull(progress.visibleCommutes)
-        progress.commutes = progress.commutes.receive(null)
+        // Without matches too: the people it matched may be gone.
+        progress.commutes = progress.commutes.receive(null, 1u)
+        progress.commutes = progress.commutes.receive(slower, 1u)
+        assertNull(progress.visibleCommutes)
+        progress.commutes = progress.commutes.receive(null, 2u)
         val quicker = CommuteSample(count = 4u, before = 42f, after = 31f, faster = 3u)
-        progress.commutes = progress.commutes.receive(quicker)
+        progress.commutes = progress.commutes.receive(quicker, 2u)
         assertEquals(quicker, progress.visibleCommutes)
         // The banner hides under a map layer.
         progress.layers.showLayer(MapLayer.FLOW)

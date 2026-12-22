@@ -1,5 +1,6 @@
 package com.playroadwright.game
 
+import com.playroadwright.game.buildings.removeBuilding
 import com.playroadwright.game.inspection.Inspection
 import com.playroadwright.game.junctions.JunctionTool
 import com.playroadwright.game.map.Point
@@ -205,10 +206,10 @@ class GoalGuideCheck {
         val repair = progress.roadReport()!!.repair!!
         assertEquals(repair.matched, shown.sample.count)
         assertEquals(repair.after, shown.sample.after)
-        progress.commutes = CommuteFeedback.Dismissed
+        progress.commutes = progress.commutes.close()
         session.step(600)
         session.settle()
-        assertEquals(CommuteFeedback.Dismissed, progress.commutes)
+        assertTrue(progress.commutes is CommuteFeedback.Dismissed)
         session.lane(-120.0, -60.0)
         session.settle()
         session.stopDrawing()
@@ -216,6 +217,35 @@ class GoalGuideCheck {
         assertEquals(CommuteFeedback.Waiting, progress.commutes)
         repeat(8) { if (progress.commutes !is CommuteFeedback.Showing) { session.step(600); session.settle() } }
         assertTrue(progress.commutes is CommuteFeedback.Showing)
+    }
+
+    // The same old edit has nobody left to compare, which is no new edit.
+    @Test
+    fun `a closed comparison stays closed when its people are gone`() = checking {
+        val progress = open("gone", grown("level-3"))
+        val session = progress.session
+        progress.setFreeBuild(true)
+        session.step(2400)
+        session.lane(-60.0)
+        session.settle()
+        session.stopDrawing()
+        session.settle()
+        repeat(8) { if (progress.commutes !is CommuteFeedback.Showing) { session.step(600); session.settle() } }
+        assertTrue(progress.commutes is CommuteFeedback.Showing)
+        progress.commutes = progress.commutes.close()
+        for (lot in session.map!!.lots) {
+            if (progress.roadReport()!!.repair!!.matched == 0u) break
+            session.enqueue { session.ask { it.buildingTarget(lot.plot.x, lot.plot.y) }?.let { session.removeBuilding(it) } }
+            session.settle()
+        }
+        assertEquals(0u, progress.roadReport()!!.repair!!.matched)
+        assertTrue(progress.commutes is CommuteFeedback.Dismissed)
+        // A new road and taking it back are both new edits.
+        session.lane(-120.0, -60.0)
+        session.settle()
+        session.stopDrawing()
+        session.settle()
+        assertEquals(CommuteFeedback.Waiting, progress.commutes)
     }
 
     @Test

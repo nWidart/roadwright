@@ -134,7 +134,11 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
             step.daily?.let { daily = it }
         }
         if (commutes.needsSample(previous.tick, status.tick)) {
-            later { commutes = commutes.receive(session.ask { it.comparison() }) }
+            later {
+                val (sample, edits) = session.ask { it.comparison() to it.roadEdits() } ?: return@later
+                // The player may have closed it during the read.
+                commutes = commutes.receive(sample, edits)
+            }
         }
     }
 

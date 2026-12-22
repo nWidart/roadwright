@@ -28,7 +28,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.playroadwright.caption
 import com.playroadwright.game.areas.AreaPlanner
-import com.playroadwright.game.progression.CommuteFeedback
 import com.playroadwright.game.progression.DailyNotice
 import com.playroadwright.game.progression.Progress
 import com.playroadwright.game.progression.averages
@@ -59,14 +58,14 @@ fun ProgressBanner(progress: Progress, sheets: Sheets, modifier: Modifier = Modi
         sample != null -> CommuteBanner(
             sample, modifier,
             details = {
-                progress.commutes = CommuteFeedback.Dismissed
+                progress.commutes = progress.commutes.close()
                 scope.launch {
                     // A made-up town compares commutes in its road report.
                     val roads = progress.roadReport()?.repair != null
                     showOverview(progress, sheets, if (roads) OverviewTop.ROADS else OverviewTop.TRAFFIC)
                 }
             },
-            dismiss = { progress.commutes = CommuteFeedback.Dismissed })
+            dismiss = { progress.commutes = progress.commutes.close() })
     }
 }
 

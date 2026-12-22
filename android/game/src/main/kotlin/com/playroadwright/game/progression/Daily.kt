@@ -36,23 +36,25 @@ data class DailyNotice(
 sealed interface CommuteFeedback {
     data object Waiting : CommuteFeedback
 
-    data class Showing(val sample: CommuteSample) : CommuteFeedback
+    data class Showing(val sample: CommuteSample, val edits: UInt = 0u) : CommuteFeedback
 
-    data object Dismissed : CommuteFeedback
+    // Closed by the player after this many road edits.
+    data class Dismissed(val edits: UInt) : CommuteFeedback
+
+    fun close(): CommuteFeedback = if (this is Showing) Dismissed(edits) else this
 
     fun needsSample(previous: ULong, tick: ULong): Boolean {
         // Edits send a zero-step frame. Stop polling after dismissal.
         if (previous == tick) return true
-        if (this == Dismissed) return false
+        if (this is Dismissed) return false
         return previous / 60u != tick / 60u
     }
 
-    fun receive(sample: CommuteSample?): CommuteFeedback = when {
-        // A fresh comparison has no matches until someone repeats a trip.
-        // Hamlet and the scenarios have none till then.
-        sample == null || sample.count == 0u -> Waiting
-        this == Dismissed -> Dismissed
-        sample.count >= 3u -> Showing(sample)
+    // `edits` counts the road edits. Only a new one brings a closed
+    // comparison back: one without matches may have lost its people.
+    fun receive(sample: CommuteSample?, edits: UInt): CommuteFeedback = when {
+        this is Dismissed && this.edits == edits -> this
+        sample != null && sample.count >= 3u -> Showing(sample, edits)
         else -> Waiting
     }
 }
