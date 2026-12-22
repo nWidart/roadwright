@@ -17,9 +17,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +39,7 @@ import com.playroadwright.largeFont
 import com.playroadwright.map.MapArtwork
 import com.playroadwright.map.MapShapes
 import java.io.File
+import java.io.OutputStream
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -61,13 +61,16 @@ class TownPictures(
     // One at a time, so a copy finds the picture it is made from.
     private val queue = Dispatchers.IO.limitedParallelism(1)
 
-    // What the last picture shows. The same view needs no new one.
+    // What the last picture shows. The same view needs no new one. Only the
+    // queue reads and writes it.
     private var last: Triple<UUID, MapPaths, Camera?>? = null
     private var towns = emptyList<Slot>()
 
-    // Counts the pictures as they change, so the list reads them again.
-    var changes by mutableIntStateOf(0)
-        private set
+    // How often the picture of a town changed, so that its row reads it
+    // again.
+    private val versions = mutableStateMapOf<UUID, Int>()
+
+    fun version(id: UUID): Int = versions[id] ?: 0
 
     private fun file(id: UUID) = File(folder, "$id.webp")
 
@@ -76,14 +79,17 @@ class TownPictures(
         val paths = session.map ?: return
         val id = session.slots.firstOrNull()?.id ?: return
         val next = Triple(id, paths, session.camera)
-        if (session.loading || session.sandbox || last == next) return
-        last = next
+        if (session.loading || session.sandbox) return
         val screen = context.resources.configuration
         val width = screen.screenWidthDp.toDouble()
         val height = screen.screenHeightDp.toDouble()
         val camera = Camera.viewing(
             session.camera, paths.openingFrame, paths.snapshot.tiles, width, height, Bounds(0.0, 0.0, width, height))
-        change { write(file(id), draw(paths, camera, minOf(width, height * WIDTH / HEIGHT))) }
+        change {
+            if (last == next || !write(file(id), draw(paths, camera, minOf(width, height * WIDTH / HEIGHT)))) return@change null
+            last = next
+            id
+        }
     }
 
     // The list of towns changed. A copy made with "Save a copy" goes second
@@ -92,23 +98,27 @@ class TownPictures(
     fun follow(slots: List<Slot>) {
         val before = towns
         towns = slots
-        if (slots.isEmpty()) return
+        // A save may bring a new revision of a town, but no new picture.
+        if (slots.isEmpty() || slots.map { it.id }.toSet() == before.map { it.id }.toSet()) return
         val copy = slots.getOrNull(1)?.takeIf { added ->
             before.firstOrNull()?.id == slots[0].id && before.none { it.id == added.id }
         }
         change {
-            val source = file(slots[0].id)
-            if (copy != null && source.exists()) source.copyTo(file(copy.id), overwrite = true)
             val kept = slots.map { file(it.id).name }.toSet()
             folder.listFiles().orEmpty().filter { it.name !in kept }.forEach { it.delete() }
+            val source = file(slots[0].id)
+            if (copy == null || !source.exists()) return@change null
+            source.copyTo(file(copy.id), overwrite = true)
+            copy.id
         }
     }
 
-    // A town without a picture is no failure, so nothing here reports one.
-    private fun change(work: () -> Unit) {
+    // `work` answers the town that has a new picture, or null. A town
+    // without a picture is no failure, so nothing here reports one.
+    private fun change(work: () -> UUID?) {
         scope.launch {
-            withContext(queue) { runCatching(work) }
-            changes += 1
+            val id = withContext(queue) { runCatching(work).getOrNull() } ?: return@launch
+            versions[id] = version(id) + 1
         }
     }
 
@@ -130,14 +140,15 @@ class TownPictures(
         return picture
     }
 
-    private fun write(file: File, picture: Bitmap) {
+    private fun write(file: File, picture: Bitmap): Boolean {
         folder.mkdirs()
-        val draft = File(folder, "draft")
         @Suppress("DEPRECATION")
         val format = if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP
-        draft.outputStream().use { picture.compress(format, 80, it) }
-        picture.recycle()
-        draft.renameTo(file)
+        return try {
+            replacePicture(file, context.cacheDir) { picture.compress(format, 80, it) }
+        } finally {
+            picture.recycle()
+        }
     }
 
     private companion object {
@@ -147,13 +158,25 @@ class TownPictures(
     }
 }
 
+// Put what `fill` writes in the place of `file` once all of it is there.
+// `fill` answers whether it could. The draft is a new file in `drafts`,
+// since the game of a closed screen may still draw beside the next one.
+internal fun replacePicture(file: File, drafts: File, fill: (OutputStream) -> Boolean): Boolean {
+    val draft = File.createTempFile("town-picture", null, drafts)
+    try {
+        return draft.outputStream().use(fill) && draft.renameTo(file)
+    } finally {
+        draft.delete()
+    }
+}
+
 // What the list says about a town, beside its picture, or below it where a
 // large font needs the whole row. A town without one shows plain grass.
 @Composable
 internal fun Pictured(
     pictures: TownPictures, slot: Slot, modifier: Modifier = Modifier, words: @Composable ColumnScope.() -> Unit,
 ) {
-    val image by produceState<ImageBitmap?>(null, slot.id, pictures.changes) { value = pictures.read(slot) }
+    val image by produceState<ImageBitmap?>(null, slot.id, pictures.version(slot.id)) { value = pictures.read(slot) }
 
     @Composable
     fun Picture() {

@@ -2,10 +2,16 @@ package com.playroadwright
 
 import androidx.compose.ui.semantics.SemanticsProperties
 import com.playroadwright.game.Source
+import com.playroadwright.game.towns.Slot
 import com.playroadwright.help.showHelp
 import com.playroadwright.progression.LevelHints
+import com.playroadwright.towns.replacePicture
 import com.playroadwright.towns.showTowns
+import java.io.IOException
+import java.nio.file.Files
 import java.time.Duration
+import java.util.UUID
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -138,11 +144,62 @@ class TownsPictures : Pictures() {
         val before = drawn.lastModified()
         session.load(Source.Sandbox)
         settle()
-        val changes = model.pictures.changes
         model.pictures.take()
         settle()
-        assertEquals(changes, model.pictures.changes)
         assertEquals(before, drawn.lastModified())
+    }
+
+    // A backed-up town gets a new revision with each save, which leaves the
+    // pictures as they are. A copy brings one new picture.
+    @Test fun townsPictureVersions() = app {
+        val town = session.slots.single()
+        val other = town.copy(id = UUID.randomUUID())
+        val copy = town.copy(id = UUID.randomUUID())
+        fun versions(vararg slots: Slot) = slots.map { model.pictures.version(it.id) }
+        model.pictures.take()
+        model.pictures.follow(listOf(town, other))
+        Picture.run("the picture") { versions(town, other) == listOf(1, 0) }
+        model.pictures.follow(listOf(town.copy(revision = UUID.randomUUID()), other))
+        model.pictures.follow(listOf(town, copy, other))
+        Picture.run("the copy's picture") { versions(copy) == listOf(1) }
+        settle()
+        assertEquals(listOf(1, 1, 0), versions(town, copy, other))
+    }
+
+    // The old picture stays until the new one is whole.
+    @Test fun townsPictureReplaced() {
+        val folder = Files.createTempDirectory("pictures").toFile()
+        val picture = folder.resolve("picture").apply { writeText("old") }
+        fun drafts() = folder.list()!!.filter { it != "picture" }
+        assertFalse(replacePicture(picture, folder) {
+            it.write(1)
+            false
+        })
+        assertThrows(IOException::class.java) { replacePicture(picture, folder) { throw IOException("full") } }
+        assertEquals("old", picture.readText())
+        assertTrue(replacePicture(picture, folder) {
+            // Another one that is being written has a draft of its own.
+            assertTrue(replacePicture(picture, folder) { other -> other.write("other".toByteArray()).let { true } })
+            it.write("new".toByteArray())
+            true
+        })
+        assertEquals("new", picture.readText())
+        assertEquals(emptyList<String>(), drafts())
+        folder.deleteRecursively()
+    }
+
+    // A picture that could not be written is drawn again, though the player
+    // did not move.
+    @Test fun townsPictureRetry() = app {
+        val folder = activity.noBackupFilesDir.resolve("town-pictures")
+        folder.writeText("in the way")
+        model.pictures.take()
+        settle()
+        // Reading waits for the picture before it.
+        assertNull(runBlocking { model.pictures.read(session.slots[0]) })
+        assertTrue(folder.isFile && folder.delete())
+        model.pictures.take()
+        Picture.run("the picture") { folder.list().orEmpty().toList() == listOf("${session.slots[0].id}.webp") }
     }
 
     @Test fun townsRename() = picture("towns-rename") {

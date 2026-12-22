@@ -108,7 +108,7 @@ abstract class Pictures {
         settle()
         showTowns(model)
         waitFor("a town's people") { it.contains(" people · ") && it.endsWith("KB") }
-        Picture.run("the pictures") { model.pictures.changes >= 4 }
+        Picture.run("the pictures") { session.slots.all { model.pictures.version(it.id) > 0 } }
     }
 
     // What every picture needs, with what to do when it is missing.
