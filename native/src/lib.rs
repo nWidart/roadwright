@@ -140,7 +140,8 @@ impl Session {
         self.clear_preview();
     }
 
-    /// The town, for an edit that keeps the preview until it is done.
+    /// The town, to change it. An open row of buildings ends first. The
+    /// preview stays, for an edit that builds what it shows.
     fn edit(&mut self) -> &mut Sim {
         self.end_row();
         &mut self.sim

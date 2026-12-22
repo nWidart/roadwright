@@ -12,7 +12,7 @@ import { Trees } from '../../app/src/map/scenery.ts';
 import { LEAST_WIDTH, SHOWN_FROM, passengers, shelter } from '../../app/src/transit/shelters.ts';
 import { seats } from '../../app/src/transit/stop-model.ts';
 
-export const round = x => Math.round(x * 1000) / 1000 + 0;
+const round = x => Math.round(x * 1000) / 1000 + 0;
 
 /** Every colour and number of the web's theme, by name. */
 export const colours = () => Object.fromEntries(

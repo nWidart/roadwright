@@ -6,6 +6,10 @@ use super::*;
 /// Idle yards still have a background effect. Full production needs
 /// everyone on site and, for a processor, material to work on.
 const IDLE: f32 = 0.2;
+/// The most satisfaction that a home can lose to the air and to noise. The
+/// phones paint both layers up to here.
+pub const AIR_CAP: f64 = 0.45;
+pub const NOISE_CAP: f64 = 0.35;
 
 pub(super) fn falloff(distance: f32, radius: f32) -> f32 {
     if distance >= radius {
@@ -61,7 +65,10 @@ impl Pollution {
     }
 
     pub fn home_costs(&self, road: f32) -> (f32, f32) {
-        (self.air.min(0.45), (road + self.noise).min(0.35))
+        (
+            self.air.min(AIR_CAP as f32),
+            (road + self.noise).min(NOISE_CAP as f32),
+        )
     }
 }
 

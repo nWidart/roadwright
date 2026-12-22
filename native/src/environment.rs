@@ -1,13 +1,14 @@
 //! The noise and air pollution fields of the web game, painted once for
 //! both phones. Follows map/environment-field.ts and map/environment.ts.
 use crate::{Game, words::round};
-use sim::catalogue::Model;
+use sim::{
+    catalogue::Model,
+    town::{AIR_CAP, NOISE_CAP},
+};
 use sim_wasm::Sim;
 use std::hash::{DefaultHasher, Hasher};
 use std::sync::{Arc, Mutex};
 
-const AIR_CAP: f64 = 0.45;
-const NOISE_CAP: f64 = 0.35;
 /// The picture is this many pixels wide and high.
 const SIZE: usize = 384;
 /// The picture covers this much more than the longer side of the view, so

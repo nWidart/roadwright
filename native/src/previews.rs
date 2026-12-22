@@ -404,7 +404,7 @@ fn slips(
         .unzip()
 }
 
-fn bus_lanes(sim: &Sim, colour: u32) -> Vec<PlannedBusLane> {
+pub(crate) fn bus_lanes(sim: &Sim, colour: u32) -> Vec<PlannedBusLane> {
     let data = sim.preview_bus_lanes();
     let mut rest = data.as_slice();
     let mut found = Vec::new();

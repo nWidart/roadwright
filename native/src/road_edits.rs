@@ -248,7 +248,7 @@ impl Game {
                 }
                 if matches!(edit, RoadEdit::Paint { .. }) {
                     let reserve;
-                    (plan.roads, reserve) = advanced::paint(sim, path, reach)?;
+                    (plan.roads, reserve) = advanced::paint(sim, path, reach);
                     said = Said::Paint { reserve };
                 } else {
                     sim.upgrade_preview(path, reach, speed);

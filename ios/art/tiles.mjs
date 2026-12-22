@@ -19,7 +19,7 @@ import { fragment as waterShader } from '../../app/src/map/water.ts';
 import { png } from './png.mjs';
 import { compile, fade } from './shader.mjs';
 
-export const CLOSEST = 8;
+const CLOSEST = 8;
 
 const byte = x => Math.max(0, Math.min(255, Math.round(255 * x)));
 const packed = ([r, g, b]) => (byte(r) << 16) | (byte(g) << 8) | byte(b);
@@ -83,7 +83,7 @@ function layer(name, shader, plain, { metres, side, set, ground, fades, inputs =
 const plainOf = (shader, set, inputs = {}) =>
   compile(shader, { inputs: { ...inputs, zoom: [CLOSEST] }, set })(0, 0).slice(0, 3);
 
-export const LAKE = { flow: ['wx', 'wy', 0, 0], uTime: [0] };
+const LAKE = { flow: ['wx', 'wy', 0, 0], uTime: [0] };
 
 function grass() {
   const off = { mid: 0, fine: 0, grain: 0 };

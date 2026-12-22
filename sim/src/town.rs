@@ -77,6 +77,7 @@ mod walking;
 const WALK_SPEED: f32 = 5.;
 
 pub use areas::AreaPlan;
+pub use environment::{AIR_CAP, NOISE_CAP};
 pub use gate::Gate;
 use logistics::Freight;
 pub use missions::{
