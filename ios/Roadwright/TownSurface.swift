@@ -255,8 +255,8 @@ final class MapView: UIView {
                     look(at: CGPoint(x: camera.x - step.x / camera.zoom, y: camera.y - step.y / camera.zoom))
                 })
         }
-        var room = bounds.inset(by: safeAreaInsets)
-        room = room.inset(by: UIEdgeInsets(top: 62 + session.legendHeight, left: 0, bottom: 116, right: 0))
+        let room = ReadingPlace.room(in: bounds.inset(by: safeAreaInsets), key: session.legendHeight,
+                                     onItsSide: traitCollection.verticalSizeClass == .compact)
         bubbles.update(session, ground: ground, zoom: camera.zoom, room: room)
     }
 

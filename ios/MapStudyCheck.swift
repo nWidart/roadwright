@@ -45,6 +45,14 @@ extension Check {
         precondition(ReadingPlace.frame(size, finger: finger, target: nil, in: clear, else: whole).minY == 504)
         let low = CGRect(x: 8, y: 420, width: 374, height: 100)
         precondition(ReadingPlace.frame(size, finger: finger, target: nil, in: low, else: whole).maxY == 416)
+        // On a phone on its side the card goes beside the finger, between the key and the bar.
+        let wide = ReadingPlace.room(in: CGRect(x: 0, y: 0, width: 866, height: 381), key: 139, onItsSide: true)
+        precondition(wide == CGRect(x: 0, y: 201, width: 866, height: 112))
+        let all = CGRect(x: 8, y: 8, width: 850, height: 380)
+        for x in stride(from: CGFloat(20), through: 840, by: 20) {
+            let card = ReadingPlace.frame(size, finger: CGPoint(x: x, y: 290), target: nil, in: wide, else: all)
+            precondition(wide.contains(card) && abs(x - card.midX) >= 144)
+        }
 
         // The newest label comes first, and one that covers a plot goes.
         let box = NotePlaces.box(at: CGPoint(x: 100, y: 200), size: CGSize(width: 80, height: 20))
