@@ -196,10 +196,11 @@ struct BusSave: View {
     }
 
     @ViewBuilder private var price: some View {
+        let fleet = session.transit.fleetNote
         if let quote = session.transit.quote {
             VStack(alignment: .leading, spacing: 3) {
                 Text(quote.peak).bold()
-                if !quote.fleet.isEmpty { Text(quote.fleet) }
+                if !fleet.isEmpty { Text(fleet) }
                 if !quote.payment.isEmpty { Text(quote.payment).foregroundStyle(quote.short ? .red : ink) }
             }
             .font(.caption).fixedSize(horizontal: false, vertical: true)
