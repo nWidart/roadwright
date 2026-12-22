@@ -279,6 +279,9 @@ private func checkDecks(_ map: MapPaths, _ reading: FlatReading, _ art: FlatArt)
         one.decks[0].lines = lines
         let canvas = Canvas(area, scale: 8)
         FlatPainter(canvas.ctx, zoom: 4, scale: 8, art: art).paint(FlatScene(map, one, art: art), in: area)
+        // The deck reaches a little over the ground at the foot of a ramp, and
+        // so must its line.
+        precondition(canvas[9.7, 23] == canvas[15, 23], "The edge line stops short of the foot of the ramp")
         return canvas[40.03, 23]
     }
     precondition(lined[0] == lined[1] && lined[0] != [255, 255, 255, 255], "An edge line has a gap: \(lined)")

@@ -270,13 +270,16 @@ final class FlatScene: @unchecked Sendable {
         return layers
     }
 
+    // How far each piece of a ramp reaches past its ends, over what is there.
+    static let overRamp: CGFloat = 0.4
+
     // The lines of a ramp are cut in `pieces` where it changes colour. Longer
     // ones hide that, but would move the dashes of a broken line.
     static func lines(_ rows: [Float], art: FlatArt, pieces: Bool = false) -> Pile<Line> {
         let solid = pieces ? Set(art.markings.filter { $0.dash.isEmpty && $0.cap == .butt }.map(\.kind)) : []
         var lines = Pile<Line>()
         rows.eachLine(2) { head, points in
-            let path = solid.contains(Int(head[0])) ? Array(points).lapped(0..<points.count) : points.linePath
+            let path = solid.contains(Int(head[0])) ? Array(points).lapped(0..<points.count, by: overRamp) : points.linePath
             // The shade of a hard shoulder is as wide as a lane.
             let r: CGFloat = head[0] == 5 ? 2 : 0.5
             lines.add(Line(kind: Int(head[0]), light: art.surface(head[1]).light, path: path),
@@ -350,7 +353,7 @@ private extension FlatScene.Deck {
             let head = Array(head)
             // The pieces of a ramp change colour where they meet. Reach past
             // the edge below, which would show as a line across the foot.
-            let path = Array(points).lapped(0..<points.count, by: 0.4)
+            let path = Array(points).lapped(0..<points.count, by: FlatScene.overRamp)
             let strip = FlatScene.Strip(path: path, width: CGFloat(head[0]), start: FlatArt.colour(Int(head[1])),
                 end: FlatArt.colour(Int(head[2])), from: head.point(4), to: head.point(6))
             let r = strip.width / 2 + 2
