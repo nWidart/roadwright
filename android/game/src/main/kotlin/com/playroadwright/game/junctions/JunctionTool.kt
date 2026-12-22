@@ -14,12 +14,15 @@ import com.playroadwright.game.tools.Hint
 import com.playroadwright.game.tools.Tool
 import uniffi.roadwright_native.JunctionEdit
 import uniffi.roadwright_native.JunctionView
+import uniffi.roadwright_native.LightsNow
 import uniffi.roadwright_native.NextStep
 import uniffi.roadwright_native.QueueAdvice
+import uniffi.roadwright_native.Status
 
 // The junction tool: the clock stops and a yellow ring marks every
 // junction. Tap a ring, or slide to it with the magnifier, to open the
-// junction panel. Ported from the junction parts of the iOS session and
+// junction panel. Behind the panel the town goes on if it ran before, so
+// its lights can be watched and measured. Ported from the junction parts of the iOS session and
 // its JunctionSelection.
 class JunctionTool(private val session: Session) : Tool {
     // The ring under the sliding finger.
@@ -28,6 +31,10 @@ class JunctionTool(private val session: Session) : Tool {
     // The junction the panel shows. Null while the player picks one.
     var panel by mutableStateOf<JunctionView?>(null)
         private set
+    // What the lights do now, while the player looks at them.
+    var lights by mutableStateOf<LightsNow?>(null)
+        private set
+    private var watching = false
     // The panel opens on its lanes, for a queue that names one.
     var showsLanes = false
         private set
@@ -65,7 +72,48 @@ class JunctionTool(private val session: Session) : Tool {
         hover = null
         message = null
         showsLanes = lanes
+        if (view?.node != panel?.node) leaveLights()
+        put(view)
+    }
+
+    // The clock stops while the player picks a junction.
+    private fun put(view: JunctionView?) {
+        val changed = (panel == null) != (view == null)
         panel = view
+        if (changed) session.toolChanged()
+    }
+
+    override val stopsClock: Boolean get() = panel == null
+    override val replayStopsClock: Boolean get() = panel == null
+
+    // The player opened the lights of this junction. What was measured
+    // before the last change is forgotten, as on the web.
+    fun watchLights() {
+        val node = panel?.node ?: return
+        watching = true
+        session.enqueue { readLights(node, opening = true) }
+    }
+
+    fun leaveLights() {
+        watching = false
+        lights = null
+    }
+
+    private suspend fun readLights(node: UInt, opening: Boolean = false) {
+        if (!watching) return
+        val now = session.ask { if (opening) it.openLights(node) else it.lightsNow(node) }
+        if (watching && panel?.node == node) lights = now
+    }
+
+    // The queues and the lights change as the town goes on behind the
+    // panel. Twice a second of the town is often enough.
+    override suspend fun stepping(from: Status, to: Status) {
+        val node = panel?.node ?: return
+        if (busy || from.tick / 5u == to.tick / 5u) return
+        val now = session.ask { it.junction(node) } ?: return
+        if (panel?.node != node) return
+        put(now)
+        readLights(node)
     }
 
     // The panel closed. The tool stays open to choose another junction.
@@ -112,6 +160,7 @@ class JunctionTool(private val session: Session) : Tool {
                 }
                 session.cue(Cue.SIGN)
                 show(current.node, updated)
+                readLights(current.node)
             } finally {
                 busy = false
             }
@@ -140,11 +189,14 @@ class JunctionTool(private val session: Session) : Tool {
         }
     }
 
-    private suspend fun refresh(node: UInt) = show(node, session.ask { it.junction(node) })
+    private suspend fun refresh(node: UInt) {
+        show(node, session.ask { it.junction(node) })
+        readLights(node)
+    }
 
     private fun show(node: UInt, updated: JunctionView?) {
         if (panel?.node == node) {
-            panel = updated
+            put(updated)
             message = null
         }
     }

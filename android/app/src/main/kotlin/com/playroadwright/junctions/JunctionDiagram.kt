@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -63,6 +65,9 @@ internal fun JunctionDiagram(
     phase: SignalPhase?,
     showsSigns: Boolean,
     modifier: Modifier = Modifier,
+    // A tap on a way out joins the chosen lane to it, or cuts it off. The
+    // ways that are cut show as dashes.
+    link: ((JunctionLane) -> Unit)? = null,
     choose: ((JunctionLane) -> Unit)? = null,
 ) {
     BoxWithConstraints(modifier.clip(RoundedCornerShape(18.dp)).background(GRASS)) {
@@ -103,7 +108,7 @@ internal fun JunctionDiagram(
                     val end = position(lane, radius)
                     rotateRad(lane.bearing.toFloat(), end) { drawGlyph(Glyph.UP, ink, end - Offset(6f, 6f), 12f) }
                 }
-                if (!showsSigns) links(entries, junction.exits, selected, phase, radius, ::position)
+                if (!showsSigns) links(entries, junction.exits, selected, phase, radius, link != null, ::position)
                 for (lane in arms) {
                     val at = position(lane, radius)
                     val size = if (showsSigns) 30f else width + 1
@@ -127,17 +132,24 @@ internal fun JunctionDiagram(
             Box(Modifier.matchParentSize().clearAndSetSemantics {})
         } else {
             // On a wide road the marks sit closer than a finger. Pick the
-            // closest within reach, as iOS does there.
+            // closest within reach, as iOS does there. The junction is read
+            // again as the town goes on, which must not cut a tap short.
+            val tapped by rememberUpdatedState { point: Offset ->
+                fun distance(lane: JunctionLane) = (position(lane, radius) - point).getDistance()
+                val lane = (if (link == null) arms else arms + junction.exits).minByOrNull(::distance)
+                when {
+                    lane == null || distance(lane) > 24 -> Unit
+                    lane.incoming -> choose(lane)
+                    else -> link?.invoke(lane)
+                }
+            }
             Box(
-                Modifier.matchParentSize().pointerInput(junction, showsSigns) {
-                    detectTapGestures { tap ->
-                        val point = Offset(tap.x / density, tap.y / density)
-                        fun distance(lane: JunctionLane) = (position(lane, radius) - point).getDistance()
-                        arms.minByOrNull(::distance)?.takeIf { distance(it) <= 24 }?.let(choose)
-                    }
+                Modifier.matchParentSize().pointerInput(Unit) {
+                    detectTapGestures { tapped(Offset(it.x / density, it.y / density)) }
                 },
             )
-            // Each mark is a button for TalkBack.
+            // Each mark is a button for TalkBack. The list under the plan
+            // has the ways out.
             for (lane in arms) {
                 val at = position(lane, radius)
                 Box(
@@ -161,6 +173,7 @@ private fun DrawScope.links(
     selected: JunctionLane?,
     phase: SignalPhase?,
     radius: Float,
+    showsCut: Boolean,
     position: (JunctionLane, Float) -> Offset,
 ) {
     val movements = phase?.movements?.associateBy { it.entry to it.exit }
@@ -168,10 +181,11 @@ private fun DrawScope.links(
     for (entry in entries) {
         if (phase == null && entry.id != selected?.id) continue
         for (exit in exits) {
-            if (exit.id !in entry.exits) continue
+            val cut = exit.id !in entry.exits
+            if (cut && !showsCut) continue
             val movement = movements?.get(entry.id to exit.id)
             val active = phase == null || movement != null
-            val colour = if (phase == null) BLUE else if (active) junctionGreen else junctionRed.copy(alpha = 0.26f)
+            val colour = if (cut) ink.copy(alpha = 0.55f) else if (phase == null) BLUE else if (active) junctionGreen else junctionRed.copy(alpha = 0.26f)
             val start = position(entry, radius - 7)
             val one = position(entry, 5f)
             val two = position(exit, 5f)
@@ -180,6 +194,7 @@ private fun DrawScope.links(
             link.moveTo(start.x, start.y)
             link.cubicTo(one.x, one.y, two.x, two.y, end.x, end.y)
             val style = when {
+                cut -> CUT_LINK
                 !active -> THIN_LINK
                 movement?.protected == false -> GIVE_WAY_LINK
                 else -> LINK
@@ -233,4 +248,5 @@ private val TRIANGLE = polygon(3, PI / 2)
 private val OCTAGON = polygon(8, PI / 8)
 private val LINK = Stroke(4f, cap = StrokeCap.Round)
 private val THIN_LINK = Stroke(2f, cap = StrokeCap.Round)
+private val CUT_LINK = Stroke(2f, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 6f)))
 private val GIVE_WAY_LINK = Stroke(4f, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 6f)))

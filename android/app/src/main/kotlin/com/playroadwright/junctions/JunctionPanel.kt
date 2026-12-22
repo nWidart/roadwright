@@ -59,6 +59,7 @@ import com.playroadwright.game.junctions.label
 import com.playroadwright.game.junctions.trafficSummary
 import com.playroadwright.heading
 import com.playroadwright.ink
+import com.playroadwright.inspection.FORWARD
 import com.playroadwright.layouts.JunctionLayouts
 import com.playroadwright.progression.ReportButton
 import com.playroadwright.progression.reportFootnote
@@ -117,9 +118,9 @@ internal fun JunctionPanel(session: Session, tool: JunctionTool, sheets: Sheets)
                 if (tab == LAYOUTS) {
                     JunctionLayouts(session, junction)
                 } else if (tab == LIGHTS) {
-                    SignalControls(junction, tool::change)
+                    SignalControls(session, junction, tool)
                 } else {
-                    Approaches(junction, tool, tab == SIGNS, picked, ::choose) { tab = LIGHTS }
+                    Approaches(junction, tool, tab == SIGNS, picked, ::choose) { tab = it }
                 }
                 BasicText(
                     junction.trafficSummary, Modifier.fillMaxWidth(),
@@ -177,15 +178,18 @@ private fun Approaches(
     signs: Boolean,
     picked: Long,
     choose: (JunctionLane) -> Unit,
-    lights: () -> Unit,
+    open: (Int) -> Unit,
 ) {
     val options = if (signs) junction.approaches else junction.entries
     val chosen = options.firstOrNull { it.id.toLong() == picked } ?: options.firstOrNull()
+    JunctionState(junction.state, link = signs) { open(LANES) }
     if (chosen == null) {
         BasicText("No traffic enters here.", Modifier.padding(16.dp), style = heading)
         return
     }
-    JunctionDiagram(junction, chosen, null, signs, Modifier.fillMaxWidth().height(182.dp), choose)
+    JunctionDiagram(
+        junction, chosen, null, signs, Modifier.fillMaxWidth().height(182.dp),
+        link = if (signs) null else { exit -> tool.change(JunctionEdit.Link(chosen.id, exit.id)) }, choose = choose)
     BasicText(
         if (signs) "Traffic from the ${chosen.direction.lowercase()}"
         else "Choose a lane by where traffic comes from. Lane 1 is beside the right kerb.",
@@ -200,7 +204,28 @@ private fun Approaches(
             ChoiceText(if (signs) lane.direction else lane.label, caption.copy(fontWeight = FontWeight.Bold))
         }
     }
-    if (signs) Signs(junction, chosen, tool, lights) else Links(junction, chosen, tool)
+    if (signs) Signs(junction, chosen, tool) { open(LIGHTS) } else Links(junction, chosen, tool)
+}
+
+// Whether the player changed the junction, or a turn that the usual rules
+// leave out. The words are about lanes, so on Signs they lead there.
+@Composable
+private fun JunctionState(words: String, link: Boolean, lanes: () -> Unit) {
+    if (!link) {
+        BasicText(words, Modifier.fillMaxWidth(), style = reportFootnote.copy(textAlign = TextAlign.Center))
+        return
+    }
+    Row(
+        Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+            .background(ink.copy(alpha = 0.06f), RoundedCornerShape(12.dp))
+            .clickable(onClickLabel = "Show the lanes", role = Role.Button, onClick = lanes)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(words, Modifier.weight(1f), style = reportFootnote)
+        GlyphImage(Glyph.FORWARD, size = 16.dp)
+    }
 }
 
 @Composable

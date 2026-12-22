@@ -209,6 +209,82 @@ class JunctionCheck {
         assertEquals(reset.revision, tool.panel!!.revision)
     }
 
+    // The town plays, the junction tool stops it, and it goes on behind the
+    // panel. One that was paused stays paused.
+    @Test
+    fun `the town goes on behind the panel if it ran before`() = checking {
+        val session = bridged("Behind")
+        session.stopDrawing()
+        session.playing = true
+        session.junctions()
+        assertFalse(session.playing)
+        session.tap(left)
+        session.settle()
+        val tool = session.junction!!
+        assertNotNull(tool.panel)
+        assertTrue(session.playing && session.drawing, "It runs with the tool open")
+        tool.deselect()
+        assertFalse(session.playing, "It stops while the player picks another")
+        session.tap(left)
+        session.settle()
+        session.stopDrawing()
+        assertTrue(session.playing)
+
+        session.playing = false
+        session.junctions()
+        session.tap(left)
+        session.settle()
+        assertFalse(session.playing)
+        // The panel has its own Play.
+        session.play(session.speed)
+        assertTrue(session.playing)
+    }
+
+    @Test
+    fun `the lights are watched and measured as the town goes on`() = checking {
+        val session = bridged("Watched")
+        session.stopDrawing()
+        session.junctions()
+        session.tap(left)
+        session.settle()
+        val tool = session.junction!!
+        tool.change(JunctionEdit.Lights(true))
+        session.settle()
+        assertNull(tool.lights, "Nobody looks at them yet")
+        tool.watchLights()
+        session.settle()
+        val opened = assertNotNull(tool.lights)
+        assertEquals(tool.panel!!.phases.size, opened.phases.size)
+        assertEquals(1, opened.phases.count { it.active })
+        session.step(60)
+        session.settle()
+        assertNotEquals(opened, tool.lights)
+        val measured = tool.lights!!.sampleSeconds
+        assertTrue(measured > 0)
+
+        // A new timing is measured from the start.
+        tool.change(JunctionEdit.Green(0u, tool.panel!!.phases[0].seconds + 2u))
+        session.settle()
+        assertEquals(0.0, tool.lights!!.sampleSeconds)
+
+        // Undo does not stop the clock, and its timing is measured anew.
+        session.playing = true
+        session.undo()
+        assertTrue(session.playing)
+        session.settle()
+        assertTrue(tool.lights!!.sampleSeconds < measured)
+        session.playing = false
+        tool.leaveLights()
+        session.step(20)
+        session.settle()
+        assertNull(tool.lights)
+        // On the map it does.
+        session.stopDrawing()
+        session.playing = true
+        session.redo()
+        assertFalse(session.playing)
+    }
+
     // Lights bring automatic phases, which the player can change.
     @Test
     fun `phases change and come back to automatic`() = checking {
