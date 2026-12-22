@@ -153,8 +153,10 @@ test('every class of vehicle keeps its size and every tree its radius', () => {
   }
 });
 
-test('a give-way sign is red with a white middle and points down', () => {
-  const coats = giveWay();
-  assert.deepEqual(coats.map(({ fill }) => fill), [0x2b3350, 0xfffef7, 0xd83a3a, 0xfffef7]);
-  assert.deepEqual(coats[2].shapes, [{ poly: [-1.08, -0.68, 1.08, -0.68, 0, 1.17] }]);
+test('a give-way sign is white with a red edge and points the way its traffic goes', () => {
+  const [face, edge, ...more] = giveWay();
+  const poly = [1, 0, -0.5, 0.866, -0.5, -0.866];
+  assert.deepEqual(face, { fill: 0xffffff, alpha: 1, shapes: [{ poly }] });
+  assert.deepEqual(edge, { stroke: 0xd83a3a, alpha: 1, width: 0.4, shapes: [{ poly }] });
+  assert.deepEqual(more, []);
 });
