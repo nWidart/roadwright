@@ -1,6 +1,7 @@
 package com.playroadwright.towns
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -103,6 +104,9 @@ fun GlyphButton(glyph: Glyph, label: String, modifier: Modifier = Modifier, colo
         GlyphImage(glyph, colour = colour)
     }
 }
+
+// The edge of a text field on a card, which is as white as the field.
+internal fun Modifier.fieldEdge() = border(1.dp, ink.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
 
 // One line of text to type, with a hint in grey while it is empty.
 @Composable

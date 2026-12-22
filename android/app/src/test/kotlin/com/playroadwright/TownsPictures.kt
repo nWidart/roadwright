@@ -164,8 +164,7 @@ class TownsPictures : Pictures() {
         val folder = activity.noBackupFilesDir.resolve("town-pictures")
         fun files() = folder.listFiles().orEmpty().map { it.name }.toSet()
         fun names() = session.slots.map { "${it.id}.webp" }.toSet()
-        click("Menu")
-        click("Saved games")
+        savedGames()
         Picture.run("the picture") { files() == names() && files().size == 1 }
         val drawn = folder.listFiles()!!.single()
         assertTrue(drawn.length() in 200..20_000)
@@ -240,8 +239,7 @@ class TownsPictures : Pictures() {
     // A save reads the file of the open town again, and no other.
     @Test fun townsSavedFacts() = app {
         savedTowns()
-        val id = session.slots[1].file.toString()
-        val file = activity.filesDir.resolve("towns").listFiles()!!.single { it.name.startsWith(id, ignoreCase = true) }
+        val file = saved(session.slots[1])
         val people = Regex("\"people\": ?(\\d+)").find(file.readText())!!.groupValues[1].toUInt()
         val facts = townFileNotes(people, file.length().toULong()).let { "${it.people} · ${it.size}" }
         waitFor(facts)
@@ -263,10 +261,8 @@ class TownsPictures : Pictures() {
     @Test fun townsUnsavedFacts() = app {
         step(1)
         assertFalse(session.saved)
-        click("Menu")
-        click("Saved games")
-        val file = activity.filesDir.resolve("towns").listFiles()!!
-            .single { it.name.startsWith(session.slots[0].file.toString(), ignoreCase = true) }
+        savedGames()
+        val file = saved(session.slots[0])
         fun size() = townFileNotes(null, file.length().toULong()).size + " on this device"
         val before = size()
         waitFor(before)
@@ -285,11 +281,9 @@ class TownsPictures : Pictures() {
     @Test fun townsLarge() = app {
         session.saveCopy("Metropolis")
         settle()
-        val file = activity.filesDir.resolve("towns").listFiles()!!
-            .single { it.name.startsWith(session.slots[1].file.toString(), ignoreCase = true) }
+        val file = saved(session.slots[1])
         RandomAccessFile(file, "rw").use { it.setLength(20L shl 20) }
-        click("Menu")
-        click("Saved games")
+        savedGames()
         waitFor(townFileNotes(null, 20uL shl 20).size)
     }
 
@@ -404,4 +398,8 @@ class TownsPictures : Pictures() {
         assertFalse(session.sandbox)
         assertEquals(listOf("River crossing"), session.slots.map { it.title })
     }
+
+    // The file of a saved town.
+    private fun Picture.saved(slot: Slot) = activity.filesDir.resolve("towns").listFiles()!!
+        .single { it.name.startsWith(slot.file.toString(), ignoreCase = true) }
 }

@@ -7,6 +7,7 @@ import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.MIN_ZOOM
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.towns.Camera
+import com.playroadwright.game.towns.hour
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -245,15 +246,18 @@ class Atmosphere(
         if (now < nextDetail) return
         nextDetail = now + random.nextDouble(40.0, 95.0)
         if (!session.playing || zoom < 0.4) return
-        val hour = status.clock.takeLast(5).take(2).toIntOrNull() ?: 12
+        val hour = status.hour ?: 12
         val file = when {
             moving > 0 && zoom >= 1 -> "car.wav"
             moving == 0 -> if (hour < 6 || hour >= 19) "night.wav" else "birds.wav"
             else -> null
         }
+        fun usual() {
+            file?.let { sound(open(it, looping = false), level) }
+        }
         // By day and close by, a building near the middle may speak first.
         if (zoom < 2 || hour !in 7..20 || random.nextFloat() >= 0.4f) {
-            file?.let { sound(open(it, looping = false), level) }
+            usual()
             return
         }
         val before = pauses
@@ -263,7 +267,7 @@ class Atmosphere(
             }
             if (pauses != before) return@enqueue
             if (voice == null) {
-                file?.let { sound(open(it, looping = false), level) }
+                usual()
                 return@enqueue
             }
             val name = when (voice.sound) {

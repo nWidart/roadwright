@@ -38,8 +38,10 @@ import com.playroadwright.game.towns.Slot
 import com.playroadwright.largeFont
 import com.playroadwright.map.MapArtwork
 import com.playroadwright.map.MapShapes
+import com.playroadwright.map.look
 import java.io.File
 import java.io.OutputStream
+import java.lang.ref.WeakReference
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -62,8 +64,8 @@ class TownPictures(
     private val queue = Dispatchers.IO.limitedParallelism(1)
 
     // What the last picture shows. The same view needs no new one. Only the
-    // queue reads and writes it.
-    private var last: Triple<UUID, MapPaths, Camera?>? = null
+    // queue reads and writes it. It keeps no old map in memory.
+    private var last: Triple<UUID, WeakReference<MapPaths>, Camera?>? = null
     private var towns = emptyList<Slot>()
 
     // How often the picture of a town changed, so that its row reads it
@@ -78,7 +80,7 @@ class TownPictures(
     fun take() {
         val paths = session.map ?: return
         val id = session.slots.firstOrNull()?.id ?: return
-        val next = Triple(id, paths, session.camera)
+        val seen = session.camera
         if (session.loading || session.sandbox) return
         val screen = context.resources.configuration
         val width = screen.screenWidthDp.toDouble()
@@ -86,8 +88,9 @@ class TownPictures(
         val camera = Camera.viewing(
             session.camera, paths.openingFrame, paths.snapshot.tiles, width, height, Bounds(0.0, 0.0, width, height))
         change {
-            if (last == next || !write(file(id), draw(paths, camera, minOf(width, height * WIDTH / HEIGHT)))) return@change null
-            last = next
+            val same = last?.let { it.first == id && it.second.get() === paths && it.third == seen } == true
+            if (same || !write(file(id), draw(paths, camera, minOf(width, height * WIDTH / HEIGHT)))) return@change null
+            last = Triple(id, WeakReference(paths), seen)
             id
         }
     }
@@ -130,13 +133,11 @@ class TownPictures(
     // `wide` is how much of the screen the picture shows, in dp.
     private fun draw(paths: MapPaths, camera: Camera, wide: Double): Bitmap {
         val picture = createBitmap(WIDTH, HEIGHT)
-        val scale = (camera.zoom * WIDTH / wide).toFloat()
+        val scale = camera.zoom * WIDTH / wide
         val canvas = Canvas(picture)
         canvas.drawColor(MapArtwork.GRASS)
-        canvas.translate(WIDTH / 2f, HEIGHT / 2f)
-        canvas.scale(scale, scale)
-        canvas.translate(-camera.x.toFloat(), -camera.y.toFloat())
-        MapArtwork(lots).draw(canvas, MapShapes(paths), scale, scale)
+        canvas.look(camera.copy(zoom = scale), WIDTH.toFloat(), HEIGHT.toFloat())
+        MapArtwork(lots).draw(canvas, MapShapes(paths), scale.toFloat(), scale.toFloat())
         return picture
     }
 

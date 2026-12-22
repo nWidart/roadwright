@@ -1,12 +1,10 @@
 package com.playroadwright.help
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -22,14 +20,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.playroadwright.PlayModel
 import com.playroadwright.game.towns.numberedTown
 import com.playroadwright.heading
-import com.playroadwright.ink
 import com.playroadwright.progression.levelHints
 import com.playroadwright.progression.reportCard
 import com.playroadwright.shared.Glyph
@@ -39,6 +34,7 @@ import com.playroadwright.towns.Headline
 import com.playroadwright.towns.SheetTitle
 import com.playroadwright.towns.TextInput
 import com.playroadwright.towns.arc
+import com.playroadwright.towns.fieldEdge
 import uniffi.roadwright_native.HelpTopic
 import uniffi.roadwright_native.helpTopics
 
@@ -63,7 +59,7 @@ private fun HelpSheet(model: PlayModel) {
         SheetTitle("Help", done = model.sheets::close)
         TextInput(
             search, { search = it }, "Search help",
-            Modifier.padding(horizontal = 18.dp).border(1.dp, ink.copy(alpha = 0.3f), RoundedCornerShape(12.dp)),
+            Modifier.padding(horizontal = 18.dp).fieldEdge(),
             keyboard = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search))
         val scroll = rememberScrollState()
         LaunchedEffect(search) { scroll.scrollTo(0) }
@@ -100,8 +96,8 @@ private fun Topic(topic: HelpTopic) {
     Column(Modifier.reportCard(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         for (entry in topic.entries) {
             Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                BasicText(entry.name, style = heading.copy(fontSize = 15.sp))
-                BasicText(entry.detail, style = heading.copy(fontSize = 15.sp, fontWeight = FontWeight.Normal))
+                BasicText(entry.name, style = heading)
+                Body(entry.detail)
             }
         }
     }

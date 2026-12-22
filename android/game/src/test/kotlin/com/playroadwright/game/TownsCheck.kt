@@ -36,6 +36,7 @@ class TownsCheck {
         val slot = session.slots.single()
         val file = store.directory.resolve("${slot.file.text}.json")
         assertEquals(TownFacts(session.status!!.people, file.length()), session.facts(slot))
+        assertEquals(file.length(), session.size(slot))
         file.writeText("{}")
         assertEquals(TownFacts(null, 2), session.facts(slot))
         // A town can grow larger than a file that the app imports. This list
@@ -43,9 +44,11 @@ class TownsCheck {
         for (size in listOf(TownStore.IMPORT_LIMIT + 1L, TownStore.LIMIT.toLong(), 3L shl 30)) {
             RandomAccessFile(file, "rw").use { it.setLength(size) }
             assertEquals(TownFacts(null, size, read = false), session.facts(slot))
+            assertEquals("", session.facts(slot)?.notes?.people)
         }
         file.delete()
         assertNull(session.facts(slot))
+        assertNull(session.size(slot))
     }
 
     @Test

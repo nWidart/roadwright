@@ -60,9 +60,6 @@ import com.playroadwright.shared.catalogueCard
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.withIndex
 import uniffi.roadwright_native.TownFileNotes
 import uniffi.roadwright_native.townFileNotes
 
@@ -155,7 +152,13 @@ private fun ActiveTown(model: PlayModel, slot: Slot) {
         derivedStateOf { session.status?.let { "${it.people} people · ${it.clock} · ${it.budgetLabel}" } }
     }
     val line = summary ?: return
-    val facts = townFacts(model, slot)
+    // Read again after each save. The last size shows until then, even while
+    // the town plays on.
+    val size by produceState<String?>(null, slot.file) {
+        snapshotFlow { session.saved }.collect {
+            session.size(slot)?.let { value = townFileNotes(null, it.toULong()).size }
+        }
+    }
     var renaming by rememberSaveable { mutableStateOf(false) }
     // The open town plays the campaign, or has every building with missions off.
     val campaign by produceState<Boolean?>(null, session.map) { value = session.campaign() }
@@ -175,7 +178,7 @@ private fun ActiveTown(model: PlayModel, slot: Slot) {
             }
         }
         Body(line)
-        facts?.let { Body("${it.size} on this device", faint = true) }
+        size?.let { Body("$it on this device", faint = true) }
         Row(Modifier.padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             CapsuleAction("Resume", Modifier.weight(1f), Glyph.PLAY, primary = false) {
                 model.menu = false
@@ -200,6 +203,7 @@ private fun ActiveTown(model: PlayModel, slot: Slot) {
 private fun SavedTown(model: PlayModel, slot: Slot) {
     val session = model.session
     var deleting by rememberSaveable(slot.id) { mutableStateOf(false) }
+    val facts by produceState<TownFileNotes?>(null, slot.file) { value = session.facts(slot)?.notes }
     Column(Modifier.fillMaxWidth().catalogueCard(false)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Pictured(
@@ -209,7 +213,7 @@ private fun SavedTown(model: PlayModel, slot: Slot) {
                     .padding(start = 12.dp, top = 12.dp, bottom = 12.dp),
             ) {
                 TownTitle(slot)
-                townFacts(model, slot)?.let {
+                facts?.let {
                     BasicText(if (it.people.isEmpty()) it.size else "${it.people} · ${it.size}", style = caption)
                 }
                 slot.created?.let {
@@ -238,26 +242,6 @@ private fun SavedTown(model: PlayModel, slot: Slot) {
             }
         }
     }
-}
-
-// What the file of a town says, without the people of a file too large to
-// read. The open town is read again after each save, and another one only
-// when it has a new file. The last answer shows until the next one is here,
-// even while the town plays on.
-@Composable
-private fun townFacts(model: PlayModel, slot: Slot): TownFileNotes? {
-    val session = model.session
-    val open = slot.id == session.slots.firstOrNull()?.id
-    val notes by produceState<TownFileNotes?>(null, slot.file, open) {
-        suspend fun read() {
-            val facts = session.facts(slot) ?: return
-            val notes = townFileNotes(facts.people, facts.bytes.toULong())
-            value = if (facts.read) notes else notes.copy(people = "")
-        }
-        if (!open) return@produceState read()
-        snapshotFlow { session.saved }.withIndex().filter { (i, saved) -> i == 0 || saved }.conflate().collect { read() }
-    }
-    return notes
 }
 
 internal val dates = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
