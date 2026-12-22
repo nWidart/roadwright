@@ -1,5 +1,5 @@
 use super::*;
-use crate::{classic_town, generated_tests::settle, restore};
+use crate::{classic_town, generated_tests::settle};
 
 fn roads(json: serde_json::Value) -> Roads {
     serde_json::from_value(json).unwrap()
@@ -24,10 +24,6 @@ fn a_day_adds_up_like_the_statement_of_the_town() {
     let game = Game::generated(0);
     settle(&game);
     assert!(game.progression().day_report.is_none());
-    assert_eq!(
-        game.progression().pay_record,
-        "Level up to earn more money and unlock map tiles."
-    );
     let (mut nights, mut delivered) = (0, false);
     for _ in 0..8 {
         let Some(night) = game.advance(2400).midnight else {
@@ -47,7 +43,6 @@ fn a_day_adds_up_like_the_statement_of_the_town() {
         let said = format!("Operating result {}.", signed(report.operating));
         assert!(report.paid.starts_with(&said) && report.record.ends_with(&said));
         assert_eq!(game.progression().day_report.unwrap().paid, report.paid);
-        assert_eq!(game.progression().pay_record, report.record);
         assert_eq!(report.title, format!("Day {} is done", report.day));
         let said = |words| report.paid.contains(words);
         assert_eq!(said("Includes deliveries +$"), report.deliveries > 0.);
@@ -67,8 +62,6 @@ fn an_older_town_names_its_worst_junction_and_free_build_pays_nothing() {
     let game = classic_town(Some("peak".into())).unwrap();
     assert!(game.road_report().is_none());
     game.set_free_build(true);
-    assert_eq!(game.progression().pay_record, "Free build is on.");
-    assert_eq!(game.progression().pay_rules, "");
     let night = game.advance(4000).midnight.unwrap().report.unwrap();
     assert!(night.record.ends_with("$0. Free build at midnight."));
     assert_eq!(night.missed, None);
@@ -76,14 +69,6 @@ fn an_older_town_names_its_worst_junction_and_free_build_pays_nothing() {
         assert!(note.text.starts_with("Worst junction: "));
         assert!(matches!(note.link, DayLink::Junction { .. }));
     }
-    let tools = restore(game.save()).unwrap();
-    tools.unlock_tools();
-    tools.set_free_build(false);
-    let state = tools.0.lock().unwrap();
-    assert_eq!(
-        record(&state.sim, None),
-        "The crew gets paid at the end of each day."
-    );
 }
 
 #[test]

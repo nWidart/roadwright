@@ -67,8 +67,6 @@ pub struct QueueAdvice {
     pub node: u32,
     pub x: f32,
     pub y: f32,
-    /// The title and the detail in one line. Read those instead.
-    pub evidence: String,
     pub idea: String,
     /// How many wait, and which side they come from.
     #[uniffi(default = "")]
@@ -96,7 +94,6 @@ impl Game {
             node: report.node,
             x: report.x,
             y: report.y,
-            evidence: format!("{} · {}", report.title, report.detail),
             idea: report.idea,
             title: report.title,
         })

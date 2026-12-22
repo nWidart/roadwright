@@ -67,8 +67,7 @@ extension Check {
         precondition(session.visibleCommutes == nil)
         let opened = await session.townProgress()!
         precondition(opened.dayReport?.day == 1 && session.daily == nil)
-        precondition(opened.payRecord == opened.dayReport?.record && opened.payRecord.contains("Operating result"))
-        precondition(opened.payRules.contains("on delivery"))
+        precondition(opened.dayReport!.record.contains("Operating result"))
         let oldMap = session.map!
         session.daily = notice
         session.load(.new(.classic(.hamlet), name: "Another town"))
