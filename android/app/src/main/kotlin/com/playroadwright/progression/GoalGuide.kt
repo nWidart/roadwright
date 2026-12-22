@@ -52,12 +52,14 @@ import uniffi.roadwright_native.GuideStep
 // web game. It shows under the level button, and whole in the goals.
 
 // Take the step of a button and go to the map. Review traffic opens the
-// overview instead, while a queue stands out.
+// overview instead, while a queue stands out. `leaving` is as in
+// `showOverview`, and `leave` also closes the sheet that shows the button.
 internal suspend fun takeGoalStep(
-    progress: Progress, sheets: Sheets, step: GuideStep, survey: MapPaths, compact: Boolean, leave: () -> Unit,
+    progress: Progress, sheets: Sheets, step: GuideStep, survey: MapPaths, compact: Boolean,
+    leaving: () -> Unit = {}, leave: () -> Unit = {},
 ) {
     if (step == GuideStep.ReviewTraffic && progress.queueAdvice() != null) {
-        showOverview(progress, sheets, trafficFirst = true)
+        showOverview(progress, sheets, trafficFirst = true, leaving = leaving)
     } else if (progress.take(step, survey, compact)) {
         leave()
     }
@@ -98,7 +100,7 @@ fun GoalGuideCard(progress: Progress, sheets: Sheets, modifier: Modifier = Modif
             ) {
                 GuideItems(progress, guide, stops = false) { step ->
                     val map = session.map ?: return@GuideItems
-                    scope.launch { takeGoalStep(progress, sheets, step, map, short) {} }
+                    scope.launch { takeGoalStep(progress, sheets, step, map, short) }
                 }
             }
         }

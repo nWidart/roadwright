@@ -69,8 +69,10 @@ fun showOverview(
 }
 
 // Open the goals of the level, from the level button or a reward.
-fun showGoals(progress: Progress, sheets: Sheets) =
-    sheets.show(overviewTitle(progress, goalsOnly = true)) { TownOverview(progress, sheets, goalsOnly = true) }
+fun showGoals(progress: Progress, sheets: Sheets, leaving: () -> Unit = {}) =
+    sheets.show(overviewTitle(progress, goalsOnly = true)) {
+        TownOverview(progress, sheets, goalsOnly = true, leaving = leaving)
+    }
 
 // What TalkBack calls the overview, or the goals, as it opens: its heading.
 private fun overviewTitle(progress: Progress, goalsOnly: Boolean) =
@@ -137,7 +139,7 @@ private fun TownOverview(
     // A phone on its side moves an opened card to the left.
     val compact = windowHeight() < 480.dp
     val take: (GuideStep) -> Unit = { step ->
-        survey?.let { map -> scope.launch { takeGoalStep(progress, sheets, step, map, compact, leave) } }
+        survey?.let { map -> scope.launch { takeGoalStep(progress, sheets, step, map, compact, leaving, leave) } }
     }
     val changes = @Composable {
         roads?.let { report ->

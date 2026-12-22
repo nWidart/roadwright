@@ -15,7 +15,8 @@ import org.junit.Test
 import org.robolectric.shadows.ShadowDialog
 
 // The window of a new level holds the clock while it shows, as on the web,
-// and closes only by Continue, Back or one of its buttons.
+// and closes only by Continue, Back or one of its buttons. A step that a
+// sheet takes leaves the map clear of the menu.
 class LevelWindowCheck : Pictures() {
     private val Picture.shows: Boolean get() = words { it == "Continue" } != null
     private val Picture.tick: ULong get() = session.status!!.tick
@@ -144,5 +145,38 @@ class LevelWindowCheck : Pictures() {
         click("Continue")
         settle()
         assertEquals(day, model.progress.visibleDay)
+    }
+
+    // Each way from the menu to the traffic ends on a clear map.
+    @Test fun `a step from a second overview closes the menu`() = app {
+        open(grown("day-12"))
+        session.playing = false
+        settle()
+        for (first in listOf("Town overview", "Level 10")) {
+            click("Menu")
+            click(first)
+            Picture.run("$first to open") { words { it == "Goals" } != null }
+            settle()
+            bringUp("Review traffic")
+            click("Review traffic")
+            Picture.run("the traffic to show") { words { it == "Lane delay" } != null }
+            settle()
+            click("Lane delay")
+            settle()
+            assertNull(model.sheets.shown)
+            assertFalse("The menu is still open after $first", model.menu)
+            model.progress.layers.showLayer(null)
+            settle()
+        }
+    }
+
+    private fun Picture.bringUp(label: String) {
+        val screen = activity.resources.configuration
+        val x = screen.screenWidthDp / 2f
+        repeat(15) {
+            if (words { it == label } != null && !find(label).second.boundsInRoot.isEmpty) return
+            drag(x, screen.screenHeightDp * 0.75f, x, screen.screenHeightDp * 0.4f, steps = 30)
+        }
+        error("\"$label\" never came into sight")
     }
 }

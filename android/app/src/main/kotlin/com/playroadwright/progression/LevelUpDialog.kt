@@ -57,7 +57,7 @@ import uniffi.roadwright_native.NextStep
 // The clock waits while it shows. Back is the same as Continue. It shows only
 // once, so a tap beside it does nothing.
 @Composable
-internal fun LevelUpDialog(progress: Progress, window: LevelUpWindow, sheets: Sheets) {
+internal fun LevelUpDialog(progress: Progress, window: LevelUpWindow, sheets: Sheets, leaving: () -> Unit) {
     val session = progress.session
     DisposableEffect(session) {
         session.covered = true
@@ -93,7 +93,7 @@ internal fun LevelUpDialog(progress: Progress, window: LevelUpWindow, sheets: Sh
                     }
                     if (window.expand.isNotEmpty()) Pill(window.expand, true) { leave { showLand(progress, sheets) } }
                     if (window.secondTown.isNotEmpty()) Pill(window.secondTown, false) { leave { session.planAreas() } }
-                    Pill(window.goals, false) { leave { showGoals(progress, sheets) } }
+                    Pill(window.goals, false) { leave { showGoals(progress, sheets, leaving) } }
                 }
                 if (window.buildings.isNotEmpty()) {
                     ReportHeader("Added to your building deck")
