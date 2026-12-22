@@ -150,7 +150,7 @@ struct BusService: View {
         let up = byGap ? steps.longer : steps.more
         let down = byGap ? steps.more : steps.fewer
         func set(_ count: UInt32?) -> (() -> Void)? {
-            count.flatMap { count in count < least ? nil : { draft.setBuses(count, in: i) } }
+            count.map { count in { draft.setBuses(count, in: i) } }
         }
         return VStack(alignment: .leading, spacing: 4) {
             if !draft.periods.isEmpty {
