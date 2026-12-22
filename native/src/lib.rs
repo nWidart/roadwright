@@ -21,6 +21,7 @@ mod progression;
 mod reports;
 mod road_edits;
 mod roads;
+mod sounds;
 mod statistics;
 mod transit;
 mod words;
@@ -49,6 +50,7 @@ pub use reports::{DayLink, DayNote, DayReport, QueuePeak, RoadRepair, RoadReport
 pub use road_edits::{ChangedRoad, ProjectedTool, RoadEdit, RoadPin, RoadPlan};
 pub use roads::options::{StreetOptions, StreetStart};
 pub use roads::{RoadChoice, RoadRemoval, road_catalogue};
+pub use sounds::{StreetSound, StreetVoice};
 pub use statistics::TownReading;
 pub use transit::{BusEdit, BusResult};
 
