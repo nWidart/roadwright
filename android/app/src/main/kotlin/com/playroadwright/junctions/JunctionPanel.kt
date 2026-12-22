@@ -37,9 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -61,7 +58,6 @@ import com.playroadwright.game.junctions.exits
 import com.playroadwright.game.junctions.junctionTurn
 import com.playroadwright.game.junctions.label
 import com.playroadwright.game.junctions.trafficSummary
-import com.playroadwright.game.map.Bounds
 import com.playroadwright.heading
 import com.playroadwright.ink
 import com.playroadwright.inspection.FORWARD
@@ -74,6 +70,7 @@ import com.playroadwright.shared.GlyphImage
 import com.playroadwright.shared.HistoryButtons
 import com.playroadwright.shared.Sheets
 import com.playroadwright.shared.catalogueCard
+import com.playroadwright.shared.placed
 import com.playroadwright.sun
 import com.playroadwright.towns.DialogButton
 import com.playroadwright.towns.Title
@@ -99,15 +96,11 @@ internal fun JunctionPanel(session: Session, tool: JunctionTool, sheets: Sheets)
         picked = lane.id.toLong()
         tool.message = null
     }
-    val density = LocalDensity.current.density.toDouble()
     // As tall as the iOS panel opens, so the map shows above it.
     Column(
-        Modifier.heightIn(max = PANEL_HEIGHT.dp).onGloballyPositioned { coordinates ->
-            val box = coordinates.boundsInWindow()
+        Modifier.heightIn(max = PANEL_HEIGHT.dp).placed {
             // The edge of the sheet, with its handle, lies a little higher.
-            val sheet = Bounds(
-                box.left / density, box.top / density - 11, box.right / density, box.bottom / density)
-            if (tool.sheet != sheet) tool.sheet = sheet
+            tool.sheet = it.copy(minY = it.minY - 11)
         }.padding(start = 16.dp, end = 16.dp, top = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {

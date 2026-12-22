@@ -8,7 +8,6 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
-import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.view.View
@@ -24,7 +23,6 @@ import com.playroadwright.game.towns.Camera
 import com.playroadwright.map.MapArtwork
 import com.playroadwright.map.paint
 import com.playroadwright.paper
-import kotlin.math.ceil
 import uniffi.roadwright_native.MapReading
 import uniffi.roadwright_native.ReadingKind
 import uniffi.roadwright_native.ReadingTone
@@ -123,15 +121,11 @@ class ReadingView(context: Context) : View(context) {
     private fun lay(next: MapReading) {
         val room = width / density - 16.0
         val most = minOf(room, (if (next.kind == ReadingKind.STOP) 292.0 else 240.0) * scale) - 20
-        fun part(words: String, paint: TextPaint, room: Double): StaticLayout {
-            val wide = minOf(room.toInt(), ceil(Layout.getDesiredWidth(words, paint)).toInt())
-            return StaticLayout.Builder.obtain(words, 0, words.length, paint, wide).build()
-        }
         dotted = next.status.isNotEmpty()
         parts = buildList {
-            add(part(next.title, title, most))
-            if (next.detail.isNotEmpty()) add(part(next.detail, detail, most))
-            if (dotted) add(part(next.status, status, most - DOT_ROOM))
+            add(lay(next.title, title, most))
+            if (next.detail.isNotEmpty()) add(lay(next.detail, detail, most))
+            if (dotted) add(lay(next.status, status, most - DOT_ROOM))
         }
     }
 

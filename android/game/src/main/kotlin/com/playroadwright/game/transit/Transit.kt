@@ -294,6 +294,9 @@ class Transit {
     }
 
     sealed interface Request {
+        // Opens the tool, or starts the open one afresh.
+        val opens: Boolean get() = this == Open || this == Performance
+
         data object Open : Request
         // How the first line did. Without a line the list says what to do.
         data object Performance : Request

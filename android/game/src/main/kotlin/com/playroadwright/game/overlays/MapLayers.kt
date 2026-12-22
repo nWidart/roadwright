@@ -99,7 +99,7 @@ class MapLayers(val session: Session) : Session.Watcher {
     suspend fun picked() {
         val current = overlay?.takeIf { it.layer == MapLayer.LOGISTICS } ?: return
         val map = session.map ?: return
-        replace { reread(current.unmarked(), map) }
+        replace { reread(current.marked(null), map) }
     }
 
     // Move the camera to the next match of the filter, on a screen `width`

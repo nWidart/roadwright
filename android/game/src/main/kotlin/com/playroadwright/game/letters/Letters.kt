@@ -3,6 +3,7 @@ package com.playroadwright.game.letters
 import com.playroadwright.game.feedback.Cue
 import com.playroadwright.game.inspection.Inspection
 import com.playroadwright.game.map.Point
+import com.playroadwright.game.map.screen
 import com.playroadwright.game.playback.Moment
 import com.playroadwright.game.playback.Playback
 import com.playroadwright.game.towns.Camera
@@ -38,8 +39,7 @@ sealed interface LetterMark {
     }
 
     // Where the tip of the pin is on the screen, in points.
-    fun tip(camera: Camera, center: Point) =
-        Point(center.x + (point.x - camera.x) * camera.zoom, center.y + (point.y - camera.y) * camera.zoom)
+    fun tip(camera: Camera, center: Point) = camera.screen(point, center)
 }
 
 data class Letters(

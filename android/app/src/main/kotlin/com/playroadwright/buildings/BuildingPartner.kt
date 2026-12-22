@@ -40,6 +40,7 @@ import com.playroadwright.game.buildings.BuildingTool
 import com.playroadwright.game.buildings.limits
 import com.playroadwright.game.buildings.sourceLines
 import com.playroadwright.game.map.Point
+import com.playroadwright.game.map.screen
 import com.playroadwright.game.overlays.MapLayer
 import com.playroadwright.game.tools.Tool
 import com.playroadwright.game.towns.Camera
@@ -152,9 +153,7 @@ class BuildingPartner(private val tool: BuildingTool) : ToolPartner {
     // The lens keeps a clear view from the finger to each ring that
     // reaches the site.
     override fun lines(camera: Camera, center: Point, finger: Point): List<List<Point>> =
-        site?.takeUnless { overField }?.sourceLines(finger) {
-            Point(center.x + (it.x - camera.x) * camera.zoom, center.y + (it.y - camera.y) * camera.zoom)
-        }.orEmpty()
+        site?.takeUnless { overField }?.sourceLines(finger) { camera.screen(it, center) }.orEmpty()
 
     @Composable
     override fun Feedback(tool: Tool) {

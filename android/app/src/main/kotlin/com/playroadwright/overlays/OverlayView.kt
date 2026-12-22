@@ -57,17 +57,20 @@ class OverlayView(context: Context) : View(context) {
         if (level == 0) painter.draw(canvas, overlay, zoom) else painter.drawDeck(canvas, overlay, level, zoom)
     }
 
+    // The magnifier has a zoom of its own.
+    private fun inLens(zoom: Float) = zoom != camera.zoom.toFloat()
+
     // What goes over the vehicles on the ground and under the raised roads:
     // the field, the plots and the freight.
     fun drawOver(canvas: Canvas, zoom: Float) {
         ground.draw(canvas)
-        overlay?.takeUnless { it.coversLanes || it.survey != null }?.let { pictures.draw(canvas, it, zoom, lens = zoom != camera.zoom.toFloat()) }
+        overlay?.takeUnless { it.coversLanes || it.survey != null }?.let { pictures.draw(canvas, it, zoom, inLens(zoom)) }
     }
 
     // What goes over all the levels, and over the signs.
     fun drawTop(canvas: Canvas, zoom: Float) {
         val overlay = overlay ?: return
-        val lens = zoom != camera.zoom.toFloat()
+        val lens = inLens(zoom)
         if (overlay.survey != null) pictures.draw(canvas, overlay, zoom, lens)
         painter.drawSelected(canvas, overlay, zoom)
         if (!lens) names.draw(canvas, zoom)

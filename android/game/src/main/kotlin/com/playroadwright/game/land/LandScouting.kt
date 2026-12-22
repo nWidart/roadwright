@@ -53,7 +53,7 @@ class LandScouting internal constructor(private val session: Session) : Session.
     // A site on the map, until the roads or the land change.
     // `view` is where the map went to show it: the map fits the site again as
     // its card changes, until the player moves the map.
-    private class Mark(val site: LandSite, val revision: UInt?, var view: Camera? = null)
+    private class Mark(val site: LandSite, val revision: UInt?, var view: Camera)
 
     private var marked by mutableStateOf<Mark?>(null)
     val site: LandSite? get() = marked?.takeIf { it.revision == revision }?.site
@@ -151,10 +151,9 @@ class LandScouting internal constructor(private val session: Session) : Session.
     // Show a site on the map, a little above the middle. The map fits it
     // beside its card once that is on screen.
     fun locate(site: LandSite) {
-        marked = Mark(site, revision)
         val zoom = maxOf(NEAR, session.camera?.zoom ?: 0.0)
         val view = Camera(site.x.toDouble(), site.y + ABOVE / zoom, zoom)
-        marked?.view = view
+        marked = Mark(site, revision, view)
         session.camera = view
     }
 

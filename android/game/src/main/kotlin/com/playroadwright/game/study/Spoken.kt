@@ -2,6 +2,7 @@ package com.playroadwright.game.study
 
 import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.Point
+import com.playroadwright.game.map.screen
 import com.playroadwright.game.towns.Camera
 import uniffi.roadwright_native.LostTimeRing
 
@@ -25,9 +26,11 @@ data class Spoken(val words: String, val box: Bounds, val place: Point? = null) 
                 // A place off the screen would never be found, so keep the
                 // box at the edge on its side.
                 val half = maxOf(24.0, 13 * camera.zoom + 4)
-                val x = ((ring.x - camera.x) * camera.zoom + width / 2).coerceIn(half, maxOf(half, width - half))
-                val y = ((ring.y - camera.y) * camera.zoom + height / 2).coerceIn(half, maxOf(half, height - half))
-                add(Spoken("${ring.rank}. ${ring.name}, ${ring.label}", Bounds.around(x, y, half), Point(ring.x.toDouble(), ring.y.toDouble())))
+                val place = Point(ring.x.toDouble(), ring.y.toDouble())
+                val at = camera.screen(place, Point(width / 2, height / 2))
+                val box = Bounds.around(
+                    at.x.coerceIn(half, maxOf(half, width - half)), at.y.coerceIn(half, maxOf(half, height - half)), half)
+                add(Spoken("${ring.rank}. ${ring.name}, ${ring.label}", box, place))
             }
             for ((words, box) in notes) add(Spoken(words, box))
         }

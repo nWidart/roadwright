@@ -27,10 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -50,7 +47,6 @@ import com.playroadwright.game.inspection.Inspection
 import com.playroadwright.game.inspection.InspectionDetail
 import com.playroadwright.game.letters.pickedLetter
 import com.playroadwright.game.letters.selectedLetter
-import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.overlays.MapLayers
 import com.playroadwright.heading
 import com.playroadwright.ink
@@ -65,6 +61,7 @@ import com.playroadwright.roads.removalRed
 import com.playroadwright.shared.Divider
 import com.playroadwright.shared.Glyph
 import com.playroadwright.shared.GlyphImage
+import com.playroadwright.shared.placed
 import com.playroadwright.shared.windowHeight
 import com.playroadwright.shared.windowWidth
 import com.playroadwright.sun
@@ -119,7 +116,6 @@ private fun InspectionSheet(
 ) {
     val inspector = inspection.inspector
     val expanded = inspector.expanded
-    val density = LocalDensity.current.density.toDouble()
     val road = detail.frame.road
     val large = largeFont()
     val letterOnly = inspection.pickedLetter != null
@@ -127,10 +123,7 @@ private fun InspectionSheet(
     // otherwise a drag on it behaves as before.
     val scroll = rememberScrollState()
     Column(
-        modifier.padding(horizontal = 8.dp).onGloballyPositioned { coordinates ->
-            val box = coordinates.boundsInWindow()
-            val sheet = Bounds(
-                box.left / density, box.top / density, box.right / density, box.bottom / density)
+        modifier.padding(horizontal = 8.dp).placed { sheet ->
             if (inspection.inspector.sheet != sheet) inspection.inspector = inspection.inspector.copy(sheet = sheet)
         }.card().verticalScroll(scroll, enabled = scroll.maxValue > 0).padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),

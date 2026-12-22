@@ -62,7 +62,7 @@ class BusTool(private val session: Session) : Tool {
             if (request == Transit.Request.Open) reopen = true
             return
         }
-        if (request == Transit.Request.Open || request == Transit.Request.Performance) {
+        if (request.opens) {
             val was = transit
             transit = Transit().apply {
                 solo = was.solo
@@ -293,7 +293,7 @@ class BusTool(private val session: Session) : Tool {
 fun Session.buses(request: Transit.Request = Transit.Request.Open) {
     if (loading) return
     val open = tool as? BusTool
-    if (request != Transit.Request.Open && request != Transit.Request.Performance) {
+    if (!request.opens) {
         open?.request(request)
         return
     }

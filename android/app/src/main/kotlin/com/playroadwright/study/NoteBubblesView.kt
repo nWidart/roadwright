@@ -16,11 +16,12 @@ import androidx.core.graphics.withTranslation
 import com.playroadwright.BAR_FONT_SCALE
 import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.Point
+import com.playroadwright.game.map.screen
+import com.playroadwright.game.map.world
 import com.playroadwright.game.study.NotePlaces
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.map.MapArtwork
 import com.playroadwright.paper
-import kotlin.math.ceil
 import uniffi.roadwright_native.RoadNote
 
 // The labels on new roads, above the map and below the controls. Touches
@@ -72,28 +73,22 @@ class NoteBubblesView(context: Context) : View(context) {
         }
         if (bubbles.map { it.note } != notes) {
             val old = bubbles.associateBy { it.note.text }
-            bubbles = notes.map { Bubble(it, old[it.text]?.words ?: lay(it.text, wide)) }
+            val room = minOf(wide - 16, 208.0 * scale) - 18
+            bubbles = notes.map { Bubble(it, old[it.text]?.words ?: lay(it.text, text, room, Layout.Alignment.ALIGN_CENTER)) }
         }
+        val center = Point(wide / 2, high / 2)
         val boxes = bubbles.map {
-            val at = Point((it.note.x - camera.x) * camera.zoom + wide / 2, (it.note.y - camera.y) * camera.zoom + high / 2)
-            NotePlaces.box(at, it.width, it.height)
+            NotePlaces.box(camera.screen(Point(it.note.x.toDouble(), it.note.y.toDouble()), center), it.width, it.height)
         }
         val free = NotePlaces.shown(boxes, Bounds(0.0, 0.0, wide, high), taken, most) { box ->
-            covers(Bounds(
-                (box.minX - wide / 2) / camera.zoom + camera.x, (box.minY - high / 2) / camera.zoom + camera.y,
-                (box.maxX - wide / 2) / camera.zoom + camera.x, (box.maxY - high / 2) / camera.zoom + camera.y))
+            val low = camera.world(Point(box.minX, box.minY), center)
+            val far = camera.world(Point(box.maxX, box.maxY), center)
+            covers(Bounds(low.x, low.y, far.x, far.y))
         }
         val next = bubbles.indices.filter(free::get).map { bubbles[it] to boxes[it] }
         if (next == shown) return
         shown = next
         invalidate()
-    }
-
-    private fun lay(words: String, room: Double): StaticLayout {
-        val most = (minOf(room - 16, 208.0 * scale) - 18).toInt()
-        val wide = minOf(most, ceil(Layout.getDesiredWidth(words, text)).toInt())
-        return StaticLayout.Builder.obtain(words, 0, words.length, text, wide)
-            .setAlignment(Layout.Alignment.ALIGN_CENTER).build()
     }
 
     override fun onDraw(canvas: Canvas) {

@@ -45,25 +45,22 @@ internal class OverlayPictures(private val painter: OverlayPainter) {
 
     private fun record(kept: Kept, overlay: TrafficOverlay, zoom: Float) {
         val buildings = overlay.geometry.buildings
-        var left = Float.MAX_VALUE
-        var top = Float.MAX_VALUE
-        var right = -Float.MAX_VALUE
-        var bottom = -Float.MAX_VALUE
-        for (i in buildings.indices step 6) {
-            left = minOf(left, buildings[i])
-            top = minOf(top, buildings[i + 1])
-            right = maxOf(right, buildings[i])
-            bottom = maxOf(bottom, buildings[i + 1])
-        }
+        val across = buildings.indices step 6
+        val down = 1 until buildings.size step 6
+        // A town may have no buildings yet.
+        val left = across.minOfOrNull { buildings[it] } ?: 0f
+        val top = down.minOfOrNull { buildings[it] } ?: 0f
+        val right = across.maxOfOrNull { buildings[it] } ?: 0f
+        val bottom = down.maxOfOrNull { buildings[it] } ?: 0f
         // Room for a plot, the reach of a park and the bend of a link, and
         // for a mark, which has its size on the screen.
         val room = 200f + 40f / zoom
         kept.overlay = overlay
         kept.zoom = zoom
-        kept.left = if (buildings.isEmpty()) 0f else left - room
-        kept.top = if (buildings.isEmpty()) 0f else top - room
-        val wide = if (buildings.isEmpty()) 1 else ceil(right + room - kept.left).toInt()
-        val high = if (buildings.isEmpty()) 1 else ceil(bottom + room - kept.top).toInt()
+        kept.left = left - room
+        kept.top = top - room
+        val wide = ceil(right + room - kept.left).toInt()
+        val high = ceil(bottom + room - kept.top).toInt()
         val canvas = kept.picture.beginRecording(wide, high)
         canvas.translate(-kept.left, -kept.top)
         painter.draw(canvas, overlay, zoom)

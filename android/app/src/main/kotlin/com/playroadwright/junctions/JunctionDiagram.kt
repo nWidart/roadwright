@@ -190,7 +190,12 @@ private fun DrawScope.links(
             if (cut && !showsCut) continue
             val movement = movements?.get(entry.id to exit.id)
             val active = phase == null || movement != null
-            val colour = if (cut) ink.copy(alpha = 0.55f) else if (phase == null) BLUE else if (active) junctionGreen else junctionRed.copy(alpha = 0.26f)
+            val colour = when {
+                cut -> ink.copy(alpha = 0.55f)
+                phase == null -> BLUE
+                active -> junctionGreen
+                else -> junctionRed.copy(alpha = 0.26f)
+            }
             val start = position(entry, radius - 7)
             val one = position(entry, 5f)
             val two = position(exit, 5f)

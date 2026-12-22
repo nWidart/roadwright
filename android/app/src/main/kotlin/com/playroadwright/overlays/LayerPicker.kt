@@ -10,8 +10,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -69,10 +69,10 @@ import com.playroadwright.game.accounts.wholeNumber
 import com.playroadwright.game.inspection.Inspection
 import com.playroadwright.game.overlays.MapLayer
 import com.playroadwright.game.overlays.MapLayers
-import com.playroadwright.game.transit.BusTool
 import com.playroadwright.game.overlays.TrafficOverlay
 import com.playroadwright.game.progression.Progress
 import com.playroadwright.game.study.MapStudy
+import com.playroadwright.game.transit.BusTool
 import com.playroadwright.heading
 import com.playroadwright.ink
 import com.playroadwright.map.paint

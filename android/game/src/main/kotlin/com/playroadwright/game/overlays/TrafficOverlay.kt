@@ -110,7 +110,7 @@ class TrafficOverlay private constructor(
         val start = (selected ?: -1) + 1
         val i = (start until groups.size).firstOrNull { groups[it] == filter } ?: groups.indexOf(filter)
         if (i < 0) return null
-        val next = TrafficOverlay(layer, geometry, groups, counts, filter, i, survey, freight, hasField)
+        val next = marked(i)
         val box = when {
             survey != null -> survey.corridors[i].members.values.fold(Bounds.EMPTY) { box, marker ->
                 box.union(Bounds.around(marker.at.x, marker.at.y, 0.0))!!
@@ -130,8 +130,8 @@ class TrafficOverlay private constructor(
         return next to Camera(box.midX, box.midY, maxOf(MIN_ZOOM, minOf(3.0, fit * 0.75)))
     }
 
-    // Without the mark of Find next.
-    fun unmarked() = TrafficOverlay(layer, geometry, groups, counts, filter, null, survey, freight, hasField)
+    // With the mark of Find next on this match, or on none.
+    fun marked(match: Int?) = TrafficOverlay(layer, geometry, groups, counts, filter, match, survey, freight, hasField)
 
     // Where a road, a lane or a plot sits: the middle of its line, or the
     // plot's centre.

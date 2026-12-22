@@ -11,6 +11,7 @@ import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.Stroke
 import com.playroadwright.game.map.revealing
+import com.playroadwright.game.map.screen
 import com.playroadwright.game.progression.Progress
 import com.playroadwright.game.roads.keepRoadOptions
 import com.playroadwright.game.tools.Hint
@@ -36,8 +37,7 @@ data class JunctionSight(val node: UInt, val sheet: Bounds)
 // points of the map view here.
 fun Camera.showing(sight: JunctionSight, at: Point, center: Point): Camera {
     val clear = revealing(at, sight.sheet, center)
-    val x = center.x + (at.x - clear.x) * zoom
-    val y = center.y + (at.y - clear.y) * zoom
+    val (x, y) = clear.screen(at, center)
     return clear.copy(
         x = clear.x + (x - x.coerceIn(EDGE, 2 * center.x - EDGE)) / zoom,
         y = clear.y + (y - y.coerceIn(EDGE, 2 * center.y - EDGE)) / zoom)
@@ -46,8 +46,8 @@ fun Camera.showing(sight: JunctionSight, at: Point, center: Point): Camera {
 // The junction tool: the clock stops and a yellow ring marks every
 // junction. Tap a ring, or slide to it with the magnifier, to open the
 // junction panel. Behind the panel the town goes on if it ran before, so
-// its lights can be watched and measured. Ported from the junction parts of the iOS session and
-// its JunctionSelection.
+// its lights can be watched and measured. Ported from the junction parts
+// of the iOS session and its JunctionSelection.
 class JunctionTool(private val session: Session) : Tool {
     // The ring under the sliding finger.
     var hover by mutableStateOf<UInt?>(null)

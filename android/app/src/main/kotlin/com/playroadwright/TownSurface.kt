@@ -148,6 +148,7 @@ class MapView(
     private var shownSheet: Bounds? = null
     private var shownCard: Bounds? = null
     private var shownSight: JunctionSight? = null
+    private var shownRings: List<LostTimeRing> = emptyList()
     private var shownRoute = false
     // The town the map is named for, for a screen reader.
     private var namedFor: String? = null
@@ -177,7 +178,7 @@ class MapView(
     private var guarding = false
 
     init {
-        // Traffic stands still under the tools while a tool is open.
+        // What an open tool draws goes over the traffic.
         for (layer in listOf(overview, overlay, names, traffic, scene, notes, pins, reading)) {
             addView(layer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
@@ -380,8 +381,6 @@ class MapView(
         }
         return true
     }
-
-    private var shownRings: List<LostTimeRing> = emptyList()
 
     // The rings go with the traffic. The labels keep off the bars.
     private fun showMarks(camera: Camera, sees: Bounds) {

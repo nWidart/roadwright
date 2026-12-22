@@ -100,6 +100,7 @@ import com.playroadwright.shared.barRoomWidth
 import com.playroadwright.shared.floating
 import com.playroadwright.shared.foldInsets
 import com.playroadwright.shared.menuFills
+import com.playroadwright.shared.points
 import com.playroadwright.shared.rememberFold
 import com.playroadwright.shared.underSheet
 import com.playroadwright.shared.windowHeight
@@ -481,9 +482,7 @@ class Covers {
     private val boxes = mutableStateMapOf<Any, Rect>()
 
     // Each of them, in points.
-    fun boxes(density: Float): List<Bounds> = boxes.values.map {
-        Bounds(it.left / density.toDouble(), it.top / density.toDouble(), it.right / density.toDouble(), it.bottom / density.toDouble())
-    }
+    fun boxes(density: Float): List<Bounds> = boxes.values.map { it.points(density) }
 
     fun contains(x: Float, y: Float) = boxes.values.any { it.contains(Offset(x, y)) }
 

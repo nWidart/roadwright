@@ -22,6 +22,7 @@ import com.playroadwright.ToolPartner
 import com.playroadwright.caption
 import com.playroadwright.game.Session
 import com.playroadwright.game.map.Point
+import com.playroadwright.game.map.screen
 import com.playroadwright.game.roads.StreetTool
 import com.playroadwright.game.roads.fingerEnd
 import com.playroadwright.game.towns.Camera
@@ -248,10 +249,6 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
         val GUIDE = paint(INK, 0.65f)
     }
 }
-
-// A point on the map, on the screen in points.
-internal fun Camera.screen(at: Point, center: Point) =
-    Point(center.x + (at.x - x) * zoom, center.y + (at.y - y) * zoom)
 
 // A line of x and y in metres, on the screen in points.
 internal fun List<Float>.onScreen(camera: Camera, center: Point): List<Point> =
