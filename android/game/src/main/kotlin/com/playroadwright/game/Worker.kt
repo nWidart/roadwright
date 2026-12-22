@@ -20,7 +20,7 @@ import kotlinx.coroutines.withContext
 import uniffi.roadwright_native.Game
 import uniffi.roadwright_native.Status
 
-internal class EditError : Exception("The town changed. Try the edit again.")
+internal class EditError(reason: String = "") : Exception(reason.ifEmpty { "The town changed. Try the edit again." })
 
 // One worker owns the game and all disk access. Its calls run one at a
 // time, off the main thread, in the order the session makes them. It also
@@ -179,7 +179,9 @@ internal class Worker(private val store: TownStore, private val example: () -> B
     // street would go. Null when no town is open.
     suspend fun <T> ask(question: (Game) -> T): T? = work { town?.game?.let(question) }
 
-    suspend fun replay(redo: Boolean) = edit { if (redo) it.redo() else it.undo() }
+    // Undo and Redo can be refused, as when a tile that was swapped back
+    // would cut off another. Rust says why.
+    suspend fun replay(redo: Boolean) = edit { (if (redo) it.redo() else it.undo()) || throw EditError(it.refusal()) }
 
     // The map only comes back when a building or a level changed it.
     suspend fun tick(buildings: UInt, level: UInt, steps: Int): Pair<Status, MapPaths?>? = work {
