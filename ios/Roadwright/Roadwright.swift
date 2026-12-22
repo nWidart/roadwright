@@ -56,6 +56,14 @@ struct PlayView: View {
         land || session.planningAreas || roads || catalogue || overview != nil || layers || menuSheet != nil
     }
 
+    // The card of a site on the map, while nothing else is open. A phone on its
+    // side has room for a banner or for this.
+    private var visibleSite: LandSite? {
+        guard session.bar == .play, !sheetOpen, session.inspector.request == nil,
+              height != .compact || (session.visibleDay == nil && session.visibleCommutes == nil) else { return nil }
+        return session.landSite
+    }
+
     var body: some View {
         ZStack(alignment: .bottom) {
             #if ZOOM_BENCHMARK
@@ -92,6 +100,8 @@ struct PlayView: View {
                     InspectionSheet(session: session, detail: detail)
                 } else if let heart = session.letters.reading {
                     ThanksCard(session: session, heart: heart)
+                } else if let site = visibleSite {
+                    LandSiteCard(session: session, site: site) { land = true }
                 }
                 toolbar
             }
