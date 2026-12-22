@@ -20,6 +20,7 @@ struct PlayMenu: View {
     let overview: () -> Void
     let saves: () -> Void
     let settings: () -> Void
+    let help: () -> Void
     @Environment(\.verticalSizeClass) private var height
 
     var body: some View {
@@ -39,6 +40,7 @@ struct PlayMenu: View {
                     row("Saved games", "folder.fill", saves)
                 }
                 row("Settings", "gearshape.fill", settings)
+                row("Help", "questionmark.circle.fill", help)
                 if session.map != nil, let slot = session.slots.first {
                     Divider()
                     Text("Practice").font(.headline).padding(.top, 6)

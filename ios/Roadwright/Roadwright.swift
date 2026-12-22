@@ -26,7 +26,7 @@ struct PlayView: View {
     #endif
     @StateObject private var gameFeedback = GameFeedback()
     private enum MenuSheet: Hashable, Identifiable {
-        case settings, towns(TownPage)
+        case settings, help, towns(TownPage)
         var id: Self { self }
     }
 
@@ -223,6 +223,7 @@ struct PlayView: View {
                 GameSettings(session: session, feedback: gameFeedback) {
                     menuSheet = .towns(.cloud)
                 }
+            case .help: HelpSheet(session: session)
             case .towns(let page): towns(page)
             }
         }
@@ -282,6 +283,8 @@ struct PlayView: View {
                     menuSheet = .towns(.device)
                 } settings: {
                     menuSheet = .settings
+                } help: {
+                    menuSheet = .help
                 }
             }
             if session.bar == .play || session.bar == .menu {
