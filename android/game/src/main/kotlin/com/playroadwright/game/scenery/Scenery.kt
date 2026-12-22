@@ -28,12 +28,16 @@ class Scenery(
     val trees by trees
     val decks by decks
     private val lazyDetails = details
+    private val parts: List<Lazy<*>> = listOfNotNull(country, roadside, trees, decks, details)
     // Null on a map with no town behind it.
     val details: MapDetails? get() = lazyDetails?.value
 
+    // Every part is worked out, so that reading one waits for nothing.
+    val ready: Boolean get() = parts.all { it.isInitialized() }
+
     // Work out every part now, on as many threads as there are.
     suspend fun prepare() = coroutineScope {
-        for (part in listOf({ country }, { roadside }, { trees }, { decks }, { details })) launch(Dispatchers.Default) { part() }
+        for (part in parts) launch(Dispatchers.Default) { part.value }
     }
 
     companion object {

@@ -11,6 +11,7 @@ import com.playroadwright.game.settle
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
 import kotlin.test.assertNull
@@ -48,6 +49,15 @@ class StreetSceneCheck {
         val scenery = reader.read()
         game.advance(20u)
         assertSame(scenery, reader.read())
+    }
+
+    @Test
+    fun `prepared scenery makes nobody wait`() = checking {
+        val scenery = SceneryReader(store("Ready").add(river).game).read()
+        assertFalse(scenery.ready)
+        scenery.prepare()
+        assertTrue(scenery.ready)
+        assertTrue(Scenery.NONE.ready)
     }
 
     @Test
