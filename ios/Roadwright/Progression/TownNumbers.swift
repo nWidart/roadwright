@@ -7,8 +7,8 @@ struct TownNumbers: View {
     let shown: MapLayer?
     let show: (TownVital) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
-    // Room for "267 of 267", so that the lines stand in one column.
-    @ScaledMetric(relativeTo: .headline) private var valueWidth: CGFloat = 84
+    // Room for "156 cars", so that the lines stand in one column.
+    @ScaledMetric(relativeTo: .headline) private var valueWidth: CGFloat = 66
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -41,14 +41,14 @@ struct TownNumbers: View {
                 }
             } else {
                 HStack(spacing: 12) {
-                    words(vital, on: on)
-                    Spacer(minLength: 0)
-                    if !vital.trend.isEmpty {
+                    words(vital, on: on).frame(maxWidth: .infinity, alignment: .leading)
+                    // Large text needs all the room there is, as on the web.
+                    if !vital.trend.isEmpty && typeSize < .xxLarge {
                         TrendLine(lines: vital.trend)
                             .stroke(ink, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                            .frame(width: 72, height: 22)
+                            .frame(width: 60, height: 22)
                     }
-                    value(vital).frame(minWidth: valueWidth, alignment: .trailing)
+                    value(vital).fixedSize().frame(minWidth: valueWidth, alignment: .trailing).layoutPriority(1)
                     layers(on)
                 }
             }

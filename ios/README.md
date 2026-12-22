@@ -357,11 +357,11 @@ Free build keeps them.
 Open the menu and tap the bar chart for the [town overview](Roadwright/Progression).
 The longest queue comes first when there is one, with advice and two ways to
 look at it. Then come happiness, the average trip, cars on the road and jobs
-filled. Each has a line since you opened the town. Tap one to show its layer
-on the map, and tap it again to hide the layer. Below are the last day,
-**Statistics**, **City finances**, your letters, the road report and the
-goals. Towns with unlimited buildings have no missions. They show how fast
-the town grows instead.
+filled. A small line shows how the first three changed since you opened the
+town. Tap a number to show its layer on the map, and tap it again to hide the
+layer. Below are the last day, **Statistics**, **City finances**, your
+letters, the road report and the goals. Towns with unlimited buildings have
+no missions. They show how fast the town grows instead.
 
 Tap one of the three worst junctions to centre the map there. The number of
 cars held up is the time drivers lose each minute divided by 60. **Review
