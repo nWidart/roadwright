@@ -69,7 +69,7 @@ struct TownNumbers: View {
     }
 
     private func value(_ vital: TownVital) -> some View {
-        Text(vital.value).font(.headline).multilineTextAlignment(.trailing)
+        Text(vital.value).font(.headline)
     }
 
     private func layers(_ on: Bool) -> some View {
@@ -114,18 +114,17 @@ struct GrowthCard: View {
 // How the last day went. Late workers are the money that traffic costs.
 struct LastDayCard: View {
     let day: LastDay
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if !day.title.isEmpty {
-                LabeledContent { Text(day.day) } label: { Text(day.title).font(.headline) }
-                    .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
-                LabeledContent("Operating result") {
-                    Text(day.result).font(.headline).foregroundStyle(day.loss ? GoalTone.warning.color : ink)
-                }
+                row(Text(day.title).font(.headline), Text(day.day)).accessibilityAddTraits(.isHeader)
+                row(Text("Operating result"),
+                    Text(day.result).font(.headline).foregroundStyle(day.loss ? GoalTone.warning.color : ink))
             }
             if !day.onTime.isEmpty {
-                LabeledContent("Workers on time") { Text(day.onTime).font(.headline).foregroundStyle(ink) }
+                row(Text("Workers on time"), Text(day.onTime).font(.headline))
                 ProgressView(value: day.share).tint(ink).accessibilityHidden(true)
             }
             if !day.note.isEmpty { Text(day.note).font(.footnote) }
@@ -135,5 +134,17 @@ struct LastDayCard: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading).padding(14).catalogueCard(false)
+    }
+
+    // The largest text sizes leave no room for two columns.
+    private func row(_ name: some View, _ value: some View) -> some View {
+        Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 2) { name; value }
+            } else {
+                HStack(alignment: .firstTextBaseline) { name; Spacer(); value }
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }

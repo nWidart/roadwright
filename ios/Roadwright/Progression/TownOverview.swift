@@ -29,6 +29,7 @@ struct TownOverview: View {
     @State private var request: GuideRequest?
     @State private var size = CGSize.zero
     @Environment(\.verticalSizeClass) private var height
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.dismiss) private var dismiss
 
     private var goalsOnly: Bool { page == .goals }
@@ -41,9 +42,7 @@ struct TownOverview: View {
                         .font(.title2.bold()).accessibilityAddTraits(.isHeader)
                     if goalsOnly, let card = town?.card {
                         Text(card.heading).font(.subheadline.bold())
-                    } else if let town, let glance {
-                        Text("\(town.clock) · \(glance.people)").font(.caption)
-                    }
+                    } else if !typeSize.isAccessibilitySize { now }
                 }
                 Spacer()
                 Button("Done") { dismiss() }
@@ -53,6 +52,8 @@ struct TownOverview: View {
             if let town {
                 ScrollViewReader { scroll in ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
+                        // Let large text scroll away with the rest.
+                        if typeSize.isAccessibilitySize { now }
                         if let queue { QueueCard(queue: queue, review: review).id("queue") }
                         if !goalsOnly {
                             numbers(town)
@@ -125,6 +126,10 @@ struct TownOverview: View {
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .onChange(of: session.error) { _, error in if error != nil { dismiss() } }
+    }
+
+    @ViewBuilder private var now: some View {
+        if let town, let glance { Text("\(town.clock) · \(glance.people)").font(.caption) }
     }
 
     private func run(_ step: GuideStep) {

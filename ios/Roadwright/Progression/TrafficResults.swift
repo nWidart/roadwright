@@ -12,7 +12,7 @@ struct QueueCard: View {
             Text(queue.idea)
             ViewThatFits(in: .horizontal) {
                 HStack { actions }
-                VStack { actions }
+                VStack(alignment: .leading) { actions }
             }
         }
         .fixedSize(horizontal: false, vertical: true)
