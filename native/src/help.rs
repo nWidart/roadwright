@@ -80,7 +80,7 @@ const TOPICS: [(&str, &[Entry]); 6] = [
             (
                 All,
                 "Service schedule",
-                "Choose Schedule on a line or Review while drawing one. Set the start hour and bus count for each period. Zero turns off pickups. Buses already carrying riders finish their trips. More buses shorten the gap until the minimum is reached. Match demand uses your busiest hours to suggest counts. The line reserves its peak fleet and pays only for scheduled hours.",
+                "Choose Schedule on a line or Review while drawing one. Set the start hour and bus count for each period. Zero turns off pickups. Buses already carrying riders finish their trips. More buses shorten the gap until the minimum is reached. Choose 3, 4 or 5 periods to see Match demand. It uses your busiest hours to suggest counts. The line reserves its peak fleet and pays only for scheduled hours.",
             ),
             (
                 All,
@@ -487,6 +487,7 @@ mod tests {
                 "Bulldoze",
                 vec!["Roads, then Tools", "Small brush", "Large brush", "tap Cut"],
             ),
+            ("Service schedule", vec!["periods to see Match demand"]),
             (
                 "Remove lane",
                 vec!["Roads, then Tools", "Remove lane", "tap Remove"],
