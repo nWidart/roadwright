@@ -43,7 +43,7 @@ struct GoalGuide: View {
     private func row(_ actions: [GuideAction], renamed: String? = nil) -> some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) { buttons(actions, renamed: renamed).fixedSize(horizontal: true, vertical: false) }
-            VStack(spacing: 8) { buttons(actions, renamed: renamed) }
+            VStack(alignment: .leading, spacing: 8) { buttons(actions, renamed: renamed) }
         }
     }
 
@@ -78,6 +78,7 @@ struct MapGuide: View {
     @AppStorage("showLevelHints") private var showHints = true
     @State private var last: (card: GoalCard, map: MapPaths)?
     @Environment(\.verticalSizeClass) private var height
+    @Environment(\.dynamicTypeSize) private var type
 
     // Small towns are quick to read. Follow the worker closely.
     private var sample: UInt64? {
@@ -88,7 +89,9 @@ struct MapGuide: View {
     var body: some View {
         GeometryReader { proxy in
             if showHints, let last, !last.card.guide.isEmpty {
-                let room = max(120, proxy.size.height - (height == .compact ? 72 : 200))
+                // On its side, the tool bar takes two rows with larger text.
+                let bar: CGFloat = height == .compact ? (type > .large ? 140 : 72) : 200
+                let room = max(120, proxy.size.height - bar)
                 Group {
                     if session.goalHelp.folded {
                         fold
@@ -97,7 +100,7 @@ struct MapGuide: View {
                             guide(last.card, on: last.map, in: proxy.size)
                             ScrollView { guide(last.card, on: last.map, in: proxy.size) }
                         }
-                        .frame(maxWidth: min(335, proxy.size.width - 86), maxHeight: room, alignment: .top)
+                        .frame(maxWidth: min(335, proxy.size.width - 10 - type.cameraRoom), maxHeight: room, alignment: .top)
                     }
                 }
                 .font(.footnote).foregroundStyle(ink)
@@ -163,6 +166,7 @@ struct GuideRequest: Identifiable {
 struct SketchBar: View {
     @ObservedObject var session: Session
     let street: SuggestedStreet
+    @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
         Button { session.hideStreet() } label: {
@@ -178,8 +182,12 @@ struct SketchBar: View {
         .buttonStyle(.plain)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .shadow(color: ink.opacity(0.20), radius: 4, y: 2)
-        // Stay clear of the camera buttons on the right.
-        .padding(.leading, 10).padding(.trailing, 76).padding(.top, 6)
+        .padding(.leading, 10).padding(.trailing, type.cameraRoom).padding(.top, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+}
+
+private extension DynamicTypeSize {
+    // The camera buttons on the right grow with the largest text.
+    var cameraRoom: CGFloat { isAccessibilitySize ? 98 : 76 }
 }

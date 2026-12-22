@@ -28,7 +28,7 @@ struct RoadChanges: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
         } label: {
-            Text("Road changes and queues").font(.headline).frame(minHeight: 44)
+            Text("Road changes and queues").font(.headline).multilineTextAlignment(.leading).frame(minHeight: 44)
         }
     }
 }

@@ -14,7 +14,7 @@ struct MissionCard: View {
                 DisclosureGroup {
                     VStack(alignment: .leading, spacing: 10) { list(card.otherRows) }.padding(.top, 6)
                 } label: {
-                    Text("Other level goals").bold().frame(minHeight: 44)
+                    Text("Other level goals").bold().multilineTextAlignment(.leading).frame(minHeight: 44)
                 }
             }
         }
