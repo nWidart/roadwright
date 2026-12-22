@@ -4,6 +4,7 @@ import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.Stroke
 import com.playroadwright.game.playback.Playback
 import com.playroadwright.game.towns.Town
+import com.playroadwright.game.towns.TownStore
 import com.playroadwright.game.transit.BusColumn
 import com.playroadwright.game.transit.BusDraft
 import com.playroadwright.game.transit.BusLine
@@ -23,7 +24,13 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
 import uniffi.roadwright_native.BusEdit
@@ -441,6 +448,87 @@ class TransitCheck {
         session.buses(Transit.Request.Inspect(Transit.Page.Line(3u)))
         session.settle()
         assertEquals(setOf(1u, 2u, 3u), bus.transit.paths.keys)
+    }
+
+    // A town with twelve lines and the bus tool open.
+    private suspend fun Checking.busy(store: TownStore, scope: CoroutineScope = this): Pair<Session, BusTool> {
+        val session = Session(store, scope)
+        session.load(Source.Import(shuttle.readBytes()))
+        session.settle()
+        session.enqueue {
+            session.change { game ->
+                game.setFreeBuild(true)
+                val line = Transit().apply { refresh(game) }.lines[0]
+                repeat(11) { assertEquals("", game.saveBusLine(BusDraft(line).proposal.copy(id = 0u), "", 0u).problem) }
+                true
+            }
+        }
+        session.buses()
+        session.settle()
+        return session to session.tool as BusTool
+    }
+
+    // Open the list again, and come back when it shows the lines but not yet
+    // their paths.
+    private suspend fun Session.planning(bus: BusTool) {
+        buses()
+        while (bus.transit.lines.size < 12) yield()
+        assertTrue(bus.transit.paths.size < 2)
+    }
+
+    @Test
+    fun `the town plays while the lines get their paths`() = checking {
+        val (session, bus) = busy(store("Bus play"))
+        session.play(Playback.Speed.FASTEST)
+        // Each step is due at once.
+        val playing = launch { session.play { it } }
+        session.planning(bus)
+        val from = session.status!!.tick
+        while (bus.transit.paths.size < 12) yield()
+        val steps = session.status!!.tick - from
+        session.playing = false
+        playing.join()
+        assertTrue(steps >= 10u, "The town took $steps steps while 12 lines got their paths")
+        session.settle()
+    }
+
+    // The next town waits for `flush` when the app closes, so it waits for
+    // the edits and their save, and not for what only the map shows.
+    @Test
+    fun `closing the app does not wait for the paths`() = checking {
+        val store = store("Bus flush")
+        val scope = CoroutineScope(coroutineContext + Job())
+        val (session, bus) = busy(store, scope)
+        session.planning(bus)
+        session.enqueue { session.change { it.changeBus(BusEdit.RenameStop(bus.transit.stops[0].id, "Harbour")).problem.isEmpty() } }
+        assertTrue(session.flush())
+        assertTrue(bus.transit.paths.size < 6, "${bus.transit.paths.size} lines got their paths first")
+        val saved = Transit().apply { refresh(store.resume()!!.game) }
+        assertTrue(saved.stops.any { it.name == "Harbour" })
+        // Nothing is planned for a session that is gone.
+        scope.cancel()
+        val left = bus.transit.paths.size
+        delay(100.milliseconds)
+        assertEquals(left, bus.transit.paths.size)
+    }
+
+    @Test
+    fun `no more paths come once the tool or the town is gone`() = checking {
+        val (session, bus) = busy(store("Bus close"))
+        session.planning(bus)
+        session.stopDrawing()
+        session.settle()
+        delay(100.milliseconds)
+        assertTrue(bus.transit.paths.size < 3)
+        session.buses()
+        session.settle()
+        val next = session.tool as BusTool
+        assertEquals(12, next.transit.paths.size)
+        session.planning(next)
+        session.load(Source.Import(river))
+        session.settle()
+        delay(100.milliseconds)
+        assertTrue(session.tool == null && next.transit.paths.size < 3)
     }
 
     // As on the web, the switch lasts while the player goes from line to
