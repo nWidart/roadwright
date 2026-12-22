@@ -303,31 +303,7 @@ struct FlatPainter {
         for entry in scene.directions where road == nil || entry.road == road {
             levels[min(2, entry.level)] += entry.arrows.visible(view)
         }
-        guard let lowest = levels.firstIndex(where: { !$0.isEmpty }) else { return }
-        let covers = scene.decks.filter { $0.level > lowest }.map { ($0.level, $0.cover.visible(view)) }
-        let hides = covers.contains { !$0.1.isEmpty }
-        if hides { ctx.beginTransparencyLayer(auxiliaryInfo: nil) }
-        for (level, same) in levels.enumerated() {
-            for (above, cover) in covers where above == level { wipe(cover) }
-            arrows(same)
-        }
-        if hides { ctx.endTransparencyLayer() }
-    }
-
-    // Takes away what this picture has at the place of a deck, to show the
-    // deck in the picture below.
-    func wipe(_ covers: [FlatScene.Cover]) {
-        guard !covers.isEmpty else { return }
-        ctx.saveGState()
-        ctx.setBlendMode(.clear)
-        ctx.setLineJoin(.round)
-        ctx.setLineCap(.butt)
-        for cover in covers {
-            ctx.setLineWidth(cover.width)
-            ctx.addPath(cover.path)
-            ctx.drawPath(using: cover.filled ? .fillStroke : .stroke)
-        }
-        ctx.restoreGState()
+        ctx.drawLevels(levels.indices.filter { !levels[$0].isEmpty }, under: scene.decks) { arrows(levels[$0]) }
     }
 
     // The shadow and the pillars of a deck fall on the vehicles below it.
@@ -427,5 +403,37 @@ struct FlatPainter {
             }
         }
         ctx.restoreGState()
+    }
+}
+
+extension CGContext {
+    // Draws what lies on the roads at some levels, from the ground up, over a
+    // picture that has the decks. Each deck hides what is under it.
+    func drawLevels(_ levels: [Int], under decks: [FlatScene.Deck], _ draw: (Int) -> Void) {
+        guard let lowest = levels.first else { return }
+        let view = FlatScene.box(boundingBoxOfClipPath)
+        let covers = decks.filter { $0.level > lowest }.map { ($0.level, $0.cover.visible(view)) }.filter { !$0.1.isEmpty }
+        if !covers.isEmpty { beginTransparencyLayer(auxiliaryInfo: nil) }
+        for level in Set(levels + covers.map(\.0)).sorted() {
+            for (above, cover) in covers where above == level { wipe(cover) }
+            if levels.contains(level) { draw(level) }
+        }
+        if !covers.isEmpty { endTransparencyLayer() }
+    }
+
+    // Takes away what this picture has at the place of a deck, to show the
+    // deck in the picture below.
+    func wipe(_ covers: [FlatScene.Cover]) {
+        guard !covers.isEmpty else { return }
+        saveGState()
+        setBlendMode(.clear)
+        setLineJoin(.round)
+        setLineCap(.butt)
+        for cover in covers {
+            setLineWidth(cover.width)
+            addPath(cover.path)
+            drawPath(using: cover.filled ? .fillStroke : .stroke)
+        }
+        restoreGState()
     }
 }

@@ -84,6 +84,7 @@ final class MapView: UIView {
         ground.onScene = { [weak self] in
             self?.backdrop = nil
             self?.redraw()
+            self?.updateOverlay()
         }
         ground.onLife = { [weak self] in
             guard let self else { return }
@@ -180,8 +181,13 @@ final class MapView: UIView {
         letterPins.isHidden = planner != nil || session.bar != .play || session.loading
         if !letterPins.isHidden { letterPins.update(session, camera: viewCamera, center: midpoint) }
         session.updateOverlayZoom(viewCamera.zoom)
-        overlay.update(playing ? session.overlay : nil, camera: viewCamera)
+        updateOverlay()
         traffic.update(playing: playing, moving: (session.status?.vehicles ?? 0) > 0)
+    }
+
+    private func updateOverlay() {
+        let playing = session.playing && !session.drawing
+        overlay.update(playing ? session.overlay : nil, camera: viewCamera, scene: ground.scene)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -448,7 +454,9 @@ final class MapView: UIView {
             art.roadTargets(ctx, paths: paths, mode: session.roadMode, zoom: c.zoom)
         }
         // Paused roads also appear in the lens, beneath tools and vehicles.
-        if traffic.isHidden && planner == nil { session.overlay?.draw(in: ctx, zoom: c.zoom) }
+        if traffic.isHidden && planner == nil {
+            session.overlay?.draw(in: ctx, zoom: c.zoom, decks: ground.scene?.decks ?? [])
+        }
         JunctionMap.controls(paths.snapshot.signs, in: ctx, zoom: c.zoom)
         if session.bar == .buses { session.transit.draw(in: ctx, zoom: c.zoom) }
         if traffic.isHidden { drawTraffic(ctx, zoom: c.zoom, blend: 1, alone: false) }

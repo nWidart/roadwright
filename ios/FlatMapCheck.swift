@@ -42,6 +42,7 @@ func checkFlatMap(_ game: Game) throws {
     checkPavement(map.snapshot, reading, art)
     checkDecks(map, reading, art)
     try checkRaisedJunctions(art)
+    try checkRaisedLayer(art)
     checkQueues(map, reading, art)
     checkEdit(game, map, reading, art)
     checkVehicles(game.advance(steps: 0), map, reading, art)
@@ -331,6 +332,48 @@ private func checkDecks(_ map: MapPaths, _ reading: FlatReading, _ art: FlatArt)
         precondition(shaded[20.5, 35][1] < plain[20.5, 35][1] - 10 || shaded[20.5, 35][0] < plain[20.5, 35][0] - 10, "A car is over a shadow")
         precondition(alone ? shaded[30, 35][3] == 0 : near(shaded[30, 35], art.paper, by: 1))
     }
+}
+
+// A map layer on a road high over a street, with no road at the level between.
+@MainActor
+private func checkRaisedLayer(_ art: FlatArt) throws {
+    let game = try Town(id: UUID(), data: Data(contentsOf: URL(fileURLWithPath: "target/mobile/Placed.json"))).game
+    game.unlockTools()
+    game.setFreeBuild(on: true)
+    func plan(_ level: Int32, _ a: CGPoint, _ b: CGPoint) -> StreetPreview? {
+        let options = StreetOptions(level: level, assisted: false, shortTurn: false, radius: nil, flipped: false, slipLane: false, busLanes: 0)
+        let start = StreetStart(x: Float(a.x), y: Float(a.y), level: level)
+        return game.planStreet(start: start, x: Float(b.x), y: Float(b.y), reach: 4, shape: .straight, options: options).flatMap { $0.allowed ? $0 : nil }
+    }
+    // The first open land.
+    let land = MapPaths(game).overview
+    let places = stride(from: land.minY, to: land.maxY, by: 20).lazy.flatMap { y in
+        stride(from: land.minX, to: land.maxX, by: 20).lazy.map { CGPoint(x: $0, y: y) }
+    }
+    guard let middle = places.first(where: { at in
+        guard let street = plan(0, CGPoint(x: at.x - 40, y: at.y), CGPoint(x: at.x + 40, y: at.y)), game.buildStreet(id: street.id) else { return false }
+        if let bridge = plan(2, CGPoint(x: at.x, y: at.y - 40), CGPoint(x: at.x, y: at.y + 40)), game.buildStreet(id: bridge.id) { return true }
+        _ = game.undo()
+        return false
+    }) else { fatalError("No open land in the test town") }
+    let map = MapPaths(game)
+    let scene = FlatScene(map, FlatReading(map, after: nil)!, art: art)
+    precondition(scene.decks.map(\.level) == [2])
+    var layer = TrafficOverlay(game: game, layer: .congestion, map: map, previous: nil, filter: nil, size: 0)
+    precondition(layer.geometry.decks.map(\.level) == [0, 2])
+    let high = layer.geometry.decks[1].lines[0], half = layer.geometry.lines[high].width / 2
+    func draw() -> Canvas {
+        let canvas = Canvas(CGRect(origin: middle, size: .zero).insetBy(dx: -20, dy: -20), scale: 8)
+        layer.draw(in: canvas.ctx, zoom: 8, decks: scene.decks)
+        return canvas
+    }
+    let picture = draw()
+    precondition(picture[middle.x + half + 8, middle.y][3] == 255, "The street has no colour")
+    precondition(picture[middle.x + half + 1.4, middle.y][3] == 0, "The colour of the street shows on the deck")
+    precondition(near(picture[middle.x, middle.y], layer.layer.scale.bands[layer.groups[high]].color))
+    // The ring of the one that was found lies on the deck.
+    layer.selected = high
+    precondition(near(draw()[middle.x + 2, middle.y], CGColor(gray: 1, alpha: 1).converted(to: art.ink.colorSpace!, intent: .defaultIntent, options: nil)!))
 }
 
 // Where raised roads meet, the middle is a join and no road. Nothing on the

@@ -62,7 +62,7 @@ struct FlatTraffic {
         for (deck, cover) in zip(decks, covers) where bridged {
             // From farther away a shadow is no wider than a few pixels.
             if zoom >= FlatLife.shownFrom { painter.shade(by: deck, on: levels[..<deck.level].joined().map(place)) }
-            painter.wipe(cover)
+            ctx.wipe(cover)
             draw(levels[deck.level])
         }
         if bridged && !alone { ctx.endTransparencyLayer() }
