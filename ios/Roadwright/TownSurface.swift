@@ -158,15 +158,14 @@ final class MapView: UIView {
         let inspector = session.inspector
         guard displayedSheet != inspector.sheet else { return }
         displayedSheet = inspector.sheet
-        guard let frame = inspector.sheet, let detail = inspector.detail, let status = session.status,
-              let point = detail.building?.at ?? detail.position(in: status, blend: 1) ?? inspector.pickedPoint
-        else { return }
+        guard let frame = inspector.sheet else { return }
         let camera = viewCamera
-        let next = camera.revealing(point, above: convert(frame, from: nil), center: midpoint)
+        let next = session.revealing(camera, above: convert(frame, from: nil), center: midpoint)
         guard next != camera else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self, self.session.inspector.request == inspector.request,
                   self.displayedSheet == frame, self.fingers.isEmpty, self.viewCamera == camera else { return }
+            if inspector.routeOnly { self.session.inspector.routeView = next }
             self.session.camera = next
         }
     }
@@ -211,7 +210,8 @@ final class MapView: UIView {
 
     private func showMarks() {
         let camera = viewCamera
-        let marks = planner?.marks ?? siteMark.map { [MapMark(label: $0.site.label, at: $0.site.point)] } ?? []
+        let marks = planner?.marks ?? siteMark.map { [MapMark(label: $0.site.label, at: $0.site.point)] }
+            ?? session.inspector.detail?.marks ?? []
         showMarks(marks.map {
             MapMark(label: $0.label, at: camera.screen($0.at, center: midpoint))
         })

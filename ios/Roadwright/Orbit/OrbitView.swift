@@ -96,16 +96,30 @@ final class OrbitView: MTKView {
               !inspector.following, live == nil else { return }
         let current = camera
         let view = OrbitInspection(camera: current, center: midpoint, map: map)
-        let point = detail.building.map { view.roof($0.at) }
+        if inspector.routeOnly {
+            let next = session.showingRoute(current.camera, above: convert(frame, from: nil), center: midpoint,
+                                            basis: view.basis)
+            return move(to: next, from: current, for: inspector) { $0.routeView = next }
+        }
+        // A letter is about its pin, wherever its writer is now.
+        let point = session.pickedLetter.map { view.roof($0.pin) }
+            ?? detail.building.map { view.roof($0.at) }
             ?? view.position(detail, status: status, blend: session.trafficBlend())
             ?? inspector.pickedPoint.map { view.roadPoint($0, frame: detail.frame) }
         guard let point else { return }
         let next = current.revealing(point, above: convert(frame, from: nil), center: midpoint)
-        guard next != current else { return }
+        move(to: next.camera, from: current, for: inspector)
+    }
+
+    private func move(to next: Camera, from current: OrbitCamera, for inspector: Inspector,
+                      then: @escaping (inout Inspector) -> Void = { _ in }) {
+        guard next != current.camera else { return }
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.session.inspector.request == inspector.request, self.displayedSheet == frame,
-                  self.fingers.isEmpty, self.camera == current, !self.session.inspector.following else { return }
-            self.session.camera = next.camera
+            guard let self, self.session.inspector.request == inspector.request,
+                  self.displayedSheet == inspector.sheet, self.fingers.isEmpty, self.camera == current,
+                  !self.session.inspector.following else { return }
+            then(&self.session.inspector)
+            self.session.camera = next
         }
     }
 
@@ -469,7 +483,8 @@ final class OrbitView: MTKView {
         markup.isHidden = planner == nil && session.orbitTool == nil && session.map?.townPins.isEmpty != false
             && !controlsVisible && session.overlay == nil && session.inspector.detail == nil
             && session.sketchedStreet == nil && siteMark == nil
-        let marks = planner?.marks ?? siteMark.map { [MapMark(label: $0.site.label, at: $0.site.point)] } ?? []
+        let marks = planner?.marks ?? siteMark.map { [MapMark(label: $0.site.label, at: $0.site.point)] }
+            ?? session.inspector.detail?.marks ?? []
         showMarks(marks.map { MapMark(label: $0.label, at: view.project($0.at, center: midpoint)) })
         guard !markup.isHidden else { return }
         markup.display(view, blend: blend)
