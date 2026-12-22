@@ -83,7 +83,7 @@ private fun DailyBanner(progress: Progress, notice: DailyNotice, sheets: Sheets,
     LaunchedEffect(notice.id) { progress.announced(notice) }
     ReportBanner(modifier, close = { progress.daily = null }, closeLabel = "Dismiss day results") {
         Column(
-            Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
+            Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
                 .clickable(onClickLabel = "Dismiss day results", role = Role.Button) { progress.daily = null }
                 .semantics { if (announce) paneTitle = "${day.title}. ${day.attendance} ${day.paid}" },
             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
@@ -95,7 +95,7 @@ private fun DailyBanner(progress: Progress, notice: DailyNotice, sheets: Sheets,
         day.note?.takeIf { progress.leads(notice) }?.let { note ->
             val roads = note.link == DayLink.RoadReport
             Row(
-                Modifier.defaultMinSize(minHeight = 44.dp)
+                Modifier.defaultMinSize(minHeight = 48.dp)
                     .clickable(onClickLabel = if (roads) "Show road report" else "Show on the map", role = Role.Button) {
                         if (roads) {
                             progress.daily = null
@@ -120,7 +120,7 @@ private fun DailyBanner(progress: Progress, notice: DailyNotice, sheets: Sheets,
 private fun CommuteBanner(sample: CommuteSample, modifier: Modifier, details: () -> Unit, dismiss: () -> Unit) {
     ReportBanner(modifier, close = dismiss, closeLabel = "Dismiss commute comparison") {
         Row(
-            Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
+            Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
                 .clickable(onClickLabel = "Show commute details in Town overview", role = Role.Button, onClick = details),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -149,7 +149,7 @@ private fun ReportBanner(
     ) {
         Column(Modifier.weight(1f, fill = false)) { content() }
         Box(
-            Modifier.size(44.dp).clickable(role = Role.Button, onClick = close)
+            Modifier.size(48.dp).clickable(role = Role.Button, onClick = close)
                 .semantics { contentDescription = closeLabel },
             contentAlignment = Alignment.Center,
         ) {
