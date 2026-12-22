@@ -161,7 +161,7 @@ Paint from the ground up, in the order of this table.
 | Noise and air, freight | `environment_field(…)`, `freight_links()` | | `map/environment.ts`, `map/logistics.ts` | Only while the layer is on. |
 | Trees | `trees` in `art.json`, `Game.standing_trees()` | Coats of shapes for a crown of radius 1 | `map/scenery.ts` | Lay one coat over every tree before the next coat. Put it at the tree, moved by `x`, `y` times the radius. Turn a `poly` by the tree's turn, but not that offset. |
 | Rings and road plans on the ground | `lost_time_rings()`, `finished` of a preview | | `map/lost-time.ts`, `map/road-plans.ts` | The parts on the ground. |
-| Raised roads | `raised`, `raised_junctions` in `map_details()`, `raised` in `roads.surfaces` | Surfaces and lines with a height for each point | `map/decks.ts` | One level at a time from the lowest: shadow, pillars, deck, lines, then what belongs to that level: its arrows and directions, its traffic layer, its vehicles from `Status.raised`, its rings and its road plans. The exporter does not bake the shadow and the pillars. `raised` in `art.json` has the colour of the surface at level 1, then 2. |
+| Raised roads | `Game.raised_decks()` | Coats, surfaces and lines for each level | `map/decks.ts` | One level at a time from the lowest, in the order that `RaisedDeck` gives: `shadow` as one picture at `shadow_alpha`, `coats`, `surfaces`, `joins`, `lines`. Then what belongs to that level: its arrows and directions, its traffic layer, its vehicles from `Status.raised`, its rings and its road plans. |
 | Bus shelters | `shelters` in `map_details()` and in `art.json`, `queues` in `street_life()` | Coats of shapes | `transit/shelters.ts` | Put 0, 0 at `kerb_x`, `kerb_y`, and x along `along_x`, `along_y`. Draw from zoom `shownFrom`, at least `leastWidth` points wide. Then lay `people[i]` for each person who waits. |
 | Signs and lights, selection, marks of a preview | `signs` in `Game.map()`, `Status.lamps`, `finished` of a preview | | `junctions/signs.ts`, `tools/preview.ts` | Last, over everything. |
 
@@ -172,7 +172,8 @@ Every other colour is in `colours` of `art.json`, by its name in `theme.ts`.
 - `raised`, `raised_junctions`, `level_height`, `sidewalks`, `sidewalk_width`
   and `parking_plots` of `map_details()` are the same as in `OrbitMap`, which
   only a tilted view needs.
-- `raised` of `map_details()` has a height for each point. `TownMap.surfaces`
+- `raised_decks()` is ready to paint. It is made from `raised` and
+  `raised_junctions` of `map_details()`, so do not draw those. `TownMap.surfaces`
   has the same roads with a level at each end: paint all of those as the
   ground roads, and the raised ones again over the trees, as the web does.
 - `country()`, `roadside()` and `standing_trees()` are ready to paint. They are
@@ -240,6 +241,7 @@ only go up, also with an undo, and count for one `Game`.
 | --- | --- | --- |
 | `country()` | Never: once for each `Game` | |
 | `roadside()` | Roads | Its `roads` |
+| `raised_decks()` | Roads | Its `roads` |
 | `standing_trees()` | Roads or buildings | Its `version.roads` and `version.buildings` |
 | `map()` | Edits, buildings or level | Its `revision` and `building_changes`, and the level that you kept |
 | `map_details()` | Edits or buildings | Its `revision` and `buildings` |

@@ -458,3 +458,138 @@ fn a_roof_is_as_light_as_on_the_web() {
         );
     }
 }
+
+/// For each kind, colour and width, how many numbers its shapes have and
+/// what they add up to.
+type Totals = std::collections::BTreeMap<String, [f64; 2]>;
+
+fn count(totals: &mut Totals, coat: &Coat) {
+    let colour = coat.colour.unwrap();
+    let mut add = |kind: &str, width: f64, values: &[f32]| {
+        let width = (width * 1000.).round() / 1000.;
+        let total = totals.entry(format!("{kind},{colour},{width}"));
+        let total = total.or_default();
+        total[0] += values.len() as f64;
+        total[1] += values.iter().copied().map(f64::from).sum::<f64>();
+    };
+    match coat.kind {
+        CoatKind::Fill => {
+            for shape in outlines(coat) {
+                add("fill", 0., shape.as_flattened());
+            }
+        }
+        CoatKind::Dots => add("fill", 0., &coat.shapes),
+        CoatKind::Line => {
+            for mut line in outlines(coat) {
+                // The web closes the outline of a patch by itself.
+                if line.len() > 2 && line.first() == line.last() {
+                    line.pop();
+                }
+                add("stroke", coat.width.into(), line.as_flattened());
+            }
+        }
+        CoatKind::Triangles => panic!("a deck has none"),
+    }
+}
+
+/// Each surface: its width, two colours, height, A, B, and its points.
+fn surfaces(deck: &decks::RaisedDeck) -> Vec<(&[f32], &[[f32; 2]])> {
+    lines(&deck.surfaces, 8)
+        .map(|line| (line.extra, line.points))
+        .collect()
+}
+
+#[test]
+fn raised_roads_have_the_coats_that_the_web_paints() {
+    let web = web();
+    assert_eq!(web["levelTint"], theme::LEVEL_TINT);
+    assert_eq!(web["shade"], theme::SHADE);
+    for (name, game) in towns() {
+        let raised = game.raised_decks();
+        assert_eq!(raised.roads, game.scenery_version().roads);
+        for (i, level) in list(&web["towns"][name]["raised"]).iter().enumerate() {
+            let deck = raised
+                .decks
+                .iter()
+                .find(|deck| deck.level as usize == i + 1);
+            let [mut shadow, mut pillars, mut body] = [const { Totals::new() }; 3];
+            if let Some(deck) = deck {
+                assert_near(
+                    deck.shadow_alpha.into(),
+                    level["alpha"].as_f64().unwrap(),
+                    0.001,
+                );
+                deck.shadow.iter().for_each(|coat| count(&mut shadow, coat));
+                for coat in &deck.coats {
+                    count(
+                        if coat.round_ends {
+                            &mut pillars
+                        } else {
+                            &mut body
+                        },
+                        coat,
+                    );
+                }
+                for (extra, points) in surfaces(deck) {
+                    assert_eq!(
+                        extra[1], extra[2],
+                        "{name} has no change of speed on a ramp"
+                    );
+                    let shape = [&[points.len() as f32], points.as_flattened()].concat();
+                    let width = f64::from(extra[0]);
+                    count(&mut body, &Coat::line(shape, width, extra[1] as u32));
+                }
+                deck.joins.iter().for_each(|coat| count(&mut body, coat));
+            }
+            for (part, found) in [shadow, pillars, body].iter().enumerate() {
+                let wanted: Totals = (list(&level["parts"][part]).iter())
+                    .map(|row| {
+                        (
+                            row[0].as_str().unwrap().into(),
+                            [1, 2].map(|k| row[k].as_f64().unwrap()),
+                        )
+                    })
+                    .filter(|(_, [count, _])| *count > 0.)
+                    .collect();
+                assert_eq!(
+                    found.keys().collect::<Vec<_>>(),
+                    wanted.keys().collect::<Vec<_>>(),
+                    "{name} {part}"
+                );
+                for (key, [count, sum]) in &wanted {
+                    assert_eq!(found[key][0], *count, "{name} {part} {key}");
+                    assert_near(found[key][1], *sum, 0.1);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_ramp_changes_level_halfway_and_blends_its_two_speeds() {
+    // One straight road from the ground to the second level, 30 to 50 km/h.
+    let road = [2., 0., 7., 30. / 3.6, 50. / 3.6, 0., 0., 0., 200., 0., 2.];
+    let line = [2., 3., 0., 30. / 3.6, 30. / 3.6, 0., 0., 0., 200., 0., 2.];
+    let decks = decks::decks(&[road, line].concat(), &[], 2);
+    assert_eq!(
+        decks.iter().map(|deck| deck.level).collect::<Vec<_>>(),
+        [1, 2]
+    );
+    let ends = |deck: &decks::RaisedDeck| {
+        let all = surfaces(deck);
+        (all[0].1[0][0], all[all.len() - 1].1.last().unwrap()[0])
+    };
+    assert_eq!(ends(&decks[0]), (2., 150.));
+    assert_eq!(ends(&decks[1]), (150., 200.));
+    for (extra, _) in decks.iter().flat_map(surfaces) {
+        let up = theme::mix(
+            theme::road_colour(50. / 3.6),
+            theme::LEVELS[2],
+            theme::LEVEL_TINT,
+        );
+        assert_eq!(extra[1..3], [theme::LEVELS[0] as f32, up as f32]);
+        assert_eq!(extra[4..], [0., 0., 200., 0.]);
+    }
+    // The line keeps the kind and speed that `TownMap.markings` has.
+    assert_eq!(decks[1].lines[..], [2., 2., 30. / 3.6, 150., 0., 200., 0.]);
+}

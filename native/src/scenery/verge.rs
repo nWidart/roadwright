@@ -7,7 +7,7 @@ use crate::theme::{BRIDGE, INK, ROADSIDE_EARTH, ROADSIDE_GRASS, mix};
 use std::collections::BTreeMap;
 
 /// Width of the outline along each side of a road, m.
-const KERB: f64 = 0.55;
+pub const KERB: f64 = 0.55;
 /// How far the deck of a bridge reaches beyond each side of its road, m.
 const DECK: f64 = 1.8;
 /// How strong the verge is over the ground.

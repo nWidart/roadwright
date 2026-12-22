@@ -11,6 +11,7 @@ use super::{Game, PackedFloats, packed::lines};
 use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
 mod clearing;
+mod decks;
 mod noise;
 mod peaks;
 mod verge;
@@ -183,6 +184,20 @@ impl Game {
         let mut coats = verge::verges(&strips, &junctions, &ground);
         coats.extend(verge::bridges(&all));
         Roadside { roads, coats }
+    }
+
+    /// The roads above the ground, as solid shapes from the lowest level up,
+    /// to paint over the trees. Read them again when `roads` in
+    /// `scenery_version` changes, and drop a result as for `roadside`.
+    pub fn raised_decks(&self) -> decks::RaisedDecks {
+        let state = self.0.lock().unwrap();
+        let sim = &state.sim;
+        let SceneryVersion { roads, .. } = version(sim);
+        let (pavement, junctions) = (sim.raised_pavement(), sim.raised_junctions());
+        let highest = sim.highest_level() as u32;
+        drop(state);
+        let decks = decks::decks(&pavement, &junctions, highest);
+        decks::RaisedDecks { roads, decks }
     }
 
     /// The trees that no road or building has taken the place of. Read them
