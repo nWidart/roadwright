@@ -31,11 +31,12 @@ const HELPERS = `
 
 /** Reads the source into functions, each a list of statements. */
 function parse(source) {
-  const words = source
+  const plain = source
     .replace(/\/\/.*/g, '')
     // Only the flat map is baked, never a raised deck.
-    .replace(/#ifdef[\s\S]*?#endif/g, '')
-    .match(/\d*\.\d+|\d+\.?|\w+|[-+*/<>=!]=|&&|\|\||\S/g);
+    .replace(/#ifdef DECK\s([^#]*)#endif/g, '');
+  assert(!plain.includes('#'), 'shader: cannot bake this use of #');
+  const words = plain.match(/\d*\.\d+|\d+\.?|\w+|[-+*/<>=!]=|&&|\|\||\S/g);
   let at = 0;
   const peek = (word, ahead = 0) => words[at + ahead] === word;
   const take = word => {
@@ -193,7 +194,11 @@ export function compile(source, { inputs, set = {}, tile = 0 }, more = []) {
     lines.push(`const t${names} = ${value};`);
     return `t${names++}`;
   };
-  const spread = (value, size) => value.length === size ? value : Array(size).fill(value[0]);
+  const spread = (value, size) => {
+    if (value.length === size) return value;
+    assert.equal(value.length, 1, 'shader: two sizes that do not go together');
+    return Array(size).fill(value[0]);
+  };
 
   function inline(name, args) {
     const { params, body } = functions[name];
@@ -201,7 +206,9 @@ export function compile(source, { inputs, set = {}, tile = 0 }, more = []) {
     assert(params.every(({ type }, i) => SIZE[type] === args[i].length), `shader: ${name}`);
     // The values may be changed inside, so give them names of their own.
     for (const [key, value] of scope) scope.set(key, variable(value));
-    return run(body, scope);
+    const result = run(body, scope);
+    assert(result, `shader: ${name} gives nothing back`);
+    return result;
   }
   function variable(value) {
     return value.map(part => {
@@ -214,7 +221,9 @@ export function compile(source, { inputs, set = {}, tile = 0 }, more = []) {
     if (name === 'mat2') return Object.assign(args.flat(), { matrix: true });
     if (SIZE[name]) {
       const parts = args.flat();
-      return parts.length === 1 ? spread(parts, SIZE[name]) : parts.slice(0, SIZE[name]);
+      if (parts.length === 1) return spread(parts, SIZE[name]);
+      assert(parts.length >= SIZE[name], `shader: ${name} of too few parts`);
+      return parts.slice(0, SIZE[name]);
     }
     if (functions[name]) {
       if (!tile || (name !== 'mottling' && name !== 'hash')) return inline(name, args);
@@ -247,7 +256,11 @@ export function compile(source, { inputs, set = {}, tile = 0 }, more = []) {
     }
     if (node.pick) {
       const whole = value(node.of, scope);
-      return [...node.pick].map(axis => whole[AXES[axis]]);
+      return [...node.pick].map(axis => {
+        const part = whole[AXES[axis]];
+        assert(part !== undefined, `shader: no part ${axis} here`);
+        return part;
+      });
     }
     if (node.call) return call(node.call, node.args.map(arg => value(arg, scope)));
     if (node.test) {
@@ -255,7 +268,9 @@ export function compile(source, { inputs, set = {}, tile = 0 }, more = []) {
       return yes.map((part, i) => temp(`${test[0]} ? ${part} : ${no[i]}`));
     }
     const left = value(node.left, scope), right = value(node.right, scope);
+    assert(!right.matrix, 'shader: a matrix goes on the left');
     if (left.matrix) {
+      assert(node.op === '*' && left.length === 4 && right.length === 2, 'shader: only mat2 times vec2');
       return [0, 1].map(row => temp(`${left[row]} * ${right[0]} + ${left[row + 2]} * ${right[1]}`));
     }
     const size = Math.max(left.length, right.length);
@@ -263,14 +278,19 @@ export function compile(source, { inputs, set = {}, tile = 0 }, more = []) {
     return a.map((part, i) => temp(`${part} ${node.op} (${b[i]})`));
   }
 
+  /** Writes out the statements. Gives what they return, which only the last
+   *  one of a function may do: this makes one long function of them all. */
   function run(body, scope, main = false) {
-    for (const node of body) {
+    const branch = part => {
+      assert.equal(run(part, new Map(scope), main), undefined, 'shader: cannot return inside an if');
+    };
+    for (const [i, node] of body.entries()) {
       if (node.discard) lines.push('return null;');
       else if (node.when) {
         lines.push(`if (${value(node.when, scope)[0]}) {`);
-        run(node.yes, new Map(scope), main);
+        branch(node.yes);
         lines.push('} else {');
-        run(node.no, new Map(scope), main);
+        branch(node.no);
         lines.push('}');
       } else if (node.declare) {
         const fixed = main && node.declare in set;
@@ -282,7 +302,10 @@ export function compile(source, { inputs, set = {}, tile = 0 }, more = []) {
         const parts = value(node.value, scope).map(part => temp(`+${part}`));
         const target = scope.get(node.target);
         spread(parts, target.length).forEach((part, i) => lines.push(`${target[i]} = ${part};`));
-      } else return value(node.value, scope);
+      } else {
+        assert.equal(i, body.length - 1, 'shader: a return is not the last statement');
+        return value(node.value, scope);
+      }
     }
   }
 

@@ -3,6 +3,7 @@
 // order to draw them in.
 import assert from 'node:assert/strict';
 import { Graphics } from 'pixi.js';
+import { filled } from './pixi.mjs';
 import * as theme from '../../app/src/theme.ts';
 import { Cars, DETAIL_ZOOM } from '../../app/src/map/cars.ts';
 import { KERB, noise } from '../../app/src/map/draw.ts';
@@ -53,7 +54,7 @@ export function vehicles(length) {
       cars.draw(frame, 1, frame.length, 1, DETAIL_ZOOM / 2);
       return {
         far: cars.layer.children[0].tint,
-        coats: texture.coats.map(coat => ({ ...movedCoat(coat, length, width / 2), fill: tinted(coat.fill, colour) })),
+        coats: filled(texture.coats).map(coat => ({ ...movedCoat(coat, length, width / 2), fill: tinted(coat.fill, colour) })),
       };
     }),
   }));
@@ -72,7 +73,7 @@ export function trees() {
     // A leafy crown is turned by a chance amount: turn it back.
     const turn = kind === 2 ? 0 : -noise(at + 2) * Math.PI;
     const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
-    const coats = layer.coats.flatMap(({ fill, alpha, shapes }) => {
+    const coats = filled(layer.coats).flatMap(({ fill, alpha, shapes }) => {
       const mine = shapes.filter(({ poly, oval }) => Math.abs((poly ?? oval)[0] - spots[at]) < apart / 2)
         .map(shape => moved(shape, spots[at], 0));
       if (!mine.length) return [];
@@ -121,10 +122,10 @@ export function roads(speeds, laneWidth) {
   const layer = new Graphics();
   drawMarkings(layer, [0, 1, 2, 3, 5, 6, 7, 8].flatMap(kind =>
     [dark, light].flatMap(kmh => [2, kind, kmh / 3.6, 0, 1000 * kind + kmh, 100, 1000 * kind + kmh])), laneWidth);
-  const markings = layer.coats.map(({ stroke, width, alpha, cap = 'butt', shapes }) => {
+  const markings = layer.coats.map(({ stroke, width, alpha, cap = 'butt', join = 'miter', shapes }) => {
     const [first, second] = shapes.map(({ line }) => line);
     return {
-      kind: Math.floor(first[1] / 1000), light: first[1] % 1000 === light, colour: stroke, alpha, width, cap,
+      kind: Math.floor(first[1] / 1000), light: first[1] % 1000 === light, colour: stroke, alpha, width, cap, join,
       // Drawn, then not drawn, from this far along the line.
       ...(second && { dash: [round(first[2] - first[0]), round(second[0] - first[2])], start: round(first[0]) }),
     };

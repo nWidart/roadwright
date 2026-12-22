@@ -3,14 +3,24 @@
 import assert from 'node:assert/strict';
 import { Graphics } from 'pixi.js';
 import { drawBuildings } from '../../app/src/map/buildings.ts';
+import { filled } from './pixi.mjs';
 
 /** As many looks as the solid buildings of orbit.mjs have, by the same
  *  seeds, so that a home keeps its shape when the player tilts the map. */
 export const SEEDS = 8;
 /** The light always comes from the north west, so a pitched roof changes
- *  colour with the way the building faces: once for each eighth of a turn,
- *  which is as finely as the web game shades it. */
-const TURNS = 8;
+ *  colour with the way the building faces. The web rounds how light a slope
+ *  is to five steps. These ways to face, a pair of steps each, are all there
+ *  are: from the light, then a quarter turn further, and so on. */
+const TURNS = [0, 90, 180, 270].flatMap(quarter => [0, 28, 45, 62].map(turn => (quarter + turn - 135) * Math.PI / 180));
+
+/** How light slopes are, from 0 to 4: one that faces the way the building
+ *  does, and one that faces a quarter turn further. */
+export function lights(facing) {
+  const light = (x, y) => Math.round(-Math.SQRT2 * (x + y)) + 2;
+  const [cos, sin] = [Math.cos(facing), Math.sin(facing)];
+  return { front: light(cos, sin), side: light(-sin, cos) };
+}
 
 const cm = x => Math.round(x * 100) / 100 + 0;
 
@@ -35,25 +45,35 @@ function simple(polygon) {
 }
 
 const close = (a, b) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < 0.002);
-const same = values => values.every(value => value === values[0]) ? values[0] : values;
 
-/** What the web game draws for a building that faces `turn` eighths of a
- *  turn from the x axis, in the frame of the lot. */
-function drawn(model, { width, depth }, catalogue, pavement, seed, turn) {
-  const facing = turn * 2 * Math.PI / TURNS, back = Math.PI / 2 - facing;
+/** One colour, or five by how light the front or the side is. */
+function shades(colours) {
+  if (colours.every(colour => colour === colours[0])) return { colour: colours[0] };
+  for (const way of ['front', 'side']) {
+    const steps = [];
+    colours.forEach((colour, turn) => { steps[lights(TURNS[turn])[way]] ??= colour; });
+    if (colours.every((colour, turn) => colour === steps[lights(TURNS[turn])[way]])) return { [way]: steps };
+  }
+  assert.fail('a roof changes colour with the light only');
+}
+
+/** What the web game draws for a building that faces `facing` radians from
+ *  the x axis, in the frame of the lot. */
+export function drawn(model, { width, depth }, catalogue, pavement, seed, facing) {
+  const back = Math.PI / 2 - facing;
   const [ground, roofs] = [new Graphics(), new Graphics()];
   const plot = new Float32Array([0, 0, 0, model, width, depth]);
   // Keep the angle in full: a Float32Array would tilt a square roof a hair.
   const site = Object.assign([...plot], { 2: facing });
   const [layout] = drawBuildings(ground, roofs, site, catalogue, pavement, undefined, [seed]);
-  const flat = ({ coats }) => coats.map(({ fill, alpha, shapes }) => ({
+  const flat = ({ coats }) => filled(coats).map(({ fill, alpha, shapes }) => ({
     colour: fill, alpha, polygons: shapes.map(({ poly }) => turned(simple(poly), back)),
   }));
   return { back, ground: flat(ground), roofs: flat(roofs), layout };
 }
 
 function look(model, entry, catalogue, pavement, seed) {
-  const turns = Array.from({ length: TURNS }, (_, turn) => drawn(model, entry, catalogue, pavement, seed, turn));
+  const turns = TURNS.map(facing => drawn(model, entry, catalogue, pavement, seed, facing));
   const [first] = turns;
   for (const { ground } of turns) {
     assert(ground.every(({ colour, polygons }, i) => colour === first.ground[i].colour &&
@@ -66,7 +86,7 @@ function look(model, entry, catalogue, pavement, seed) {
   const shadows = first.roofs.filter(isShadow).flatMap(({ colour, alpha }, coat) => {
     const all = turns.map(({ roofs }) => roofs.filter(isShadow)[coat].polygons);
     return all[0].map((polygon, i) => {
-      const opposite = all[TURNS / 2][i];
+      const opposite = all[TURNS.length / 2][i];
       const shape = polygon.map((v, k) => (v + opposite[k]) / 2);
       const fall = turned([(polygon[0] - opposite[0]) / 2, (polygon[1] - opposite[1]) / 2], -first.back);
       turns.forEach(({ back }, turn) => {
@@ -81,7 +101,7 @@ function look(model, entry, catalogue, pavement, seed) {
   const solid = turns.map(({ roofs }) => roofs.filter(coat => !isShadow(coat))
     .flatMap(({ colour, polygons }) => polygons.map(polygon => ({ colour, polygon }))));
   const pieces = solid[0].map(({ polygon }) => ({
-    colour: same(solid.map(pieces => {
+    ...shades(solid.map(pieces => {
       const at = pieces.findIndex(piece => piece.polygon && close(piece.polygon, polygon));
       assert(at >= 0, 'a roof turns with the lot');
       const { colour } = pieces[at];
@@ -93,8 +113,7 @@ function look(model, entry, catalogue, pavement, seed) {
   }));
 
   const fills = [];
-  const add = ({ colour, alpha, fall }, polygon) => {
-    const style = { ...(Array.isArray(colour) ? { colours: colour } : { colour }), alpha, ...(fall && { fall }) };
+  const add = ({ polygon: _, polygons: __, ...style }, polygon) => {
     const last = fills.at(-1);
     if (last && JSON.stringify({ ...last, polygons: undefined }) === JSON.stringify(style)) last.polygons.push(polygon.map(cm));
     else fills.push({ ...style, polygons: [polygon.map(cm)] });
@@ -112,14 +131,25 @@ function look(model, entry, catalogue, pavement, seed) {
   };
 }
 
-export function lots(catalogue, pavement) {
+/** Every lot by model. Its first plot has the size of the catalogue. The
+ *  others are those that the game makes where that does not fit. */
+export function lots(catalogue, pavement, smallerSizes) {
   return catalogue.map((entry, model) => {
-    const looks = [], seeds = [];
-    for (let seed = 0; seed < SEEDS; seed++) {
-      const key = JSON.stringify(look(model, entry, catalogue, pavement, seed));
-      const index = looks.indexOf(key);
-      seeds.push(index < 0 ? looks.push(key) - 1 : index);
+    const sizes = [[entry.width, entry.depth]];
+    const smaller = smallerSizes(model);
+    for (let i = 0; i < smaller.length; i += 2) {
+      const [width, depth] = smaller.subarray(i, i + 2);
+      if (!sizes.some(([w, d]) => w === width && d === depth)) sizes.push([width, depth]);
     }
-    return { width: entry.width, depth: entry.depth, seeds, looks: looks.map(key => JSON.parse(key)) };
+    const plots = sizes.map(([width, depth]) => {
+      const looks = [], seeds = [];
+      for (let seed = 0; seed < SEEDS; seed++) {
+        const key = JSON.stringify(look(model, { width, depth }, catalogue, pavement, seed));
+        const index = looks.indexOf(key);
+        seeds.push(index < 0 ? looks.push(key) - 1 : index);
+      }
+      return { width, depth, seeds, looks: looks.map(key => JSON.parse(key)) };
+    });
+    return { plots };
   });
 }

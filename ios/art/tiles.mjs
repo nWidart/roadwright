@@ -8,7 +8,9 @@
 //      low + (1 - low) * smoothstep(from, to, zoom) for fade [from, to].
 //
 // `zoom` is in points per metre, as in the browser. The phones go no nearer
-// than 8, so every layer is baked as the browser shows it there.
+// than 8, so every layer is baked as the browser shows it there. A layer that
+// is not at its full strength by then is baked where it is: `fade` does the
+// rest.
 import assert from 'node:assert/strict';
 import { asphaltShader } from '../../app/src/map/asphalt.ts';
 import { fragment as fieldShader } from '../../app/src/map/fields.ts';
@@ -44,7 +46,7 @@ function picture(side, colourAt) {
         4 * (y * side + x));
     }
   }
-  return png(side, side, rgba);
+  return { side, rgba };
 }
 
 /** One layer over the plain ground: what the shader adds when only the
@@ -52,8 +54,9 @@ function picture(side, colourAt) {
  *  what is under it, and keeps some of its strength when the camera is far
  *  away. The others only touch up the ground. */
 function layer(name, shader, plain, { metres, side, set, ground, fades, inputs = {} }) {
+  const fading = fade(shader, fades);
   const shaded = (zoom, options) => compile(shader, { inputs: { ...inputs, zoom: [zoom] }, ...options });
-  const shade = shaded(CLOSEST, { set, tile: metres });
+  const shade = shaded(Math.max(CLOSEST, fading[1]), { set, tile: metres });
   const data = picture(side, (x, y) => {
     const at = i => (i + 0.5) * metres / side;
     const [r, g, b, a] = shade(at(x), at(y));
@@ -73,7 +76,7 @@ function layer(name, shader, plain, { metres, side, set, ground, fades, inputs =
     }
     low = Math.round(both / whole * 100) / 100;
   }
-  return { data, layer: { file: name + '.png', metres, low, fade: fade(shader, fades) } };
+  return { data, layer: { file: name + '.png', metres, low, fade: fading } };
 }
 
 /** The colour of a shader with every layer of detail switched off. */
@@ -221,8 +224,8 @@ function marks() {
   ];
 }
 
-/** Every kind of ground, and the pictures by file name. */
-export function ground() {
+/** Every kind of ground, and the pixels of the pictures by file name. */
+export function pictures() {
   const files = {}, kinds = {};
   for (const [name, bake] of Object.entries({ grass, field: fields, water, asphalt })) {
     const { plain, layers } = bake();
@@ -235,4 +238,11 @@ export function ground() {
   // Over the shading of the grass, as in the browser.
   kinds.grass.layers.push(near.layer);
   return { kinds, files };
+}
+
+/** Every kind of ground, and the pictures as files by name. */
+export function ground() {
+  const { kinds, files } = pictures();
+  return { kinds, files: Object.fromEntries(
+    Object.entries(files).map(([name, { side, rgba }]) => [name, png(side, side, rgba)])) };
 }

@@ -10,7 +10,7 @@ import './art/web.mjs';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const { initSync, lane_width, pavement, road_type_count, road_type_speed, vehicle_length } = await import('../app/src/pkg/sim_wasm.js');
+const { initSync, lane_width, model_smaller_sizes, pavement, road_type_count, road_type_speed, vehicle_length } = await import('../app/src/pkg/sim_wasm.js');
 const { readCatalogue } = await import('../app/src/map/buildings.ts');
 const { ground } = await import('./art/tiles.mjs');
 const { lots } = await import('./art/lots.mjs');
@@ -35,4 +35,4 @@ writeFileSync(join(folder, 'art.json'), JSON.stringify({
   vehicles: shapes.vehicles(vehicle_length()),
   shelters: shapes.shelters(),
 }));
-writeFileSync(join(folder, 'lots.json'), JSON.stringify(lots(readCatalogue(), pavement())));
+writeFileSync(join(folder, 'lots.json'), JSON.stringify(lots(readCatalogue(), pavement(), model_smaller_sizes)));

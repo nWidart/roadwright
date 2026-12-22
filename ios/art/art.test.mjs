@@ -1,12 +1,20 @@
 import './web.mjs';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const { compile, fade } = await import('./shader.mjs');
 const { fragment } = await import('../../app/src/map/grass.ts');
 const { noiseShader } = await import('../../app/src/map/noise.ts');
-const { overlay } = await import('./tiles.mjs');
+const { overlay, pictures } = await import('./tiles.mjs');
+const { Graphics, filled } = await import('./pixi.mjs');
+const { drawn, lights, lots } = await import('./lots.mjs');
+const { fragment: field } = await import('../../app/src/map/fields.ts');
+const { readCatalogue } = await import('../../app/src/map/buildings.ts');
+const { initSync, model_smaller_sizes, pavement } = await import('../../app/src/pkg/sim_wasm.js');
 const { trees, vehicles } = await import('./shapes.mjs');
+
+initSync({ module: readFileSync(new URL('../../app/src/pkg/sim_wasm_bg.wasm', import.meta.url)) });
 
 const near = (a, b, by) => assert(Math.abs(a - b) <= by, `${a} is not ${b}`);
 
@@ -30,6 +38,75 @@ test('a compiled shader gives the numbers of the shader', () => {
   near(run('gl_FragColor = vec4(mottling(world + 0.5));')[0], mean, 1e-12);
   assert.throws(() => run('gl_FragColor = refract(world);'), /no function refract/);
   assert.throws(() => compile(source('gl_FragColor = vec4(1.);'), { inputs: {}, set: { gone: 0 } }), /no variable gone/);
+});
+
+test('the exporter stops at what it cannot bake', () => {
+  const paint = 'gl_FragColor = vec4(float(shade(1.)));';
+  const run = (body, more = paint) =>
+    compile(`float shade(float x) { ${body} } void main() { ${more} }`, { inputs: { zoom: [2] } })(3, 5);
+  assert.deepEqual(run('if (x > 2.) x = 4.; return x;'), [1, 1, 1, 1]);
+  assert.throws(() => run('if (x > 0.) return 7.; return x;'), /return inside an if/);
+  assert.throws(() => run('if (x > 0.) { x = 2.; } else { return 7.; } return x;'), /return inside an if/);
+  assert.throws(() => run('return x; x = 2.;'), /return is not the last/);
+  assert.throws(() => run('x = 2.;'), /gives nothing back/);
+  assert.deepEqual(run('\n#ifdef DECK\n x = 9.;\n#endif\n return x;'), [1, 1, 1, 1]);
+  assert.throws(() => run('\n#ifdef DECK\n x = 9.;\n#else\n x = 5.;\n#endif\n return x;'), /#/);
+  assert.throws(() => run('\n#ifndef DECK\n x = 9.;\n#endif\n return x;'), /#/);
+  assert.throws(() => run('\n#ifdef PHONE\n x = 9.;\n#endif\n return x;'), /#/);
+  assert.throws(() => run('return x;', 'gl_FragColor = vec4(world.z);'), /no part z/);
+  assert.throws(() => run('return x;', 'gl_FragColor = vec4(vec3(1.) * world, 1.);'), /sizes/);
+
+  const box = () => new Graphics().rect(0, 0, 2, 1);
+  assert.equal(filled(box().fill(0xff0000).coats)[0].fill, 0xff0000);
+  assert.throws(() => filled(box().fill(1).stroke({ width: 1, color: 2 }).coats), /stroke/);
+  assert.throws(() => box().fill({ color: 1, texture: {} }), /texture/);
+  assert.throws(() => box().fill({ alpha: 0.5 }), /colour/);
+  assert.throws(() => box().stroke({ color: 1 }), /width/);
+});
+
+test('a layer laid at its strength gives the ground of the browser', () => {
+  const { 'field-close.png': { side, rgba } } = pictures().files;
+  const plain = [0.465, 0.7, 0.36], metres = 40;
+  const ease = (from, to, x) => { const t = Math.min(1, Math.max(0, (x - from) / (to - from))); return t * t * (3 - 2 * t); };
+  for (const zoom of [5, 6.5, 8]) {
+    const shade = compile(field, { inputs: { edge: [-10], zoom: [zoom] }, set: { broad: 0.5, clumps: 0 }, tile: metres });
+    for (let i = 0; i < 4000; i++) {
+      const [x, y] = [(i * 37) % side, (i * 101) % side];
+      const wanted = shade((x + 0.5) * metres / side, (y + 0.5) * metres / side);
+      const at = 4 * (y * side + x), alpha = rgba[at + 3] / 255 * ease(4, 9, zoom);
+      for (const k of [0, 1, 2]) near(plain[k] + (rgba[at + k] / 255 - plain[k]) * alpha, wanted[k], 0.006);
+    }
+  }
+});
+
+test('a lot looks as in the browser however it faces, at every size', () => {
+  const catalogue = readCatalogue();
+  const baked = lots(catalogue, pavement(), model_smaller_sizes);
+  assert.deepEqual(baked[0].plots.length, 1);
+  assert(baked[9].plots.length > 10 && baked[9].plots[0].width === catalogue[9].width);
+  let turn = 0.1;
+  baked.forEach(({ plots }, model) => plots.forEach((plot, i) => {
+    const seed = (i + model) % 8, facing = turn = (turn + 2.399) % (2 * Math.PI);
+    const { back, ground, roofs, layout } = drawn(model, plot, catalogue, pavement(), seed, facing);
+    const { fills, bays } = plot.looks[plot.seeds[seed]];
+    const look = lights(facing);
+    const left = fills.flatMap(({ colour, front, side, alpha, fall = [0, 0], polygons }) => polygons.map(polygon => {
+      const [cos, sin] = [Math.cos(back), Math.sin(back)];
+      const move = [fall[0] * cos - fall[1] * sin, fall[0] * sin + fall[1] * cos];
+      return { colour: colour ?? front?.[look.front] ?? side[look.side], alpha,
+        polygon: polygon.map((v, k) => polygon.length === 3 && k === 2 ? v : v + move[k % 2]) };
+    }));
+    for (const { colour, alpha, polygons } of [...ground, ...roofs]) {
+      for (const polygon of polygons) {
+        const at = left.findIndex(piece => piece.colour === colour && piece.alpha === alpha &&
+          piece.polygon.length === polygon.length && piece.polygon.every((v, k) => Math.abs(v - polygon[k]) < 0.02));
+        assert(at >= 0, `model ${model}, ${plot.width} by ${plot.depth}, facing ${facing}`);
+        left.splice(at, 1);
+      }
+    }
+    assert.equal(left.length, 0);
+    assert.equal(bays.length, layout.bays.length);
+  }));
 });
 
 test('ground repeats without a seam and keeps its size', () => {

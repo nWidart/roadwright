@@ -3,7 +3,24 @@
 // of { box: [x, y, width, height], round }, { oval: [x, y, rx, ry] },
 // { poly: [x, y...] } and { line: [x, y...] }.
 
-const paint = style => typeof style === 'number' ? { color: style, alpha: 1 } : { alpha: 1, ...style };
+import assert from 'node:assert/strict';
+
+/** What a style may say. The exporter would lose anything else. */
+const STYLES = { fill: ['color', 'alpha'], stroke: ['color', 'alpha', 'width', 'join', 'cap'] };
+
+function paint(kind, style) {
+  const all = typeof style === 'number' ? { color: style, alpha: 1 } : { alpha: 1, ...style };
+  for (const name of Object.keys(all)) assert(STYLES[kind].includes(name), `cannot bake a ${kind} with ${name}`);
+  assert.equal(typeof all.color, 'number', `a ${kind} needs a colour`);
+  assert(kind === 'fill' || all.width > 0, 'a stroke needs a width');
+  return all;
+}
+
+/** Coats that the phones can only fill. */
+export function filled(coats) {
+  for (const { fill } of coats) assert(fill !== undefined, 'cannot bake a stroke here');
+  return coats;
+}
 
 export class Container {
   children = [];
@@ -44,8 +61,8 @@ export class Graphics extends Container {
     this.coats.push({ [kind]: color, ...style, shapes: this.#last });
     return this;
   }
-  fill(style) { return this.#coat('fill', paint(style)); }
-  stroke(style) { return this.#coat('stroke', paint(style)); }
+  fill(style) { return this.#coat('fill', paint('fill', style)); }
+  stroke(style) { return this.#coat('stroke', paint('stroke', style)); }
 }
 
 export class TilingSprite extends Container {}
