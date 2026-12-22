@@ -106,6 +106,10 @@ pub struct RoadPlan {
     pub allowed: bool,
     pub note: String,
     pub cost: i32,
+    /// The change in the daily upkeep, in dollars. Zero if it stays the same, and
+    /// after a commit.
+    #[uniffi(default = 0)]
+    pub upkeep: i32,
 }
 
 #[uniffi::export]
@@ -187,6 +191,9 @@ impl Game {
                 let (&refund, rest) = data.split_first()?;
                 let (&lost, mut rest) = rest.split_first()?;
                 plan.cost = -(refund as i32);
+                if !commit {
+                    plan.upkeep = sim.upkeep_change(plan.cost);
+                }
                 while let [count, width, tail @ ..] = rest {
                     let (line, next) = tail.split_at_checked(*count as usize * 2)?;
                     plan.roads.push(ChangedRoad {
@@ -237,6 +244,9 @@ impl Game {
                     Ok((line, cost)) => {
                         plan.allowed = true;
                         plan.cost = cost;
+                        if !commit {
+                            plan.upkeep = sim.upkeep_change(cost);
+                        }
                         plan.note = "Remove highlighted lane".into();
                         plan.roads.push(ChangedRoad {
                             heights: picked
@@ -336,6 +346,9 @@ impl Game {
                 }),
         );
         plan.cost = sim.preview_cost();
+        if !commit {
+            plan.upkeep = sim.upkeep_change(plan.cost);
+        }
         plan.buildings = sim.preview_buildings();
         if removes_building(sim) {
             plan.note = "This change would demolish a building.".into();

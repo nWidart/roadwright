@@ -1,21 +1,27 @@
 //! Numbers in words, as the web game writes them.
 
-/// An amount with a dollar sign, a real minus sign and commas.
-pub(crate) fn dollars(amount: i64) -> String {
-    let digits = amount.unsigned_abs().to_string();
-    let mut text = String::from(if amount < 0 { "−$" } else { "$" });
-    for (i, digit) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+/// An amount with a dollar sign, a real minus sign and commas. A part of a
+/// dollar shows only when there is one.
+pub(crate) fn dollars(amount: f64) -> String {
+    let text = format!("{:.3}", amount.abs());
+    let (whole, part) = text.split_once('.').unwrap();
+    let part = part.trim_end_matches('0');
+    let mut text = String::from(if amount < 0. { "−$" } else { "$" });
+    for (i, digit) in whole.chars().enumerate() {
+        if i > 0 && (whole.len() - i).is_multiple_of(3) {
             text.push(',');
         }
         text.push(digit);
+    }
+    if !part.is_empty() {
+        text = format!("{text}.{part}");
     }
     text
 }
 
 /// The same with a plus sign for a gain.
-pub(crate) fn signed(amount: i64) -> String {
-    let sign = if amount > 0 { "+" } else { "" };
+pub(crate) fn signed(amount: f64) -> String {
+    let sign = if amount > 0. { "+" } else { "" };
     format!("{sign}{}", dollars(amount))
 }
 
@@ -43,12 +49,13 @@ mod tests {
 
     #[test]
     fn money_and_shares_read_as_on_the_web() {
-        assert_eq!(dollars(0), "$0");
-        assert_eq!(dollars(999), "$999");
-        assert_eq!(dollars(-1234567), "−$1,234,567");
-        assert_eq!(signed(1000), "+$1,000");
-        assert_eq!(signed(0), "$0");
-        assert_eq!(signed(-80), "−$80");
+        assert_eq!(dollars(0.), "$0");
+        assert_eq!(dollars(999.), "$999");
+        assert_eq!(dollars(-1234567.), "−$1,234,567");
+        assert_eq!(dollars(62.5), "$62.5");
+        assert_eq!(signed(1000.), "+$1,000");
+        assert_eq!(signed(0.), "$0");
+        assert_eq!(signed(-80.), "−$80");
         assert_eq!(percent(0.0625), "6.3%");
         assert_eq!(percent(0.9), "90.0%");
         assert_eq!(whole_percent(0.7), "70%");

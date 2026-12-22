@@ -1,4 +1,4 @@
-use crate::Game;
+use crate::{DayReport, Game};
 use sim_wasm::Sim;
 
 #[derive(uniffi::Record)]
@@ -43,6 +43,9 @@ pub struct Midnight {
     pub revision: u32,
     pub result: DayResult,
     pub worst: Option<JunctionDelay>,
+    /// The card for this day. It replaces `result` and `worst`.
+    #[uniffi(default = None)]
+    pub report: Option<DayReport>,
 }
 
 impl Midnight {
@@ -53,6 +56,7 @@ impl Midnight {
             revision: sim.edit_revision(),
             result,
             worst: delays(sim, 1).pop(),
+            report: DayReport::read(sim),
         })
     }
 }

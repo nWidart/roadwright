@@ -13,9 +13,11 @@ mod inspection;
 mod junctions;
 mod layouts;
 mod letters;
+mod money;
 mod overlays;
 mod packed;
 mod progression;
+mod reports;
 mod road_edits;
 mod roads;
 mod statistics;
@@ -29,6 +31,7 @@ pub use junctions::{
 };
 pub use layouts::{LayoutChoice, LayoutPreview, LayoutRoad, RingPreview, layout_catalogue};
 pub use letters::{LetterThanks, ResidentLetter, ResidentMail};
+pub use money::{DayNotes, FinanceNotes};
 pub use overlays::{FreightMap, TrafficLanes, TrafficLayer, park_radius};
 pub use packed::PackedFloats;
 pub use progression::{
@@ -36,6 +39,7 @@ pub use progression::{
     JunctionDelay, LevelReward, Midnight, MissionChallenge, MissionProgress, NextStep, Objective,
     SatisfactionLoss, SuggestedStreet, TownProgress, TripWait,
 };
+pub use reports::{DayLink, DayNote, DayReport, QueuePeak, RoadRepair, RoadReport};
 pub use road_edits::{ChangedRoad, ProjectedTool, RoadEdit, RoadPin, RoadPlan};
 pub use roads::options::{StreetOptions, StreetStart};
 pub use roads::{RoadChoice, RoadRemoval, road_catalogue};
@@ -213,6 +217,9 @@ pub struct StreetPreview {
     pub allowed: bool,
     pub note: String,
     pub cost: i32,
+    /// The change in the daily upkeep, in dollars. Zero if it stays the same.
+    #[uniffi(default = 0)]
+    pub upkeep: i32,
 }
 
 impl Game {

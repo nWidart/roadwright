@@ -19,6 +19,7 @@ impl Game {
             allowed: sim.preview_buildable(),
             note: sim.preview_note(),
             cost: sim.preview_cost(),
+            upkeep: sim.upkeep_change(sim.preview_cost()),
             roads: roads(sim),
             meets: sim
                 .preview_marks()

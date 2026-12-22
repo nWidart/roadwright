@@ -3,7 +3,7 @@ mod daily;
 mod guidance;
 mod guide;
 mod street;
-use crate::Game;
+use crate::{DayReport, Game, money, reports};
 pub use daily::{DayResult, JunctionDelay, Midnight};
 pub use guidance::{NextStep, Objective};
 pub use guide::{GoalCard, GoalRow, GoalTone, GuideAction, GuideItem, GuideStep};
@@ -34,6 +34,12 @@ pub struct TownProgress {
     pub objective: Option<Objective>,
     /// The goal card with the words of the web game. None with all tools.
     pub card: Option<GoalCard>,
+    /// The last day with deliveries and buses. It replaces `last_day`.
+    pub day_report: Option<DayReport>,
+    /// The line about pay, also before the first midnight.
+    pub pay_record: String,
+    /// How the town earns money. Empty with free build on.
+    pub pay_rules: String,
 }
 
 #[derive(uniffi::Record)]
@@ -222,6 +228,7 @@ impl Game {
             }
             mission(sim, status, objective.as_ref(), worst)
         });
+        let day_report = DayReport::read(sim);
         TownProgress {
             level: sim.city_level(),
             scenario: sim.scenario_name(),
@@ -244,6 +251,9 @@ impl Game {
             delays,
             objective,
             card,
+            pay_record: reports::record(sim, day_report.as_ref()),
+            day_report,
+            pay_rules: money::pay_rules(sim),
         }
     }
 

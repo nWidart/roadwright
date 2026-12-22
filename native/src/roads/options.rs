@@ -219,6 +219,7 @@ impl Game {
                 sim.preview_note()
             },
             cost: sim.preview_cost(),
+            upkeep: sim.upkeep_change(sim.preview_cost()),
         };
         if preview.allowed {
             state.draft = Some(Draft {

@@ -28,6 +28,9 @@ pub struct ClipboardPreview {
     pub note: String,
     /// Negative for the refund on Cut.
     pub cost: i32,
+    /// The change in the daily upkeep, in dollars. Zero if it stays the same.
+    #[uniffi(default = 0)]
+    pub upkeep: i32,
     pub segments: u32,
     pub buildings: u32,
     pub roads: Vec<LayoutRoad>,
@@ -99,6 +102,7 @@ impl Game {
             id,
             allowed,
             cost: sim.preview_cost(),
+            upkeep: sim.upkeep_change(sim.preview_cost()),
             note: if allowed {
                 String::new()
             } else {

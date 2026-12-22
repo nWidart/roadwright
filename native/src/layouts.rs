@@ -52,6 +52,9 @@ pub struct LayoutPreview {
     pub allowed: bool,
     pub note: String,
     pub cost: i32,
+    /// The change in the daily upkeep, in dollars. Zero if it stays the same.
+    #[uniffi(default = 0)]
+    pub upkeep: i32,
     pub ring: Option<RingPreview>,
     pub roads: Vec<LayoutRoad>,
     pub lanes: Vec<Vec<f32>>,
@@ -160,7 +163,7 @@ impl Game {
         let id = state.next_id;
         let sim = &mut state.sim;
         let build;
-        let preview = if let Some(shape) = index.checked_sub(TURN_START) {
+        let mut preview = if let Some(shape) = index.checked_sub(TURN_START) {
             build = Build::Turn { shape, reach };
             turn::preview(sim, id, x, y, reach, shape)?
         } else if let Some(shape) = index.checked_sub(RINGS.len()) {
@@ -198,6 +201,7 @@ impl Game {
                 ..Default::default()
             }
         };
+        preview.upkeep = sim.upkeep_change(preview.cost);
         if preview.allowed {
             state.layout = Some(Placement { id, x, y, build });
         }
