@@ -329,13 +329,14 @@ class Picture(val activity: MainActivity) : AutoCloseable {
         get() = activity.window.decorView.all().filterIsInstance<OverviewView>().toList()
 
     // Compose lays out what is new when it draws, and nothing draws here
-    // between two pictures.
+    // between two pictures. A map without a size would never be painted.
     private fun layOut() = activity.window.decorView.all().filterIsInstance<ViewRootForTest>()
         .forEach { it.measureAndLayoutForTest() }
 
     private fun ready(): Boolean {
-        layOut()
-        return !session.loading && !model.sheets.leaving && overviews.isNotEmpty() && overviews.all { it.settled(session.map) } && model.pictures.pending == 0 &&
+        if (overviews.any { it.width == 0 }) layOut()
+        return !session.loading && !model.sheets.leaving && model.pictures.pending == 0 &&
+            overviews.isNotEmpty() && overviews.all { it.settled(session.map) } &&
             model.lots.vehicles.painted.idle && model.lots.shelters.painted.idle
     }
 
