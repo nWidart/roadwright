@@ -20,12 +20,15 @@ fn deck(height: f32) -> u32 {
     }
 }
 
-/// Drawing that changes only with the roads or the buildings. Read it when
-/// the map is read. It is the same with orbit on or off.
+/// Drawing that changes only with the roads or the buildings. Homes grow
+/// without an edit, so two numbers tell when it is stale. Read it again when
+/// either differs. It is the same with orbit on or off.
 #[derive(uniffi::Record)]
 pub struct MapDetails {
     /// As `TownMap.revision`.
     pub revision: u32,
+    /// As `Status.buildings` in the same step.
+    pub buildings: u32,
     /// Painted turn arrows. For each shape: the count of its points, 1 for
     /// light paint or 0 for dark, the deck to paint it on, then x, y and a
     /// height in levels for each point.
@@ -270,6 +273,7 @@ impl Game {
         }
         MapDetails {
             revision: sim.edit_revision(),
+            buildings: sim.building_changes(),
             arrows,
             directions,
             raised: sim.raised_pavement(),

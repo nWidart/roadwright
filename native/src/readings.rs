@@ -298,11 +298,15 @@ pub struct RoadNote {
 
 #[derive(Debug, PartialEq, uniffi::Record)]
 pub struct RoadNotes {
-    /// Oldest first. Where two would overlap, the newer one stays.
+    /// Oldest first. Centre each label over its point, 9 points above it.
+    /// Go from the newest to the oldest and leave out a label that would
+    /// cover a plot of `TownMap.buildings`, a label already placed, or the
+    /// controls. Only the phone knows how large a label is.
     pub notes: Vec<RoadNote>,
     /// Show none below this zoom, in screen points a metre.
     pub least_zoom: f32,
-    /// Below 0.5 points a metre show at most this many.
+    /// Below 0.5 points a metre show at most this many, and none that
+    /// crosses the edge of the screen.
     pub most_far_out: u32,
     /// Hide them while the player builds.
     pub hide_while_building: bool,

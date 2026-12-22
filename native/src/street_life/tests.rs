@@ -206,3 +206,29 @@ fn closed_places_of_work_are_named_by_their_place_on_the_map() {
     let web = Sim::from_bytes(&game.save()).unwrap();
     assert_eq!(game.closed_buildings(), web.closed_buildings());
 }
+
+#[test]
+fn a_home_that_grows_makes_the_details_stale() {
+    // Homes grow by themselves in a town without a deck.
+    let game = classic_town(None).unwrap();
+    game.allow_all_buildings();
+    let street = game.preview_street(400., 500., 580., 560., 6., crate::StreetShape::Straight);
+    assert!(game.build_street(street.unwrap().id));
+    let mill = sim::catalogue::Model::SteelMill.index() as u32;
+    assert!(game.building_site(535., 515., mill, None, true).allowed);
+    let details = game.map_details();
+    let mut status = game.advance(0);
+    assert_eq!(details.buildings, status.buildings);
+    for _ in 0..200 {
+        if status.buildings != details.buildings {
+            break;
+        }
+        status = game.advance(500);
+    }
+    assert_ne!(status.buildings, details.buildings, "no home grew");
+    let now = game.map_details();
+    // No edit was made, so the revision alone does not tell.
+    assert_eq!(now.revision, details.revision);
+    assert_eq!(now.buildings, status.buildings);
+    assert_ne!(now.parking_plots, details.parking_plots);
+}
