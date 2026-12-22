@@ -52,9 +52,9 @@ class BusTool(private val session: Session) : Tool {
     // Ask Rust and show the answer, in order with everything else. Every
     // request goes through `session.change`, because a tap may place a
     // stop. One that changes nothing leaves the town unshown and unsaved.
-    // A page the player opened or closed while Rust answered stays as they
-    // left it. Only Open waits for a busy request: the others follow a tap
-    // that the player can make again.
+    // What the player changed while Rust answered stays: the page, the view
+    // of the lines and the draft. Only Open waits for a busy request: the
+    // others follow a tap that the player can make again.
     fun request(request: Transit.Request) {
         if (session.loading || session.tool !== this) return
         if (busy) {
@@ -70,6 +70,8 @@ class BusTool(private val session: Session) : Tool {
         }
         busy = true
         session.enqueue {
+            // The player changed the draft while it was saved.
+            var more = false
             try {
                 if (session.tool !== this) return@enqueue
                 val before = transit
@@ -81,7 +83,9 @@ class BusTool(private val session: Session) : Tool {
                     // The town did not change: a page, a preview, a tap or a
                     // refused edit.
                 }
-                if (transit.page != before.page) next.page = transit.page
+                next.keep(before, transit)
+                more = request == Transit.Request.Save && changed && transit.draft != before.draft
+                if (more) next.reopen(transit)
                 if (session.tool === this) transit = next
                 session.cue(if (next.problem != null) Cue.REFUSED else if (changed) Cue.PLACE else Cue.CHOOSE)
             } finally {
@@ -89,6 +93,8 @@ class BusTool(private val session: Session) : Tool {
                 if (reopen) {
                     reopen = false
                     this.request(Transit.Request.Open)
+                } else if (more) {
+                    this.request(Transit.Request.Preview)
                 }
             }
         }

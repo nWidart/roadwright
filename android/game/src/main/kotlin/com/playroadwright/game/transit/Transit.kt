@@ -196,6 +196,17 @@ data class BusDraft(
     // Whether both have the same stops and service.
     fun runsAs(other: BusDraft): Boolean = stops == other.stops && interval == other.interval && hours == other.hours
 
+    // The name, the colour, the service and the place of the next stop that
+    // `new` has and `old` had not. The rest stays as it is here.
+    fun keeping(old: BusDraft, new: BusDraft): BusDraft = copy(
+        name = if (new.name != old.name) new.name else name,
+        colour = if (new.colour != old.colour) new.colour else colour,
+        fleet = if (new.fleet != old.fleet) new.fleet else fleet,
+        interval = if (new.interval != old.interval) new.interval else interval,
+        periods = if (new.periods != old.periods) new.periods else periods,
+        insertAt = if (new.insertAt != old.insertAt) new.insertAt else insertAt,
+    )
+
     // Set the buses of period `i`, or of the whole day.
     fun running(i: Int, buses: Int): BusDraft {
         if (periods.isEmpty()) return copy(fleet = buses)
@@ -416,6 +427,28 @@ class Transit {
     internal fun study(game: Game) {
         notes = draft?.let { game.busDraftNotes(it.proposal) }
         schedule = draft?.let { game.busSchedule(it.proposal) }
+    }
+
+    // This is the answer to a request that began at `before`. Keep what the
+    // player changed since then, which `now` shows.
+    internal fun keep(before: Transit, now: Transit) {
+        if (now.page != before.page) page = now.page
+        if (now.placing != before.placing) placing = now.placing
+        if (now.solo != before.solo) solo = now.solo
+        if (now.order != before.order) order = now.order
+        val old = before.draft ?: return
+        val new = now.draft ?: return
+        draft = draft?.keeping(old, new)
+    }
+
+    // The draft is saved, but the player changed it since, as `now` shows.
+    // It stays open as a change to the saved line.
+    internal fun reopen(now: Transit) {
+        draft = now.draft?.copy(id = focus ?: return)
+        page = now.page
+        plan = now.plan
+        notes = now.notes
+        schedule = now.schedule
     }
 
     // Answers whether the town changed. Only the session's worker calls

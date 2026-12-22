@@ -307,6 +307,56 @@ class TransitCheck {
         assertTrue(frame.minY <= 360.0 && frame.maxY >= 460.0)
     }
 
+    // What the player types or presses while Rust answers a request stays.
+    @Test
+    fun `a request keeps what the player changed while it ran`() = checking {
+        val session = session(store("Bus typing"))
+        session.load(Source.Import(river))
+        session.settle()
+        session.buses()
+        session.settle()
+        val bus = session.tool as BusTool
+        suspend fun during(request: () -> Unit, change: () -> Unit) {
+            request()
+            yield()
+            assertTrue(bus.busy)
+            change()
+            session.settle()
+        }
+        fun tap(y: Double): () -> Unit = { session.touch(Stroke(Point(130.0, y), 1.0), ended = true) }
+        fun type(change: (BusDraft) -> BusDraft): () -> Unit = { bus.schedule(change(bus.transit.draft!!)) }
+
+        during(bus::startLine, type { it.copy(name = "Harbour") })
+        // The line still gets the buses that Rust gives a new one.
+        assertEquals("Harbour" to 2, bus.transit.draft!!.let { it.name to it.fleet })
+        during(tap(360.0), type { it.copy(colour = 5, interval = 20u) })
+        during(tap(460.0), type { it.running(0, 3) })
+        val draft = bus.transit.draft!!
+        assertEquals(listOf(360.0, 460.0), draft.stops.map { it.y })
+        assertEquals(listOf(5, 20, 3), listOf(draft.colour, draft.interval.toInt(), draft.fleet))
+        assertEquals("Peak 3 buses · \$180/day", bus.transit.notes?.peak)
+        during(tap(410.0)) {
+            bus.insert(1)
+            bus.sort(BusColumn.WAITING)
+        }
+        assertEquals(1, bus.transit.draft!!.insertAt)
+        assertEquals(BusOrder().by(BusColumn.WAITING), bus.transit.order)
+        bus.undoStop()
+        session.settle()
+
+        // A name typed while the line starts goes on as a change to the line.
+        bus.review()
+        during({ session.buses(Transit.Request.Save) }, type { it.copy(name = "Harbour loop") })
+        assertEquals("Harbour", bus.transit.lines.single().name)
+        assertEquals(1u to "Harbour loop", bus.transit.draft?.let { it.id to it.name })
+        assertEquals(Transit.Page.Service, bus.transit.page)
+        assertTrue(bus.transit.plan != null && bus.transit.notes != null)
+        session.buses(Transit.Request.Save)
+        session.settle()
+        assertEquals("Harbour loop", bus.transit.lines.single().name)
+        assertNull(bus.transit.draft)
+    }
+
     // A line page plans its route again, which takes long in a large town.
     @Test
     fun `an open line page follows the town once a second`() = checking {
