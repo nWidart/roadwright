@@ -94,6 +94,8 @@ jobs:
               - 'app/src/towns/file.ts'
               - 'app/src/towns/playtests/**'
               - 'app/src/transit/{shelters,stop-model,timetable}.ts'
+              - 'app/test/hamlet.mjs'
+              - 'tools/landscape/layout.mjs'
             ios:
               - '**'
               - '!**/*.md'
