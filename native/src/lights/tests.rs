@@ -79,7 +79,17 @@ fn the_figures_match_the_light_plan_of_the_web() {
                 history.green as f64 / 10.
             )
         );
-        assert!(!phase.turns.is_empty());
+        let back = plan.phases[at]
+            .moves
+            .iter()
+            .any(|m| game.0.lock().unwrap().sim.lane_turning(m.0, m.1) == 0);
+        assert_eq!(back, phase.turns.contains("U-turn"));
+        assert_eq!(
+            back,
+            phase.turns.ends_with(
+                "U-turn · U-turns give way. Each lane can use only its connected exits."
+            )
+        );
         assert_eq!(phase.status.is_empty(), !phase.active);
     }
 }

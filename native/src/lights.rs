@@ -35,7 +35,8 @@ pub struct PhaseNow {
     pub active: bool,
     /// `green, 5 s left` while active, or empty.
     pub status: String,
-    /// The turns it serves, as `Left · Straight on`.
+    /// The turns it serves, as `Left · Straight on`, and how U-turns behave
+    /// when it serves one.
     pub turns: String,
     /// `3 waiting · Peak 5`.
     pub queue: String,
@@ -136,6 +137,7 @@ fn turns(sim: &Sim, moves: &[(u32, u32, u8)]) -> String {
         .into_iter()
         .filter(|(turn, _)| has(*turn))
         .map(|(_, name)| name)
+        .chain(has(0).then_some("U-turns give way. Each lane can use only its connected exits."))
         .collect::<Vec<_>>()
         .join(" · ")
 }
