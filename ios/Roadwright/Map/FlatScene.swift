@@ -196,7 +196,7 @@ final class FlatScene: @unchecked Sendable {
                             kind: Int(row[3]), turn: CGFloat(row[4]))
             // The shadow is the farthest: half a radius away.
             let reach = 1.6 * tree.radius
-            trees.add(tree, CGRect(origin: tree.at, size: .zero).insetBy(dx: -reach, dy: -reach), mark: Self.mark(row))
+            trees.add(tree, CGRect(around: tree.at, reach), mark: Self.mark(row))
         }
         self.trees = trees
         decks = reading.decks.map { Deck($0, arrows: raised[Int($0.level)] ?? Pile(), art: art) }
@@ -205,7 +205,7 @@ final class FlatScene: @unchecked Sendable {
         var places = Pile<CGAffineTransform>()
         for stop in shelters {
             let place = Self.place(stop)
-            let box = CGRect(origin: CGPoint(x: place.tx, y: place.ty), size: .zero).insetBy(dx: -20, dy: -20)
+            let box = CGRect(around: CGPoint(x: place.tx, y: place.ty), 20)
             places.add(place, box, mark: Self.mark([stop.kerbX, stop.kerbY, stop.alongX, stop.alongY][...]))
         }
         shelterPlaces = places
@@ -276,12 +276,8 @@ final class FlatScene: @unchecked Sendable {
         map.patches.eachLine(4) { head, points in
             let middle = CGPoint(x: CGFloat(head[2]), y: CGFloat(head[3]))
             let radius = CGFloat(head[0])
-            let line = points.linePath
-            let two = points.count == 4
-            let path = CGMutablePath()
-            path.addPath(line)
-            path.closeSubpath()
-            let patch = Patch(path: path, middle: middle, radius: radius, colour: art.surface(head[1]).colour, empty: two)
+            let path = points.outlinePath
+            let patch = Patch(path: path, middle: middle, radius: radius, colour: art.surface(head[1]).colour, empty: points.count == 4)
             let r = radius + edge
             let box = path.boundingBoxOfPath.union(CGRect(origin: middle, size: .zero)).insetBy(dx: -r, dy: -r)
             layers[1 + art.surfaceIndex(head[1])].patches.add(patch, box, mark: mark(head) &* 31 &+ mark(points))
@@ -354,21 +350,21 @@ extension FlatScene.Lot {
 }
 
 private extension FlatScene.Deck {
-    private static func outlines(_ coats: [Coat]) -> FlatScene.Pile<CGPath> {
+    private static func outlines(_ coats: [FlatScene.Coat]) -> FlatScene.Pile<CGPath> {
         var all = FlatScene.Pile<CGPath>()
         for coat in coats {
-            for (range, box) in FlatScene.Coat(coat).shapes.all {
+            for (range, box) in coat.shapes.all {
                 var shape: CGPath
-                switch coat.kind {
+                switch coat.coat.kind {
                 case .line:
-                    shape = coat.shapes.lapped((range.lowerBound + 1)..<range.upperBound)
-                        .copy(strokingWithWidth: CGFloat(coat.width), lineCap: .butt, lineJoin: .round, miterLimit: 1)
+                    shape = coat.floats.lapped((range.lowerBound + 1)..<range.upperBound)
+                        .copy(strokingWithWidth: coat.coat.width, lineCap: .butt, lineJoin: .round, miterLimit: 1)
                 case .dots: shape = CGPath(ellipseIn: box, transform: nil)
-                default: shape = coat.shapes[(range.lowerBound + 1)..<range.upperBound].linePath
+                default: shape = coat.floats[(range.lowerBound + 1)..<range.upperBound].linePath
                 }
                 shape = shape.normalized(using: .winding)
                 for other in all.visible(FlatScene.box(box)) { shape = shape.subtracting(other) }
-                all.add(shape, box, mark: FlatScene.mark(coat.shapes[range]) ^ coat.width.hashValue)
+                all.add(shape, box, mark: FlatScene.mark(coat.floats[range]) ^ coat.coat.width.hashValue)
             }
         }
         return all
@@ -376,7 +372,7 @@ private extension FlatScene.Deck {
 
     init(_ deck: RaisedDeck, arrows: FlatScene.Pile<FlatScene.Arrow>, art: FlatArt) {
         level = Int(deck.level)
-        shadow = Self.outlines(deck.shadow)
+        shadow = Self.outlines(deck.shadow.map(FlatScene.Coat.init))
         shadowColour = FlatArt.colour(Int(deck.shadow.first?.colour ?? 0), alpha: CGFloat(deck.shadowAlpha))
         coats = deck.coats.map(FlatScene.Coat.init)
         // The only coats of a deck with round ends.
@@ -400,15 +396,10 @@ private extension FlatScene.Deck {
             surfaces.add(strip, box, mark: FlatScene.mark(head[...]) &* 31 &+ FlatScene.mark(points))
             if head[3] >= Float(deck.level) - 0.6 { cover.add(FlatScene.Cover(path: path, width: strip.width + edges, filled: false), box, mark: 0) }
         }
-        for coat in deck.joins {
-            for (range, box) in FlatScene.Coat(coat).shapes.all {
-                let path = CGMutablePath()
-                if coat.kind == .dots {
-                    path.addEllipse(in: box)
-                } else {
-                    path.addPath(coat.shapes[(range.lowerBound + 1)..<range.upperBound].linePath)
-                    path.closeSubpath()
-                }
+        for join in joins {
+            for (range, box) in join.shapes.all {
+                let path = join.coat.kind == .dots ? CGPath(ellipseIn: box, transform: nil)
+                    : join.floats[(range.lowerBound + 1)..<range.upperBound].outlinePath
                 cover.add(FlatScene.Cover(path: path, width: edges, filled: true), box.insetBy(dx: -edges, dy: -edges), mark: 0)
             }
         }
@@ -451,7 +442,7 @@ extension FlatScene.Coat {
                 next = i + 3
                 guard next <= floats.count else { return }
                 let r = CGFloat(floats[i + 2])
-                box = CGRect(origin: floats.point(i), size: .zero).insetBy(dx: -r, dy: -r)
+                box = CGRect(around: floats.point(i), r)
             case .triangles:
                 next = i + 7
                 guard next <= floats.count else { return }
@@ -499,6 +490,12 @@ struct FlatReading {
         roads = now.roads
         let end = game.sceneryVersion()
         guard end.roads == now.roads, end.buildings == now.buildings, details.buildings == now.buildings else { return nil }
+    }
+}
+
+extension CGRect {
+    init(around middle: CGPoint, _ reach: CGFloat) {
+        self.init(x: middle.x - reach, y: middle.y - reach, width: 2 * reach, height: 2 * reach)
     }
 }
 
@@ -550,6 +547,14 @@ extension ArraySlice where Element == Float {
         for i in stride(from: startIndex, to: endIndex, by: 2) {
             if i == startIndex { path.move(to: point(i)) } else { path.addLine(to: point(i)) }
         }
+        return path
+    }
+
+    // The same, closed.
+    var outlinePath: CGPath {
+        let path = CGMutablePath()
+        path.addPath(linePath)
+        path.closeSubpath()
         return path
     }
 

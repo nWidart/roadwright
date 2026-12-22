@@ -148,15 +148,23 @@ final class FlatSheets {
     }
 
     private func clear() {
-        batch?.stop.call()
-        batch = nil
+        cancel()
         for sheet in [base, detail, previous] { sheet?.layer.removeFromSuperlayer() }
         (base, detail, previous) = (nil, nil, nil)
     }
 
-    func dropSpare() {
+    private func cancel() {
+        batch?.stop.call()
+        batch = nil
+    }
+
+    private func dropPrevious() {
         previous?.layer.removeFromSuperlayer()
         previous = nil
+    }
+
+    func dropSpare() {
+        dropPrevious()
         if margin > 0 { spareRest = min(2 * spareRest, 32) }
         margin = 0
         warnings += 1
@@ -172,10 +180,7 @@ final class FlatSheets {
         if let detail {
             trim(detail, margin: 0)
             // What is on its way may be out of view as well.
-            if batch?.sheet === detail {
-                batch?.stop.call()
-                batch = nil
-            }
+            if batch?.sheet === detail { cancel() }
         }
         next()
     }
@@ -224,8 +229,7 @@ final class FlatSheets {
         if let batch {
             // After a long pinch or jump, a batch may show none of the view.
             guard !batch.isBase, !batch.sheet.grid.serves(wanted) else { return }
-            batch.stop.call()
-            self.batch = nil
+            cancel()
         }
         // A different scale starts a new sheet, at once if the old one is
         // short of the view or far from sharp.
@@ -308,8 +312,7 @@ final class FlatSheets {
         }
         if batch.isBase { trimBase() }
         if let detail, detail.covers(detail.grid.tiles(covering: view)) {
-            previous?.layer.removeFromSuperlayer()
-            previous = nil
+            dropPrevious()
         }
         CATransaction.commit()
         place()

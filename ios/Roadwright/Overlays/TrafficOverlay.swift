@@ -28,8 +28,8 @@ final class OverlayGeometry {
         func strokeWidth(zoom: CGFloat) -> CGFloat { max(width, 2.5 / zoom) }
     }
     let lines: [Line]
-    // The lines at each level that has some, from the ground up.
-    let decks: [(level: Int, lines: [Int])]
+    // The lines at each level that has some.
+    let decks: [Int: [Int]]
 
     let buildings: [Float]
     let park: UInt32?
@@ -70,8 +70,7 @@ final class OverlayGeometry {
             lines = []
             levels = []
         }
-        let grouped = Dictionary(grouping: levels.indices) { Int(levels[$0]) }
-        decks = grouped.sorted { $0.key < $1.key }.map { (level: $0.key, lines: $0.value) }
+        decks = Dictionary(grouping: levels.indices) { Int(levels[$0]) }
     }
 }
 
@@ -227,8 +226,7 @@ struct TrafficOverlay {
         if geometry.lines.isEmpty {
             ctx.drawLevels([0], under: decks) { _ in drawPlots(in: ctx, zoom: zoom) }
         } else {
-            let lines = Dictionary(uniqueKeysWithValues: geometry.decks.map { ($0.level, $0.lines) })
-            ctx.drawLevels(geometry.decks.map(\.level), under: decks) { drawRoads(lines[$0]!, in: ctx, zoom: zoom, lift: lift) }
+            ctx.drawLevels(geometry.decks.keys.sorted(), under: decks) { drawRoads(geometry.decks[$0]!, in: ctx, zoom: zoom, lift: lift) }
         }
         if let selected {
             let at = position(selected, lift: lift)

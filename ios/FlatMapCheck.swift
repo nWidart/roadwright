@@ -196,19 +196,27 @@ private func checkParking(_ map: MapPaths, _ reading: FlatReading, _ art: FlatAr
     precondition(arriving.cars(at: 100, in: CGRect(x: 9_000, y: 9_000, width: 10, height: 10)).isEmpty)
 }
 
+private func testTown(_ path: String) throws -> Game {
+    try Town(id: UUID(), data: Data(contentsOf: URL(fileURLWithPath: path))).game
+}
+
+// Row by row, and no more than somebody asks for.
+private func spots(in area: CGRect, every step: CGFloat) -> some Sequence<CGPoint> {
+    stride(from: area.minY, to: area.maxY, by: step).lazy.flatMap { y in
+        stride(from: area.minX, to: area.maxX, by: step).lazy.map { CGPoint(x: $0, y: y) }
+    }
+}
+
 // A home that people put up themselves is no edit. Those who live there have
 // a place to park all the same.
 private func checkGrownHome(_ art: FlatArt) throws {
-    let game = try Town(id: UUID(), data: Data(contentsOf: URL(fileURLWithPath: "target/mobile/Placed.json"))).game
+    let game = try testTown("target/mobile/Placed.json")
     game.allowAllBuildings()
     game.setFreeBuild(on: true)
     // People move here for work.
     let office = game.buildingCatalogue().first { $0.name == "Large office" }!
-    let land = MapPaths(game).overview
-    let built = stride(from: land.minY, to: land.maxY, by: 10).contains { y in
-        stride(from: land.minX, to: land.maxX, by: 10).contains { x in
-            game.buildingSite(x: Float(x), y: Float(y), model: office.model, source: nil, commit: true).allowed
-        }
+    let built = spots(in: MapPaths(game).overview, every: 10).contains {
+        game.buildingSite(x: Float($0.x), y: Float($0.y), model: office.model, source: nil, commit: true).allowed
     }
     precondition(built, "No room for an office")
     var life = FlatLife(), last: FlatReading?
@@ -381,7 +389,7 @@ private func checkDecks(_ map: MapPaths, _ reading: FlatReading, _ art: FlatArt)
 // A map layer on a road high over a street, with no road at the level between.
 @MainActor
 private func checkRaisedLayer(_ art: FlatArt) throws {
-    let game = try Town(id: UUID(), data: Data(contentsOf: URL(fileURLWithPath: "target/mobile/Placed.json"))).game
+    let game = try testTown("target/mobile/Placed.json")
     game.unlockTools()
     game.setFreeBuild(on: true)
     func plan(_ level: Int32, _ a: CGPoint, _ b: CGPoint) -> StreetPreview? {
@@ -390,11 +398,7 @@ private func checkRaisedLayer(_ art: FlatArt) throws {
         return game.planStreet(start: start, x: Float(b.x), y: Float(b.y), reach: 4, shape: .straight, options: options).flatMap { $0.allowed ? $0 : nil }
     }
     // The first open land.
-    let land = MapPaths(game).overview
-    let places = stride(from: land.minY, to: land.maxY, by: 20).lazy.flatMap { y in
-        stride(from: land.minX, to: land.maxX, by: 20).lazy.map { CGPoint(x: $0, y: y) }
-    }
-    guard let middle = places.first(where: { at in
+    guard let middle = spots(in: MapPaths(game).overview, every: 20).first(where: { at in
         guard let street = plan(0, CGPoint(x: at.x - 40, y: at.y), CGPoint(x: at.x + 40, y: at.y)), game.buildStreet(id: street.id) else { return false }
         if let bridge = plan(2, CGPoint(x: at.x, y: at.y - 40), CGPoint(x: at.x, y: at.y + 40)), game.buildStreet(id: bridge.id) { return true }
         _ = game.undo()
@@ -404,8 +408,8 @@ private func checkRaisedLayer(_ art: FlatArt) throws {
     let scene = FlatScene(map, FlatReading(map, after: nil)!, art: art)
     precondition(scene.decks.map(\.level) == [2])
     var layer = TrafficOverlay(game: game, layer: .congestion, map: map, previous: nil, filter: nil, size: 0)
-    precondition(layer.geometry.decks.map(\.level) == [0, 2])
-    let high = layer.geometry.decks[1].lines[0], half = layer.geometry.lines[high].width / 2
+    precondition(layer.geometry.decks.keys.sorted() == [0, 2])
+    let high = layer.geometry.decks[2]![0], half = layer.geometry.lines[high].width / 2
     func draw() -> Canvas {
         let canvas = Canvas(CGRect(origin: middle, size: .zero).insetBy(dx: -20, dy: -20), scale: 8)
         layer.draw(in: canvas.ctx, zoom: 8, decks: scene.decks)
@@ -423,8 +427,7 @@ private func checkRaisedLayer(_ art: FlatArt) throws {
 // Where raised roads meet, the middle is a join and no road. Nothing on the
 // ground may show through any of it.
 private func checkRaisedJunctions(_ art: FlatArt) throws {
-    let file = URL(fileURLWithPath: "app/src/towns/playtests/level-100.json")
-    let game = try Town(id: UUID(), data: Data(contentsOf: file)).game
+    let game = try testTown("app/src/towns/playtests/level-100.json")
     game.setFreeBuild(on: true)
     // Two viaducts that cross on open land.
     let options = StreetOptions(level: 1, assisted: true, shortTurn: false, radius: nil, flipped: false, slipLane: false, busLanes: 0)
@@ -456,10 +459,7 @@ private func checkRaisedJunctions(_ art: FlatArt) throws {
                 let join = coat.shapes[(i + 1)..<next].linePath, box = join.boundingBox
                 i = next
                 // The first place in the join that no road reaches.
-                let places = stride(from: box.minY, to: box.maxY, by: 0.5).lazy.flatMap { y in
-                    stride(from: box.minX, to: box.maxX, by: 0.5).lazy.map { CGPoint(x: $0, y: y) }
-                }
-                guard let place = places.first(where: { at in join.contains(at) && !roads.contains { $0.contains(at) } })
+                guard let place = spots(in: box, every: 0.5).first(where: { at in join.contains(at) && !roads.contains { $0.contains(at) } })
                 else { continue }
                 status.positions = [Float(place.x) + 2, Float(place.y), 0, 0, 0]
                 status.motion = status.positions

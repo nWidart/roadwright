@@ -334,7 +334,7 @@ private extension FlatLot.Fill {
         for polygon in file.polygons {
             if polygon.count == 3 {
                 let r = polygon[2]
-                path.addEllipse(in: CGRect(x: polygon[0] - r, y: polygon[1] - r, width: 2 * r, height: 2 * r))
+                path.addEllipse(in: CGRect(around: CGPoint(x: polygon[0], y: polygon[1]), r))
                 size = max(size, 2 * r)
             } else {
                 path.addOutline(polygon)

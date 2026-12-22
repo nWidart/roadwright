@@ -103,7 +103,7 @@ struct FlatPainter {
             let i = range.lowerBound
             if style.kind == .dots {
                 let r = CGFloat(floats[i + 2]), p = floats.point(i)
-                path.addEllipse(in: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
+                path.addEllipse(in: CGRect(around: p, r))
             } else if style.kind == .line, !style.roundEnds {
                 path.addPath(floats.lapped((i + 1)..<range.upperBound))
             } else {
@@ -210,8 +210,7 @@ struct FlatPainter {
         for patch in patches {
             ctx.addPath(patch.path)
             ctx.drawPath(using: .fillStroke)
-            let r = patch.radius + edge
-            ctx.fillEllipse(in: CGRect(x: patch.middle.x - r, y: patch.middle.y - r, width: 2 * r, height: 2 * r))
+            ctx.fillEllipse(in: CGRect(around: patch.middle, patch.radius + edge))
         }
     }
 
@@ -222,10 +221,7 @@ struct FlatPainter {
     private func paint(_ patch: FlatScene.Patch) {
         ctx.setFillColor(patch.colour)
         if !patch.empty { ctx.addPath(patch.path); ctx.fillPath() }
-        if patch.radius > 0 {
-            let r = patch.radius
-            ctx.fillEllipse(in: CGRect(x: patch.middle.x - r, y: patch.middle.y - r, width: 2 * r, height: 2 * r))
-        }
+        if patch.radius > 0 { ctx.fillEllipse(in: CGRect(around: patch.middle, patch.radius)) }
     }
 
     private func surface(_ path: CGPath, width: CGFloat, start: CGColor, end: CGColor, from: CGPoint, to: CGPoint) {
@@ -302,9 +298,9 @@ struct FlatPainter {
     // those of the roads below it.
     func directions(_ scene: FlatScene, of road: UInt32? = nil) {
         let view = FlatScene.box(ctx.boundingBoxOfClipPath)
-        var levels = Array(repeating: [FlatScene.Arrow](), count: 3)
+        var levels = Array(repeating: [FlatScene.Arrow](), count: MapPaths.levels)
         for entry in scene.directions where road == nil || entry.road == road {
-            levels[min(2, entry.level)] += entry.arrows.visible(view)
+            levels[min(MapPaths.levels - 1, entry.level)] += entry.arrows.visible(view)
         }
         ctx.drawLevels(levels.indices.filter { !levels[$0].isEmpty }, under: scene.decks) { arrows(levels[$0]) }
     }

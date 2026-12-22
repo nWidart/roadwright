@@ -36,12 +36,12 @@ struct FlatTraffic {
         let bridged = decks.contains { !$0.cover.indices(in: box).isEmpty }
         if bridged && !alone { ctx.beginTransparencyLayer(auxiliaryInfo: nil) }
 
-        var levels = Array(repeating: [Car](), count: 3)
+        var levels = Array(repeating: [Car](), count: MapPaths.levels)
         var raised: [Int: Int] = [:]
         if bridged {
             for i in stride(from: 0, to: status.raised.count - 2, by: 3) {
                 let height = status.raised[i + 1] + Float(blend) * (status.raised[i + 2] - status.raised[i + 1])
-                if height >= 0.02 { raised[Int(status.raised[i])] = min(2, max(1, Int(height.rounded()))) }
+                if height >= 0.02 { raised[Int(status.raised[i])] = min(MapPaths.levels - 1, max(1, Int(height.rounded()))) }
             }
         }
         let (positions, motion) = (status.positions, status.motion)
@@ -73,17 +73,19 @@ struct FlatTraffic {
 
     // The place of a vehicle, whichever way it stands.
     private func place(_ car: Car) -> FlatScene.Box {
-        let model = art.vehicles[min(car.kind, art.vehicles.count - 1)]
+        let model = model(car)
         let half = hypot(model.length, model.width) / 2 * (zoom < art.detailFrom ? VehiclePose.growth(zoom: zoom) : 1)
         let middle = CGPoint(x: car.point.x - cos(car.heading) * model.length / 2,
                              y: car.point.y - sin(car.heading) * model.length / 2)
-        return FlatScene.box(CGRect(x: middle.x - half, y: middle.y - half, width: 2 * half, height: 2 * half))
+        return FlatScene.box(CGRect(around: middle, half))
     }
+
+    private func model(_ car: Car) -> FlatArt.Vehicle { art.vehicles[min(car.kind, art.vehicles.count - 1)] }
 
     func draw(_ cars: [Car]) {
         guard zoom >= art.detailFrom else { return boxes(cars) }
         for car in cars {
-            let model = art.vehicles[min(car.kind, art.vehicles.count - 1)]
+            let model = model(car)
             ctx.saveGState()
             ctx.translateBy(x: car.point.x, y: car.point.y)
             ctx.rotate(by: car.heading)
@@ -141,7 +143,7 @@ struct FlatTraffic {
                             width: CGFloat(plot.width), height: CGFloat(plot.depth)))
             ctx.restoreGState()
             let half = hypot(CGFloat(plot.width), CGFloat(plot.depth)) / 2
-            return FlatScene.box(CGRect(origin: at, size: .zero).insetBy(dx: -half, dy: -half))
+            return FlatScene.box(CGRect(around: at, half))
         }
     }
 
