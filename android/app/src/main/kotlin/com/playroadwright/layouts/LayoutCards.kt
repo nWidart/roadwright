@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.withSave
+import com.playroadwright.buildings.LocalLots
 import com.playroadwright.caption
 import com.playroadwright.game.Session
 import com.playroadwright.game.junctions.junctions
@@ -156,7 +157,7 @@ private val cardMap by lazy { LayoutMap() }
 @Composable
 private fun LayoutIllustration(choice: LayoutChoice, modifier: Modifier) {
     val roads = remember(choice) { if (choice.interchange) LayoutMap.Roads(choice.illustration) else null }
-    Canvas(modifier.background(Color(0xFFBAE08A))) {
+    Canvas(modifier.background(Color(LocalLots.current.grass))) {
         val turn = choice.turn
         when {
             turn != null -> turnLanes(crossroads = turn == 0u)
