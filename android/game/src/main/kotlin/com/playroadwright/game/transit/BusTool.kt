@@ -62,7 +62,7 @@ class BusTool(private val session: Session) : Tool {
             if (request == Transit.Request.Open) reopen = true
             return
         }
-        if (request == Transit.Request.Open) {
+        if (request == Transit.Request.Open || request == Transit.Request.Performance) {
             val was = transit
             transit = Transit().apply {
                 solo = was.solo
@@ -249,7 +249,7 @@ class BusTool(private val session: Session) : Tool {
                 }
                 state.notes?.let { return Hint("${it.reach} · ${it.coverage}") }
             }
-            return Hint(state.focus?.let { state.line(it)?.name } ?: "Tap a stop for arrivals")
+            return Hint(state.focus?.let { state.line(it)?.name } ?: "Tap a stop for arrivals, or a line")
         }
 
     // Undo and Redo changed the roads. Lines may have new routes, so start
@@ -288,12 +288,12 @@ class BusTool(private val session: Session) : Tool {
     }
 }
 
-// Open the bus tool on its manager, or ask the open one. Opening again
-// starts afresh, as on iOS.
+// Open the bus tool on its manager or on how its lines did, or ask the open
+// one. Opening again starts afresh, as on iOS.
 fun Session.buses(request: Transit.Request = Transit.Request.Open) {
     if (loading) return
     val open = tool as? BusTool
-    if (request != Transit.Request.Open) {
+    if (request != Transit.Request.Open && request != Transit.Request.Performance) {
         open?.request(request)
         return
     }

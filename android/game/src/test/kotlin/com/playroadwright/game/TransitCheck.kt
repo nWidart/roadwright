@@ -159,20 +159,35 @@ class TransitCheck {
         session.buses(Transit.Request.Inspect(Transit.Page.Line(1u)))
         session.settle()
         assertTrue(session.playing && bus.transit.page == Transit.Page.Line(1u))
-        session.buses(Transit.Request.Inspect(Transit.Page.Stop(bus.transit.stops[0].id)))
+        // The same page opens from the line on the map, a finger beside it.
+        session.buses()
+        session.settle()
+        session.tap(Stroke(Point(138.0, 410.0), 1.0))
+        session.settle()
+        assertTrue(bus.transit.page == Transit.Page.Line(1u) && bus.transit.focus == 1u)
+        bus.closePage()
+        session.tap(Stroke(Point(700.0, 410.0), 1.0))
+        session.settle()
+        assertTrue(bus.transit.page == null && bus.transit.focus == null)
+        // The statistics lead to the days of a line, also from another tool.
+        session.stopDrawing()
+        session.buses(Transit.Request.Performance)
+        session.settle()
+        val again = session.tool as BusTool
+        assertTrue(again.transit.page == Transit.Page.Performance(1u) && again.transit.report != null)
+        session.buses(Transit.Request.Inspect(Transit.Page.Stop(again.transit.stops[0].id)))
         session.settle()
         session.play { deadline ->
             if (session.status!!.tick >= 10uL) session.playing = false
             deadline
         }
         session.settle()
-        // The Swift check shows the usage layer here and finds line 1 on
-        // it. The map layers are not on Android yet.
+        // The Swift check shows the usage layer here and finds line 1 on it.
         session.play(Playback.Speed.FAST)
         val afterDispatch = session.status!!.budget
         session.buses(Transit.Request.Change(BusEdit.Pause(1u, true)))
         session.settle()
-        assertTrue(session.playing && bus.transit.budget?.available == 1)
+        assertTrue(session.playing && again.transit.budget?.available == 1)
         session.buses(Transit.Request.Change(BusEdit.Pause(1u, false)))
         session.settle()
         assertEquals(afterDispatch, session.status!!.budget)

@@ -66,6 +66,7 @@ import com.playroadwright.game.accounts.wholeNumber
 import com.playroadwright.game.inspection.Inspection
 import com.playroadwright.game.overlays.MapLayer
 import com.playroadwright.game.overlays.MapLayers
+import com.playroadwright.game.transit.BusTool
 import com.playroadwright.game.overlays.TrafficOverlay
 import com.playroadwright.game.progression.Progress
 import com.playroadwright.game.study.MapStudy
@@ -153,7 +154,8 @@ private fun LayerPicker(progress: Progress, sheets: Sheets) {
     }
 }
 
-// The key under the balance, while a layer shows and no tool draws. It
+// The key under the balance, while a layer shows and no tool draws, but for
+// a bus line, which is drawn over the demand. It
 // also has the layer read again when the clock stops, so a paused map
 // shows the step it stopped on.
 @Composable
@@ -161,7 +163,7 @@ fun MapLayerKey(layers: MapLayers, inspection: Inspection, covers: Covers, study
     val session = layers.session
     LaunchedEffect(session.playing) { if (!session.playing) layers.clockStopped() }
     val overlay = layers.overlay ?: return
-    if (session.drawing) return
+    if (session.drawing && session.tool !is BusTool) return
     BarText {
         LayerKey(
             layers, inspection, overlay, study.field.hint,
