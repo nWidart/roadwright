@@ -170,7 +170,10 @@ to compare populations, markets and industrial jobs. Pick a town in the
 report to frame it on the map. A suggested route is an invitation to check
 the journey. A vacancy or a quiet market alone cannot tell you a road is
 missing. Workers count current job assignments. Visits count actual shop
-arrivals over the last game day, recorded while named areas exist.
+arrivals over the last game day, recorded while named areas exist. On a
+numbered map, arrivals sit beside the jobs, and visits by bus are counted
+apart. A blue ring marks a workplace that suits a second town: a shop with
+supplies, or one with free jobs. **Show blue ring** in the report goes there.
 
 Borders group existing buildings. To grow a settlement, place homes and
 connect them to work and shops.
@@ -255,9 +258,14 @@ keeps running. Tap the card title for details, tap it again to collapse,
 or tap the cross or empty ground to close. Drag or pinch to explore.
 
 - A road shows current traffic, lane delay and how many residents use it.
-- A building shows its needs, deliveries and people. Tap a resident or
-  worker to see their trip. Use Back to return to the list. **Move**
+- A building shows a score out of 100 and what takes the most from it. **Needs**
+  lists deliveries, room for shoppers, emissions now and what would help. The
+  other tab lists its people, those worst off first, with how they feel and
+  how long their drive takes against a quick one. Rows keep their place while
+  you look. Tap one to see their trip. Use Back to return to the list. **Move**
   opens the existing building tool and pauses play.
+- With **Bus demand** on, the card of a building also says how its people can
+  commute by bus and how they commute now.
 - The yellow line shows the road or the route ahead. White dashes show
   a resident’s usual way to work. Rings mark home in green, work in blue,
   another destination in gold and the current position in white.
@@ -270,13 +278,17 @@ or tap the cross or empty ground to close. Drag or pinch to explore.
 Tap an envelope on the map or open **Menu → Town overview** and tap the
 letter count. Each tap on the count visits the next writer. The card shows
 what happened, what would help and the writer’s usual route when available.
+A resident with a letter whom you open from a home or a car tells their day
+first, and the letter below it.
 Use **Pin** to see the problem, **Home** to inspect the household or
 **Follow** to find the writer. Dragging still pans the map. Pins disappear
 while building.
 
-For a slow drive, the card counts quick trips to work in a row and shows
-the payment when free build is off. Other letters ask for quieter roads,
-a delivery or a way through. Tap a heart at home or the thank-you in
+A letter about a drive counts the good trips that answer it, by the rules of
+the town, and names the payment when free build is off. Other letters ask for
+quieter roads, a delivery or a way through. When trucks cause the noise, **Show
+freight route** folds the letter and fits their route in the free part of the
+map. **Show letter** brings the letter back. Tap a heart at home or the thank-you in
 **Town overview** to read the reply. Hearts last one game day. Reopening
 a town keeps its letters and remaining hearts without paying twice.
 
@@ -439,10 +451,25 @@ always free, so it has no switch.
 ## Expand the town
 
 Open **Town overview → Map tiles**. The map shows the terrain and roads.
-When you have a token, a plus marks each neighbouring tile, including
-the diagonals. Tap one to select it, then **Unlock** to spend one token.
+In Hamlet and the scenarios a plus marks each neighbouring tile while you
+have a token. Tap one to select it, then **Unlock** to spend one token.
 You can change your selection or close the sheet without spending anything.
 Unlocking is permanent and leaves road Undo and Redo alone.
+
+On a numbered map a tap on a plus scouts the tile first, with or without a
+token. Its card shows the terrain and the sites found there. Tap a site to
+see it on the map. White lines there show the street it still needs. The
+card under the map leads back to the tile. The card of a tile warns when the
+purchase would leave no token for a site the town needs. It can also swap an
+empty outer tile for this one. **Undo the exchange**, or Undo on the map,
+takes a swap back.
+
+When the tokens of the town cannot reach a site it needs, the card offers
+the tile on credit and says how many tokens the town owes. The next awards
+repay them before they give a token. A purchase closes the card, unless the
+town now lacks a site: then the card that offers the way out opens. A swap or
+a tile on credit leads to its site on the map. From level 2, a town with
+people is told there is room for a second town.
 
 Level rewards give you tile tokens. Towns with missions turned off cannot
 earn new ones. **Try all in a copy** opens every tile in a separate town.
@@ -790,6 +817,9 @@ switch slots, rename a town and recover a damaged file.
 The [numbered town checks](NumberedTownCheck.swift) take every way into a
 town and see which rules it plays by. The [goal checks](GoalsCheck.swift)
 follow the guide from an empty map to a worker and read a day with a queue.
+The [land checks](LandCheck.swift) buy, borrow and swap tiles and tap each
+button twice. The [building card checks](BuildingCardCheck.swift) read the
+people and the freight route of a made-up town that has grown for days.
 The [sandbox checks](SandboxCheck.swift) cover failed saves, returning
 to the original, deleting local copies, offline backup and cloud recovery
 with a test server. The web game also reads a named copy with Free build on.
