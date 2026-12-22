@@ -255,7 +255,7 @@ class MapView(
         streets?.view(camera.sees(width / density.toDouble(), height / density.toDouble()), camera.zoom)
         traffic.show(shapes, streets?.look)
         val tool = session.tool
-        val lanesWanted = tool != null && tool.showsLanes
+        val lanesWanted = tool != null && tool.showsDirections
         if (showsLanes != lanesWanted) {
             showsLanes = lanesWanted
             scene.lanes = lanesWanted

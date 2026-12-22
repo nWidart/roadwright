@@ -116,7 +116,7 @@ class BuildingTool(private val session: Session, mode: Mode) : Tool {
     }
 
     override val canGoBack: Boolean get() = selection != null
-    override val showsLanes: Boolean get() = false
+    override val showsDirections: Boolean get() = false
 
     // Back drops the selection.
     override fun back(): Boolean {

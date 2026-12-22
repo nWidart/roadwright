@@ -44,7 +44,7 @@ class BusTool(private val session: Session) : Tool {
     private var reopen = false
 
     override val draws: Boolean get() = transit.editing
-    override val showsLanes: Boolean get() = false
+    override val showsDirections: Boolean get() = false
 
     private fun update(change: Transit.() -> Unit) {
         transit = transit.copy().apply(change)

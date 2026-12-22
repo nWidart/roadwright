@@ -80,7 +80,7 @@ interface Tool {
     val stopsClock: Boolean get() = draws
 
     // Whether the map shows which way the lanes of highways go.
-    val showsLanes: Boolean get() = true
+    val showsDirections: Boolean get() = true
 
     // Whether the tool is in the middle of an edit, as the iOS junction
     // and clipboard tools can be. Undo and Redo are off until it is not.
