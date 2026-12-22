@@ -18,6 +18,15 @@ struct SignalControls: View {
             .onDisappear { session.junction.lights = nil }
     }
 
+    private var addPhase: some View {
+        Button {
+            selected = junction.phases.count
+            edit(.addPhase)
+        } label: {
+            Label("Add phase", systemImage: "plus").frame(minHeight: 44)
+        }
+    }
+
     @ViewBuilder private var controls: some View {
         Toggle(
             isOn: Binding(
@@ -39,15 +48,17 @@ struct SignalControls: View {
                 .font(.subheadline).multilineTextAlignment(.center)
         } else {
             if let lights = session.junction.lights { SignalStatus(session: session, lights: lights) }
-            HStack {
-                Text("Cycle · \(junction.cycle) s")
-                Spacer()
-                Button {
-                    selected = junction.phases.count
-                    edit(.addPhase)
-                } label: {
-                    Label("Add phase", systemImage: "plus").frame(minHeight: 44)
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Text("Cycle · \(junction.cycle) s").fixedSize()
+                    Spacer()
+                    addPhase.fixedSize()
                 }
+                VStack(alignment: .leading) {
+                    Text("Cycle · \(junction.cycle) s")
+                    addPhase
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             if !junction.phases.isEmpty {
                 let index = min(selected, junction.phases.count - 1)

@@ -47,7 +47,8 @@ final class MapStudy: ObservableObject {
     private(set) var rings: [LostTimeRing] = []
     private(set) var notes: RoadNotes?
     private(set) var field: Field?
-    private(set) var reading: MapReading?
+    // Only while the finger is down.
+    @Published private(set) var reading: MapReading?
     // What the key says about the colours of the field.
     @Published private(set) var hint = ""
     // Towns with the old rules colour the plots and have no field.
