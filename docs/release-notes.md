@@ -62,8 +62,9 @@ Markdown files and internal work such as CI and tests stay out.
 
 - Simulation, tuning, Cargo workspace files and Supabase affect all three.
 - Web uses WASM and the app, excluding site, browser tests and unit tests.
-- Both mobile apps use native code, the audio, buildings and roundtrip
-  exporters under `ios/`, and the web sources and assets listed in
+- Both mobile apps use native code, the exporters under `ios/` that write
+  their sounds, building and map art and starter town (`roundtrip.mjs`
+  writes that one), and the web sources and assets listed in
   `scripts/release-notes.py`. That list is the `mobile_web` CI filter
   without the files that only the tests need.
 - Other iOS and Android paths count for their respective apps.

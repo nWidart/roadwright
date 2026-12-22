@@ -38,7 +38,7 @@ def run(*args):
 
 
 def affects(path, platform):
-    if path.endswith(".md"):
+    if path.endswith((".md", ".test.mjs")):
         return False
     if path in {"Cargo.toml", "Cargo.lock"} or path.startswith(("sim/", "tuning/", "supabase/")):
         return True
@@ -46,8 +46,9 @@ def affects(path, platform):
         return True
     if platform == "web":
         return path.startswith(("app/", "wasm/")) and not path.startswith(("app/site/", "app/browser/", "app/test/"))
-    return path.startswith(("native/", platform + "/")) or path in {
-        "ios/audio.mjs", "ios/buildings.mjs", "ios/roundtrip.mjs",
+    # These exporters write the sounds, the art and the starter town of both apps.
+    return path.startswith(("native/", "ios/art/", platform + "/")) or path in {
+        "ios/audio.mjs", "ios/buildings.mjs", "ios/map-art.mjs", "ios/roundtrip.mjs",
     }
 
 

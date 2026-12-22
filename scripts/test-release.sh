@@ -83,6 +83,10 @@ change sim/browser.rs 'feat(web): browser controls'
 change sim/panel.rs 'fix(ios): shared panel' 'Release-Platforms: web'
 change native/src/lib.rs 'feat: move buildings'
 change ios/audio.mjs 'fix: quieter music'
+change ios/map-art.mjs 'fix: sharper grass'
+change ios/art/shapes.mjs 'fix: rounder trees'
+change ios/art/art.test.mjs 'fix: test art'
+change ios/orbit.mjs 'fix: solid roofs'
 change app/public/sounds/car.wav 'fix: quieter cars'
 change app/src/map/faces.ts 'fix: shared building faces'
 change app/src/map/vehicle-body.ts 'fix: shared vehicle bodies'
@@ -108,24 +112,25 @@ if grep -Ei '#22|\*\*|roads|internal only|3D map' target/player-notes.txt; then 
 grep -qi 'shared panel' target/notes.md
 grep -qi 'browser controls' target/notes.md
 if grep -Ei '3D map|phone menu|mobile maps' target/{notes,CHANGELOG}.md; then exit 1; fi
-if grep -Ei 'old browser|paint tunnels|phone only|internal only|move buildings|quieter music|test town|test layout' target/notes.md; then exit 1; fi
+if grep -Ei 'old browser|paint tunnels|phone only|internal only|move buildings|quieter music|sharper grass|rounder trees|solid roofs|test art|test town|test layout' target/notes.md; then exit 1; fi
 git tag web-v0.7.0
 for platform in ios android; do
   release "$platform" auto 11
-  for message in 'shared building faces' 'shared vehicle bodies' 'shared road paint' 'move buildings' 'quieter cars' 'quieter music' 'phone only' 'reconnect a road'; do
+  for message in 'shared building faces' 'shared vehicle bodies' 'shared road paint' 'move buildings' 'quieter cars' 'quieter music' 'sharper grass' 'rounder trees' 'phone only' 'reconnect a road'; do
     grep -qi "$message" target/notes.md
   done
-  if grep -Ei 'browser|custom web|internal only|test town|test layout|paint tunnels|restore bridges' target/notes.md; then exit 1; fi
+  if grep -Ei 'browser|custom web|internal only|test art|test town|test layout|paint tunnels|restore bridges' target/notes.md; then exit 1; fi
   grep -qi 'mobile maps' target/notes.md
   if grep -qi 'shared panel' target/notes.md; then exit 1; fi
   if [[ $platform == ios ]]; then
     test "$(cat target/tag)" = ios-v1.0.0-b11
     grep -qi '3D map' target/player-notes.txt
+    grep -qi 'solid roofs' target/notes.md
     if grep -qi 'phone menu' target/notes.md; then exit 1; fi
   else
     test "$(cat target/tag)" = android-v0.2.0-b11
     grep -qi 'phone menu' target/notes.md
-    if grep -qi '3D map' target/notes.md; then exit 1; fi
+    if grep -Eqi '3D map|solid roofs' target/notes.md; then exit 1; fi
   fi
   git tag "$(cat target/tag)"
 done
