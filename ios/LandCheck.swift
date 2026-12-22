@@ -163,19 +163,14 @@ extension Check {
         await session.waitForInput()
         precondition(town.card == nil && session.map!.tileTokens == 1)
 
-        // A site shows above the middle, clear of its card, also when the map
-        // is turned and tilted. The card is there again on the way back.
+        // A site takes the player to the map. Its card is there again on the
+        // way back.
         await town.scout(mine)
         let site = town.card!.sites[0]
-        for basis in [CGAffineTransform.identity, CGAffineTransform(a: 0.7, b: 0.4, c: -0.7, d: 0.4, tx: 0, ty: 0)] {
-            session.updateOverlayZoom(1, basis: basis)
-            session.toggleMenu()
-            session.locate(site)
-            precondition(session.bar == .play && session.landSite == site)
-            let camera = session.camera!
-            let shift = CGPoint(x: site.point.x - camera.x, y: site.point.y - camera.y).applying(basis)
-            precondition(abs(shift.x) < 0.01 && abs(shift.y * camera.zoom + 60) < 0.01 && camera.zoom >= 1.5)
-        }
+        session.toggleMenu()
+        session.locate(site)
+        precondition(session.bar == .play && session.landSite == site)
+        precondition(session.camera!.x == site.point.x && session.camera!.y == site.point.y && session.camera!.zoom >= 1.5)
         session.closeLand()
         session.openLand()
         await session.waitForInput()

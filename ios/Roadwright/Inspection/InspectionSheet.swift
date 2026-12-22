@@ -38,14 +38,9 @@ struct InspectionSheet: View {
             session.inspector.sheet = frame
         }
         .id(session.inspector.request)
-        .padding(.horizontal, 8)
         // The tallest card leaves the clock in sight.
         .padding(.top, large ? 56 : 0)
-        // Keep a followed vehicle visible in the middle of a short screen.
-        .containerRelativeFrame(.horizontal) { width, _ in
-            min(370, height == .compact ? width * 0.46 : width)
-        }
-        .frame(maxWidth: .infinity, alignment: height == .compact ? .trailing : .center)
+        .modifier(MapCard())
     }
 
     private func card(scrolls: Bool) -> some View {

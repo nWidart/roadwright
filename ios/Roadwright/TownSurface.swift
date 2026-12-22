@@ -203,7 +203,8 @@ final class MapView: UIView {
             || displayedSketch != session.sketchedStreet || displayedBuses != buses || moved {
             redraw()
         }
-        showMarks()
+        let camera = viewCamera
+        showMarks(planner?.marks ?? session.mapMarks) { camera.screen($0, center: midpoint) }
         ground.look()
         let highway = planner == nil && session.bar == .play && session.inspector.detail?.frame.road != nil
         ground.tap(highway ? session.inspector.pickedPoint : nil)
@@ -212,11 +213,6 @@ final class MapView: UIView {
         session.updateOverlayZoom(viewCamera.zoom)
         updateOverlay()
         traffic.update(playing: playing, moving: (session.status?.vehicles ?? 0) > 0)
-    }
-
-    private func showMarks() {
-        let camera = viewCamera
-        showMarks(planner?.marks ?? session.mapMarks) { camera.screen($0, center: midpoint) }
     }
 
     private func drawSite(_ ctx: CGContext, camera: Camera, center: CGPoint) {

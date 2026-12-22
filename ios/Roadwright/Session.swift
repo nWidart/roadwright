@@ -1682,15 +1682,6 @@ extension Session {
         cue(.unlock)
         try await persist()
     }
-
-    // Look at a point that shows `points` above the middle of the screen, also
-    // on a turned and tilted map.
-    func focus(_ point: CGPoint, above points: CGFloat, zoom least: CGFloat = 1.5) {
-        stopFollowing()
-        let zoom = max(least, camera?.zoom ?? 0)
-        let shift = CGPoint(x: 0, y: points / zoom).applying(overlayBasis.inverted())
-        camera = Camera(x: point.x + shift.x, y: point.y + shift.y, zoom: zoom)
-    }
 }
 
 // A card can outlive a queued map change. Recheck the segment before

@@ -174,13 +174,12 @@ extension Session {
         }
     }
 
-    // Show a site a little above the middle, so that the card under it leaves
-    // its name in sight.
+    // Show a site on the map. Its card moves it clear when it shows.
     func locate(_ site: LandSite) {
         if bar == .menu { toggleMenu() }
         dismissInspection()
         land.mark = .init(site, revision: landRevision)
-        focus(site.point, above: 60)
+        focusInspection(site.point)
         land.mark?.view = camera
         showSite(beside: land.card)
         saveCamera()

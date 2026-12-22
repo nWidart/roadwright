@@ -79,11 +79,8 @@ struct LandExpansion: View {
                     .padding(16)
                 }
                 .scrollBounceBehavior(.basedOnSize)
-                .onChange(of: session.land.scout?.tile) { _, tile in
-                    if let tile { show(tile, in: scroll, compact: compact) }
-                }
-                .task {
-                    // Back from a site on the map, at the card of its tile.
+                // Also when the player comes back from a site on the map.
+                .task(id: session.land.scout?.tile) {
                     if let tile = session.land.scout?.tile { show(tile, in: scroll, compact: compact) }
                 }
             }
