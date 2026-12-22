@@ -114,6 +114,18 @@ extension Check {
         session.load(.resume)
         await session.waitForInput()
         precondition(heard.isEmpty)
+        // A sound that waited is dropped after a pause or in another town.
+        precondition(session.playingTown == nil)
+        session.playing = true
+        let town = session.playingTown
+        precondition(town != nil && town == session.playingTown)
+        session.load(.new(.classic(.hamlet), name: ""))
+        await session.waitForInput()
+        session.playing = true
+        precondition(session.playingTown != nil && session.playingTown != town)
+        session.load(.slot(session.slots[1].id))
+        await session.waitForInput()
+        precondition(!session.playing)
         session.street()
         heard.removeAll()
         let start = Stroke(CGPoint(x: 130, y: 400), zoom: 1)

@@ -381,6 +381,10 @@ final class Session: ObservableObject {
         }
     }
 
+    // Which town plays now. A sound that waited checks that it is the same one.
+    private var opened = 0
+    var playingTown: Int? { playing ? opened : nil }
+
     @Published var planningAreas = false {
         didSet { updatePlayback() }
     }
@@ -627,6 +631,7 @@ final class Session: ObservableObject {
             guard sandbox else { return }
         } else if sandbox { return }
         loading = true
+        opened += 1
         let owner = cloud.user?.id
         dismissInspection()
         stopDrawing()

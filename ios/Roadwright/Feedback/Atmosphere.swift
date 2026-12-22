@@ -117,7 +117,7 @@ final class Atmosphere {
         guard Date.now >= nextDetail else { return }
         nextDetail = Date.now.addingTimeInterval(.random(in: 40...95))
         guard session.playing, zoom >= 0.4 else { return }
-        let hour = Int(status.clock.suffix(5).prefix(2)) ?? 12
+        let hour = session.hour
         var other: String?
         if moving > 0 && zoom >= 1 {
             other = "car.wav"
@@ -129,9 +129,10 @@ final class Atmosphere {
             return
         }
         listening?.cancel()
+        let town = session.playingTown
         listening = Task { [weak self] in
             let voice = await session.streetVoice(view)
-            guard let self, !Task.isCancelled else { return }
+            guard let self, !Task.isCancelled, session.playingTown == town else { return }
             if let voice, ear.accept(voice.sound, at: ProcessInfo.processInfo.systemUptime),
                let take = StreetSound.takes.randomElement() {
                 play(voice.sound.file(take), level, pan: voice.pan)
