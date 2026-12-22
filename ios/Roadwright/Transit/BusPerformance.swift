@@ -5,6 +5,7 @@ struct BusPerformance: View {
     let line: BusLine
     let report: BusReport
     @Binding var day: UInt32?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var chosen: BusReportDay? { report.days.first { $0.day == day } ?? report.days.last }
 
@@ -37,11 +38,18 @@ struct BusPerformance: View {
     }
 
     private var pickers: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack { linePicker; dayPicker }
-            VStack(alignment: .leading) { linePicker; dayPicker }
+        Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading) { linePicker; dayPicker }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack { linePicker; dayPicker }
+                    VStack(alignment: .leading) { linePicker; dayPicker }
+                }
+            }
         }
-        .buttonStyle(.bordered).dynamicTypeSize(...DynamicTypeSize.accessibility3)
+        // The system gives these buttons one line.
+        .buttonStyle(.bordered).dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
     private var linePicker: some View {
