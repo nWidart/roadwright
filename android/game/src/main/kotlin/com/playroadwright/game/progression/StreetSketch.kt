@@ -5,10 +5,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.playroadwright.game.MapPaths
 import com.playroadwright.game.Session
+import com.playroadwright.game.map.Bounds
+import com.playroadwright.game.map.fitting
 import com.playroadwright.game.roads.StreetTool
 import com.playroadwright.game.roads.street
 import com.playroadwright.game.towns.Camera
-import java.util.WeakHashMap
 import uniffi.roadwright_native.SuggestedStreet
 
 // A first street drawn on the map to copy, in a made-up town with no road
@@ -45,22 +46,13 @@ class StreetSketch internal constructor(private val session: Session) {
         answer = null
     }
 
-    private fun SuggestedStreet.camera(width: Double, height: Double): Camera {
-        val wide = maxOf(1.0, (toX - fromX).toDouble())
-        val high = maxOf(1.0, (toY - fromY).toDouble())
-        val zoom = minOf(CLOSE_UP, (width - MARGIN) / wide, (height - MARGIN) / high)
-        return Camera((fromX + toX) / 2.0, (fromY + toY) / 2.0, zoom)
-    }
+    private fun SuggestedStreet.camera(width: Double, height: Double) = Camera.fitting(
+        Bounds(fromX.toDouble(), fromY.toDouble(), toX.toDouble(), toY.toDouble()),
+        Bounds(0.0, 0.0, width - MARGIN, height - MARGIN))
 
     private companion object {
-        // The closest the camera goes, and the room around the street, as
-        // `showStreet` in the web's app/src/map/camera.ts.
-        const val CLOSE_UP = 3.0
+        // The room around the street, as `showStreet` in the web's
+        // app/src/map/camera.ts.
         const val MARGIN = 64
     }
 }
-
-private val sketches = WeakHashMap<Session, StreetSketch>()
-
-val Session.streetSketch: StreetSketch
-    get() = sketches.getOrPut(this) { StreetSketch(this) }

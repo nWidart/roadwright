@@ -30,7 +30,7 @@ class JunctionTool(private val session: Session) : Tool {
         private set
     // The panel opens on its lanes, for a queue that names one.
     var showsLanes = false
-        internal set
+        private set
     // Why the last lane link was refused, under the Lanes tab.
     var message by mutableStateOf<String?>(null)
 
@@ -61,10 +61,10 @@ class JunctionTool(private val session: Session) : Tool {
     }
 
     // Show this junction in the panel, or none.
-    internal fun select(view: JunctionView?) {
+    internal fun select(view: JunctionView?, lanes: Boolean = false) {
         hover = null
         message = null
-        showsLanes = false
+        showsLanes = lanes
         panel = view
     }
 
@@ -152,18 +152,12 @@ class JunctionTool(private val session: Session) : Tool {
 
 // Open the junction tool, with this junction's panel open, or none. The
 // play bar's Junctions button and the road catalogue's Edit junctions
-// call it.
-fun Session.junctions(panel: JunctionView? = null) {
+// call it. A queue names a junction and opens its panel on the `lanes`.
+fun Session.junctions(panel: JunctionView? = null, lanes: Boolean = false) {
     if (loading || status == null) return
     keepRoadOptions()
     val tool = tool as? JunctionTool ?: JunctionTool(this).also(::open)
-    tool.select(panel)
-}
-
-// Open the lanes of a junction that a queue names.
-internal fun Session.junctionLanes(panel: JunctionView) {
-    junctions(panel)
-    (tool as? JunctionTool)?.showsLanes = true
+    tool.select(panel, lanes)
 }
 
 // Centre the map on the queue of the town overview and open its lanes.
@@ -172,6 +166,6 @@ internal fun Session.junctionLanes(panel: JunctionView) {
 suspend fun Progress.reviewJunction(report: QueueAdvice, survey: MapPaths): Boolean {
     val panel = read { it.junction(report.node) } ?: return false
     if (!guide(NextStep.Locate(report.x, report.y), survey)) return false
-    session.junctionLanes(panel)
+    session.junctions(panel, lanes = true)
     return true
 }

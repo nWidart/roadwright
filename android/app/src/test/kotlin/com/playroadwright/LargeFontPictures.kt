@@ -36,6 +36,7 @@ import com.playroadwright.game.transit.Transit.Page
 import com.playroadwright.game.transit.Transit.Request
 import com.playroadwright.game.transit.buses
 import com.playroadwright.help.showHelp
+import com.playroadwright.progression.OverviewTop
 import com.playroadwright.progression.showOverview
 import com.playroadwright.settings.showSettings
 import com.playroadwright.towns.showTowns
@@ -473,7 +474,7 @@ class LargeFontPictures : Pictures() {
         open(playtest("level-18"))
         step(1800)
         model.progress.daily = null
-        showOverview(model.progress, model.sheets, trafficFirst = true)
+        showOverview(model.progress, model.sheets, OverviewTop.TRAFFIC)
         Picture.run("the queue to show") { runCatching { find("Junction lanes") }.isSuccess }
         settle()
     }
@@ -536,7 +537,7 @@ class LargeFontPictures : Pictures() {
     @Test fun overview() = picture("progress-overview-largest-font") {
         click("Menu")
         click("Town overview")
-        waitFor("City Level 1 …") { it.startsWith("City Level 1 · ") }
+        waitForStart("City Level 1 · ")
     }
 
     @Test fun overviewSandbox() = picture("progress-overview-sandbox-largest-font") {
@@ -590,7 +591,7 @@ class LargeFontPictures : Pictures() {
 
     @Test fun land() = picture("progress-land-largest-font") {
         levelTwo()
-        click(words { it.startsWith("Expand map") }!!)
+        clickStart("Expand map")
         click("Tile B4")
     }
 
@@ -761,18 +762,6 @@ class LargeFontPictures : Pictures() {
 
     private val Picture.bus: BusTool get() = session.tool as BusTool
     private val Picture.planner: AreaPlanner get() = session.tool as AreaPlanner
-
-    // Drag the open sheet up, slowly, until `label` comes into sight. A
-    // lazy list has not made what it has not shown yet.
-    private fun Picture.scrollTo(label: String) {
-        val screen = activity.resources.configuration
-        val x = screen.screenWidthDp / 2f
-        repeat(10) {
-            if (runCatching { find(label) }.getOrNull()?.second?.boundsInRoot?.isEmpty == false) return
-            drag(x, screen.screenHeightDp * 0.75f, x, screen.screenHeightDp * 0.4f, steps = 30)
-        }
-        error("\"$label\" never came into sight")
-    }
 
     private fun Picture.signIn(backups: List<CloudPictureServer.Backup> = emptyList()) {
         val town = activity.assets.open("River.json").use { it.readBytes() }

@@ -9,7 +9,6 @@ import com.playroadwright.game.progression.CommuteFeedback
 import com.playroadwright.game.progression.DailyNotice
 import com.playroadwright.game.progression.Progress
 import com.playroadwright.game.progression.mapHint
-import com.playroadwright.game.progression.streetSketch
 import com.playroadwright.game.roads.StreetTool
 import com.playroadwright.game.roads.street
 import com.playroadwright.game.towns.StartMap

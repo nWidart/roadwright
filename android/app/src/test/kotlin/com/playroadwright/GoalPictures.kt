@@ -5,7 +5,6 @@ import com.playroadwright.game.junctions.JunctionTool
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.Stroke
 import com.playroadwright.game.progression.CommuteFeedback
-import com.playroadwright.game.progression.streetSketch
 import com.playroadwright.game.roads.StreetTool
 import com.playroadwright.game.roads.street
 import com.playroadwright.game.towns.StartMap
@@ -23,32 +22,12 @@ import uniffi.roadwright_native.CommuteSample
 // the accounts. Each also at the largest font, and on its side where the
 // room is short.
 class GoalPictures : Pictures() {
-    private fun Picture.play(town: String) {
-        open(grown(town))
-        session.playing = false
-        settle()
-    }
-
     private fun Picture.fresh() {
         session.load(Source.New(StartMap.Seed(0u), "Fresh"))
         settle()
         session.playing = false
         waitFor("Draw a two-way street near farmland")
     }
-
-    private fun Picture.waitForStart(words: String) = waitFor("$words …") { it.startsWith(words) }
-
-    private fun Picture.scrollTo(match: (String) -> Boolean) {
-        val screen = activity.resources.configuration
-        val x = screen.screenWidthDp / 2f
-        repeat(15) {
-            if (words(match)?.let { !find(it).second.boundsInRoot.isEmpty } == true) return
-            drag(x, screen.screenHeightDp * 0.75f, x, screen.screenHeightDp * 0.4f, steps = 30)
-        }
-        error("Those words never came into sight")
-    }
-
-    private fun Picture.scrollTo(label: String) = scrollTo { it == label }
 
     // The guided card on the map.
 
@@ -233,7 +212,7 @@ class GoalPictures : Pictures() {
     // The queue opens the lanes of its junction and closes the overview.
     @Test fun queue() = picture("goal-road-report-lanes") {
         roads()
-        click(words { it.startsWith("Last rush · ") }!!)
+        clickStart("Last rush · ")
         // The lanes show in a sheet of their own.
         Picture.run("the lanes to open") { words { it.startsWith("Last rush · ") } == null }
         settle()

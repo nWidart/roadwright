@@ -137,8 +137,6 @@ private fun PlayScreen(model: PlayModel) {
     // The card changes at every step while it follows a car; only whether
     // it shows matters here.
     val inspecting by remember(inspection) { derivedStateOf { inspection.showing } }
-    // A step taken in the overview leads to the map, clear of the menu.
-    val leaving = { model.menu = false }
     // System Back closes the sheet on top. Then it is the tool's Back:
     // drop the pin, then leave the tool. Then it closes the card over the
     // map. Then it leaves the app.
@@ -177,7 +175,7 @@ private fun PlayScreen(model: PlayModel) {
                     BarText {
                         Box(Modifier.weight(1f).fillMaxHeight().padding(end = 4.dp)) {
                             LevelButton(
-                                model.progress, { showGoals(model.progress, sheets, leaving) },
+                                model.progress, { showGoals(model.progress, sheets) },
                                 Modifier.covering(covers).shadow(4.dp, CircleShape, ambientColor = ink, spotColor = ink))
                         }
                         TownBalance(
@@ -208,8 +206,8 @@ private fun PlayScreen(model: PlayModel) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (session.loading) Spinner()
-                // A level reward, the day report or the commute comparison.
-                BarText { ProgressBanner(model.progress, sheets, Modifier.covering(covers), leaving) }
+                // The window of a level, the day report or the commute comparison.
+                BarText { ProgressBanner(model.progress, sheets, Modifier.covering(covers)) }
                 tool?.let { CompositionLocalProvider(LocalCovers provides covers) { partners.of(it).Feedback(it) } }
                 // The clock goes on with a tool that does not draw, as on iOS.
                 if (ready && tool != null && !session.drawing) {

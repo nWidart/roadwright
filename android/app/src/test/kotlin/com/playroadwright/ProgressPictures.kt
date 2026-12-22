@@ -50,7 +50,7 @@ class ProgressPictures : Pictures() {
     @Test fun overview() = picture("progress-overview") {
         click("Menu")
         click("Town overview")
-        waitFor("City Level 1 …") { it.startsWith("City Level 1 · ") }
+        waitForStart("City Level 1 · ")
     }
 
     // The level button stays with the menu open, and a goal step taken in
@@ -83,7 +83,7 @@ class ProgressPictures : Pictures() {
     @Config(qualifiers = "+land")
     fun overviewLandscape() = picture("progress-overview-landscape") {
         showOverview(model.progress, model.sheets)
-        waitFor("City Level 1 …") { it.startsWith("City Level 1 · ") }
+        waitForStart("City Level 1 · ")
     }
 
     // The bridge stands and the first workers drive across it.
@@ -100,7 +100,7 @@ class ProgressPictures : Pictures() {
 
     @Test fun land() = picture("progress-land") {
         levelTwo()
-        click(words { it.startsWith("Expand map") }!!)
+        clickStart("Expand map")
         click("Tile B4")
     }
 
@@ -108,7 +108,7 @@ class ProgressPictures : Pictures() {
     @Config(qualifiers = "+land")
     fun landLandscape() = picture("progress-land-landscape") {
         levelTwo()
-        click(words { it.startsWith("Expand map") }!!)
+        clickStart("Expand map")
     }
 
     // A week of days, then the accounts and the history of the last one.

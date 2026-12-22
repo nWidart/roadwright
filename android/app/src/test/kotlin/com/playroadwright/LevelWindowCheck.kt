@@ -53,12 +53,9 @@ class LevelWindowCheck : Pictures() {
     private fun Picture.assertPaused() {
         settle()
         assertFalse(shows)
-        assertHeldAt(tick)
-    }
-
-    private fun Picture.assertHeldAt(at: ULong) {
+        val held = tick
         pass()
-        assertEquals(at, tick)
+        assertEquals(held, tick)
         assertFalse(session.playing)
     }
 
@@ -79,7 +76,7 @@ class LevelWindowCheck : Pictures() {
 
     @Test fun `each button lets the clock go on`() = app {
         reach()
-        click(words { it.startsWith("Level 5 goals") }!!)
+        clickStart("Level 5 goals")
         Picture.run("the goals to open") { model.sheets.shown != null && !shows }
         model.sheets.close()
         assertPlays()
@@ -104,8 +101,7 @@ class LevelWindowCheck : Pictures() {
     }
 
     @Test fun `a paused town stays paused`() = app {
-        open(grown("level-4"))
-        session.playing = false
+        play("level-4")
         step(14)
         assertTrue(shows)
         model.stop()
@@ -134,8 +130,7 @@ class LevelWindowCheck : Pictures() {
     }
 
     @Test fun `a midnight under the window keeps its day card`() = app {
-        open(grown("day-12"))
-        session.playing = false
+        play("day-12")
         step(1801)
         val day = model.progress.visibleDay
         assertNotNull(day)
@@ -149,18 +144,14 @@ class LevelWindowCheck : Pictures() {
 
     // Each way from the menu to the traffic ends on a clear map.
     @Test fun `a step from a second overview closes the menu`() = app {
-        open(grown("day-12"))
-        session.playing = false
-        settle()
+        play("day-12")
         for (first in listOf("Town overview", "Level 10")) {
             click("Menu")
             click(first)
-            Picture.run("$first to open") { words { it == "Goals" } != null }
-            settle()
-            bringUp("Review traffic")
+            waitFor("Goals")
+            scrollTo("Review traffic")
             click("Review traffic")
-            Picture.run("the traffic to show") { words { it == "Lane delay" } != null }
-            settle()
+            waitFor("Lane delay")
             click("Lane delay")
             settle()
             assertNull(model.sheets.shown)
@@ -168,15 +159,5 @@ class LevelWindowCheck : Pictures() {
             model.progress.layers.showLayer(null)
             settle()
         }
-    }
-
-    private fun Picture.bringUp(label: String) {
-        val screen = activity.resources.configuration
-        val x = screen.screenWidthDp / 2f
-        repeat(15) {
-            if (words { it == label } != null && !find(label).second.boundsInRoot.isEmpty) return
-            drag(x, screen.screenHeightDp * 0.75f, x, screen.screenHeightDp * 0.4f, steps = 30)
-        }
-        error("\"$label\" never came into sight")
     }
 }

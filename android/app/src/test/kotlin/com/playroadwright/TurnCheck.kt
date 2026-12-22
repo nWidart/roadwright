@@ -32,7 +32,7 @@ class TurnCheck {
             it.session.stopDrawing()
             it.step(6000)
             assertEquals(2u, it.session.status?.level)
-            it.click(it.words { words -> words.startsWith("Expand map") }!!)
+            it.clickStart("Expand map")
             it.click("Tile B4")
             it.waitFor("Unlock …", unlock)
         }) { it.waitFor("Unlock …", unlock) }

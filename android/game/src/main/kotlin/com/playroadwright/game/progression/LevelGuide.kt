@@ -10,7 +10,7 @@ import uniffi.roadwright_native.TownProgress
 val TownProgress.mapHint: String?
     get() {
         val mission = mission ?: return null
-        val objective = objective ?: return card?.let { it.crossing.ifEmpty { it.summary } }
+        val objective = objective ?: return card?.summary
         val goal = mission.challenge
         if (level == 1u && objective.action == NextStep.Run && goal != null && !goal.done && goal.tally.isNotEmpty()) {
             val arrived = if (scenario == "river") " arrived" else ""

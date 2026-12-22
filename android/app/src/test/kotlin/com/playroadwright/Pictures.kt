@@ -114,6 +114,13 @@ abstract class Pictures {
     // A made-up town as it grows, from android/grown.mjs, such as "level-2".
     fun grown(name: String): ByteArray = File(property("roadwright.assets")).resolveSibling("grown/$name.json").readBytes()
 
+    // Open one of them, paused.
+    fun Picture.play(town: String) {
+        open(grown(town))
+        session.playing = false
+        settle()
+    }
+
     // What every picture needs, with what to do when it is missing.
     private fun prepared() {
         val library = File(property("roadwright.hostLibrary"))
@@ -223,6 +230,12 @@ class Picture(val activity: MainActivity) : AutoCloseable {
         return view to (nodes.singleOrNull() ?: error("${nodes.size} things on screen show \"$label\""))
     }
 
+    // The same for words of which only the start is known.
+    fun waitForStart(words: String) = waitFor("$words …") { it.startsWith(words) }
+
+    fun clickStart(words: String) =
+        click(words { it.startsWith(words) } ?: error("Nothing on screen starts with \"$words\""))
+
     // The first text on screen that matches, whole, to pass to `click` or
     // `find` when only the start of it is known.
     fun words(match: (String) -> Boolean): String? = windows().asReversed().firstNotNullOfOrNull { root ->
@@ -307,6 +320,25 @@ class Picture(val activity: MainActivity) : AutoCloseable {
 
         fun frames(time: Duration) = shadowOf(Looper.getMainLooper()).idleFor(time)
     }
+}
+
+// Drag the open sheet up, slowly, until `label` comes into sight. A lazy
+// list has not made what it has not shown yet.
+internal fun Picture.scrollTo(label: String) =
+    scrollTo("\"$label\"") { runCatching { find(label) }.getOrNull()?.second?.boundsInRoot?.isEmpty == false }
+
+// The same for the first text that matches.
+internal fun Picture.scrollTo(match: (String) -> Boolean) =
+    scrollTo("Those words") { words(match)?.let { !find(it).second.boundsInRoot.isEmpty } == true }
+
+private fun Picture.scrollTo(what: String, shows: () -> Boolean) {
+    val screen = activity.resources.configuration
+    val x = screen.screenWidthDp / 2f
+    repeat(15) {
+        if (shows()) return
+        drag(x, screen.screenHeightDp * 0.75f, x, screen.screenHeightDp * 0.4f, steps = 30)
+    }
+    error("$what never came into sight")
 }
 
 private fun property(name: String): String = checkNotNull(System.getProperty(name)) {

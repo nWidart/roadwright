@@ -45,17 +45,17 @@ import uniffi.roadwright_native.DayLink
 
 // The window of a new level, or the one banner above the bar: the day
 // report, then the commute comparison. None shows over a sheet or under
-// the area planner. `leaving` is as in `showOverview`.
+// the area planner.
 @Composable
-fun ProgressBanner(progress: Progress, sheets: Sheets, modifier: Modifier = Modifier, leaving: () -> Unit) {
+fun ProgressBanner(progress: Progress, sheets: Sheets, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     if (sheets.shown != null || progress.session.tool is AreaPlanner) return
     val levelUp = progress.visibleLevelUp
     val day = progress.visibleDay
     val sample = progress.visibleCommutes
     when {
-        levelUp != null -> key(levelUp) { LevelUpDialog(progress, levelUp, sheets, leaving) }
-        day != null -> DailyBanner(progress, day, sheets, modifier, leaving)
+        levelUp != null -> key(levelUp) { LevelUpDialog(progress, levelUp, sheets) }
+        day != null -> DailyBanner(progress, day, sheets, modifier)
         sample != null -> CommuteBanner(
             sample, modifier,
             details = {
@@ -63,7 +63,7 @@ fun ProgressBanner(progress: Progress, sheets: Sheets, modifier: Modifier = Modi
                 scope.launch {
                     // A made-up town compares commutes in its road report.
                     val roads = progress.roadReport()?.repair != null
-                    showOverview(progress, sheets, trafficFirst = !roads, roadsFirst = roads, leaving = leaving)
+                    showOverview(progress, sheets, if (roads) OverviewTop.ROADS else OverviewTop.TRAFFIC)
                 }
             },
             dismiss = { progress.commutes = CommuteFeedback.Dismissed })
@@ -73,9 +73,7 @@ fun ProgressBanner(progress: Progress, sheets: Sheets, modifier: Modifier = Modi
 // The report at midnight, as the web's day card. It stays for 15 seconds of
 // play. A tap on it closes it.
 @Composable
-private fun DailyBanner(
-    progress: Progress, notice: DailyNotice, sheets: Sheets, modifier: Modifier, leaving: () -> Unit,
-) {
+private fun DailyBanner(progress: Progress, notice: DailyNotice, sheets: Sheets, modifier: Modifier) {
     val session = progress.session
     val day = notice.report
     // Count the time on screen while the town plays, also when it stops early.
@@ -109,7 +107,7 @@ private fun DailyBanner(
                     .clickable(onClickLabel = if (roads) "Show road report" else "Show on the map", role = Role.Button) {
                         if (roads) {
                             progress.daily = null
-                            showOverview(progress, sheets, roadsFirst = true, leaving = leaving)
+                            showOverview(progress, sheets, OverviewTop.ROADS)
                         } else {
                             progress.locateWorst(notice)
                         }

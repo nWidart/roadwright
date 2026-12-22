@@ -28,7 +28,6 @@ import com.playroadwright.game.map.viewing
 import com.playroadwright.game.map.world
 import com.playroadwright.game.map.zoomed
 import com.playroadwright.game.overlays.MapLayers
-import com.playroadwright.game.progression.streetSketch
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.inspection.InspectionMarks
 import com.playroadwright.letters.LetterPinsView

@@ -11,7 +11,7 @@ import com.playroadwright.game.buildings.available
 import com.playroadwright.game.buildings.buildings
 import com.playroadwright.game.feedback.Cue
 import com.playroadwright.game.inspection.Inspection
-import com.playroadwright.game.junctions.junctionLanes
+import com.playroadwright.game.junctions.junctions
 import com.playroadwright.game.layouts.LayoutTool
 import com.playroadwright.game.layouts.chooseLayout
 import com.playroadwright.game.map.Point
@@ -150,6 +150,9 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
     // The town plays, with no tool open.
     private val playBar: Boolean get() = session.tool == null && !session.loading
 
+    // A step read from this map can still be taken.
+    private fun ready(survey: MapPaths) = playBar && survey === session.map
+
     // The inspector's card is open, or opening.
     private val inspecting: Boolean get() = inspection.inspector.request != null
 
@@ -199,7 +202,7 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
     // Take the step a goal suggests, on the map the goals were read from.
     // Answers whether it was taken.
     fun guide(step: NextStep, survey: MapPaths): Boolean {
-        if (session.loading || survey !== session.map || session.tool != null || !guides(step)) return false
+        if (!ready(survey) || !guides(step)) return false
         // A building with no cards left cannot be placed.
         if (step is NextStep.Place && session.deck.choices.none { it.model == step.model && it.available }) return false
         when (step) {
@@ -221,7 +224,7 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
 
     // Show the congestion layer on the map the overview was read from.
     fun showCongestion(survey: MapPaths): Boolean {
-        if (session.loading || survey !== session.map || session.tool != null) return false
+        if (!ready(survey)) return false
         layers.showLayer(MapLayer.CONGESTION)
         return true
     }
@@ -246,7 +249,7 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
             is GuideStep.People -> NextStep.Inspect(step.x, step.y)
             is GuideStep.Follow -> NextStep.Resident(step.id)
             GuideStep.RunFast -> {
-                if (session.loading || survey !== session.map || session.tool != null) return false
+                if (!ready(survey)) return false
                 session.play(Playback.Speed.FAST)
                 return true
             }
@@ -289,7 +292,7 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
 
     // Pick a tool that a new level opened.
     fun use(tool: NewTool) {
-        if (session.loading || session.tool != null) return
+        if (!playBar) return
         when (tool) {
             is NewTool.Road -> StreetTool.roads.firstOrNull { it.index == tool.index }?.let { session.street(it) }
             is NewTool.Layout -> LayoutTool.choices.firstOrNull { it.index == tool.index }?.let { session.chooseLayout(it) }
@@ -299,16 +302,16 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
 
     // Changes to the roads and the queues they made, or null while there
     // is nothing to report.
-    suspend fun roadReport(): RoadReport? = attempt { read { it.roadReport() } }.getOrNull()
+    suspend fun roadReport(): RoadReport? = readOrNull { it.roadReport() }
 
     // Open the lanes of a queue in the road report. The roads can change
     // between reading the report and the tap, so read it again. Without its
     // junction, show where it was under the traffic layer.
     suspend fun openQueue(queue: QueuePeak, survey: MapPaths): Boolean {
         val peak = roadReport()?.queues?.firstOrNull { it.kind == queue.kind } ?: return false
-        val panel = peak.node?.let { node -> attempt { read { it.junction(node) } }.getOrNull() }
+        val panel = peak.node?.let { node -> readOrNull { it.junction(node) } }
         if (!guide(NextStep.Locate(peak.x, peak.y), survey)) return false
-        if (panel != null) session.junctionLanes(panel) else layers.showLayer(MapLayer.FLOW)
+        if (panel != null) session.junctions(panel, lanes = true) else layers.showLayer(MapLayer.FLOW)
         return true
     }
 
@@ -328,15 +331,18 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
 
     // Null also when the read failed. The level button, the banners and
     // the goals then wait for the next reading, as when no town is open.
-    suspend fun townProgress(): TownProgress? = attempt { read { it.progression() } }.getOrNull()
+    suspend fun townProgress(): TownProgress? = readOrNull { it.progression() }
 
     // The worst queue in town and what might ease it.
-    suspend fun queueAdvice(): QueueAdvice? = attempt { read { it.queueAdvice() } }.getOrNull()
+    suspend fun queueAdvice(): QueueAdvice? = readOrNull { it.queueAdvice() }
 
     // What the next level opens.
-    suspend fun nextUnlocks(): List<NewUnlock> = attempt { read { it.nextUnlocks() } }.getOrNull().orEmpty()
+    suspend fun nextUnlocks(): List<NewUnlock> = readOrNull { it.nextUnlocks() }.orEmpty()
 
     suspend fun books(): TownBooks = read(TownBooks::read) ?: throw TownError(TownError.Reason.DAMAGED)
+
+    // The same as `read`, or null also when the read fails.
+    private suspend fun <T> readOrNull(question: (Game) -> T): T? = attempt { read(question) }.getOrNull()
 
     // Read the town for a sheet. The read waits its turn in the queue, as
     // `Session.ask` asks, so it sees the town after the input before it.

@@ -34,9 +34,9 @@ import com.playroadwright.shared.GlyphImage
 import com.playroadwright.sun
 import uniffi.roadwright_native.NextStep
 
-// The level at the top left, with a short hint under it. It
-// opens the goals. It hides while a tool is open or a reward shows, and
-// in towns without missions. Ported from the iOS LevelButton.
+// The level at the top left, with a short hint under it. It opens the
+// goals. It hides while a tool or the window of a level is open, and in
+// towns without missions. Ported from the iOS LevelButton.
 @Composable
 fun LevelButton(progress: Progress, open: () -> Unit, modifier: Modifier = Modifier) {
     // The level comes with the status, which changes with every step.

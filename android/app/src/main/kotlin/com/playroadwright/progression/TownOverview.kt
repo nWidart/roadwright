@@ -52,27 +52,22 @@ import uniffi.roadwright_native.QueueAdvice
 import uniffi.roadwright_native.RoadReport
 import uniffi.roadwright_native.TownProgress
 
-// Open the town overview. The play menu's "Town overview" opens it, and
-// the commute banner opens it with the traffic results first. The day
-// report opens it with the road report first and open. `leaving` runs when
-// a step or a letter it shows leads to the map.
-fun showOverview(
-    progress: Progress, sheets: Sheets, trafficFirst: Boolean = false, roadsFirst: Boolean = false,
-    leaving: () -> Unit = {},
-) {
+// What the overview shows first: the traffic results, or the road report,
+// which is then open.
+enum class OverviewTop { TRAFFIC, ROADS }
+
+// Open the town overview, from the play menu, the banners or Review traffic.
+fun showOverview(progress: Progress, sheets: Sheets, top: OverviewTop? = null) {
     // An overview that is open already goes back to its top.
     val scroll = ScrollState(0)
     sheets.show(overviewTitle(progress, goalsOnly = false)) {
-        TownOverview(
-            progress, sheets, trafficFirst = trafficFirst, roadsFirst = roadsFirst, scroll = scroll, leaving = leaving)
+        TownOverview(progress, sheets, top = top, scroll = scroll)
     }
 }
 
-// Open the goals of the level, from the level button or a reward.
-fun showGoals(progress: Progress, sheets: Sheets, leaving: () -> Unit = {}) =
-    sheets.show(overviewTitle(progress, goalsOnly = true)) {
-        TownOverview(progress, sheets, goalsOnly = true, leaving = leaving)
-    }
+// Open the goals of the level, from the level button or its window.
+fun showGoals(progress: Progress, sheets: Sheets) =
+    sheets.show(overviewTitle(progress, goalsOnly = true)) { TownOverview(progress, sheets, goalsOnly = true) }
 
 // What TalkBack calls the overview, or the goals, as it opens: its heading.
 private fun overviewTitle(progress: Progress, goalsOnly: Boolean) =
@@ -86,10 +81,8 @@ private fun TownOverview(
     progress: Progress,
     sheets: Sheets,
     goalsOnly: Boolean = false,
-    trafficFirst: Boolean = false,
-    roadsFirst: Boolean = false,
+    top: OverviewTop? = null,
     scroll: ScrollState = rememberScrollState(),
-    leaving: () -> Unit = {},
 ) {
     val session = progress.session
     val hints = levelHints()
@@ -119,14 +112,11 @@ private fun TownOverview(
     // Come back here from a page that opened from this one.
     val reopen = {
         sheets.show(overviewTitle(progress, goalsOnly)) {
-            TownOverview(progress, sheets, goalsOnly, trafficFirst, roadsFirst, scroll, leaving)
+            TownOverview(progress, sheets, goalsOnly, top, scroll)
         }
     }
     // Go to the map, to a step or a letter.
-    val leave = {
-        leaving()
-        sheets.close()
-    }
+    val leave = sheets::leave
     val guide = { step: NextStep ->
         if (survey?.let { progress.guide(step, it) } == true) leave() else sheets.close()
     }
@@ -139,14 +129,18 @@ private fun TownOverview(
     // A phone on its side moves an opened card to the left.
     val compact = windowHeight() < 480.dp
     val take: (GuideStep) -> Unit = { step ->
-        survey?.let { map -> scope.launch { takeGoalStep(progress, sheets, step, map, compact, leaving, leave) } }
+        survey?.let { map -> scope.launch { takeGoalStep(progress, sheets, step, map, compact, leave) } }
     }
     val changes = @Composable {
         roads?.let { report ->
-            RoadChanges(report, open = roadsFirst) { queue ->
+            RoadChanges(report, open = top == OverviewTop.ROADS) { queue ->
                 survey?.let { map -> scope.launch { if (progress.openQueue(queue, map)) leave() } }
             }
         }
+    }
+    // The road report says how the commutes changed, so say it once.
+    val traffic = @Composable { town: TownProgress ->
+        TrafficResults(town, if (roads == null) town.comparison else "", queue, guide, review, laneDelay)
     }
     val current = town
     // The level alone, so the sheet does not redraw with every step.
@@ -159,8 +153,8 @@ private fun TownOverview(
             Box(Modifier.fillMaxWidth().height(120.dp))
             return@ReportSheet
         }
-        if (roadsFirst) changes()
-        if (trafficFirst) TrafficResults(current, queue, guide, review, laneDelay)
+        if (top == OverviewTop.ROADS) changes()
+        if (top == OverviewTop.TRAFFIC) traffic(current)
         current.objective?.let { ObjectiveCard(it, guide) }
         val card = current.card
         if (card != null && card.guide.isNotEmpty()) {
@@ -172,8 +166,8 @@ private fun TownOverview(
         if (!goalsOnly) {
             Summary(progress, current, sheets, reopen, leave)
             Results(current)
-            if (!roadsFirst) changes()
-            if (!trafficFirst) TrafficResults(current, queue, guide, review, laneDelay)
+            if (top != OverviewTop.ROADS) changes()
+            if (top != OverviewTop.TRAFFIC) traffic(current)
         }
         LandButton(progress, sheets, missions = current.mission != null, back = reopen)
         val mission = current.mission

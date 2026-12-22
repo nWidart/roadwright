@@ -13,6 +13,7 @@ import com.playroadwright.game.map.Stroke
 import com.playroadwright.game.playback.Moment
 import com.playroadwright.game.playback.Playback
 import com.playroadwright.game.playback.Wait
+import com.playroadwright.game.progression.StreetSketch
 import com.playroadwright.game.tools.Tool
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.game.towns.Slot
@@ -176,6 +177,9 @@ class Session(
     // status shown. After a load, an edit, Undo or Redo, the deck is read
     // later in the queue, so for a moment it is the deck from before.
     val deck = BuildingDeck(this)
+
+    // The first street that a made-up town sketches on its map.
+    val streetSketch = StreetSketch(this)
 
     // A window covers the game, as that of a new level does. The clock waits
     // while it shows, whatever the player chose, and then goes on as before.

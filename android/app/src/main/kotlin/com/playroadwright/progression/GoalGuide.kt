@@ -33,7 +33,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.playroadwright.game.MapPaths
 import com.playroadwright.game.progression.Progress
-import com.playroadwright.game.progression.streetSketch
 import com.playroadwright.game.roads.StreetTool
 import com.playroadwright.heading
 import com.playroadwright.ink
@@ -52,14 +51,13 @@ import uniffi.roadwright_native.GuideStep
 // web game. It shows under the level button, and whole in the goals.
 
 // Take the step of a button and go to the map. Review traffic opens the
-// overview instead, while a queue stands out. `leaving` is as in
-// `showOverview`, and `leave` also closes the sheet that shows the button.
+// overview instead, while a queue stands out. `leave` closes the sheet that
+// shows the button.
 internal suspend fun takeGoalStep(
-    progress: Progress, sheets: Sheets, step: GuideStep, survey: MapPaths, compact: Boolean,
-    leaving: () -> Unit = {}, leave: () -> Unit = {},
+    progress: Progress, sheets: Sheets, step: GuideStep, survey: MapPaths, compact: Boolean, leave: () -> Unit = {},
 ) {
     if (step == GuideStep.ReviewTraffic && progress.queueAdvice() != null) {
-        showOverview(progress, sheets, trafficFirst = true, leaving = leaving)
+        showOverview(progress, sheets, OverviewTop.TRAFFIC)
     } else if (progress.take(step, survey, compact)) {
         leave()
     }
@@ -127,21 +125,13 @@ internal fun GuideItems(
     for (item in guide) when (item) {
         is GuideItem.Heading -> BasicText(item.text, style = heading)
         is GuideItem.Text -> BasicText(item.text, style = reportBody)
-        is GuideItem.Stops -> if (stops) FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            for (stop in item.stops) GuideButton(stop, take)
-        }
+        is GuideItem.Stops -> if (stops) GuideButtons(item.stops, take)
         is GuideItem.Buttons -> when {
             // The street tool is in the hand already.
             joined != null && progress.session.tool != null -> BasicText(joined, style = heading)
             joined != null -> GuideButton(item.buttons[0].copy(label = joined), take)
             // Few short buttons share a line. The shops of level 3 do not.
-            else -> FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                for (button in item.buttons) GuideButton(button, take)
-            }
+            else -> GuideButtons(item.buttons, take)
         }
         is GuideItem.Preview ->
             if (sketch.missing) {
@@ -155,6 +145,13 @@ internal fun GuideItems(
                 }
             }
     }
+}
+
+@Composable
+private fun GuideButtons(actions: List<GuideAction>, take: (GuideStep) -> Unit) = FlowRow(
+    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+) {
+    for (action in actions) GuideButton(action, take)
 }
 
 @Composable

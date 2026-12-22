@@ -48,6 +48,7 @@ import uniffi.roadwright_native.TownProgress
 @Composable
 internal fun TrafficResults(
     town: TownProgress,
+    comparison: String,
     queue: QueueAdvice?,
     guide: (NextStep) -> Unit,
     review: (QueueAdvice) -> Unit,
@@ -72,10 +73,9 @@ internal fun TrafficResults(
             BasicText("Waiting for commutes or deliveries.", style = reportBody)
         }
         if (town.mission == null) BasicText(town.growth, style = reportBody)
-        // A made-up town has the same words with its road report.
-        if (town.comparison.isNotEmpty() && (town.mission == null || town.objective != null)) {
+        if (comparison.isNotEmpty()) {
             Divider()
-            BasicText(town.comparison, style = heading)
+            BasicText(comparison, style = heading)
         }
         queue?.let {
             Divider()

@@ -118,7 +118,7 @@ fun PlayMenu(model: PlayModel, modifier: Modifier = Modifier) {
             // A step the overview takes leads to the map, so the menu closes
             // then, as on iOS.
             MenuRow(model, "Town overview", ProgressGlyphs.CHART) {
-                showOverview(model.progress, model.sheets, leaving = { model.menu = false })
+                showOverview(model.progress, model.sheets)
             }
             MenuRow(model, "Towns & districts", AreaGlyphs.MAP, hint = "Compare jobs, markets and visits") { openAreas(model) }
             MenuRow(model, "Fit town", Glyph.SCOPE) {
