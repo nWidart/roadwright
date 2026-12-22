@@ -135,7 +135,7 @@ const TOPICS: [(&str, &[Entry]); 6] = [
             (
                 All,
                 "Bulldoze",
-                "Open Roads and choose Bulldoze. Tap a building or road, check the highlight and tap Remove.",
+                "Open Roads and choose Bulldoze. Tap a building or road, check the highlight and tap Remove. To cut away part of a road, open Roads, then Tools, and choose Small brush or Large brush. Drag over the road, then tap Cut.",
             ),
             (
                 All,
@@ -252,7 +252,7 @@ const TOPICS: [(&str, &[Entry]); 6] = [
             (
                 All,
                 "Slip lane",
-                "Draw a one-way ramp at a shallow angle from the right side of a road. Switch Add slip lane on for a lane to slow down or speed up.",
+                "Draw a one-way ramp at a shallow angle from the right side of a road. Switch Add slip lane on for a lane to slow down or speed up. For a four-way roundabout, open Roads, then Tools, and choose Roundabout slips. It shows once the town can build slip roads. Tap the centre to preview all missing turns, then tap Build to add them together.",
             ),
         ],
     ),
@@ -278,6 +278,11 @@ const TOPICS: [(&str, &[Entry]); 6] = [
                 All,
                 "Add lane",
                 "Drag along a kerb, or tap the start and the end. Check the highlighted stretch and price, then tap Build. Leave gaps for short bus lanes. Undo removes the widening.",
+            ),
+            (
+                All,
+                "Remove lane",
+                "Open Roads, then Tools, and choose Remove lane. Tap the edge of a street or highway to preview the lane that goes, then tap Remove.",
             ),
             (
                 All,
@@ -476,7 +481,21 @@ mod tests {
     fn road_entries_name_what_the_player_taps() {
         let topics = help_topics(true, true, String::new());
         let entries: Vec<_> = topics.iter().flat_map(|topic| &topic.entries).collect();
-        for (name, taps) in [("Layouts", vec!["Open Roads and choose Layouts"])] {
+        for (name, taps) in [
+            ("Layouts", vec!["Open Roads and choose Layouts"]),
+            (
+                "Bulldoze",
+                vec!["Roads, then Tools", "Small brush", "Large brush", "tap Cut"],
+            ),
+            (
+                "Remove lane",
+                vec!["Roads, then Tools", "Remove lane", "tap Remove"],
+            ),
+            (
+                "Slip lane",
+                vec!["Roads, then Tools", "Roundabout slips", "tap Build"],
+            ),
+        ] {
             let entry = entries.iter().find(|entry| entry.name == name);
             let detail = &entry.unwrap_or_else(|| panic!("no entry {name}")).detail;
             for tap in taps {
