@@ -233,6 +233,13 @@ private actor Worker {
 
     func queueAdvice() -> QueueAdvice? { town?.game.queueAdvice() }
 
+    func numberedTown() -> Bool { town?.game.generatedPlay() ?? true }
+
+    func streetVoice(_ view: CGRect) -> StreetVoice? {
+        town?.game.streetVoice(left: Float(view.minX), top: Float(view.minY),
+                               right: Float(view.maxX), bottom: Float(view.maxY))
+    }
+
     func progress() -> TownProgress? { town?.game.progression() }
 
     // Read the window before the clock runs on: it shows the level just reached.
@@ -475,6 +482,13 @@ final class Session: ObservableObject {
     func suggestStreet() async -> SuggestedStreet? { await worker.suggestStreet() }
 
     func nextUnlocks() async -> [NewUnlock] { await worker.nextUnlocks() }
+
+    // Towns from a numbered map have shops, shifts and tiles.
+    func numberedTown() async -> Bool { await worker.numberedTown() }
+
+    func streetVoice(_ view: CGRect) async -> StreetVoice? { await worker.streetVoice(view) }
+
+    var store: TownStore { worker.store }
 
     func reviewQueue(_ report: QueueAdvice, on survey: MapPaths, lanes: Bool) async -> Bool {
         let panel = lanes ? await worker.junction(report.node) : nil
