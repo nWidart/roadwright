@@ -33,6 +33,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 // The map that stands still: land, water, roads and buildings. It has far
 // more detail than a phone can draw in one frame, so it shows pictures
@@ -149,6 +150,7 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
     // Ask for the picture the map needs most, if any: first what is on
     // screen, then the whole town.
     private fun choose() {
+        val scope = scope ?: return
         val shapes = source ?: return
         val town = town ?: return
         if (width == 0 || height == 0 || painting) return
@@ -175,7 +177,7 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
         cancelRequest()
         pending = next
         asked = camera
-        work = scope?.launch {
+        work = scope.launch {
             if (waits) delay(65.milliseconds)
             // Paint this one to its end, even when the camera moves on.
             painting = true
@@ -198,25 +200,29 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
 
     private val MapImageRegion.scale: Float get() = (width / world.width).toFloat()
 
-    private suspend fun paint(region: MapImageRegion, shapes: MapShapes, zoom: Float): Layer = one.withLock {
-        val scale = region.scale
-        val image = createBitmap(maxOf(1, region.width), maxOf(1, region.height))
-        // Each painter has a band of the ground.
-        together { painter, i, all ->
-            paint(image, region.world, image.height * i / all, image.height * (i + 1) / all) { painter.ground(this, shapes, zoom, scale) }
-        }
-        val squares = shapes.decks.flatMap { deck -> squares(region).filter(deck::touches).map { deck.level to it } }
-        val decks = together { painter, i, all ->
-            squares.filterIndexed { place, _ -> place % all == i }.map { (level, world) ->
-                val square = createBitmap(SQUARE, SQUARE)
-                paint(square, world, 0, SQUARE) { painter.deck(this, shapes, level, zoom, scale) }
-                Deck(level, world, square)
+    // The lock opens on another thread. A view that closes while it paints
+    // must not keep the next one waiting for the main thread.
+    private suspend fun paint(region: MapImageRegion, shapes: MapShapes, zoom: Float): Layer = withContext(threads) {
+        one.withLock {
+            val scale = region.scale
+            val image = createBitmap(maxOf(1, region.width), maxOf(1, region.height))
+            // Each painter has a band of the ground.
+            together { painter, i, all ->
+                paint(image, region.world, image.height * i / all, image.height * (i + 1) / all) { painter.ground(this, shapes, zoom, scale) }
             }
-        }.flatten()
-        // Send them to the graphics card now, not during the first frame.
-        image.prepareToDraw()
-        for (deck in decks) deck.image.prepareToDraw()
-        Layer(shapes, region, image, decks)
+            val squares = shapes.decks.flatMap { deck -> squares(region).filter(deck::touches).map { deck.level to it } }
+            val decks = together { painter, i, all ->
+                squares.filterIndexed { place, _ -> place % all == i }.map { (level, world) ->
+                    val square = createBitmap(SQUARE, SQUARE)
+                    paint(square, world, 0, SQUARE) { painter.deck(this, shapes, level, zoom, scale) }
+                    Deck(level, world, square)
+                }
+            }.flatten()
+            // Send them to the graphics card now, not during the first frame.
+            image.prepareToDraw()
+            for (deck in decks) deck.image.prepareToDraw()
+            Layer(shapes, region, image, decks)
+        }
     }
 
     // The squares over a picture, each `SQUARE` of its pixels on a side.
