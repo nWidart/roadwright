@@ -11,7 +11,7 @@ class ShapePictures : Pictures() {
     private fun Picture.overview() {
         click("Menu")
         click("Town overview")
-        waitForStart("City Level 1 · ")
+        waitFor("Jobs filled")
     }
 
     private fun Picture.settings() {

@@ -90,9 +90,9 @@ class CloudPictures : Pictures() {
     @Config(qualifiers = "+land", fontScale = 2f)
     fun cloudSettingsLandscapeLargestFont() = picture("cloud-settings-landscape-largest-font") {
         signIn(CloudPictureServer.backups)
-        cloudSettingsSheet()
-        assertOnScreen("player@example.com")
-        assertOnScreen("Sign out")
+        showSettings(model)
+        scrollTo("player@example.com")
+        scrollTo("Sign out")
     }
 
     @Test fun cloudSignOut() = picture("cloud-sign-out") {

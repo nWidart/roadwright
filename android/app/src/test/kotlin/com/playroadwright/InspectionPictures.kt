@@ -152,6 +152,7 @@ class InspectionPictures : Pictures() {
         click("Town overview")
         val count = inspection.letters.open.size
         waitFor("$count letters")
+        scrollTo("$count letters")
         take("overview-letters")
         click("$count letters")
         settle()
