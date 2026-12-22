@@ -138,7 +138,7 @@ fn other_scenarios_explain_what_counts() {
         (
             "freight",
             [((160., 300.), (530., 300.)), ((160., 520.), (530., 520.))],
-            "250 m west",
+            "250 m west of the farms",
         ),
     ] {
         let game = Game::with(Sim::scenario(name).unwrap());

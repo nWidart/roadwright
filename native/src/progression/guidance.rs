@@ -204,7 +204,7 @@ fn scenario(sim: &Sim, name: &str, status: &MissionStatus, tally: &str) -> Objec
         return tip(
             hint,
             format!(
-                "{state} Run the clock. Farm deliveries to shops at least 250 m west count on arrival ({tally})."
+                "{state} Run the clock. Farm deliveries to shops at least 250 m west of the farms count on arrival ({tally})."
             ),
             NextStep::Run,
         );
