@@ -74,6 +74,11 @@ class Session(
     var status by mutableStateOf<Status?>(null, referentialEqualityPolicy())
         private set
     var camera by mutableStateOf<Camera?>(null)
+    // Where the map on the screen looks. It fits the town itself while
+    // `camera` is null, so the map sets this as it draws.
+    var shown: Camera? = null
+    // What the player sees. Null before the map has shown.
+    val viewed: Camera? get() = camera ?: shown
     var notice by mutableStateOf<String?>(null)
     var error by mutableStateOf<String?>(null)
     // The bytes of the last export, for the screen to hand to a file.
