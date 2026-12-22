@@ -17,7 +17,6 @@ import com.playroadwright.game.MapPaths
 import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.MapImageRegion
 import com.playroadwright.game.towns.Camera
-import com.playroadwright.junctions.JunctionMap
 import java.util.concurrent.Executors
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
@@ -38,8 +37,8 @@ import kotlinx.coroutines.withContext
 // The map that stands still: land, water, roads and buildings. It has far
 // more detail than a phone can draw in one frame, so it shows pictures
 // painted off the main thread. One covers the whole town. Sharper ones
-// cover the last few places the camera looked at. Only the grass, the edge
-// of the land and the signs are drawn afresh. The map view makes it in
+// cover the last few places the camera looked at. Only the grass and the
+// edge of the land are drawn afresh. The map view makes it in
 // code, so it needs none of the constructors that a layout file asks for.
 @SuppressLint("ViewConstructor")
 class OverviewView(context: Context, private val lots: LotArt) : View(context), ComponentCallbacks2 {
@@ -55,7 +54,6 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
 
     private val density = resources.displayMetrics.density
     private val art = MapArtwork(lots)
-    private val signs = JunctionMap(lots)
     private val image = Paint(Paint.FILTER_BITMAP_FLAG)
     private val frame = RectF()
     private var scope: CoroutineScope? = null
@@ -335,7 +333,6 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
             }
         }
         art.landBoundary(canvas, shapes, zoom)
-        signs.controls(shapes.paths.signs, canvas, zoom)
     }
 
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {

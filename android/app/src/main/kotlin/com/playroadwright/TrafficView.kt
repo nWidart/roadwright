@@ -23,13 +23,13 @@ import uniffi.roadwright_native.Status
 // Only what moves changes between edits: vehicles, people at bus stops and
 // signal lamps. Keep the much larger terrain and street drawing in the map
 // underneath this transparent view. The raised roads are drawn here too,
-// as traffic passes under them. `blend` says how far the town is into its
+// as traffic passes under them, and the signs, which lie over both. `blend` says how far the town is into its
 // current step. The map view makes it in code, so it needs none of the
 // constructors that a layout file asks for.
 @SuppressLint("ViewConstructor")
 class TrafficView(context: Context, private val lots: LotArt, private val blend: () -> Float) : View(context), Choreographer.FrameCallback {
     private val density = resources.displayMetrics.density
-    private val lamps = JunctionMap(lots)
+    private val signs = JunctionMap(lots)
     private val vehicles by lazy(LazyThreadSafetyMode.NONE) { VehicleLayer(lots.map.vehicles) }
     private val shelters by lazy(LazyThreadSafetyMode.NONE) { ShelterLayer(lots.map.shelters) }
     private val art = MapArtwork(lots)
@@ -147,9 +147,10 @@ class TrafficView(context: Context, private val lots: LotArt, private val blend:
                 below?.invoke(canvas, level, zoom)
                 vehicles.draw(canvas, positions, motion, camera.zoom, blend, decks, level)
             }
+            signs.controls(map.paths.signs, canvas, zoom)
             shelters.draw(canvas, streets?.shelters ?: map.shelters, streets?.queues.orEmpty(), zoom, density)
         }
-        lamps.controls(lights, canvas, zoom)
+        signs.controls(lights, canvas, zoom)
         status?.let { above?.invoke(canvas, it, camera.zoom, blend) }
     }
 }
