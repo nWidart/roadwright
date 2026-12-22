@@ -277,6 +277,7 @@ impl Game {
         if state.sim.edit_revision() != revision || state.sim.city_level() != level {
             return "The town changed. Scout the tile again.".into();
         }
+        state.end_row();
         if !change(&mut state.sim) {
             return "Tile unavailable. Scout the map again.".into();
         }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::transit::BusProposal;
 use crate::{classic_town, restore_town};
 use std::sync::Arc;
 
@@ -202,11 +203,10 @@ fn a_level_up_makes_a_scouting_card_stale() {
     );
 }
 
-#[test]
-fn a_refused_undo_of_an_exchange_says_why() {
-    let game = level_four(&[(-1, 0), (0, 1)]);
+/// Swap for a tile, then buy one that only this tile joins to the town. Undo
+/// can no longer take the swap back.
+fn buy_beyond_a_swap(game: &Game) {
     let next_to = |a: [i32; 2], b: [i32; 2]| a[0].abs_diff(b[0]) + a[1].abs_diff(b[1]) == 1;
-    // Swap for a tile, then buy one that only this tile joins to the town.
     let target = game.map().unlockable;
     let mut outer = None;
     for &[x, y] in target.as_chunks::<2>().0 {
@@ -234,12 +234,157 @@ fn a_refused_undo_of_an_exchange_says_why() {
     let [x, y] = outer.expect("a tile beyond the swapped one");
     assert_eq!(game.refusal(), "");
     assert_eq!(game.buy_tile(x, y, game.map().revision, 4), "");
+}
+
+const STUCK: &str = "The tile is in use or would cut off another tile.";
+
+#[test]
+fn a_refused_undo_of_an_exchange_says_why() {
+    let game = level_four(&[(-1, 0), (0, 1)]);
+    buy_beyond_a_swap(&game);
     assert!(!game.undo());
-    let why = "The tile is in use or would cut off another tile.";
-    assert_eq!(game.refusal(), why);
+    assert_eq!(game.refusal(), STUCK);
     // A preview keeps its own note, and a redo with nothing to do has none.
     game.building_site(0., 0., 0, None, true);
-    assert_eq!(game.refusal(), why);
+    assert_eq!(game.refusal(), STUCK);
     assert!(!game.redo());
     assert_eq!(game.refusal(), "");
+}
+
+/// Draw a street on the first dry spot of the town, then start a row of homes
+/// beside it and leave the row open. Returns `homes` from before the
+/// row.
+fn open_row(game: &Game) -> usize {
+    let before = homes(game);
+    for i in 0..400 {
+        let shape = crate::StreetShape::Straight;
+        let (x, y) = ((i % 20) as f32 * 40., (i / 20) as f32 * 40.);
+        let plan = game.preview_street(x, y, x + 120., y, 2., shape);
+        if !plan.is_some_and(|plan| plan.allowed && game.build_street(plan.id)) {
+            continue;
+        }
+        for (step, side) in (1..5).flat_map(|step| [(step, 18.), (step, -18.)]) {
+            let row = game.place_in_row(x + step as f32 * 24., y + side, 0);
+            if row.unwrap().built {
+                return before;
+            }
+        }
+    }
+    panic!("no room for a home");
+}
+
+fn row_open(game: &Game) -> bool {
+    game.0.lock().unwrap().row.is_some()
+}
+
+/// Grows with each building.
+fn homes(game: &Game) -> usize {
+    game.0.lock().unwrap().sim.buildings().len()
+}
+
+fn first_swap(game: &Game) -> (LandScout, [i32; 2]) {
+    let target = game.map().unlockable;
+    let found = target.as_chunks::<2>().0.iter().find_map(|&[x, y]| {
+        let scout = game.scout_tile(x, y)?;
+        let swap = scout.swaps.first()?;
+        let own = [swap.x, swap.y];
+        Some((scout, own))
+    });
+    found.expect("a tile to swap")
+}
+
+#[test]
+fn a_land_purchase_ends_an_open_row_first() {
+    let game = level_four(&[(-1, 0), (0, 1), (-1, 1)]);
+    let before = open_row(&game);
+    let built = homes(&game);
+    assert!(built > before);
+    // The card was read while the row was open. It is still good.
+    let (scout, [x, y]) = first_swap(&game);
+    assert!(row_open(&game));
+    let land = unlocked(&game);
+    let said = game.exchange_tile(x, y, scout.x, scout.y, scout.revision, scout.level);
+    assert_eq!(said, "");
+    assert!(!row_open(&game));
+    assert_ne!(unlocked(&game), land);
+    // Undo takes back the last edit, the exchange, then the row.
+    assert!(game.undo());
+    assert_eq!(unlocked(&game).len(), land.len());
+    assert!(
+        !unlocked(&game)
+            .as_chunks::<2>()
+            .0
+            .contains(&[scout.x, scout.y])
+    );
+    assert_eq!(homes(&game), built);
+    assert!(game.undo());
+    assert_eq!(homes(&game), before);
+
+    // Undo does not sell a tile. It takes back the row before the purchase.
+    let game = level_four(&[(-1, 0), (0, 1)]);
+    let before = open_row(&game);
+    let map = game.map();
+    let (x, y) = (map.unlockable[0], map.unlockable[1]);
+    assert_eq!(game.buy_tile(x, y, map.revision, 4), "");
+    assert!(!row_open(&game));
+    assert!(game.undo());
+    assert_eq!(homes(&game), before);
+    assert_eq!(unlocked(&game).len(), map.unlocked.len() + 2);
+}
+
+#[test]
+fn a_stale_card_leaves_an_open_row_alone() {
+    let game = level_four(&[(-1, 0), (0, 1)]);
+    open_row(&game);
+    let map = game.map();
+    let (x, y) = (map.unlockable[0], map.unlockable[1]);
+    assert_ne!(game.buy_tile(x, y, map.revision + 1, 4), "");
+    assert!(row_open(&game));
+}
+
+#[test]
+fn reading_the_town_leaves_an_open_row_alone() {
+    let game = level_four(&[(-1, 0), (0, 1)]);
+    let before = open_row(&game);
+    let map = game.map();
+    game.suggest_street();
+    game.scout_tile(map.unlockable[0], map.unlockable[1])
+        .unwrap();
+    game.land_offer();
+    game.default_bus_fleet();
+    let draft = BusProposal {
+        id: 0,
+        stops: vec![0., 0., 100., 0.],
+        periods: vec![0, 2],
+        interval: 0,
+    };
+    game.bus_draft_notes(draft).unwrap();
+    game.progression();
+    game.road_report();
+    game.finance_notes();
+    game.next_unlocks();
+    game.bus_lines();
+    game.bus_stop_notes();
+    game.refusal();
+    assert!(row_open(&game));
+    assert!(game.undo());
+    assert_eq!(homes(&game), before);
+}
+
+#[test]
+fn undo_takes_back_an_open_row_before_it_refuses() {
+    let game = level_four(&[(-1, 0), (0, 1)]);
+    buy_beyond_a_swap(&game);
+    let before = open_row(&game);
+    assert!(game.undo());
+    assert_eq!((homes(&game), game.refusal()), (before, String::new()));
+    assert!(game.undo(), "the street of the row");
+    assert!(!game.undo());
+    assert_eq!(game.refusal(), STUCK);
+    // An open row has nothing to do again, so redo has no reason to give.
+    open_row(&game);
+    assert!(!game.redo());
+    assert_eq!(game.refusal(), "");
+    assert!(game.undo());
+    assert_eq!((homes(&game), game.refusal()), (before, String::new()));
 }
