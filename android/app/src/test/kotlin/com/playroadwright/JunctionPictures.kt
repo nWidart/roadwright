@@ -12,6 +12,7 @@ import com.playroadwright.game.roads.street
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.progression.OverviewTop
 import com.playroadwright.progression.showOverview
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -47,6 +48,33 @@ class JunctionPictures : Pictures() {
     @Config(fontScale = 2f)
     fun junctionSignsLargestFont() = picture("junction-signs-largest-font") { pick() }
 
+    // The map moves to show the junction above its panel, or beside it.
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-port-xxhdpi")
+    fun junctionSight() = picture("junction-sight") {
+        pick()
+        assertTrue(ringShows(411.0, 891.0))
+        val view = session.camera
+        // It moves once, and not again for a higher tab.
+        click("Lights")
+        click("Traffic lights")
+        assertEquals(view, session.camera)
+    }
+
+    @Test
+    @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
+    fun junctionSightLandscape() = picture("junction-sight-landscape") {
+        pick()
+        assertTrue(ringShows(891.0, 411.0))
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-land-xhdpi")
+    fun junctionSightTablet() = picture("junction-sight-tablet") {
+        pick()
+        assertTrue(ringShows(1280.0, 800.0))
+    }
+
     // A stop sign on one road, and the button that resets the junction.
     @Test fun junctionStop() = picture("junction-stop") {
         pick()
@@ -79,7 +107,7 @@ class JunctionPictures : Pictures() {
 
     @Test
     @Config(fontScale = 2f)
-    fun junctionLightsLargestFont() = picture("junction-lights-largest-font") { measured() }
+    fun junctionLightsLargestFont() = picture("junction-lights-measured-largest-font") { measured() }
 
     @Test
     @Config(qualifiers = "+land")
@@ -252,4 +280,13 @@ private fun Picture.pick() {
     junctions()
     session.touch(Stroke(WEST, session.camera?.zoom ?: 1.0), ended = true)
     settle()
+}
+
+// The ring of the picked junction, with the screen around it, in points.
+private fun Picture.ringShows(width: Double, height: Double): Boolean {
+    val camera = session.camera!!
+    val x = width / 2 + (WEST.x - camera.x) * camera.zoom
+    val y = height / 2 + (WEST.y - camera.y) * camera.zoom
+    val sheet = (session.tool as JunctionTool).sheet!!
+    return x > 18 && y > 70 && x < width - 18 && (y + 18 < sheet.minY || x + 18 < sheet.minX)
 }

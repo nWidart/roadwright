@@ -22,12 +22,15 @@ import com.playroadwright.game.MapPaths
 import com.playroadwright.game.Session
 import com.playroadwright.game.inspection.IdleTap
 import com.playroadwright.game.inspection.Inspection
+import com.playroadwright.game.junctions.JunctionSight
+import com.playroadwright.game.junctions.JunctionTool
+import com.playroadwright.game.junctions.showing
 import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.Stroke
 import com.playroadwright.game.map.moved
-import com.playroadwright.game.map.viewing
 import com.playroadwright.game.map.sees
+import com.playroadwright.game.map.viewing
 import com.playroadwright.game.map.world
 import com.playroadwright.game.map.zoomed
 import com.playroadwright.game.overlays.MapLayers
@@ -144,6 +147,7 @@ class MapView(
     // The card the camera last made room for.
     private var shownSheet: Bounds? = null
     private var shownCard: Bounds? = null
+    private var shownSight: JunctionSight? = null
     private var shownRoute = false
     // The town the map is named for, for a screen reader.
     private var namedFor: String? = null
@@ -328,6 +332,7 @@ class MapView(
         if (pins.isVisible) pins.update(camera, center)
         if (!session.loading) revealSelection(camera)
         revealSite()
+        revealJunction()
         guardEdges(session.drawing)
         // Name it again only when the town changes, not at every step.
         val town = session.slots.firstOrNull()?.title?.takeIf { paths != null && !session.loading }
@@ -418,6 +423,20 @@ class MapView(
             if (inspection.inspector.request == request && shownSheet == sheet && fingers.isEmpty() && viewCamera == camera) {
                 session.camera = next
             }
+        }
+    }
+
+    // Bring the picked junction out from under its panel, once.
+    private fun revealJunction() {
+        val sight = (session.tool as? JunctionTool)?.sight
+        if (shownSight == sight) return
+        shownSight = sight
+        val site = session.map?.snapshot?.junctions?.firstOrNull { it.node == sight?.node } ?: return
+        post {
+            if (shownSight != sight || sight == null || fingers.isNotEmpty() || width == 0) return@post
+            val camera = viewCamera
+            val next = camera.showing(sight.copy(sheet = inView(sight.sheet)), Point(site.x.toDouble(), site.y.toDouble()), center)
+            if (next != camera) session.camera = next
         }
     }
 
