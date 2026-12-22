@@ -385,8 +385,8 @@ On 22 December 2026, on that emulator, Alderhaven at 22:00 gave a
 render-thread command time of about 0.6 ms a frame with the map still,
 1.4 ms during a pan at 0.3× and 2.1 ms during one at 4×. Zoom settled in
 about 115 ms and under 200 ms, with no blank or stale frame. After an edit
-the map was sharp again in about 165 to 230 ms, and a new road shows before
-that. Memory came back to about 133 MiB after a trim and a collection. The
+the map was sharp again in about 160 to 230 ms, once in 330, and a new road
+shows before that. Memory came back to about 133 MiB after a trim and a collection. The
 Mac had other work, with a load of 11 to 23, so single frames were late now
 and then in both the old and the new map. On 20 and 21
 December the Java memory in use did not keep growing over an hour. The
