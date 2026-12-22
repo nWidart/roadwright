@@ -19,14 +19,16 @@ struct AccountHistory: View {
                 }
                 .pickerStyle(.segmented).labelsHidden()
                 bars(selected.day)
-                Text(selected.day == report.days.last?.day ? "Day \(selected.day) · Yesterday" : "Day \(selected.day)")
-                    .font(.headline).accessibilityAddTraits(.isHeader)
-                if selected.free {
-                    Text("Free build at midnight").font(.footnote)
-                } else if selected.day == 1 {
-                    Text("Opening day · From dawn").font(.footnote)
+                let notes = report.notes(for: selected.day)
+                if let warning = notes?.warning, !warning.isEmpty {
+                    Label(warning, systemImage: "exclamationmark.triangle.fill").font(.footnote)
                 }
+                Text(notes?.title ?? "Day \(selected.day)")
+                    .font(.headline).accessibilityAddTraits(.isHeader)
+                LabeledContent("On-time workers", value: dollars(selected.workers))
+                note(notes?.attendance)
                 LabeledContent("Operating result", value: dollars(selected.operating))
+                note(notes?.comparison)
                 AccountBreakdown(entries: selected.entries, net: selected.net)
                 if selected.relief > 0 {
                     Text("Repair relief covered \(dollars(selected.relief, signed: false)) of road upkeep.")
@@ -45,6 +47,12 @@ struct AccountHistory: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(14).catalogueCard(false)
+    }
+
+    @ViewBuilder private func note(_ text: String?) -> some View {
+        if let text, !text.isEmpty {
+            Text(text).font(.footnote).fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private func result(_ day: Accounts.Statement) -> Int {

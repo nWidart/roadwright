@@ -38,7 +38,7 @@ private struct TownAccounts: View {
                         budget(report)
                         today(report)
                         AccountHistory(report: report)
-                        if !report.free { forecast(report.forecast) }
+                        if !report.free { forecast(report) }
                     }
                     .padding(2).padding(.bottom, 16)
                 }
@@ -70,14 +70,11 @@ private struct TownAccounts: View {
             } else {
                 LabeledContent("Budget", value: dollars(report.cash, signed: false)).font(.title3.bold())
                 LabeledContent("Forecast per day", value: dollars(report.forecast.operating))
-                LabeledContent(report.week < 0 ? "7-day shortfall" : "Cash in 7 days",
-                               value: dollars(report.week, signed: false))
-                if report.forecast.samples == 0 {
-                    Text("Forecast excludes variable income until a full paid day ends.").font(.footnote)
-                }
-                if report.forecast.operating < 0 {
-                    Label("Running costs exceed expected income. Check road upkeep and bus schedules.",
-                          systemImage: "exclamationmark.triangle.fill").font(.footnote)
+                if let notes = report.notes {
+                    LabeledContent(notes.weekTitle, value: dollars(notes.week, signed: false))
+                    if report.days.isEmpty && !notes.warning.isEmpty {
+                        Label(notes.warning, systemImage: "exclamationmark.triangle.fill").font(.footnote)
+                    }
                 }
             }
             if report.unfunded > 0 {
@@ -93,34 +90,35 @@ private struct TownAccounts: View {
             Text("Today so far").font(.headline).accessibilityAddTraits(.isHeader)
             AccountBreakdown(entries: report.today.entries, net: report.todayNet)
             if !report.free {
-                Text("Pending until midnight · Grant, worker pay, tolls, taxes and upkeep.")
+                Text("Taxes, commuter income and upkeep settle at midnight.")
                     .font(.footnote).foregroundStyle(ink.opacity(0.78)).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(14).catalogueCard(false)
     }
 
-    private func forecast(_ f: Accounts.Forecast) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private func forecast(_ report: Accounts) -> some View {
+        let f = report.forecast
+        return VStack(alignment: .leading, spacing: 8) {
             DisclosureGroup {
                 VStack(spacing: 8) {
                     LabeledContent("Daily grant", value: dollars(f.base))
-                    LabeledContent("On-time workers", value: f.variable(f.workers))
+                    LabeledContent("On-time workers", value: dollars(f.workers))
                     LabeledContent("Residential tax", value: dollars(f.assessment.residential))
                     LabeledContent("Commercial tax", value: dollars(f.assessment.commercial))
-                    LabeledContent("Deliveries and tolls", value: f.variable(f.deliveries + f.toll))
-                    LabeledContent("Fares and funding", value: f.service > 0 ? f.variable(f.transit) : dollars(0))
+                    LabeledContent("Deliveries and tolls", value: dollars(f.deliveries + f.toll))
+                    LabeledContent("Fares and funding", value: dollars(f.transit))
                     LabeledContent("Scheduled buses", value: dollars(-f.service))
                     LabeledContent("Road upkeep", value: dollars(-f.assessment.maintenance))
-                    Divider()
-                    Text("Taxes depend on residents and filled jobs in stocked shops. Upkeep follows the value of the road network. Rewards, purchases and repair relief are excluded.")
-                        .font(.footnote)
                 }
             } label: {
                 LabeledContent("Daily forecast", value: dollars(f.operating)).font(.headline).frame(minHeight: 44)
             }
-            if f.samples > 0 {
-                Text("Variable income uses \(f.samples) recent \(f.samples == 1 ? "day" : "days").").font(.footnote)
+            if let notes = report.notes {
+                Text(notes.forecast).font(.footnote)
+                Text("What changes the balance?").font(.headline).accessibilityAddTraits(.isHeader)
+                    .padding(.top, 4)
+                ForEach(notes.rules, id: \.self) { Text($0).font(.footnote) }
             }
         }
         .padding(14).catalogueCard(false)

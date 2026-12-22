@@ -21,7 +21,9 @@ extension Check {
         precondition(game.save() == before)
         precondition(opening.cash == 3000 && opening.days.isEmpty && opening.previous == nil)
         precondition(opening.todayNet == 0 && opening.forecast.samples == 0)
-        precondition(opening.forecast.variable(0) == "Pending")
+        precondition(opening.notes!.weekTitle == "Cash in 7 days" && opening.notes!.warning.isEmpty)
+        precondition(opening.notes!.forecast.hasPrefix("Variable income starts after a full day."))
+        precondition(opening.notes!.rules.contains { $0.hasPrefix("Upkeep follows construction value.") })
         precondition(!opening.free && opening.unfunded == 0)
 
         let bridge = game.previewStreet(
@@ -32,7 +34,7 @@ extension Check {
         precondition(spent.forecast.assessment.maintenance == 5)
         let assessment = spent.forecast.assessment
         let fixed = 80 + assessment.residential + assessment.commercial - 5
-        precondition(spent.week == Double(2760 + 7 * fixed))
+        precondition(spent.notes!.week == Double(2760 + 7 * fixed))
         precondition(game.undo())
         let undone = try Accounts(game: game)
         precondition(undone.todayNet == 0 && undone.cash == opening.cash)
@@ -44,6 +46,7 @@ extension Check {
         precondition(first.activity.deliveries == 9 && first.workers == 12)
         precondition(first.entries.income == 110 && first.entries.expenses == 245)
         precondition(first.operating == 105 && first.net == -135)
+        precondition(settled.notes(for: 1)!.title == "Day 1 · From dawn" && settled.notes(for: 2) == nil)
         precondition(settled.cash - opening.cash == first.net && settled.todayNet == 0)
         precondition(settled.forecast.samples == 0 && settled.previous == nil)
 
@@ -54,8 +57,10 @@ extension Check {
         let report = try await session.accounts()
         precondition(report.days.map(\.day) == Array(2...8))
         precondition(report.forecast.samples == 7 && report.cash == Int(session.status!.budget))
-        precondition(report.forecast.variable(0) == "$0")
-        precondition(report.forecast.variable(2) == "+$2")
+        // The rules of numbered maps compare one day with the last. River has none.
+        precondition(report.notes!.days.map { Int($0.day) } == report.days.map(\.day))
+        precondition(report.notes!.days.allSatisfy { $0.comparison.isEmpty })
+        precondition(upkeepNote(0) == "" && upkeepNote(3) == " · +$3/day upkeep" && upkeepNote(-1) == " · −$1/day upkeep")
         precondition(report.days.contains { $0.activity.grants > 0 && $0.net > $0.operating })
         for day in report.days {
             precondition(day.entries.income - day.entries.expenses == day.net)
