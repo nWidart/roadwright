@@ -9,6 +9,7 @@ mod accounts;
 mod areas;
 mod buildings;
 mod clipboard;
+mod environment;
 mod inspection;
 mod junctions;
 mod land;
@@ -27,6 +28,10 @@ mod transit;
 mod words;
 pub use buildings::{BuildingChoice, BuildingSite, BuildingTarget, Plot};
 pub use clipboard::{ClipboardPreview, ClipboardTarget};
+pub use environment::{
+    BuildingPotential, FieldGround, FieldMode, FieldPicture, FieldPlace, FieldProposal,
+    building_potential, field_covers,
+};
 pub use inspection::{
     BuildingMood, BuildingNotes, BusReach, DrivePace, InspectedRoad, InspectionFrame,
     InspectionRequest, PanelFact, PersonNotes, VehicleTarget,
@@ -73,6 +78,7 @@ struct Session {
     layout: Option<layouts::Placement>,
     clipboard_preview: Option<clipboard::Pending>,
     refusal: String,
+    environment: environment::Environment,
 }
 
 fn valid_point(x: f32, y: f32, reach: f32) -> bool {
@@ -258,6 +264,7 @@ impl Game {
             layout: None,
             clipboard_preview: None,
             refusal: String::new(),
+            environment: Default::default(),
         }))
     }
 }
