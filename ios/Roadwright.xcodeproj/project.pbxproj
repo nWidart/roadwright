@@ -9,7 +9,6 @@
 /* Begin PBXBuildFile section */
 		10000000000000000000000B /* ../target/mobile/roadwright_native.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000006 /* ../target/mobile/roadwright_native.swift */; };
 		10000000000000000000000C /* ../target/mobile/River.json in Resources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000007 /* ../target/mobile/River.json */; };
-		100000000000000000000018 /* ../target/mobile/Buildings.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000017 /* ../target/mobile/Buildings.xcassets */; };
 		10000000000000000000001A /* ../target/mobile/Audio in Resources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000019 /* ../target/mobile/Audio */; };
 		10000000000000000000001C /* ../target/mobile/Orbit.json in Resources */ = {isa = PBXBuildFile; fileRef = 10000000000000000000001B /* ../target/mobile/Orbit.json */; };
 		10000000000000000000001E /* ../target/mobile/MapArt in Resources */ = {isa = PBXBuildFile; fileRef = 10000000000000000000001D /* ../target/mobile/MapArt */; };
@@ -20,7 +19,6 @@
 		100000000000000000000007 /* ../target/mobile/River.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = ../target/mobile/River.json; sourceTree = "<group>"; };
 		100000000000000000000008 /* Roadwright.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Roadwright.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		100000000000000000000016 /* Roadwright.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Roadwright.xcconfig; sourceTree = SOURCE_ROOT; };
-		100000000000000000000017 /* ../target/mobile/Buildings.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = ../target/mobile/Buildings.xcassets; sourceTree = "<group>"; };
 		100000000000000000000019 /* ../target/mobile/Audio */ = {isa = PBXFileReference; lastKnownFileType = folder; path = ../target/mobile/Audio; sourceTree = "<group>"; };
 		10000000000000000000001B /* ../target/mobile/Orbit.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = ../target/mobile/Orbit.json; sourceTree = "<group>"; };
 		10000000000000000000001D /* ../target/mobile/MapArt */ = {isa = PBXFileReference; lastKnownFileType = folder; path = ../target/mobile/MapArt; sourceTree = "<group>"; };
@@ -38,7 +36,6 @@
 				100000000000000000000016 /* Roadwright.xcconfig */,
 				100000000000000000000006 /* ../target/mobile/roadwright_native.swift */,
 				100000000000000000000007 /* ../target/mobile/River.json */,
-				100000000000000000000017 /* ../target/mobile/Buildings.xcassets */,
 				100000000000000000000019 /* ../target/mobile/Audio */,
 				10000000000000000000001B /* ../target/mobile/Orbit.json */,
 				10000000000000000000001D /* ../target/mobile/MapArt */,
@@ -107,7 +104,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				10000000000000000000000C /* ../target/mobile/River.json in Resources */,
-				100000000000000000000018 /* ../target/mobile/Buildings.xcassets in Resources */,
 				10000000000000000000001A /* ../target/mobile/Audio in Resources */,
 				10000000000000000000001C /* ../target/mobile/Orbit.json in Resources */,
 				10000000000000000000001E /* ../target/mobile/MapArt in Resources */,

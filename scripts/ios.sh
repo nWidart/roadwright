@@ -42,7 +42,7 @@ if [[ $profile == release ]]; then
   exit 0
 fi
 node ios/audio.mjs "$out/Audio" takes
-node ios/buildings.mjs "$out/Buildings.xcassets" "$out/Orbit.json"
+node ios/buildings.mjs "$out/Orbit.json"
 node --test ios/art/art.test.mjs
 node ios/map-art.mjs "$out/MapArt"
 node ios/roundtrip.mjs "$out/Placed.json"

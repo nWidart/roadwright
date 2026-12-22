@@ -105,7 +105,7 @@ private struct BuildingCard: View {
 
     private var miniature: some View {
         VStack(spacing: 0) {
-            Image("lot-\(choice.model)").resizable().scaledToFit()
+            FlatLotPicture(model: Int(choice.model))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 .padding(.horizontal, 8).padding(.top, 12)
             Rectangle().fill(paper).frame(height: 8)
