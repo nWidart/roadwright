@@ -72,6 +72,20 @@ final class FlatMapView: UIView {
         sheets.move(to: view, zoom: camera.zoom, screenScale: screenScale)
     }
 
+    // True while another map covers the whole screen. That one takes a moment
+    // to slide in.
+    var covered = false {
+        didSet {
+            guard covered != oldValue else { return }
+            guard covered else { return sheets.awake = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
+                guard let self, covered else { return }
+                sheets.awake = false
+                dropLens()
+            }
+        }
+    }
+
     // MARK: Reading the town
 
     private func read() {
@@ -139,8 +153,10 @@ final class FlatMapView: UIView {
 
     @objc private func dropSpare() {
         sheets.dropSpare()
-        lens = nil
+        dropLens()
     }
+
+    func dropLens() { lens = nil }
 
     // MARK: Directions
 
@@ -180,7 +196,7 @@ final class FlatMapView: UIView {
         ctx.fill(area)
         guard let scene else { return }
         let grid = FlatGrid(zoom: zoom, scale: zoom * screenScale)
-        if lens?.grid != grid || lens?.state != sheets.state || (lens?.images.count ?? 0) > 24 { lens = (grid, sheets.state, [:]) }
+        if lens?.grid != grid || lens?.state != sheets.state || (lens?.images.count ?? 0) > 12 { lens = (grid, sheets.state, [:]) }
         ctx.interpolationQuality = .low
         for tile in grid.tiles(covering: area) {
             guard let image = lens?.images[tile] ?? grid.paint(tile, scene: scene) else { continue }

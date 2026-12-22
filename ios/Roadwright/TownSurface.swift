@@ -160,6 +160,7 @@ final class MapView: UIView {
     }
 
     func refresh() {
+        ground.covered = planner == nil && session.planningAreas
         if session.loading { openingFrame = nil }
         if planner == nil && !session.loading {
             // Keep the opening scale stable as the player adds roads.
@@ -192,6 +193,7 @@ final class MapView: UIView {
         finger = nil
         lensSide = nil
         backdrop = nil
+        ground.dropLens()
         if cancelled && stroke != nil { session.cancelTouch(navigating: fingers.count > 1) }
         stroke = nil
         redraw()
