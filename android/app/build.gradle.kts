@@ -102,6 +102,8 @@ val assets = rootDir.resolve("../target/mobile/android/assets")
 val targetSdk = android.defaultConfig.targetSdk
 
 tasks.withType<Test>().configureEach {
+    // As in the game module: name the test that failed under --quiet.
+    testLogging.quiet.events("failed")
     systemProperty("jna.library.path", hostLibrary.path)
     // The tests say what to run when these are missing.
     systemProperty("roadwright.hostLibrary", hostLibrary.resolve(System.mapLibraryName("roadwright_native")).path)

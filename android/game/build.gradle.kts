@@ -1,4 +1,3 @@
-import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -55,10 +54,7 @@ dependencies {
 // The scripts run Gradle with --quiet, which leaves out which test failed.
 // The log of a CI run is all that is left of it, so name the test and say why.
 tasks.withType<Test>().configureEach {
-    testLogging.quiet {
-        events("failed")
-        exceptionFormat = TestExceptionFormat.FULL
-    }
+    testLogging.quiet.events("failed")
 }
 
 tasks.test {
