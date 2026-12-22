@@ -5,6 +5,7 @@ use crate::words::{count, dollars};
 use crate::{Game, layout_catalogue, road_catalogue};
 use sim::progress;
 use sim_wasm::Sim;
+use std::sync::LazyLock;
 
 /// Tap to place this building. The cards are in the deck already.
 #[derive(Debug, PartialEq, uniffi::Record)]
@@ -66,30 +67,48 @@ fn placement(model: usize) -> &'static str {
     }
 }
 
+/// Everything that a level can open, with its level. The catalogues draw their
+/// cards on a map of their own, so read them once. No level changes in a game.
+static UNLOCKS: LazyLock<Vec<(u32, NewUnlock)>> = LazyLock::new(all_unlocks);
+
+fn all_unlocks() -> Vec<(u32, NewUnlock)> {
+    let roads = road_catalogue().into_iter().map(|road| {
+        let tool = NewTool::Road { index: road.index };
+        (
+            road.level,
+            NewUnlock {
+                name: road.name,
+                tool,
+            },
+        )
+    });
+    let layouts = layout_catalogue().into_iter().map(|layout| {
+        let tool = NewTool::Layout {
+            index: layout.index,
+        };
+        (
+            layout.level,
+            NewUnlock {
+                name: layout.name,
+                tool,
+            },
+        )
+    });
+    let raised = NewUnlock {
+        name: "Raised roads".into(),
+        tool: NewTool::RaisedRoads,
+    };
+    let raised = (progress::Unlock::Elevation.level(), raised);
+    roads.chain(layouts).chain([raised]).collect()
+}
+
 /// Every road, layout and level that opens at `level`, in the order of the
 /// web. One unlock of the simulation can open several of them.
 pub(crate) fn unlocks(level: u32) -> Vec<NewUnlock> {
-    let roads = road_catalogue()
-        .into_iter()
-        .filter(|road| road.level == level)
-        .map(|road| NewUnlock {
-            name: road.name,
-            tool: NewTool::Road { index: road.index },
-        });
-    let layouts = layout_catalogue()
-        .into_iter()
-        .filter(|layout| layout.level == level)
-        .map(|layout| NewUnlock {
-            name: layout.name,
-            tool: NewTool::Layout {
-                index: layout.index,
-            },
-        });
-    let raised = (progress::Unlock::Elevation.level() == level).then(|| NewUnlock {
-        name: "Raised roads".into(),
-        tool: NewTool::RaisedRoads,
-    });
-    roads.chain(layouts).chain(raised).collect()
+    (UNLOCKS.iter())
+        .filter(|(at, _)| *at == level)
+        .map(|(_, unlock)| unlock.clone())
+        .collect()
 }
 
 fn scenario(id: &str) -> Option<&'static str> {
@@ -163,12 +182,12 @@ impl Game {
 
     /// What the next level opens, for the overview. Empty with all tools.
     pub fn next_unlocks(&self) -> Vec<NewUnlock> {
-        let sim = &self.0.lock().unwrap().sim;
-        if sim.deck_enabled() {
-            unlocks(sim.city_level() + 1)
-        } else {
-            Vec::new()
-        }
+        // Give the town back before the first call reads the catalogues.
+        let next = {
+            let sim = &self.0.lock().unwrap().sim;
+            sim.deck_enabled().then(|| sim.city_level() + 1)
+        };
+        next.map(unlocks).unwrap_or_default()
     }
 }
 
