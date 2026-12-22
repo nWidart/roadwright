@@ -176,15 +176,14 @@ test.describe('Desktop controls', { tag: '@desktop' }, () => {
       await goal.scrollIntoViewIfNeeded();
       await expect(goal).toBeInViewport({ ratio: 1 });
       await expect(guide).toBeInViewport({ ratio: 1 });
+      await page.locator('#mission-goals').evaluate(goals => { goals.scrollTop = 0; });
     };
     await page.setViewportSize({ width: 1024, height: 700 });
     await page.locator('#mission-toggle[aria-expanded=false]').click();
     await game.shot('short-desktop-goals-open');
     await goalsScroll();
     await page.setViewportSize({ width: 821, height: 640 });
-    await page.locator('#mission-goals').evaluate(goals => { goals.scrollTop = 0; });
     await goalsScroll();
-    await page.locator('#mission-goals').evaluate(goals => { goals.scrollTop = 0; });
     // The game hides the button again while no letter waits.
     await page.addStyleTag({ content: '#letters-button[hidden] { display: inline-flex !important }' });
     await page.locator('#letters-button').evaluate(letters => { letters.textContent = '1 letter'; });
@@ -204,15 +203,14 @@ test.describe('Desktop controls', { tag: '@desktop' }, () => {
     await expect(guide).toContainText('Place a home beside the street');
     const card = page.locator('#mission-card');
     const toggle = page.locator('#mission-toggle');
-    const width = async box => {
-      await game.settle();
-      return (await box.boundingBox()).width;
-    };
+    const width = async box => (await box.boundingBox()).width;
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await game.settle();
     const open = await width(card);
     expect(await width(guide)).toBe(open);
     await toggle.click();
     await game.shot('goals-folded');
+    await game.settle();
     expect(await width(card)).toBe(open);
     expect(await width(guide)).toBe(open);
     // The map beside the cards still takes a click. Playwright refuses one
@@ -221,8 +219,10 @@ test.describe('Desktop controls', { tag: '@desktop' }, () => {
     await page.getByRole('application').click({ position: { x: x + across + 20, y } });
     await page.keyboard.press('Escape');
     await page.locator('#guide-close').click();
+    await game.settle();
     expect(await width(card)).toBe(open);
     await toggle.click();
+    await game.settle();
     expect(await width(card)).toBe(open);
   });
 
@@ -233,12 +233,11 @@ test.describe('Desktop controls', { tag: '@desktop' }, () => {
     const guide = page.locator('#guide');
     await expect(guide).toBeInViewport({ ratio: 1 });
     await game.settle();
-    const before = [await goals.boundingBox(), await guide.boundingBox()];
+    const boxes = async () => [await goals.boundingBox(), await guide.boundingBox()];
+    const before = await boxes();
     // Show the delays and the day's card as a busy town does at midnight.
+    await page.addStyleTag({ content: ':is(#lost-time, #day-card)[hidden] { display: grid !important }' });
     await page.evaluate(() => {
-      document.head.append(Object.assign(document.createElement('style'), {
-        textContent: ':is(#lost-time, #day-card)[hidden] { display: grid !important }',
-      }));
       document.querySelector('#lost-time ol').innerHTML = [1, 2, 3].map(rank =>
         `<li><button type="button"><span class="lost-rank">${rank}</span>${5 - rank} cars held up</button></li>`).join('');
       document.querySelector('#day-title').textContent = 'Day 12 is done';
@@ -246,12 +245,12 @@ test.describe('Desktop controls', { tag: '@desktop' }, () => {
     });
     await game.settle();
     await game.shot('cards-below-guide');
-    expect([await goals.boundingBox(), await guide.boundingBox()]).toEqual(before);
+    expect(await boxes()).toEqual(before);
     expect(await goals.evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
     // The whole column scrolls to them.
-    const lost = page.locator('#lost-time');
-    await lost.getByRole('button').last().scrollIntoViewIfNeeded();
-    await expect(lost.getByRole('button').last()).toBeInViewport({ ratio: 1 });
+    const delay = page.locator('#lost-time').getByRole('button').last();
+    await delay.scrollIntoViewIfNeeded();
+    await expect(delay).toBeInViewport({ ratio: 1 });
   });
 
   test('sandbox is offered with the maps and names its temporary save', async ({ page, game }) => {

@@ -103,11 +103,13 @@
     align-items: start;
     /* A set width, so that the cards do not follow their words. */
     justify-self: stretch;
-    gap: 8px;
+    /* The gap and the padding of the column, so the cards stay where they
+       are when the guide shows. The padding leaves room for shadows, and the
+       margin reaches back over the padding of #left in desktop.css. */
+    gap: inherit;
     box-sizing: border-box;
-    /* Reach over the padding of the column, which leaves room for shadows. */
     margin: -2px -6px -6px -2px;
-    padding: 2px 6px 6px 2px;
+    padding: inherit;
     max-height: var(--panel-height);
     overflow-y: auto;
   }
@@ -119,13 +121,14 @@
     min-height: 4.25rem;
   }
   #goal-cards:has(#guide:not([hidden])) #mission-goals {
-    min-height: 0;
     overflow-y: auto;
     /* A shadow on the bottom edge says there are more goals. The paper over
        it moves with the list, and covers the shadow at the end. */
     background:
       linear-gradient(to top, var(--paper) 40%, transparent) bottom / 100% 24px no-repeat local,
       linear-gradient(to top, rgb(43 51 80 / 0.25), transparent) bottom / 100% 10px no-repeat;
+    /* The paper in the shadow would keep its own colour here. */
+    @media (forced-colors: active) { background: none; }
   }
   /* Inside the button, so that the edge of the list does not cut it. */
   #mission-goals :focus-visible { outline-offset: -3px; }

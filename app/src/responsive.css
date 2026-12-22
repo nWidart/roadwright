@@ -202,11 +202,6 @@ body[data-paused] #time .choice:has(:checked) {
     box-shadow: none;
   }
 
-  /* The paper in the shadow keeps its own colour here. */
-  #left #goal-cards #mission-card #mission-goals {
-    background: none;
-  }
-
   button[aria-pressed='true'],
   button[aria-selected='true'],
   .choice:has(:checked) {
