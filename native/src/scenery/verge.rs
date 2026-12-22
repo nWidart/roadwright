@@ -4,7 +4,7 @@
 use super::noise::{mottling, soft};
 use super::{Coat, CoatKind, PI, Point, along, area, between, lay, lines, wide};
 use crate::theme::{BRIDGE, INK, ROADSIDE_EARTH, ROADSIDE_GRASS, mix};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, thread};
 
 /// Width of the outline along each side of a road, m.
 pub const KERB: f64 = 0.55;
@@ -177,12 +177,29 @@ pub fn verges(strips: &[f32], junctions: &[f32], bridges: &[f32]) -> Vec<Coat> {
                 .any(|pair| distance(pair[0], pair[1], at) < *reach)
         })
     };
-    let (mut grass, mut earth) = (Vec::new(), Vec::new());
-    for (edge, width) in joined(edges(strips, junctions, dry)) {
-        let ragged = in_steps(&edge, width);
-        band(&mut grass, &edge, &ragged, |at| grass_reach(at, width));
-        band(&mut earth, &edge, &ragged, |at| earth_reach(at, width));
-    }
+    let runs = joined(edges(strips, junctions, dry));
+    // The player waits for this after each edit, and a big town has a lot
+    // of ragged edge. Share it out.
+    let threads = thread::available_parallelism().map_or(1, |count| count.get().min(4));
+    let bands = |runs: &[(Vec<Edge>, f64)]| {
+        let (mut grass, mut earth) = (Vec::new(), Vec::new());
+        for (edge, width) in runs {
+            let ragged = in_steps(edge, *width);
+            band(&mut grass, edge, &ragged, |at| grass_reach(at, *width));
+            band(&mut earth, edge, &ragged, |at| earth_reach(at, *width));
+        }
+        (grass, earth)
+    };
+    let parts: Vec<_> = thread::scope(|scope| {
+        let parts: Vec<_> = runs
+            .chunks(runs.len().div_ceil(threads).max(1))
+            .map(|runs| scope.spawn(move || bands(runs)))
+            .collect();
+        let done = parts.into_iter().map(|part| part.join().unwrap());
+        done.collect()
+    });
+    let (grass, earth): (Vec<_>, Vec<_>) = parts.into_iter().unzip();
+    let (grass, earth) = (grass.concat(), earth.concat());
     if grass.is_empty() {
         return Vec::new();
     }
