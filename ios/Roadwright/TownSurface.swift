@@ -346,8 +346,9 @@ final class MapView: UIView {
         displayedCamera = c
         displayedSketch = session.sketchedStreet
         // The simulation pauses during a stroke. Reuse the full-size map
-        // and draw only the changing draft and the small, sharp lens.
-        if planner != nil || (finger != nil && session.drawing) {
+        // and draw only the changing draft and the small, sharp lens. A pan
+        // of the planner has another map each time, so it needs no copy.
+        if planner?.draft?.cursor != nil || (finger != nil && session.drawing) {
             if backdrop?.map !== paths || backdrop?.camera != c || backdrop?.size != bounds.size {
                 let format = UIGraphicsImageRendererFormat.preferred()
                 format.opaque = false
@@ -359,6 +360,7 @@ final class MapView: UIView {
             }
             backdrop?.image.draw(at: .zero)
         } else {
+            backdrop = nil
             drawMap(ctx, paths: paths, camera: c, center: midpoint)
         }
         if let planner {
