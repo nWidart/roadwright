@@ -565,7 +565,7 @@ final class Session: ObservableObject {
     }
 
     private var overlayZoom: CGFloat = 1
-    private var overlayBasis = CGAffineTransform.identity
+    private(set) var overlayBasis = CGAffineTransform.identity
     private var overlayLift = CGVector.zero
     func updateOverlayZoom(_ zoom: CGFloat, basis: CGAffineTransform = .identity, lift: CGVector = .zero) {
         overlayBasis = basis
@@ -599,7 +599,9 @@ final class Session: ObservableObject {
     }
 
     // The size of the whole map on screen, behind the bars and sheets.
-    var mapSize = CGSize.zero
+    var mapSize = CGSize.zero {
+        didSet { if mapSize != oldValue { showSite(beside: land.card) } }
+    }
 
     // Show all of an area, clear of the clock and the toolbar.
     func frame(_ area: CGRect) {

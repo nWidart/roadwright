@@ -75,6 +75,7 @@ extension Check {
         try await checkUndoneExchange(root, input)
         try await checkLandChanges(root, input)
         try await checkUndoneRelief(root, input)
+        try await checkSiteRoom(root, input)
     }
 
     // The town needs its mine again after the undo, so the way out comes back.
@@ -93,6 +94,57 @@ extension Check {
         session.undoExchange()
         await session.waitForInput()
         precondition(town.card?.relief == relief && !session.land.busy)
+    }
+
+    // The dot, its name and its street show clear of the card and the bars, on
+    // both maps, in any size of screen, until the player moves the map.
+    @MainActor
+    static func checkSiteRoom(_ root: URL, _ input: String) async throws {
+        let town = try await LandTown("last-token", root: root, input: input)
+        let session = town.session
+        await town.scout(mine)
+        let site = town.card!.sites[0]
+        let screens = [(CGSize(width: 402, height: 874), CGRect(x: 16, y: 540, width: 370, height: 170)),
+                       (CGSize(width: 874, height: 402), CGRect(x: 480, y: 130, width: 324, height: 180)),
+                       (CGSize(width: 1180, height: 820), CGRect(x: 405, y: 560, width: 370, height: 113))]
+        for (size, card) in screens {
+            for basis in [CGAffineTransform.identity, CGAffineTransform(a: 0.7, b: 0.4, c: -0.7, d: 0.4, tx: 0, ty: 0)] {
+                for zoom in [0.3, 2, 8] {
+                    session.mapSize = size
+                    session.updateOverlayZoom(zoom, basis: basis)
+                    session.camera = Camera(x: 0, y: 0, zoom: zoom)
+                    session.locate(site)
+                    session.showSite(beside: card)
+                    let camera = session.camera!
+                    func screen(_ point: CGPoint) -> CGPoint {
+                        let at = CGPoint(x: point.x - camera.x, y: point.y - camera.y).applying(basis)
+                        return CGPoint(x: size.width / 2 + at.x * camera.zoom, y: size.height / 2 + at.y * camera.zoom)
+                    }
+                    let at = screen(site.point), radius = max(10 * camera.zoom, 7)
+                    // Two lines of the largest text below the dot.
+                    var mark = CGRect(x: at.x - 115, y: at.y - radius, width: 230, height: 2 * radius + 64)
+                    for i in stride(from: 0, to: site.street.count, by: 2) {
+                        mark = mark.union(CGRect(origin: screen(site.street.point(i)), size: .zero))
+                    }
+                    precondition(!mark.intersects(card) && mark.minY >= 56 && mark.minX >= 0 && mark.maxX <= size.width)
+                    precondition(mark.maxY < card.maxY)
+                    // Another size of the card fits it again, but not after a pan.
+                    session.showSite(beside: card.offsetBy(dx: -10, dy: -10))
+                    precondition(session.camera != camera)
+                    session.camera = Camera(x: 5, y: 5, zoom: 1)
+                    session.showSite(beside: card)
+                    precondition(session.camera == Camera(x: 5, y: 5, zoom: 1))
+                }
+            }
+        }
+        // The mark on the map comes and goes with the site.
+        precondition(session.mapMarks == [MapMark(label: site.label, at: site.point)])
+        session.hideSite()
+        precondition(session.mapMarks.isEmpty)
+        session.locate(site)
+        session.applyPlan("[]")
+        await session.waitForInput()
+        precondition(session.mapMarks.isEmpty)
     }
 
     @MainActor

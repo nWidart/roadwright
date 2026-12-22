@@ -242,6 +242,7 @@ struct LandSiteCard: View {
     @ObservedObject var session: Session
     let site: LandSite
     let back: () -> Void
+    @Environment(\.verticalSizeClass) private var height
     @AccessibilityFocusState private var heard: Bool
 
     var body: some View {
@@ -256,8 +257,14 @@ struct LandSiteCard: View {
         .padding(.leading, 14).padding(6)
         .background(paper, in: RoundedRectangle(cornerRadius: 22))
         .shadow(color: ink.opacity(0.22), radius: 5, y: 2)
-        .frame(maxWidth: 370)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { session.showSite(beside: $0) }
+        .onDisappear { session.showSite(beside: nil) }
         .padding(.horizontal, 8)
+        // On a phone on its side the site shows beside the card.
+        .containerRelativeFrame(.horizontal) { width, _ in
+            min(370, height == .compact ? width * 0.46 : width)
+        }
+        .frame(maxWidth: .infinity, alignment: height == .compact ? .trailing : .center)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .task(id: site) {
             try? await Task.sleep(for: .milliseconds(700))

@@ -460,7 +460,8 @@ Unlocking is permanent and leaves road Undo and Redo alone.
 On a numbered map a tap on a plus scouts the tile first, with or without a
 token. Its card shows the terrain and the sites found there. Tap a site to
 see it on the map. White lines there show the street it still needs. The
-card under the map leads back to the tile. The card of a tile warns when the
+card at the bottom, or beside the site on a phone on its side, leads back to
+the tile. The card of a tile warns when the
 purchase would leave no token for a site the town needs. It can also swap an
 empty outer tile for this one. **Undo the exchange**, or Undo on the map,
 takes a swap back.

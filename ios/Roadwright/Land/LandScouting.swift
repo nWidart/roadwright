@@ -75,6 +75,9 @@ struct LandScouting {
         let site: LandSite
         let revision: UInt32?
         let marks: [MapMark]
+        // Where the map went to show the site. It fits the site again as its
+        // card changes, until the player moves the map.
+        var view: Camera?
 
         init(_ site: LandSite, revision: UInt32?) {
             self.site = site
@@ -83,6 +86,8 @@ struct LandScouting {
         }
     }
     var mark: Mark?
+    // Where the card of that site is on the screen.
+    var card: CGRect?
 }
 
 extension Session {
@@ -176,10 +181,25 @@ extension Session {
         dismissInspection()
         land.mark = .init(site, revision: landRevision)
         focus(site.point, above: 60)
+        land.mark?.view = camera
+        showSite(beside: land.card)
         saveCamera()
     }
 
     func hideSite() { land.mark = nil }
+
+    // The card of the site is at `card`, or went away. Fit the site in the room
+    // that the card and the bars leave.
+    func showSite(beside card: CGRect?) {
+        land.card = card
+        guard let card, let site = landSite, let camera, land.mark?.view == camera else { return }
+        let next = camera.showing(site, beside: card, center: CGPoint(x: mapSize.width / 2, y: mapSize.height / 2),
+                                  basis: overlayBasis)
+        land.mark?.view = next
+        guard next != camera else { return }
+        self.camera = next
+        saveCamera()
+    }
 
     // Read the card of a tile, or with no tile the one that the town needs
     // first. Call it in the queue.
@@ -200,5 +220,27 @@ extension Session {
             guard land.scout?.tile == card.tile else { return }
             await readLand(card.tile)
         }
+    }
+}
+
+extension Camera {
+    // The camera that shows a site with its street, and its name below. `basis`
+    // turns the ground as the screen shows it.
+    func showing(_ site: LandSite, beside card: CGRect, center: CGPoint, basis: CGAffineTransform) -> Camera {
+        // The name has a fixed size on the screen: two lines of its largest text.
+        let name = CGSize(width: 230, height: 64)
+        let room = Self.room(above: card, center: center)
+        let at = site.point.applying(basis)
+        let ground = stride(from: 0, to: site.street.count, by: 2).reduce(CGRect(origin: at, size: .zero).insetBy(dx: -10, dy: -10)) {
+            $0.union(CGRect(origin: site.street.point($1).applying(basis), size: .zero))
+        }
+        let zoom = min(zoom, room.width / ground.width, max(20, room.height - name.height) / ground.height)
+        // Both in points now, from the site.
+        let whole = CGRect(x: (ground.minX - at.x) * zoom, y: (ground.minY - at.y) * zoom,
+                           width: ground.width * zoom, height: ground.height * zoom)
+            .union(CGRect(x: -name.width / 2, y: 0, width: name.width, height: 10 * zoom + name.height))
+        let middle = CGPoint(x: at.x + (whole.midX - room.midX + center.x) / zoom,
+                             y: at.y + (whole.midY - room.midY + center.y) / zoom).applying(basis.inverted())
+        return Camera(x: middle.x, y: middle.y, zoom: zoom)
     }
 }

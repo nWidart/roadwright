@@ -295,20 +295,25 @@ extension Session {
 }
 
 extension Camera {
-    // The camera that shows a whole route, x and y in turn, in the room that a
-    // card at `sheet` and the bars leave. A card in the right half of the
-    // screen leaves the room beside it, and any other the room above it.
+    // The room that a card at `sheet` and the bars leave. A card in the right
+    // half of the screen leaves the room beside it, and any other the room
+    // above it.
+    static func room(above sheet: CGRect, center: CGPoint) -> CGRect {
+        let beside = sheet.minX > center.x
+        let top: CGFloat = beside ? 90 : 140
+        let right = (beside ? sheet.minX : 2 * center.x) - 40
+        let bottom = (beside ? 2 * center.y - 90 : sheet.minY) - 40
+        return CGRect(x: 40, y: top, width: max(60, right - 40), height: max(60, bottom - top))
+    }
+
+    // The camera that shows a whole route, x and y in turn, in that room.
     // `basis` turns the ground as the screen shows it.
     func showing(_ route: [Float], above sheet: CGRect, center: CGPoint, basis: CGAffineTransform) -> Camera {
         guard route.count >= 4 else { return self }
         let frame = stride(from: 0, to: route.count - 1, by: 2).reduce(CGRect.null) {
             $0.union(CGRect(origin: route.point($1).applying(basis), size: .zero))
         }
-        let beside = sheet.minX > center.x
-        let top: CGFloat = beside ? 90 : 140
-        let right = (beside ? sheet.minX : 2 * center.x) - 40
-        let bottom = (beside ? 2 * center.y - 90 : sheet.minY) - 40
-        let room = CGRect(x: 40, y: top, width: max(60, right - 40), height: max(60, bottom - top))
+        let room = Self.room(above: sheet, center: center)
         let zoom = max(0.03, min(3, room.width / max(1, frame.width), room.height / max(1, frame.height)))
         let middle = CGPoint(x: frame.midX - (room.midX - center.x) / zoom,
                              y: frame.midY - (room.midY - center.y) / zoom).applying(basis.inverted())
