@@ -80,11 +80,11 @@ struct LandExpansion: View {
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .onChange(of: session.land.scout?.tile) { _, tile in
-                    guard let tile else { return }
-                    detent = .large
-                    // Start at the name of a card that may be taller than the screen.
-                    let anchor: UnitPoint = compact || typeSize.isAccessibilitySize ? .top : .bottom
-                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { scroll.scrollTo(tile, anchor: anchor) }
+                    if let tile { show(tile, in: scroll, compact: compact) }
+                }
+                .task {
+                    // Back from a site on the map, at the card of its tile.
+                    if let tile = session.land.scout?.tile { show(tile, in: scroll, compact: compact) }
                 }
             }
             .safeAreaInset(edge: .top) {
@@ -109,16 +109,19 @@ struct LandExpansion: View {
             .presentationDetents(compact || typeSize.isAccessibilitySize ? [.large] : [.height(640), .large],
                                  selection: $detent)
             .interactiveDismissDisabled(busy)
-            .onAppear {
-                session.openLand()
-                // Back from a site on the map, at the card of its tile.
-                if session.land.scout != nil { detent = .large }
-            }
+            .onAppear(perform: session.openLand)
             .onDisappear(perform: session.closeLand)
             .onChange(of: session.landSite) { _, site in if site != nil { dismiss() } }
             .onChange(of: session.error) { _, error in if error != nil { dismiss() } }
             .onChange(of: selection) { _, next in if next != nil { session.cue(.choose) } }
         }
+    }
+
+    private func show(_ tile: LandTile, in scroll: ScrollViewProxy, compact: Bool) {
+        detent = .large
+        // Start at the name of a card that may be taller than the screen.
+        let anchor: UnitPoint = compact || typeSize.isAccessibilitySize ? .top : .bottom
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { scroll.scrollTo(tile, anchor: anchor) }
     }
 
     private func details(_ map: MapPaths) -> some View {
