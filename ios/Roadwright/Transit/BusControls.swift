@@ -113,7 +113,7 @@ struct BusHint: View {
             }
             if let quote = state.quote { return quote.reach + "\n" + quote.coverage }
         }
-        return state.focus.flatMap { state.line($0)?.name } ?? "Tap a stop for arrivals"
+        return state.focus.flatMap { state.line($0)?.name } ?? "Tap a stop for arrivals, or a line"
     }
     var body: some View {
         Text(hint).font(.caption.bold()).multilineTextAlignment(.center)

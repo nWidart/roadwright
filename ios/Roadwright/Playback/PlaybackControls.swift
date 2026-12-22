@@ -60,8 +60,8 @@ struct PlaybackControls: View {
                 session.play(at: session.speed.next)
             } label: {
                 Text("\(session.speed.rawValue)×")
-                    .padding(.trailing, 5)
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                    .fixedSize().padding(.trailing, 5)
+                    .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
             }
             .accessibilityLabel("Playback speed")
             .accessibilityValue("\(session.speed.rawValue)×")

@@ -90,7 +90,7 @@ private struct OrbitMapScreen: View {
                     }
                 }
                 .buttonStyle(OrbitButton())
-                .padding(.horizontal, 10).padding(.top, 66 + (compact || session.drawing ? 0 : session.legendHeight))
+                .padding(.horizontal, 10).padding(.top, session.barHeight + 12 + (compact || !session.showsLayerKey ? 0 : session.legendHeight))
                 .frame(maxWidth: .infinity, alignment: besideHeights ? .leading : .trailing)
             }
         }

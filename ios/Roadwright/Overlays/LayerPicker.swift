@@ -45,6 +45,7 @@ struct LayerPicker: View {
     @ObservedObject var session: Session
     @Binding var open: Bool
     @Environment(\.verticalSizeClass) private var verticalSize
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Button { open = true } label: {
@@ -55,7 +56,8 @@ struct LayerPicker: View {
         .disabled(session.map == nil)
         .popover(isPresented: $open) {
             ScrollView {
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 2) {
+                // Two names side by side would break in the middle of a word.
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: typeSize >= .xxxLarge ? 1 : 2), spacing: 2) {
                     ForEach(MapLayer.allCases.filter { $0 != .live }, id: \.self) { option($0) }
                     option(nil)
                 }
@@ -64,7 +66,7 @@ struct LayerPicker: View {
                     .padding(.horizontal, 10)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .padding(8).frame(width: 284, height: verticalSize == .compact ? 202 : 310)
+            .padding(8).frame(width: typeSize.isAccessibilitySize ? 350 : 284, height: verticalSize == .compact ? 202 : 310)
             .foregroundStyle(ink).buttonStyle(.plain)
             .presentationBackground(paper)
             .presentationCompactAdaptation(.popover)

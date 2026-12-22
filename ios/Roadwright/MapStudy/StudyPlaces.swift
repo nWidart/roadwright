@@ -2,6 +2,13 @@ import CoreGraphics
 
 // Where a reading goes, so that neither the finger nor the hand covers it.
 enum ReadingPlace {
+    // Clear of the bars and of the finger. On a phone on its side the bars can
+    // leave too little, and then the card may cover a bar.
+    static func frame(_ size: CGSize, finger: CGPoint, target: CGRect?, in clear: CGRect, else whole: CGRect) -> CGRect {
+        let most = max(finger.y - 44 - clear.minY, clear.maxY - finger.y - 44)
+        return frame(size, finger: finger, target: target, in: size.height <= most ? clear : whole)
+    }
+
     static func frame(_ size: CGSize, finger: CGPoint, target: CGRect?, in room: CGRect) -> CGRect {
         // Point towards the middle, away from the edge.
         let left = finger.x < room.midX ? finger.x + 20 : finger.x - size.width - 20

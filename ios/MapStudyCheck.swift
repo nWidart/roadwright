@@ -39,6 +39,12 @@ extension Check {
         precondition(ReadingPlace.frame(size, finger: CGPoint(x: 100, y: 400), target: plot, in: room).maxY == 290)
         let road = CGRect(x: 190, y: -400, width: 20, height: 1800)
         precondition(ReadingPlace.frame(size, finger: CGPoint(x: 200, y: 400), target: road, in: room).maxY == 356)
+        // Under the key of a layer. With no room between the bars it uses all of the screen.
+        let clear = CGRect(x: 8, y: 380, width: 374, height: 330), whole = CGRect(x: 8, y: 60, width: 374, height: 750)
+        let finger = CGPoint(x: 160, y: 460)
+        precondition(ReadingPlace.frame(size, finger: finger, target: nil, in: clear, else: whole).minY == 504)
+        let low = CGRect(x: 8, y: 420, width: 374, height: 100)
+        precondition(ReadingPlace.frame(size, finger: finger, target: nil, in: low, else: whole).maxY == 416)
 
         // The newest label comes first, and one that covers a plot goes.
         let box = NotePlaces.box(at: CGPoint(x: 100, y: 200), size: CGSize(width: 80, height: 20))

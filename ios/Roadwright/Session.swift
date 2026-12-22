@@ -348,6 +348,10 @@ final class Session: ObservableObject {
     @Published var status: Status?
     @Published private(set) var overlay: TrafficOverlay?
     @Published var legendHeight: CGFloat = 0
+    // The level and the money over the map. They grow with the text.
+    @Published var barHeight: CGFloat = 54
+    // A route takes shape over the layer that it should serve.
+    var showsLayerKey: Bool { overlay != nil && (!drawing || bar == .buses) }
     @Published var reward: LevelUpWindow? {
         didSet {
             if reward != nil { daily = nil }

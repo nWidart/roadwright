@@ -133,6 +133,7 @@ struct PlayView: View {
                     .frame(maxWidth: 420)
                     .padding(.horizontal, 10).padding(.top, 6)
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { session.barHeight = $0 }
                     .buttonStyle(.plain)
                     .compositingGroup()
                     .shadow(color: ink.opacity(0.20), radius: 4, y: 2)
@@ -142,8 +143,10 @@ struct PlayView: View {
                 } else if session.bar == .street, let street = session.sketchedStreet {
                     SketchBar(session: session, street: street)
                 }
-                if let overlay = session.overlay, !session.drawing || session.bar == .buses {
+                if let overlay = session.overlay, session.showsLayerKey {
                     LayerKey(session: session, overlay: overlay).id(overlay.layer)
+                        // Leave room for the map that it explains.
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                 }
             }
         }

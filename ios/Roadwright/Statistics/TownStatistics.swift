@@ -12,7 +12,7 @@ struct StatisticsLink: View {
     var body: some View {
         Button { showing = true } label: {
             HStack {
-                Label("Statistics", systemImage: "chart.xyaxis.line")
+                Label("Statistics", systemImage: "chart.xyaxis.line").lineLimit(1).minimumScaleFactor(0.6)
                 Spacer()
                 Image(systemName: "chevron.right").font(.caption.bold())
             }

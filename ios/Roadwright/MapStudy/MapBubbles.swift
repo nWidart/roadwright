@@ -26,6 +26,8 @@ final class MapBubbles: UIView {
         isUserInteractionEnabled = false
         isOpaque = false
         contentMode = .redraw
+        // Like the bars, so the map stays in sight under the largest text.
+        maximumContentSizeCategory = .extraExtraExtraLarge
         card.isHidden = true
         addSubview(card)
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: Self, _) in view.notes.forEach { $0.restyle() } }
@@ -48,7 +50,8 @@ final class MapBubbles: UIView {
         if let reading, let finger = study.hold.point {
             card.show(reading, width: bounds.width - 16)
             card.frame = ReadingPlace.frame(card.size, finger: finger, target: outline(reading)?.boundingBoxOfPath,
-                                            in: bounds.inset(by: safeAreaInsets).insetBy(dx: 8, dy: 8))
+                                            in: room.insetBy(dx: 8, dy: 8),
+                                            else: bounds.inset(by: safeAreaInsets).insetBy(dx: 8, dy: 8))
             card.isHidden = false
             taken = [card.frame.union(CGRect(origin: finger, size: .zero).insetBy(dx: -12, dy: -12))]
         } else {
@@ -69,6 +72,7 @@ final class MapBubbles: UIView {
         while notes.count < said.count {
             notes.append(NoteBubble())
             insertSubview(notes.last!, belowSubview: card)
+            notes.last!.restyle()
         }
         guard !said.isEmpty else { return }
         let far = zoom < 0.5 ? Int(session.mapStudy.notes?.mostFarOut ?? 0) : nil
@@ -236,7 +240,8 @@ private final class NoteBubble: UIView {
     required init?(coder: NSCoder) { nil }
 
     func restyle() {
-        label.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .systemFont(ofSize: 12, weight: .medium))
+        label.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .systemFont(ofSize: 12, weight: .medium),
+                                                                             compatibleWith: traitCollection)
         width = 0
     }
 
@@ -245,7 +250,7 @@ private final class NoteBubble: UIView {
         guard words != note.text || self.width != width else { return }
         self.width = width
         label.text = note.text
-        let most = min(width, UIFontMetrics(forTextStyle: .caption1).scaledValue(for: 208)) - 18
+        let most = min(width, UIFontMetrics(forTextStyle: .caption1).scaledValue(for: 208, compatibleWith: traitCollection)) - 18
         let fit = label.sizeThatFits(CGSize(width: most, height: .greatestFiniteMagnitude))
         size = CGSize(width: ceil(min(most, fit.width)) + 18, height: ceil(fit.height) + 8)
         label.frame = CGRect(x: 9, y: 4, width: size.width - 18, height: size.height - 8)
@@ -283,10 +288,7 @@ private final class ReadingCard: UIView {
         layer.shadowOffset = CGSize(width: 0, height: 3)
         layer.shadowOpacity = 0.5
         layer.shadowRadius = 3
-        for (label, style, size, weight) in [(title, UIFont.TextStyle.subheadline, 15.0, UIFont.Weight.bold),
-                                             (detail, .footnote, 13, .regular), (status, .footnote, 13, .bold)] {
-            label.font = UIFontMetrics(forTextStyle: style).scaledFont(for: .systemFont(ofSize: size, weight: weight))
-            label.adjustsFontForContentSizeCategory = true
+        for label in [title, detail, status] {
             label.numberOfLines = 0
             label.textColor = paint(0x2b3350)
         }
@@ -308,6 +310,11 @@ private final class ReadingCard: UIView {
     required init?(coder: NSCoder) { nil }
 
     func show(_ reading: MapReading, width: CGFloat) {
+        for (label, style, size, weight) in [(title, UIFont.TextStyle.subheadline, 15.0, UIFont.Weight.bold),
+                                             (detail, .footnote, 13, .regular), (status, .footnote, 13, .bold)] {
+            label.font = UIFontMetrics(forTextStyle: style)
+                .scaledFont(for: .systemFont(ofSize: size, weight: weight), compatibleWith: traitCollection)
+        }
         title.text = reading.title
         detail.text = reading.detail
         detail.isHidden = reading.detail.isEmpty
@@ -319,7 +326,8 @@ private final class ReadingCard: UIView {
         case .bad: paint(0xff665e)
         case .neutral: paint(0xa4d5ff)
         }
-        let wide = UIFontMetrics(forTextStyle: .footnote).scaledValue(for: reading.kind == .stop ? 292 : 240)
+        let wide = UIFontMetrics(forTextStyle: .footnote).scaledValue(for: reading.kind == .stop ? 292 : 240,
+                                                                         compatibleWith: traitCollection)
         let most = min(width, wide) - 20
         for label in [title, detail] { label.preferredMaxLayoutWidth = most }
         status.preferredMaxLayoutWidth = most - 14
