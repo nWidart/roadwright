@@ -103,6 +103,7 @@ class MapView(
     private val site = LandSiteMarks(session.land, minOf(resources.configuration.fontScale, BAR_FONT_SCALE))
     // The card the camera last made room for.
     private var shownSheet: Bounds? = null
+    private var shownRoute = false
     // The town the map is named for, for a screen reader.
     private var namedFor: String? = null
     private var shapes: MapShapes? = null
@@ -224,8 +225,10 @@ class MapView(
     // cover what it is about. Leave later pans alone.
     private fun revealSelection(camera: Camera) {
         val sheet = inspection.inspector.sheet
-        if (shownSheet == sheet) return
+        val routeOnly = inspection.inspector.routeOnly
+        if (shownSheet == sheet && shownRoute == routeOnly) return
         shownSheet = sheet
+        shownRoute = routeOnly
         if (sheet == null) return
         val origin = IntArray(2).also(::getLocationInWindow)
         val next = inspection.revealing(camera, center, sheet.offset(-origin[0] / density.toDouble(), -origin[1] / density.toDouble()))
