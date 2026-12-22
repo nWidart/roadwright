@@ -36,6 +36,7 @@ func checkFlatMap(_ game: Game) throws {
     guard let reading = FlatReading(map, after: nil) else { fatalError("The town did not move on") }
     precondition(FlatReading(MapPaths(map.snapshot), after: nil) == nil, "A picture without a game has no scenery")
     let scene = FlatScene(map, reading, art: art)
+    precondition(art.grounds["grass"]!.colour == FlatArt.grass, "The first frame has another green: \(art.grounds["grass"]!.colour!)")
     checkGround(map, scene, art)
     checkDecks(map, reading, art)
     try checkRaisedJunctions(art)

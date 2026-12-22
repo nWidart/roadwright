@@ -45,7 +45,8 @@ final class FlatMapView: UIView {
 
     required init?(coder: NSCoder) { nil }
 
-    static let grass = UIColor(cgColor: FlatArt.shared.grounds["grass"]!.colour!)
+    // The first frame needs it, before a thread of its own reads the art.
+    static let grass = UIColor(cgColor: FlatArt.grass)
 
     private var view: CGRect {
         CGRect(origin: camera.world(.zero, center: CGPoint(x: bounds.midX, y: bounds.midY)),

@@ -456,7 +456,10 @@ final class MapView: UIView {
 
     private func drawTraffic(_ ctx: CGContext, zoom: CGFloat, blend: CGFloat, alone: Bool) {
         guard let status = session.status else { return }
-        FlatTraffic(ctx, zoom: zoom).draw(status, scene: ground.scene, life: ground.life, blend: blend, alone: alone)
+        // The ground comes first. Its thread also reads the art of both.
+        if let scene = ground.scene {
+            FlatTraffic(ctx, zoom: zoom).draw(status, scene: scene, life: ground.life, blend: blend, alone: alone)
+        }
         JunctionMap.controls(status.lamps, in: ctx, zoom: zoom)
         session.inspector.detail?.draw(in: ctx, status: status, zoom: zoom, blend: blend)
     }

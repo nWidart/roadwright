@@ -20,6 +20,9 @@ final class FlatArt: @unchecked Sendable {
                 blue: CGFloat(rgb & 255) / 255, alpha: alpha)
     }
 
+    // Known before the files are read, for the first frame.
+    static let grass = colour(0xa8d279)
+
     // The colours that depend on the town. The rest are in the coats.
     struct Colours: Decodable {
         let INK, PAPER, CLOSED: Int
