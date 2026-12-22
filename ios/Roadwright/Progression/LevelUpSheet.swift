@@ -35,6 +35,7 @@ struct LevelUpSheet: View {
                 .padding(.horizontal, 16).padding(.top, 24).padding(.bottom, 12)
             }
             .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicatorsFlash(onAppear: true)
             Button { choose(nil) } label: { Text("Continue").capsuleAction() }
                 .padding(.horizontal, 16).padding(.vertical, 8)
         }

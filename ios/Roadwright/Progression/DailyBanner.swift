@@ -15,6 +15,7 @@ struct DailyBanner: View {
                         Text(day.attendance)
                         Text(day.paid)
                     }
+                    .padding(.vertical, 6)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                 }
