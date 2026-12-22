@@ -117,27 +117,6 @@ class JunctionPictures : Pictures() {
         click("Traffic lights")
     }
 
-    // The worst junction of a busy town, with new lights.
-    private fun Picture.measured() {
-        open(playtest("level-18"))
-        step(250)
-        val worst = model.study.marks.rings.first()
-        val at = Point(worst.x.toDouble(), worst.y.toDouble())
-        session.camera = Camera(at.x, at.y, 1.5)
-        click("Junctions")
-        session.touch(Stroke(at, 1.5), ended = true)
-        settle()
-        click("Lights")
-        if (!tool.panel!!.lit) click("Traffic lights")
-        step(900)
-        assertTrue(tool.change(JunctionEdit.Green(0u, tool.panel!!.phases[0].seconds + 2u)))
-        settle()
-        step(100)
-        assertTrue(tool.lights!!.phases[0].before.isNotEmpty())
-        drag(200f, 700f, 200f, 100f)
-        drag(200f, 700f, 200f, 100f)
-    }
-
     // A turn that the rules leave out: Signs says so and leads to Lanes,
     // where a tap on the dashed way out allows it.
     @Test fun junctionNoTurn() = app {
@@ -280,6 +259,31 @@ private fun Picture.pick() {
     junctions()
     session.touch(Stroke(WEST, session.camera?.zoom ?: 1.0), ended = true)
     settle()
+}
+
+// The worst junction of a busy town, with new lights and then more green.
+internal fun Picture.measureLights() {
+    open(playtest("level-18"))
+    step(250)
+    val worst = model.study.marks.rings.first()
+    val at = Point(worst.x.toDouble(), worst.y.toDouble())
+    session.camera = Camera(at.x, at.y, 1.5)
+    click("Junctions")
+    session.touch(Stroke(at, 1.5), ended = true)
+    settle()
+    click("Lights")
+    if (!tool.panel!!.lit) click("Traffic lights")
+    step(900)
+    assertTrue(tool.change(JunctionEdit.Green(0u, tool.panel!!.phases[0].seconds + 2u)))
+    settle()
+    step(100)
+    assertTrue(tool.lights!!.phases[0].before.isNotEmpty())
+}
+
+private fun Picture.measured() {
+    measureLights()
+    drag(200f, 700f, 200f, 100f)
+    drag(200f, 700f, 200f, 100f)
 }
 
 // The ring of the picked junction, with the screen around it, in points.

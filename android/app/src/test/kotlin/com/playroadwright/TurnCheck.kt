@@ -1,11 +1,13 @@
 package com.playroadwright
 
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
+import com.playroadwright.game.junctions.JunctionTool
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.Stroke
 import com.playroadwright.game.roads.street
 import java.time.Duration
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -48,6 +50,24 @@ class TurnCheck {
     }) {
         // The question shows in a window of its own.
         Picture.run("the question") { runCatching { it.find("Delete local save") }.isSuccess }
+    }
+
+    // The lights stay open over a turn, so the figures from before the last
+    // change stay too.
+    @Test
+    fun `The lights keep what they compare with on a new screen`() {
+        fun Picture.before() = (session.tool as JunctionTool).lights?.phases?.first()?.before
+        turned({
+            it.measureLights()
+            assertTrue(it.before()!!.isNotEmpty())
+        }) {
+            assertTrue("The new screen", !it.before().isNullOrEmpty())
+            it.step(100)
+            assertTrue("The town goes on", it.before()!!.isNotEmpty())
+            it.click("Signs")
+            it.click("Lights")
+            assertEquals("The tab opens again", "", it.before())
+        }
     }
 
     // Run `before`, make the screen again and run `after` on the new one.

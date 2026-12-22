@@ -60,7 +60,8 @@ class JunctionTool(private val session: Session) : Tool {
     // What the lights do now, while the player looks at them.
     var lights by mutableStateOf<LightsNow?>(null)
         private set
-    private var watching = false
+    // The junction whose lights the player has open.
+    private var watched: UInt? = null
     // The panel opens on its lanes, for a queue that names one.
     var showsLanes = false
         private set
@@ -132,22 +133,24 @@ class JunctionTool(private val session: Session) : Tool {
     override val replayStopsClock: Boolean get() = panel == null
 
     // The player opened the lights of this junction. What was measured
-    // before the last change is forgotten, as on the web.
+    // before the last change is forgotten, as on the web. A screen made
+    // again shows lights that are open already, and forgets nothing.
     fun watchLights() {
         val node = panel?.node ?: return
-        watching = true
+        if (watched == node) return
+        watched = node
         session.enqueue { readLights(node, opening = true) }
     }
 
     fun leaveLights() {
-        watching = false
+        watched = null
         lights = null
     }
 
     private suspend fun readLights(node: UInt, opening: Boolean = false) {
-        if (!watching) return
+        if (watched != node) return
         val now = session.ask { if (opening) it.openLights(node) else it.lightsNow(node) }
-        if (watching && panel?.node == node) lights = now
+        if (watched == node) lights = now
     }
 
     // The queues and the lights change as the town goes on behind the

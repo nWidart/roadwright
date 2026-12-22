@@ -1,5 +1,6 @@
 package com.playroadwright.junctions
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -57,9 +58,11 @@ import uniffi.roadwright_native.JunctionView
 @Composable
 internal fun SignalControls(session: Session, junction: JunctionView, tool: JunctionTool) {
     val edit = tool::change
+    val activity = LocalActivity.current
     DisposableEffect(junction.node, junction.lit) {
         if (junction.lit) tool.watchLights()
-        onDispose(tool::leaveLights)
+        // A turn of the phone makes the screen again with the lights open.
+        onDispose { if (activity?.isChangingConfigurations != true) tool.leaveLights() }
     }
     val lights = tool.lights
     var selected by rememberSaveable { mutableIntStateOf(0) }
