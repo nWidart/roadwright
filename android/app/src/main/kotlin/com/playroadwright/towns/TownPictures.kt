@@ -50,7 +50,8 @@ import kotlinx.coroutines.withContext
 
 // A small picture of each town for the list of towns: the middle of what
 // the player last saw. It is drawn when the list opens and when the app
-// leaves the screen. The pictures stay on this phone, in a folder that
+// leaves the screen. One that is missing or damaged is drawn from the file of
+// its town when the list asks for it. The pictures stay on this phone, in a folder that
 // Android backs up nowhere, as the game can always draw them again.
 class TownPictures(
     private val context: Context,
@@ -74,7 +75,7 @@ class TownPictures(
 
     fun version(id: UUID): Int = versions[id] ?: 0
 
-    private fun file(id: UUID) = File(folder, "$id.webp")
+    private fun file(id: UUID) = File(folder, "$id-$ART.webp")
 
     // Draw the open town as it is now. A sandbox has no place in the list.
     fun take() {
@@ -82,14 +83,9 @@ class TownPictures(
         val id = session.slots.firstOrNull()?.id ?: return
         val seen = session.camera
         if (session.loading || session.sandbox) return
-        val screen = context.resources.configuration
-        val width = screen.screenWidthDp.toDouble()
-        val height = screen.screenHeightDp.toDouble()
-        val camera = Camera.viewing(
-            session.camera, paths.openingFrame, paths.snapshot.tiles, width, height, Bounds(0.0, 0.0, width, height))
         change {
             val same = last?.let { it.first == id && it.second.get() === paths && it.third == seen } == true
-            if (same || !write(file(id), draw(paths, camera, minOf(width, height * WIDTH / HEIGHT)))) return@change null
+            if (same || !write(file(id), draw(paths, seen))) return@change null
             last = Triple(id, WeakReference(paths), seen)
             id
         }
@@ -125,13 +121,29 @@ class TownPictures(
         }
     }
 
-    // Null for a town that has not been open since the game draws pictures.
-    suspend fun read(slot: Slot): ImageBitmap? = withContext(queue) {
-        BitmapFactory.decodeFile(file(slot.id).path)?.asImageBitmap()
+    // Null for a town that no picture can be drawn of.
+    suspend fun read(slot: Slot): ImageBitmap? {
+        withContext(queue) { stored(slot.id) }?.let { return it }
+        val (paths, seen) = session.look(slot) ?: return null
+        return withContext(queue) {
+            // The town may have gone while its file was read. `follow` takes
+            // away its picture, so do not write another one.
+            if (session.slots.none { it.id == slot.id }) return@withContext null
+            stored(slot.id) ?: runCatching { write(file(slot.id), draw(paths, seen)) }.let { stored(slot.id) }
+        }
     }
 
-    // `wide` is how much of the screen the picture shows, in dp.
-    private fun draw(paths: MapPaths, camera: Camera, wide: Double): Bitmap {
+    private fun stored(id: UUID): ImageBitmap? = BitmapFactory.decodeFile(file(id).path)?.asImageBitmap()
+
+    // `seen` is where the player left the map, or null for the whole town.
+    private fun draw(paths: MapPaths, seen: Camera?): Bitmap {
+        val screen = context.resources.configuration
+        val width = screen.screenWidthDp.toDouble()
+        val height = screen.screenHeightDp.toDouble()
+        val camera = Camera.viewing(
+            seen, paths.openingFrame, paths.snapshot.tiles, width, height, Bounds(0.0, 0.0, width, height))
+        // How much of the screen the picture shows, in dp.
+        val wide = minOf(width, height * WIDTH / HEIGHT)
         val picture = createBitmap(WIDTH, HEIGHT)
         val scale = camera.zoom * WIDTH / wide
         val canvas = Canvas(picture)
@@ -153,6 +165,9 @@ class TownPictures(
     }
 
     private companion object {
+        // Raise this when the map looks different, so that every picture is
+        // drawn again.
+        const val ART = 1
         // The size of the web game's pictures.
         const val WIDTH = 224
         const val HEIGHT = 144

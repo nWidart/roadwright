@@ -21,6 +21,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -163,7 +164,7 @@ class TownsPictures : Pictures() {
     @Test fun townsPictures() = app {
         val folder = activity.noBackupFilesDir.resolve("town-pictures")
         fun files() = folder.listFiles().orEmpty().map { it.name }.toSet()
-        fun names() = session.slots.map { "${it.id}.webp" }.toSet()
+        fun names() = session.slots.map { "${it.id}-1.webp" }.toSet()
         savedGames()
         Picture.run("the picture") { files() == names() && files().size == 1 }
         val drawn = folder.listFiles()!!.single()
@@ -233,7 +234,38 @@ class TownsPictures : Pictures() {
         assertNull(runBlocking { model.pictures.read(session.slots[0]) })
         assertTrue(folder.isFile && folder.delete())
         model.pictures.take()
-        Picture.run("the picture") { folder.list().orEmpty().toList() == listOf("${session.slots[0].id}.webp") }
+        Picture.run("the picture") { folder.list().orEmpty().toList() == listOf("${session.slots[0].id}-1.webp") }
+    }
+
+    // A picture that cannot be read, or shows an older look of the map, is
+    // drawn again from the file of the town, open or not.
+    @Test fun townsPictureRedrawn() = app {
+        val folder = activity.noBackupFilesDir.resolve("town-pictures").apply { mkdirs() }
+        session.camera = Camera(160.0, 410.0, 1.6)
+        session.saveCopy("Old plan")
+        settle()
+        val town = session.slots[1]
+        val old = listOf("${town.id}.webp", "${town.id}-0.webp").map(folder::resolve)
+        old.forEach { it.writeText("old") }
+        fun picture() = folder.listFiles()!!.single { it.name.startsWith("${town.id}") && it !in old }
+        assertNotNull(runBlocking { model.pictures.read(town) })
+        val drawn = picture().readBytes()
+        assertTrue(drawn.size in 200..20_000)
+        picture().writeText("damaged")
+        assertNotNull(runBlocking { model.pictures.read(town) })
+        assertEquals(drawn.toList(), picture().readBytes().toList())
+        model.pictures.follow(session.slots)
+        Picture.run("the old pictures to go") { old.none { it.exists() } }
+        assertTrue(picture().exists())
+    }
+
+    // The town went while its file was read for a picture.
+    @Test fun townsPictureGone() = app {
+        val folder = activity.noBackupFilesDir.resolve("town-pictures")
+        val gone = session.slots[0].copy(id = UUID.randomUUID(), revision = session.slots[0].file)
+        assertTrue(saved(gone).exists())
+        assertNull(runBlocking { model.pictures.read(gone) })
+        assertTrue(folder.list().orEmpty().none { it.startsWith("${gone.id}") })
     }
 
     // A save reads the file of the open town again, and no other.
@@ -300,7 +332,7 @@ class TownsPictures : Pictures() {
     }
 
     @Test fun townsDelete() = picture("towns-delete") {
-        session.saveCopy("Old plan")
+        oldPlan()
         click("Menu")
         click("Saved games")
         click("Delete Old plan from this device")

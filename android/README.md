@@ -818,7 +818,8 @@ in `settingsSections`. [TownFiles](app/src/main/kotlin/com/playroadwright/towns/
 holds the file picker and saver for as long as the activity shows, so a
 turn of the phone keeps their answer.
 [TownPictures](app/src/main/kotlin/com/playroadwright/towns/TownPictures.kt)
-draws and keeps the pictures of the towns, and `TownStore.facts` reads the
+draws and keeps the pictures of the towns (raise its `ART` when the map looks
+different, so that all of them are drawn again), and `TownStore.facts` reads the
 people and the size. [Help](app/src/main/kotlin/com/playroadwright/help/HelpSheet.kt)
 takes its text from `help_topics` in Rust, which iOS shows too. The checks are
 [TownsCheck](game/src/test/kotlin/com/playroadwright/game/TownsCheck.kt) and
