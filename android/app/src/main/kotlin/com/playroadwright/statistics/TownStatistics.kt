@@ -90,13 +90,13 @@ import uniffi.roadwright_native.TownReading
 @Composable
 fun StatisticsLink(progress: Progress, sheets: Sheets, back: () -> Unit, leave: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
+        Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
             .clickable(role = Role.Button) { sheets.show("Town statistics", tall = true) { TownStatistics(progress, back, leave) } },
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         GlyphImage(OverlayGlyphs.CHART, size = 18.dp)
-        BasicText("Town statistics", Modifier.weight(1f), style = heading)
+        BasicText("Statistics", Modifier.weight(1f), style = heading)
         GlyphImage(ProgressGlyphs.FORWARD, Modifier.padding(end = 2.dp), size = 12.dp)
     }
 }

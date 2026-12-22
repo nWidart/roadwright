@@ -17,7 +17,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -38,7 +37,6 @@ import com.playroadwright.shared.GlyphImage
 import com.playroadwright.shared.Sheets
 import kotlin.time.TimeSource
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import uniffi.roadwright_native.CommuteSample
 import uniffi.roadwright_native.DayLink
 
@@ -47,7 +45,6 @@ import uniffi.roadwright_native.DayLink
 // the area planner.
 @Composable
 fun ProgressBanner(progress: Progress, sheets: Sheets, modifier: Modifier = Modifier) {
-    val scope = rememberCoroutineScope()
     if (sheets.shown != null || progress.session.tool is AreaPlanner) return
     val levelUp = progress.visibleLevelUp
     val day = progress.visibleDay
@@ -59,11 +56,7 @@ fun ProgressBanner(progress: Progress, sheets: Sheets, modifier: Modifier = Modi
             sample, modifier,
             details = {
                 progress.commutes = progress.commutes.close()
-                scope.launch {
-                    // A made-up town compares commutes in its road report.
-                    val roads = progress.roadReport()?.repair != null
-                    showOverview(progress, sheets, if (roads) OverviewTop.ROADS else OverviewTop.TRAFFIC)
-                }
+                showOverview(progress, sheets, OverviewTop.COMPARISON)
             },
             dismiss = { progress.commutes = progress.commutes.close() })
     }
@@ -90,7 +83,7 @@ private fun DailyBanner(progress: Progress, notice: DailyNotice, sheets: Sheets,
     LaunchedEffect(notice.id) { progress.announced(notice) }
     ReportBanner(modifier, close = { progress.daily = null }, closeLabel = "Dismiss day results") {
         Column(
-            Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
+            Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
                 .clickable(onClickLabel = "Dismiss day results", role = Role.Button) { progress.daily = null }
                 .semantics { if (announce) paneTitle = "${day.title}. ${day.attendance} ${day.paid}" },
             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
@@ -102,7 +95,7 @@ private fun DailyBanner(progress: Progress, notice: DailyNotice, sheets: Sheets,
         day.note?.takeIf { progress.leads(notice) }?.let { note ->
             val roads = note.link == DayLink.RoadReport
             Row(
-                Modifier.defaultMinSize(minHeight = 44.dp)
+                Modifier.defaultMinSize(minHeight = 48.dp)
                     .clickable(onClickLabel = if (roads) "Show road report" else "Show on the map", role = Role.Button) {
                         if (roads) {
                             progress.daily = null
@@ -127,7 +120,7 @@ private fun DailyBanner(progress: Progress, notice: DailyNotice, sheets: Sheets,
 private fun CommuteBanner(sample: CommuteSample, modifier: Modifier, details: () -> Unit, dismiss: () -> Unit) {
     ReportBanner(modifier, close = dismiss, closeLabel = "Dismiss commute comparison") {
         Row(
-            Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
+            Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
                 .clickable(onClickLabel = "Show commute details in Town overview", role = Role.Button, onClick = details),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -156,7 +149,7 @@ private fun ReportBanner(
     ) {
         Column(Modifier.weight(1f, fill = false)) { content() }
         Box(
-            Modifier.size(44.dp).clickable(role = Role.Button, onClick = close)
+            Modifier.size(48.dp).clickable(role = Role.Button, onClick = close)
                 .semantics { contentDescription = closeLabel },
             contentAlignment = Alignment.Center,
         ) {

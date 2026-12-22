@@ -94,7 +94,7 @@ private fun PracticeSheet(model: PlayModel, original: Slot, suggested: String, b
             Toggle("Free roads and buses", freeBuild) { freeBuild = it }
             Body(
                 if (freeBuild) {
-                    "No missions or daily earnings. You can turn Free build off in the town overview."
+                    "No missions or daily earnings. Turn off Free build in Settings to pay again."
                 } else {
                     "Roads and buses cost money. You keep your budget and daily earnings. Missions are off."
                 },

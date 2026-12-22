@@ -17,6 +17,7 @@ import com.playroadwright.game.layouts.chooseLayout
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.overlays.MapLayer
 import com.playroadwright.game.overlays.MapLayers
+import com.playroadwright.game.overlays.mapLayer
 import com.playroadwright.game.playback.Playback
 import com.playroadwright.game.roads.StreetTool
 import com.playroadwright.game.roads.street
@@ -41,7 +42,9 @@ import uniffi.roadwright_native.QueueAdvice
 import uniffi.roadwright_native.QueuePeak
 import uniffi.roadwright_native.RoadReport
 import uniffi.roadwright_native.Status
+import uniffi.roadwright_native.TownGlance
 import uniffi.roadwright_native.TownProgress
+import uniffi.roadwright_native.TownVital
 
 // How the town is doing beside the tools: the level and its reward, the
 // day report, the commute comparison, free build and the land. Ported
@@ -244,6 +247,14 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
         return true
     }
 
+    // Show where a number of the overview comes from, or hide it again.
+    fun show(vital: TownVital): Boolean {
+        val layer = vital.layer.mapLayer
+        if (!playBar || layer == null) return false
+        layers.showLayer(if (layers.shownLayer == layer) null else layer)
+        return true
+    }
+
     // Centre the overview's queue and show the traffic flow there, as the
     // iOS Lane delay does, on the map the overview was read from.
     fun showLaneDelay(queue: QueueAdvice, survey: MapPaths): Boolean {
@@ -348,8 +359,24 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
     // the goals then wait for the next reading, as when no town is open.
     suspend fun townProgress(): TownProgress? = readOrNull { it.progression() }
 
-    // The worst queue in town and what might ease it.
-    suspend fun queueAdvice(): QueueAdvice? = readOrNull { it.queueAdvice() }
+    // Read the worst queue for an overview that opens, and only then. An
+    // edit during the read drops it, and growth does not.
+    suspend fun review(queue: QueueReview) {
+        val town = opened
+        val revision = session.map?.snapshot?.revision ?: return
+        if (queue.read(town)) return
+        val advice = readOrNull { it.queueAdvice() }
+        if (town == opened && session.map?.snapshot?.revision == revision) queue.set(advice, town, revision)
+    }
+
+    // That queue, until the player edits the town or opens another.
+    fun current(queue: QueueReview): QueueAdvice? = queue.current(opened, session.map)
+
+    // What the overview shows, all of one moment. A large town takes a few
+    // milliseconds for it, so ask once.
+    class Overview(val town: TownProgress, val glance: TownGlance, val roads: RoadReport?)
+
+    suspend fun overview(): Overview? = readOrNull { Overview(it.progression(), it.townGlance(), it.roadReport()) }
 
     // What the next level opens.
     suspend fun nextUnlocks(): List<NewUnlock> = readOrNull { it.nextUnlocks() }.orEmpty()
@@ -388,10 +415,13 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
         }
     }
 
-    // Turn free build on or off for this town. It saves with the town. A
-    // sandbox always builds free.
+    // Whether there is a town whose Free build can be switched. A sandbox
+    // always builds free.
+    val hasFreeBuild: Boolean get() = !session.sandbox && session.status != null
+
+    // Turn free build on or off for this town. It saves with the town.
     fun setFreeBuild(on: Boolean) {
-        if (session.loading || session.sandbox || session.drawing || session.status == null) return
+        if (!hasFreeBuild || session.loading || session.drawing) return
         session.enqueue { session.change { it.setFreeBuild(on); true } }
     }
 

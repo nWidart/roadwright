@@ -152,16 +152,6 @@ fn note(sim: &Sim) -> Option<DayNote> {
     })
 }
 
-/// The line about pay in the overview, also before the first midnight.
-pub(crate) fn record(sim: &Sim, last: Option<&DayReport>) -> String {
-    match last {
-        Some(day) => day.record.clone(),
-        None if sim.free_build() => "Free build is on.".into(),
-        None if sim.deck_enabled() => "Level up to earn more money and unlock map tiles.".into(),
-        None => "The crew gets paid at the end of each day.".into(),
-    }
-}
-
 #[derive(Clone, Deserialize)]
 struct Peak {
     day: u32,

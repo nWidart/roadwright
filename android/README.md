@@ -861,11 +861,12 @@ test the tool, and `BuildingPictures` takes its pictures.
 
 ## Towns and saves
 
-Tap **Menu** at the start of the play bar. **Town overview** opens the
-town, its goals and its traffic results; a goal step taken there closes
-the menu too. **Fit town** brings the whole
+Tap **Menu** at the start of the play bar. **Town overview** says how the
+town is doing and what needs a look; a goal step taken there closes the
+menu too. **Fit town** brings the whole
 town back on screen. **Saved games** opens **Towns**, the towns on this
-phone. **Settings** holds **Sound & haptics** and **Cloud saves**. **Help**
+phone. **Settings** holds **Sound & haptics**, **Free build** and **Cloud
+saves**. **Help**
 explains every tool and rule in the web game's words, told for a finger.
 Search it for a tool or a word like "bridge". **Show hints again** there
 brings back the hints beside the level. **All-tools copy** and **Start sandbox**
@@ -1073,26 +1074,41 @@ day stays for 15 seconds of play. It tells how many workers were on time
 and the operating result, with deliveries and buses in it. Tap its last
 line to see the worst junction, or the road report of a made-up town.
 
-The town overview holds the town, its letters, its last day, its traffic
-results, free build and links to the accounts and the map tiles. In a
-made-up town **Road changes and queues** compares commutes before and after
-a road edit. Tap a queue to open the lanes of its junction. In a sandbox a
-note takes the place of free build and the accounts. The accounts show
-today, the recent days, the forecast and what changes the balance. The
-price of a road edit says what it adds to the daily upkeep. Map tiles shows
-the town's land. With a token, tap a + next to the town, then **Unlock**,
-and the sheet names the new tile. In a made-up town a tap on a + scouts the
-tile first, with or without a token. Its card shows the terrain and the
-sites found there, and the target on a site shows it on the map. The card
-warns when the purchase would leave no token for a site the town needs, and
-it can swap an empty outer tile for this one. When the tokens of the town
-cannot reach a site it needs, the card offers the tile on credit, and the
-balance says how many tokens the town owes. The next levels repay them
-before they give a token. Undo and Redo take back a swap, and not a
-purchase. A purchase closes the card, unless the town now lacks a site:
-then the card that offers the tile on credit opens. A swap or a tile on
-credit leads to its site on the map. From level 2, a town with people is
+In the town overview the longest queue comes first when there is one, with
+advice and two ways to look at it. It stays where it is until a road edit,
+so nothing moves while a town grows. Then come happiness, the average trip,
+cars on the road and jobs filled. A small line shows how the first three
+changed since you opened the town. Tap a number to show its layer on the
+map, and tap it again to hide the layer. Below are the last day,
+**Statistics**, **City finances**, the letters, the road report, the worst
+junctions, the goals and the map tiles.
+
+**Road report** compares commutes before and after a road edit. In a
+made-up town it also says who was faster or slower and how many loads
+arrived. Tap a queue to open the lanes of its junction. It stays folded or
+open as you left it while the overview is open.
+
+**City finances** shows today, the recent days, the forecast and what
+changes the balance. The price of a road edit says what it adds to the
+daily upkeep.
+
+**Map tiles** shows the town's land. With a token, tap a + next to the
+town, then **Unlock**, and the sheet names the new tile. In a made-up town
+a tap on a + scouts the tile first, with or without a token. Its card shows
+the terrain and the sites found there, and the target on a site shows it on
+the map. The card warns when the purchase would leave no token for a site
+the town needs, and it can swap an empty outer tile for this one. When the
+tokens of the town cannot reach a site it needs, the card offers the tile
+on credit, and the balance says how many tokens the town owes. The next
+levels repay them before they give a token. Undo and Redo take back a swap,
+and not a purchase. A purchase closes the card, unless the town now lacks a
+site: then the card that offers the tile on credit opens. A swap or a tile
+on credit leads to its site on the map. From level 2, a town with people is
 told there is room for a second town.
+
+**Free build** in the settings makes roads and buses free, but the days pay
+nothing. It hides **City finances**. Each town remembers the switch. The
+sandbox is always free, so it has no switch.
 
 [Progress](game/src/main/kotlin/com/playroadwright/game/progression/Progress.kt) follows the town
 through `Session.Watcher`. It reads the reward, the day report and the
@@ -1106,6 +1122,9 @@ phones say what the web says. `StreetSketch` keeps the street to copy.
 `ProgressionCheck`, `DailyCheck` and `AccountsCheck` are ports of the iOS
 checks. `GoalGuideCheck` and `GeneratedTownsCheck` cover made-up towns, and
 `GoalPictures` takes their pictures.
+[QueueReview](game/src/main/kotlin/com/playroadwright/game/progression/QueueReview.kt)
+keeps the queue of an open overview until a player's edit.
+`TownOverviewCheck` and `OverviewPictures` test the overview.
 
 ## Towns and districts
 
@@ -1218,7 +1237,7 @@ queue's **Lane delay** in the town overview open their layers and close the
 menu, and the commute banner and the guided card hide while a layer shows. Lane delay centres
 the queue and shows the traffic flow.
 
-**Town statistics** opens from the layers sheet and from the town overview.
+**Statistics** opens from the layers sheet and from the town overview.
 Its **View on map** buttons show a layer and close the sheets and the menu.
 Six charts show trip time, queues, budget, happiness, people and vehicles
 over 6, 12 or 24 game hours, with a point every 30 game minutes. Tap or drag
