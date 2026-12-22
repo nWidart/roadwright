@@ -30,20 +30,23 @@ enum JunctionMap {
             } else {
                 let sides = kind == 4 ? 3 : kind == 5 ? 8 : 4
                 let offset = kind == 4 ? CGFloat.pi / 2 : kind == 5 ? CGFloat.pi / 8 : 0
-                ctx.setFillColor((kind == 6 ? UIColor.systemYellow : UIColor.systemRed).cgColor)
+                let red = paint(0xd83a3a).cgColor
+                ctx.setFillColor(kind == 6 ? UIColor.systemYellow.cgColor : red)
                 let polygon = (0..<sides).map { index in
                     let a = offset + CGFloat(index) * 2 * .pi / CGFloat(sides)
                     return CGPoint(x: cos(a), y: sin(a))
                 }
+                if kind == 4 {
+                    // White with a red rim, like the sign beside the road.
+                    ctx.setFillColor(UIColor.white.cgColor)
+                    ctx.setStrokeColor(red)
+                    ctx.setLineWidth(0.45)
+                }
                 ctx.addLines(between: polygon)
                 ctx.closePath()
                 ctx.drawPath(using: .fillStroke)
-                ctx.scaleBy(x: 0.55, y: 0.55)
-                if kind == 4 {
-                    ctx.setFillColor(UIColor.white.cgColor)
-                    ctx.addLines(between: polygon)
-                    ctx.fillPath()
-                } else {
+                if kind != 4 {
+                    ctx.scaleBy(x: 0.55, y: 0.55)
                     ctx.setStrokeColor(UIColor.white.cgColor)
                     ctx.addLines(between: polygon)
                     ctx.closePath()
