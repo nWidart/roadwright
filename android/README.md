@@ -1326,6 +1326,27 @@ in the shared sheet while the tool has a page. `TransitCheck` ports the
 iOS check, and the round trip checks the timetable and the saved line
 against the web game. `TransitPictures` takes the pictures.
 
+## Previews of roads
+
+Every tool that builds a road shows it as it will look when it is built:
+its surface, lanes and arrows, its decks and pillars, the lanes for buses
+and the slips of the turns. A blue edge says that it is only a plan. Ticks
+along it are 10 m apart, with a longer one each 50 m, and a bar at a free
+end is as wide as the road. Rings mark what it joins.
+
+A building that moves back, goes away or gets a noisier road shows on the
+road, and one that goes has a cross. A road that cannot be built is flat
+red, with the building in its way, and the line above the bar says why.
+Tools that take roads away, such as **Cut** and **Remove lane**, mark them
+in flat red too.
+
+For developers: `finished` of a preview says all of this.
+[PlanLine](game/src/main/kotlin/com/playroadwright/game/plans/PlanLine.kt) splits a road
+into the parts of each level. A partner keeps a
+[PlanLayer](app/src/main/kotlin/com/playroadwright/plans/PlanPainter.kt). It lays a plan out
+once in `PlanShapes`, so drawing it again makes nothing new.
+`PlanLineCheck` checks the rules and `PlanDrawingCheck` the paint.
+
 ## Road edits
 
 Above the road cards, choose what a card does: **Draw**, **Upgrade**,

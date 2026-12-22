@@ -22,7 +22,6 @@ import com.playroadwright.game.RoadArrow
 import com.playroadwright.game.Session
 import com.playroadwright.game.layouts.LayoutTool
 import com.playroadwright.game.map.Point
-import com.playroadwright.game.roads.fingerEnd
 import com.playroadwright.game.roads.highways.RampTool
 import com.playroadwright.game.roads.highways.RoundaboutSlipsTool
 import com.playroadwright.game.towns.Camera
@@ -32,6 +31,7 @@ import com.playroadwright.layouts.LayoutPartner
 import com.playroadwright.map.MapArtwork
 import com.playroadwright.map.MapShapes
 import com.playroadwright.map.path
+import com.playroadwright.plans.PlanLayer
 import com.playroadwright.roads.RoadMenuButton
 import com.playroadwright.roads.onScreen
 import com.playroadwright.shared.Sheets
@@ -58,35 +58,21 @@ val highways = ToolEntry(
 // its speed-change lane and where it meets the highway.
 class RampPartner(private val tool: RampTool) : ToolPartner {
     private val painter = HighwayPainter()
-    private val width = RampTool.slipRoad?.width ?: 4f
+    private val planned = PlanLayer()
     private var kerbsOf: MapPaths? = null
     private var kerbs = emptyList<Pair<Path, RoadArrow?>>()
     private var preview: StreetPreview? = null
-    private var refused = false
     private var colour = HighwayPainter.YELLOW
-    private var ghosts = emptyList<HighwayPainter.Ghost>()
     private var site: Point? = null
 
     override fun read() {
         val draft = tool.preview
+        // The tool refuses some ramps that Rust would build.
         val problem = tool.problem != null
-        if (draft !== preview || problem != refused) {
-            refused = problem
-            colour = if (problem) HighwayPainter.RED else HighwayPainter.YELLOW
-            ghosts = draft?.let(::ghostsOf).orEmpty()
-        }
+        colour = if (problem) HighwayPainter.RED else HighwayPainter.YELLOW
+        planned.show(draft?.finished, refused = problem)
         preview = draft
         site = tool.site?.point
-    }
-
-    private fun ghostsOf(draft: StreetPreview): List<HighwayPainter.Ghost> {
-        if (draft.line.size < 4) return emptyList()
-        val from = if (refused) 0 else draft.fromLevel
-        val to = if (refused) 0 else draft.toLevel
-        val lanes = draft.slips.map { painter.ghost(it, width, colour, oneWay = false) }
-        return lanes + painter.ghost(
-            draft.line, width, colour, oneWay = true,
-            from = if (draft.flipped) to else from, to = if (draft.flipped) from else to)
     }
 
     override fun draw(canvas: Canvas, shapes: MapShapes, art: MapArtwork, zoom: Float) {
@@ -97,16 +83,10 @@ class RampPartner(private val tool: RampTool) : ToolPartner {
                 points.path() to RoadArrow.of(points)
             }
         }
+        planned.draw(canvas, shapes, art, zoom)
         for ((path, arrow) in kerbs) {
             painter.stroke(canvas, path, HighwayPainter.GREEN, 4 / zoom)
             arrow?.let { art.direction(canvas, it, zoom) }
-        }
-        val draft = preview
-        if (draft != null && ghosts.isNotEmpty()) {
-            for (ghost in ghosts) painter.draw(canvas, art, ghost, zoom)
-            val end = draft.fingerEnd
-            val to = if (refused) 0 else draft.toLevel
-            painter.dot(canvas, end.x.toFloat(), end.y.toFloat(), MapArtwork.deck(to, colour), zoom)
         }
         site?.let { painter.dot(canvas, it.x.toFloat(), it.y.toFloat(), colour, zoom) }
     }
@@ -126,21 +106,16 @@ class RampPartner(private val tool: RampTool) : ToolPartner {
 
 // The app's half of Roundabout slips: the slip lanes a tap would add.
 class SlipsPartner(private val tool: RoundaboutSlipsTool) : ToolPartner {
-    private val painter = HighwayPainter()
+    private val planned = PlanLayer()
     private var plan: RoadPlan? = null
-    private var ghosts = emptyList<HighwayPainter.Ghost>()
 
     override fun read() {
-        val next = tool.plan
-        if (next !== plan) {
-            val colour = if (next?.allowed == false) HighwayPainter.RED else HighwayPainter.YELLOW
-            ghosts = next?.roads.orEmpty().map { painter.ghost(it.line, it.width, colour, it.oneWay) }
-        }
-        plan = next
+        plan = tool.plan
+        planned.show(plan?.finished)
     }
 
     override fun draw(canvas: Canvas, shapes: MapShapes, art: MapArtwork, zoom: Float) {
-        for (ghost in ghosts) painter.draw(canvas, art, ghost, zoom)
+        planned.draw(canvas, shapes, art, zoom)
     }
 
     override fun lines(camera: Camera, center: Point, finger: Point): List<List<Point>> =

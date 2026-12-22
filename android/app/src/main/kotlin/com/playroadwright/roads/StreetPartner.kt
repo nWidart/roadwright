@@ -2,11 +2,9 @@ package com.playroadwright.roads
 
 import android.graphics.Canvas
 import android.graphics.DashPathEffect
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
-import android.graphics.Shader
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
@@ -18,23 +16,20 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.withTranslation
 import com.playroadwright.BackButton
 import com.playroadwright.DoneButton
 import com.playroadwright.ToolPartner
 import com.playroadwright.caption
-import com.playroadwright.game.RoadArrow
 import com.playroadwright.game.Session
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.roads.StreetTool
 import com.playroadwright.game.roads.fingerEnd
-import com.playroadwright.game.roads.oneWay
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.map.INK
 import com.playroadwright.map.MapArtwork
 import com.playroadwright.map.MapShapes
 import com.playroadwright.map.paint
-import com.playroadwright.map.path
+import com.playroadwright.plans.PlanLayer
 import com.playroadwright.shared.LabelledHistoryButtons
 import com.playroadwright.shared.Sheets
 import uniffi.roadwright_native.StreetPreview
@@ -55,16 +50,9 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
     private var preview: StreetPreview? = null
     private var target: StreetTarget? = null
     private var corner: Point? = null
-    private var roadWidth = 8f
     private var startLevel = 0
     private var continuing = false
-    // One line of the preview, made once for each preview, from level
-    // `from` to level `to`. A ramp blends from the colour of one level to
-    // the next along it. A one-way line has an arrow.
-    private class Ghost(
-        val path: Path, val width: Float, val from: Int, val to: Int, val ramp: LinearGradient?, val arrow: RoadArrow?,
-    )
-    private var ghosts = emptyList<Ghost>()
+    private val planned = PlanLayer()
     private val plus = Path()
     private val clip = Rect()
     private val bend = Path()
@@ -80,10 +68,9 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
 
     override fun read() {
         val draft = tool.preview
-        roadWidth = tool.road.width
-        if (draft !== preview) ghosts = draft?.let(::ghostsOf).orEmpty()
         preview = draft
         target = tool.target
+        planned.show(draft?.finished ?: target?.finished)
         corner = tool.corner
         startLevel = tool.options.startLevel
         continuing = tool.options.continuing
@@ -92,30 +79,6 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
             val i = if (it.flipped) it.line.size - 2 else 0
             Point(it.line[i].toDouble(), it.line[i + 1].toDouble())
         }
-    }
-
-    private fun ghostsOf(draft: StreetPreview): List<Ghost> {
-        val colour = if (draft.allowed) YELLOW else RED
-        val from = if (draft.allowed) draft.fromLevel else 0
-        val to = if (draft.allowed) draft.toLevel else 0
-        val oneWay = tool.road.oneWay
-        // Slip lanes beside a one-way road run one way, on the ground.
-        val slips = draft.slips.map { ghost(it, roadWidth / tool.road.forward.toInt(), 0, 0, colour, true) }
-        val lines = if (draft.paths.isEmpty()) listOf(draft.line) else draft.paths
-        return slips + lines.mapIndexed { i, points ->
-            // The second half of a divided highway runs back.
-            val reverse = draft.flipped || (tool.paired && i >= lines.size / 2)
-            ghost(points, roadWidth, if (reverse) to else from, if (reverse) from else to, colour, oneWay)
-        }
-    }
-
-    private fun ghost(points: List<Float>, width: Float, from: Int, to: Int, colour: Int, oneWay: Boolean): Ghost {
-        val line = points.toFloatArray()
-        // Only ramps need a gradient, from the first point to the last.
-        val ramp = if (from == to || line.size < 4) null else LinearGradient(
-            line[0], line[1], line[line.size - 2], line[line.size - 1],
-            MapArtwork.deck(from, colour), MapArtwork.deck(to, colour), Shader.TileMode.CLAMP)
-        return Ghost(line.path(), width, from, to, ramp, if (oneWay) RoadArrow.of(line) else null)
     }
 
     private fun dashes(zoom: Float) {
@@ -132,9 +95,11 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
 
     override fun draw(canvas: Canvas, shapes: MapShapes, art: MapArtwork, zoom: Float) {
         dashes(zoom)
+        planned.draw(canvas, shapes, art, zoom)
         targets(canvas, shapes, art, zoom)
         guides(canvas, (target?.guides ?: preview?.guides).orEmpty(), zoom)
-        target?.let {
+        // A plan has marks of its own at the place it would start from.
+        target?.takeIf { it.finished == null || !it.allowed }?.let {
             val colour = if (it.allowed) MapArtwork.deck(it.level, YELLOW) else RED
             dot(canvas, it.x, it.y, colour, zoom)
         }
@@ -155,15 +120,11 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
                 line.pathEffect = null
                 dot(canvas, bend.x.toFloat(), bend.y.toFloat(), colour, zoom)
             }
-            val to = if (draft.allowed) draft.toLevel else 0
-            for (ghost in ghosts) ghost(canvas, art, ghost, colour, zoom)
-            crossings(canvas, draft.marks, zoom)
-            dot(canvas, end.x.toFloat(), end.y.toFloat(), MapArtwork.deck(to, colour), zoom)
         }
         if (continuing) {
             pin(canvas, start, zoom)
-        } else {
-            dot(canvas, start.x.toFloat(), start.y.toFloat(), MapArtwork.deck(draft?.fromLevel ?: startLevel, colour), zoom)
+        } else if (draft?.finished == null) {
+            dot(canvas, start.x.toFloat(), start.y.toFloat(), MapArtwork.deck(startLevel, colour), zoom)
         }
     }
 
@@ -260,49 +221,6 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
         line.pathEffect = null
     }
 
-    private fun ghost(canvas: Canvas, art: MapArtwork, ghost: Ghost, colour: Int, zoom: Float) {
-        val path = ghost.path
-        val width = ghost.width
-        val level = maxOf(ghost.from, ghost.to)
-        if (level > 0) {
-            val offset = level * 2.5f
-            canvas.withTranslation(offset, offset) { stroke(this, path, SHADOW, width + 4) }
-        }
-        stroke(canvas, path, MapArtwork.OUTLINE, width + 4)
-        if (ghost.ramp == null) {
-            stroke(canvas, path, MapArtwork.deck(ghost.to, colour), width)
-        } else {
-            line.shader = ghost.ramp
-            stroke(canvas, path, colour, width)
-            line.shader = null
-        }
-        ghost.arrow?.let { art.direction(canvas, it, zoom) }
-    }
-
-    // Marks where the street meets a road or passes over one.
-    private fun crossings(canvas: Canvas, marks: List<Float>, zoom: Float) {
-        for (i in 0..marks.size - 3 step 3) {
-            val kind = marks[i + 2]
-            if (kind < 3) continue
-            canvas.withTranslation(marks[i], marks[i + 1]) {
-                scale(1 / zoom, 1 / zoom)
-                line.strokeWidth = 2f
-                line.color = MapArtwork.OUTLINE
-                if (kind == 5f) {
-                    // A bridge symbol, distinct from a connected junction.
-                    fill.color = paint(0x85d7ff)
-                    drawRoundRect(-8f, -7f, 8f, 7f, 3f, 3f, fill)
-                    drawRoundRect(-8f, -7f, 8f, 7f, 3f, 3f, line)
-                    drawLines(BRIDGE, line)
-                } else {
-                    fill.color = paint(if (kind == 4f) 0xde4946 else 0xffffff)
-                    drawCircle(0f, 0f, 5f, fill)
-                    drawCircle(0f, 0f, 5f, line)
-                }
-            }
-        }
-    }
-
     private fun dot(canvas: Canvas, x: Float, y: Float, colour: Int, zoom: Float) {
         val r = 9 / zoom
         fill.color = colour
@@ -327,10 +245,7 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
     private companion object {
         val YELLOW = paint(0xffd84d)
         val RED = paint(0xde4946)
-        val SHADOW = paint(0x242441, 0.3f)
         val GUIDE = paint(INK, 0.65f)
-        // The rails of the bridge mark, in points.
-        val BRIDGE = floatArrayOf(-5f, -2f, 5f, -2f, -3f, -2f, -3f, 3f, 3f, -2f, 3f, 3f)
     }
 }
 

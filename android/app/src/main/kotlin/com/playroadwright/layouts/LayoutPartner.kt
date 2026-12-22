@@ -62,25 +62,16 @@ import uniffi.roadwright_native.LayoutPreview
 // picture of the whole of it beside the hint. In the bar, the name opens
 // the catalogue again, then come the rotation menu and Build.
 class LayoutPartner(private val tool: LayoutTool) : ToolPartner {
-    private val map = LayoutMap()
-    private var preview: LayoutPreview? = null
-    private var shapes: LayoutMap.Shapes? = null
+    private val planned = PlannedLayout()
 
-    override fun read() {
-        val draft = tool.preview
-        if (draft !== preview) shapes = draft?.let(LayoutMap::Shapes)
-        preview = draft
-    }
+    override fun read() = planned.show(tool.preview)
 
-    override fun draw(canvas: Canvas, shapes: MapShapes, art: MapArtwork, zoom: Float) {
-        val draft = preview ?: return
-        map.draw(canvas, art, draft, this.shapes ?: return, zoom)
-    }
+    override fun draw(canvas: Canvas, shapes: MapShapes, art: MapArtwork, zoom: Float) = planned.draw(canvas, shapes, art, zoom)
 
     override val lensRoom: Double? get() = if (tool.choice.interchange) null else 110.0
 
     override fun lines(camera: Camera, center: Point, finger: Point): List<List<Point>> =
-        preview?.roads.orEmpty().map { it.points.onScreen(camera, center) }
+        planned.preview?.roads.orEmpty().map { it.points.onScreen(camera, center) }
 
     @Composable
     override fun Feedback(tool: Tool) {
