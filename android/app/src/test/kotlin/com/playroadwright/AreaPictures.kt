@@ -92,7 +92,10 @@ class AreaPictures : Pictures() {
         planner.camera = Camera(37.0, 109.0, 1.2)
         settle()
         assertEquals(2, plan.painted)
-        assertTrue(plan.pictureBytes().second < 40_000_000)
+        assertTrue(plan.pictureBytes().second in 1..<40_000_000)
+        // A closed one must not wait for the garbage collector.
+        click("Done")
+        assertEquals(0L, plan.pictureBytes().second)
     }
 
     @Test fun draft() = picture("areas-draft") {

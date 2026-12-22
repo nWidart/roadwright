@@ -22,6 +22,7 @@ import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -160,8 +161,17 @@ class OverviewView(context: Context, private val lots: LotArt, private val kept:
 
     // True once this view shows `paths` and has no picture left to paint.
     // The screenshot tests wait for it.
-    internal fun settled(paths: MapPaths?): Boolean =
-        paths != null && source?.paths === paths && base?.shapes === source && pending == null
+    internal fun settled(paths: MapPaths?): Boolean = pending == null && showsTown(paths)
+
+    // It has the picture of this whole town.
+    internal fun showsTown(paths: MapPaths?): Boolean =
+        paths != null && source?.paths === paths && base?.shapes === source
+
+    // It paints a picture now.
+    internal val busy: Boolean get() = painting
+
+    // Where it paints. A check may set how long a picture takes.
+    internal var workers: CoroutineDispatcher = threads
 
     // What this view shows now, for the map benchmark. Reading it changes
     // nothing.
@@ -209,13 +219,15 @@ class OverviewView(context: Context, private val lots: LotArt, private val kept:
             here != null && !sharp(visible, shapes) -> when {
                 town.covers(here, scale) -> town
                 // After an edit the player waits for this. Paint no more than
-                // shows now, and the room around it at the end.
-                base != null && base?.shapes !== shapes -> MapImageRegion.exact(here, scale) ?: town
+                // shows now, and the room around it at the end. Do that once:
+                // a map that moves would ask for it again and again.
+                base != null && base?.shapes !== shapes ->
+                    MapImageRegion.exact(here, scale)?.takeIf { details.none { it.shapes === shapes } } ?: town
                 else -> MapImageRegion.detail(town.world, visible, scale) ?: town
             }
             base?.shapes !== shapes -> town
             // Paint the next stretch of a pan before the map runs out.
-            asked != camera && MapImageRegion.ahead(town.world, visible, scale)?.let { sharp(it, shapes) } == false ->
+            (waited || asked != camera) && MapImageRegion.ahead(town.world, visible, scale)?.let { sharp(it, shapes) } == false ->
                 MapImageRegion.detail(town.world, visible, scale)
             else -> null
         }
@@ -256,6 +268,8 @@ class OverviewView(context: Context, private val lots: LotArt, private val kept:
             if (layer == null) return@launch runShort(if (next === town) Memory.NONE else Memory.TOWN)
             painted++
             if (next === town) {
+                // The room to pan comes now, also when the camera rests.
+                if (base?.shapes !== shapes) asked = null
                 base = layer
                 shared = WeakReference(layer)
                 details = details.filter { it.shapes === shapes }
@@ -297,7 +311,7 @@ class OverviewView(context: Context, private val lots: LotArt, private val kept:
 
     // The lock opens on another thread. A view that closes while it paints
     // must not keep the next one waiting for the main thread.
-    private suspend fun paint(region: MapImageRegion, shapes: MapShapes, zoom: Float): Layer = withContext(threads) {
+    private suspend fun paint(region: MapImageRegion, shapes: MapShapes, zoom: Float): Layer = withContext(workers) {
         one.withLock {
             // Another view may have painted the whole town just now.
             shared.get()?.takeIf { it.shapes === shapes && it.region == region }?.let { return@withLock it }
@@ -328,7 +342,7 @@ class OverviewView(context: Context, private val lots: LotArt, private val kept:
 
     // Let every painter do its share at the same time.
     private suspend fun <T> together(share: (painter: MapArtwork, i: Int, all: Int) -> T): List<T> = coroutineScope {
-        painters.mapIndexed { i, painter -> async(threads) { share(painter, i, painters.size) } }.awaitAll()
+        painters.mapIndexed { i, painter -> async(workers) { share(painter, i, painters.size) } }.awaitAll()
     }
 
     // Draw on the rows of a picture of `world` from `top` to `bottom`.
@@ -424,6 +438,7 @@ class OverviewView(context: Context, private val lots: LotArt, private val kept:
         removeCallbacks(retry)
         memory = Memory.ALL
         cancelRequest()
+        details = emptyList()
         super.onDetachedFromWindow()
     }
 
