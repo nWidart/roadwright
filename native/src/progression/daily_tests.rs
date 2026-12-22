@@ -139,6 +139,39 @@ fn rank_and_compare_only_measured_traffic() {
 }
 
 #[test]
+fn only_a_road_edit_starts_the_comparison_again() {
+    for generated in [false, true] {
+        let game = Game::with(Sim::new());
+        game.0.lock().unwrap().sim.set_generated_play(generated);
+        let road = |y| {
+            let road = game
+                .preview_street(380., 500., 560., y, 6., StreetShape::Straight)
+                .unwrap();
+            assert!(game.build_street(road.id), "{}", road.note);
+        };
+        assert_eq!(game.road_edits(), 0);
+        road(500.);
+        let first = game.road_edits();
+        assert!(first > 0);
+
+        // A block that comes or goes leaves the roads as they are.
+        assert!(game.building_site(515., 520., 0, None, true).allowed);
+        let home = game.building_target(515., 520.).unwrap();
+        assert!(game.remove_building(home));
+        assert!(game.undo() && game.undo());
+        game.advance(100);
+        assert_eq!(game.road_edits(), first);
+
+        assert!(game.undo());
+        let undone = game.road_edits();
+        assert!(undone > first);
+        assert!(game.redo());
+        assert!(game.road_edits() > undone);
+        assert_eq!(restore(game.save()).unwrap().road_edits(), 0);
+    }
+}
+
+#[test]
 fn no_success_advice_before_trips_are_measured_or_goals_are_met() {
     let sim = Sim::scenario("river").unwrap();
     let mut status = sim.mission_status();

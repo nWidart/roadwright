@@ -215,10 +215,9 @@ impl Game {
         })
     }
 
-    /// Goes up with every road edit of this visit that commutes are compared
-    /// across, and with nothing else. A closed comparison comes back
-    /// when this changed, not when its count is 0: the people it matched may
-    /// be gone.
+    /// Goes up each time a road edit, its undo or its redo starts the
+    /// comparison of commutes again, but not when people or buildings go. It
+    /// is 0 in a town that was just opened.
     pub fn road_edits(&self) -> u32 {
         self.0.lock().unwrap().sim.road_edits()
     }
