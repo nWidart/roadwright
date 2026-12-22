@@ -1,6 +1,5 @@
 package com.playroadwright.game
 
-import com.playroadwright.game.map.Bounds
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -16,14 +15,19 @@ class VehiclePose {
         private set
     var heading = 0f
         private set
-    var isBus = false
+    // The kind of vehicle, a place in the `kinds` of its art, and the
+    // number that picks its look.
+    var kind = 0
+        private set
+    var paint = 0
         private set
     // The two steps have the same place: the vehicle stands still.
     var stopped = false
         private set
 
     fun place(positions: FloatArray, motion: FloatArray, at: Int, blend: Float): VehiclePose {
-        isBus = positions[at + 4] == 3f
+        kind = positions[at + 4].toInt()
+        paint = positions[at + 3].toInt()
         stopped = positions[at] == motion[at] && positions[at + 1] == motion[at + 1]
         val angle = positions[at + 2]
         if (blend >= 1) {
@@ -44,25 +48,12 @@ class VehiclePose {
         return this
     }
 
-    // Place this pose on each vehicle in turn whose point lies inside
-    // `left`, `top`, `right` and `bottom`, and run `action` for it.
-    inline fun each(
-        positions: FloatArray, motion: FloatArray, blend: Float,
-        left: Float, top: Float, right: Float, bottom: Float, action: () -> Unit,
-    ) {
-        for (i in 0..positions.size - STRIDE step STRIDE) {
-            place(positions, motion, i, blend)
-            if (x < left || x > right || y < top || y > bottom) continue
-            action()
-        }
-    }
-
     // Use the two simulation poses so the lights stay steady between ticks
     // and on pause. They only show close up.
     fun brakes(zoom: Double) = showsBrakes(zoom) && stopped
 
-    // Where the corners of a rectangle in the vehicle's own metres, as
-    // `body` gives them, land on the map: top left, top right, bottom right
+    // Where the corners of a rectangle in the vehicle's own metres land on
+    // the map: top left, top right, bottom right
     // and bottom left, as x and y from `at` in `out`.
     fun corners(out: FloatArray, at: Int, left: Float, top: Float, right: Float, bottom: Float) {
         val cos = cos(heading)
@@ -83,10 +74,8 @@ class VehiclePose {
         // Brake lights show only this close.
         fun showsBrakes(zoom: Double) = zoom >= 3
 
-        // Grow around the vehicle centre at town scale. Cap the footprint in dense queues.
-        fun body(zoom: Double): Bounds {
-            val scale = (0.8 / zoom).coerceIn(1.0, 2.0)
-            return Bounds.of(-2.5 - 2.5 * scale, -1.5 * scale, 5 * scale, 3 * scale)
-        }
+        // How many times its size a vehicle is drawn, so that traffic still
+        // shows from far away.
+        fun growth(zoom: Double): Float = (0.8 / zoom).coerceIn(1.0, 2.0).toFloat()
     }
 }

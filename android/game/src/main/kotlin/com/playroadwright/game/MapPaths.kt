@@ -4,6 +4,7 @@ import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.MapImageRegion
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.bounds
+import com.playroadwright.game.scenery.Scenery
 import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.hypot
@@ -14,10 +15,9 @@ import uniffi.roadwright_native.TownMap
 // separately. Nothing here changes after the constructor, so the overview
 // worker may read it from its own thread. A line is a list of x and y
 // pairs. The app turns the lines into paths: a plain JVM has none.
-class MapPaths(val snapshot: TownMap) {
-    // What one level holds, as places in `roads`, `markings` and `directions`.
-    class Deck(val roads: List<Int>, val markings: List<Int>, val arrows: List<Int>)
-
+//
+// `scenery` is what the map draws around the roads and buildings.
+class MapPaths(val snapshot: TownMap, val scenery: Scenery = Scenery.NONE) {
     class Lot(val plot: Plot, val bounds: Bounds)
 
     class Terrain(val kind: Int, val width: Float, val line: FloatArray, val bounds: Bounds)
@@ -29,18 +29,14 @@ class MapPaths(val snapshot: TownMap) {
 
     class Marking(val kind: Int, val speed: Float, val line: FloatArray, val bounds: Bounds)
 
-    class Bridge(val width: Float, val line: FloatArray, val bounds: Bounds)
-
     data class End(val x: Float, val y: Float, val level: Int)
 
-    val decks: List<Deck>
     val lots: List<Lot>
     val terrain: List<Terrain>
     val roads: List<Road>
     val markings: List<Marking>
     // Where a road stops without meeting another.
     val ends: List<End>
-    val bridges: List<Bridge>
     // The edge of the land the player owns: x and y of both ends of each piece.
     val boundary: FloatArray
     val directions: List<RoadArrow>
@@ -57,7 +53,7 @@ class MapPaths(val snapshot: TownMap) {
         val buildings = snapshot.buildings
         lots = (buildings.indices step 6).map { i ->
             val plot = Plot(
-                design = snapshot.orbit?.designs?.getOrNull(i / 6) ?: 0,
+                design = (scenery.designs.ifEmpty { snapshot.orbit?.designs.orEmpty() }).getOrNull(i / 6) ?: 0,
                 x = buildings[i], y = buildings[i + 1], facing = buildings[i + 2],
                 width = buildings[i + 4], depth = buildings[i + 5], model = buildings[i + 3].toUInt())
             // The art extends one metre beyond each side. Include all
@@ -78,21 +74,7 @@ class MapPaths(val snapshot: TownMap) {
         // Fertile soil can overlap a river. Draw the water over it.
         terrain = ground.sortedBy { if (it.kind == 3) -1 else it.kind }
 
-        val spans = snapshot.bridges
-        val crossings = mutableListOf<Bridge>()
-        i = 0
-        while (i < spans.size) {
-            val count = spans[i].toInt()
-            val line = spans.line(i + 2, count)
-            crossings += Bridge(spans[i + 1], line, line.bounds())
-            i += 2 + count * 2
-        }
-        bridges = crossings
-
         val levels = snapshot.levels
-        val deckRoads = List(3) { mutableListOf<Int>() }
-        val deckMarkings = List(3) { mutableListOf<Int>() }
-        val deckArrows = List(3) { mutableListOf<Int>() }
         val degree = LinkedHashMap<End, Int>()
         val streets = snapshot.roads
         val built = mutableListOf<Road>()
@@ -109,14 +91,7 @@ class MapPaths(val snapshot: TownMap) {
                 degree.merge(End(line[0], line[1], from), 1, Int::plus)
                 degree.merge(End(line[line.size - 2], line[line.size - 1], to), 1, Int::plus)
             }
-            val deck = maxOf(from, to)
-            deckRoads[deck] += index
-            if (snapshot.oneWay[index]) {
-                RoadArrow.of(line)?.let {
-                    deckArrows[deck] += arrows.size
-                    arrows += it
-                }
-            }
+            if (snapshot.oneWay[index]) RoadArrow.of(line)?.let { arrows += it }
             val width = streets[i + 2]
             val radius = (width + 3.0) / 2
             built += Road(streets[i + 1], width, line, line.bounds().inset(-radius, -radius), from, to)
@@ -139,14 +114,12 @@ class MapPaths(val snapshot: TownMap) {
         i = 0
         while (i < paint.size) {
             val count = paint[i].toInt()
-            deckMarkings[snapshot.markingLevels[lines.size].toInt()] += lines.size
             val line = paint.line(i + 3, count)
             // Even the widest bus stripe is under two metres at zoom 0.65.
             lines += Marking(paint[i + 1].toInt(), paint[i + 2], line, line.bounds().inset(-1.0, -1.0))
             i += 3 + count * 2
         }
         markings = lines
-        decks = List(3) { Deck(deckRoads[it], deckMarkings[it], deckArrows[it]) }
     }
 
     // What a new town shows when it opens: its roads and buildings, with
@@ -183,11 +156,33 @@ class MapPaths(val snapshot: TownMap) {
                 all, minOf(limit, ceil(all.width * scale)).toInt(), minOf(limit, ceil(all.height * scale)).toInt())
         }
 
-    companion object {
-        // The sizes that building art is kept at, in pixels for each metre.
-        // Null asks for the full-size art.
-        fun lotScale(pixelsPerMetre: Double): Int? = listOf(1, 3, 6).firstOrNull { it >= pixelsPerMetre }
+    // The roads that lie where the map before an edit had none. A road that
+    // the edit only cut in two is not one of them.
+    fun roadsSince(before: MapPaths): List<Road> {
+        val known = before.roads.mapTo(HashSet()) { it.line.contentHashCode() }
+        return roads.filter { road ->
+            if (road.line.size < 4 || road.line.contentHashCode() in known) return@filter false
+            // A point halfway along the road, on the middle of a piece.
+            val at = road.line.size / 4 * 2
+            val x = (road.line[at - 2] + road.line[at]) / 2
+            val y = (road.line[at - 1] + road.line[at + 1]) / 2
+            before.roads.none { it.from == road.from && it.to == road.to && it.passes(x, y) }
+        }
+    }
 
+    private fun Road.passes(x: Float, y: Float): Boolean {
+        if (x < bounds.minX || x > bounds.maxX || y < bounds.minY || y > bounds.maxY) return false
+        for (i in 0..line.size - 4 step 2) {
+            val dx = line[i + 2] - line[i]
+            val dy = line[i + 3] - line[i + 1]
+            val length = dx * dx + dy * dy
+            val t = if (length == 0f) 0f else (((x - line[i]) * dx + (y - line[i + 1]) * dy) / length).coerceIn(0f, 1f)
+            if (hypot(line[i] + t * dx - x, line[i + 1] + t * dy - y) < 0.5f) return true
+        }
+        return false
+    }
+
+    companion object {
         private fun outerEdges(tiles: List<Bounds>): FloatArray {
             val edges = mutableListOf<Float>()
             for (tile in tiles) {

@@ -109,9 +109,9 @@ class RoadOptionsCheck {
         tap(630.0)
         session.settle()
         assertEquals(listOf<Byte>(1, 0, 2, 1), session.map!!.snapshot.levels.takeLast(4))
-        val decks = session.map!!.decks
-        assertEquals(listOf(2, 1, 1), decks.map { it.roads.size })
-        assertEquals(listOf(0, 1, 1), decks.map { it.arrows.size })
+        val heights = session.map!!.roads.map { maxOf(it.from, it.to) }
+        assertEquals(mapOf(0 to 2, 1 to 1, 2 to 1), heights.groupingBy { it }.eachCount())
+        assertEquals(listOf(1, 2), session.map!!.scenery.decks.map { it.level.toInt() })
         session.export(session.slots[0].id)
         session.settle()
         output(".ramps.json").writeBytes(session.document!!)

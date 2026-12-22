@@ -162,9 +162,9 @@ class PlaybackCheck {
         fun pose(t: Float) = VehiclePose().place(positions, motion, VehiclePose.STRIDE, t)
         assertTrue(pose(0f).x == 10f && pose(0f).y == 4f)
         assertTrue(pose(0.5f).x == 12.5f && pose(0.5f).y == 5.75f)
-        assertTrue(abs(pose(0.5f).heading - PI.toFloat()) < 0.00001f && pose(0.5f).isBus)
+        assertTrue(abs(pose(0.5f).heading - PI.toFloat()) < 0.00001f && pose(0.5f).kind == 3)
         assertTrue(pose(1f).x == 14f && pose(1f).y == 8f)
         val stopped = VehiclePose().place(positions, motion, 0, 0.5f)
-        assertTrue(stopped.x == 1f && stopped.y == 2f && !stopped.isBus)
+        assertTrue(stopped.x == 1f && stopped.y == 2f && stopped.kind == 0)
     }
 }
