@@ -56,11 +56,6 @@ fn voice(sim: &Sim, left: f32, top: f32, right: f32, bottom: f32) -> Option<Stre
 
 #[uniffi::export]
 impl Game {
-    /// Rows of `TownMap::buildings` that have closed for lack of workers.
-    pub fn closed_buildings(&self) -> Vec<u32> {
-        self.0.lock().unwrap().sim.closed_buildings()
-    }
-
     /// The building to hear in this part of the map, in metres. None if none
     /// is near enough to the middle.
     pub fn street_voice(
@@ -99,8 +94,6 @@ mod tests {
             assert!(voice.pan.abs() < 1e-5);
         }
         assert!(heard > 2);
-        // `closed_buildings` can only be empty: a placed workplace stays open.
-        assert!(game.closed_buildings().is_empty());
         // A view that moves right hears the same home from its left.
         let &[x, y, ..] = &rows.as_chunks::<6>().0[0];
         let left = game
