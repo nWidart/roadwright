@@ -139,7 +139,7 @@ struct FlatTraffic {
     private func people(_ scene: FlatScene, _ life: FlatLife, in view: CGRect) {
         let painter = FlatPainter(ctx, zoom: zoom, scale: zoom, art: art)
         for stop in scene.shelters {
-            let waiting = life.queues.indices.contains(Int(stop.index)) ? Int(life.queues[Int(stop.index)]) : 0
+            let waiting = life.waiting(at: stop)
             guard waiting > 0, view.contains(CGPoint(x: CGFloat(stop.kerbX), y: CGFloat(stop.kerbY))),
                   let place = painter.shelterPlace(FlatScene.place(stop)) else { continue }
             for person in art.shelter.people.prefix(waiting) { painter.paint(person, at: place) }
@@ -169,11 +169,26 @@ struct FlatLife {
     }
 
     private var lots: [UInt32: Lot] = [:]
-    private(set) var queues: [UInt32] = []
+    // How many wait, by the id of the stop: its place in a look changes with
+    // the stops of the town.
+    private var queues: [UInt32: Int] = [:]
+    // What this was made from.
+    private var look: (life: StreetLife, edits: UInt32)?
 
     // The same rules as Parking.update and pullIn in app/src/map/parking.ts.
-    mutating func update(_ life: StreetLife, scene: FlatScene) {
-        queues = life.queues
+    // False if everyone is where they were. `edits` is the state of the town
+    // that the look saw. The stops and lots of another state are not those of
+    // the scene, so such a look is no use.
+    @discardableResult
+    mutating func update(_ life: StreetLife, scene: FlatScene, edits: UInt32) -> Bool {
+        guard edits == scene.edits else { return false }
+        if let look, look.edits == edits, look.life.parked == life.parked, look.life.arrivals == life.arrivals,
+           look.life.queues == life.queues { return false }
+        look = (life, edits)
+        queues = [:]
+        for stop in scene.shelters where life.queues.indices.contains(Int(stop.index)) {
+            queues[stop.id] = Int(life.queues[Int(stop.index)])
+        }
         var people: [UInt32: Set<Int>] = [:]
         life.parked.eachPair { people[UInt32($0), default: []].insert(Int($1)) }
         var next: [UInt32: Lot] = [:]
@@ -214,7 +229,10 @@ struct FlatLife {
         // A lot that nobody uses any more keeps no one.
         for (id, place) in next where people[id] == nil { next[id]!.slots = place.slots.map { _ in nil } }
         lots = next
+        return true
     }
+
+    func waiting(at stop: BusShelter) -> Int { queues[stop.id] ?? 0 }
 
     // The time in the town of what is drawn, between the last two ticks.
     static func now(_ status: Status, blend: CGFloat) -> Double {

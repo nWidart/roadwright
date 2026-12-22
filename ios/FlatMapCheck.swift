@@ -37,6 +37,7 @@ func checkFlatMap(_ game: Game) throws {
     precondition(FlatReading(MapPaths(map.snapshot), after: nil) == nil, "A picture without a game has no scenery")
     let scene = FlatScene(map, reading, art: art)
     checkGround(map, scene, art)
+    checkQueues(map, reading, art)
     checkEdit(game, map, reading, art)
     checkVehicles(game.advance(steps: 0), map, reading, art)
     checkParking(map, reading, art)
@@ -159,19 +160,46 @@ private func checkParking(_ map: MapPaths, _ reading: FlatReading, _ art: FlatAr
         StreetLife(parked: people.flatMap { [Float(id), $0] }, arrivals: arrivals, queues: [], time: time)
     }
     var parked = FlatLife()
-    parked.update(life([1, 2, 3]), scene: scene)
+    precondition(parked.update(life([1, 2, 3]), scene: scene, edits: scene.edits))
+    precondition(!parked.update(life([1, 2, 3]), scene: scene, edits: scene.edits), "The map is drawn again for nothing")
     let before = Dictionary(uniqueKeysWithValues: parked.cars(at: 100, in: everywhere).map { ($0.paint, $0.point) })
     precondition(before.count == 3)
     // The others stay where they are when one leaves, and a new one fills the gap.
-    parked.update(life([1, 3, 4]), scene: scene)
+    precondition(parked.update(life([1, 3, 4]), scene: scene, edits: scene.edits))
     let after = Dictionary(uniqueKeysWithValues: parked.cars(at: 100, in: everywhere).map { ($0.paint, $0.point) })
     precondition(after[1] == before[1] && after[3] == before[3] && after[4] == before[2] && after[2] == nil)
     // Someone who has just turned in starts on the road and ends in a bay.
     let bay = place.look.bays[0].applying(place.place)
     let road = CGPoint(x: bay.x + 15, y: bay.y)
     var arriving = FlatLife()
-    arriving.update(life([9], arrivals: [Float(id), 9, 0, Float(road.x), Float(road.y), 0, 50]), scene: scene)
+    arriving.update(life([9], arrivals: [Float(id), 9, 0, Float(road.x), Float(road.y), 0, 50]), scene: scene, edits: scene.edits)
     let start = arriving.cars(at: 50, in: everywhere)[0].point, end = arriving.cars(at: 60, in: everywhere)[0].point
     precondition(hypot(start.x - road.x, start.y - road.y) < 0.01 && hypot(end.x - bay.x, end.y - bay.y) < 3)
     precondition(arriving.cars(at: 100, in: CGRect(x: 9_000, y: 9_000, width: 10, height: 10)).isEmpty)
+}
+
+// The people at a stop stay with it, whatever its place in the list becomes.
+private func checkQueues(_ map: MapPaths, _ reading: FlatReading, _ art: FlatArt) {
+    func stop(_ id: UInt32, _ index: UInt32, _ x: Float) -> BusShelter {
+        BusShelter(id: id, index: index, x: x, y: 0, kerbX: x, kerbY: 5, alongX: 1, alongY: 0)
+    }
+    func scene(_ stops: [BusShelter], edits: UInt32) -> FlatScene {
+        var reading = reading
+        reading.details.shelters = stops
+        reading.details.revision = edits
+        return FlatScene(map, reading, art: art)
+    }
+    func queues(_ counts: [UInt32]) -> StreetLife { StreetLife(parked: [], arrivals: [], queues: counts, time: 0) }
+    let before = scene([stop(4, 0, 10), stop(6, 1, 200)], edits: 1)
+    let after = scene([stop(6, 0, 200)], edits: 2)
+    var life = FlatLife()
+    life.update(queues([3, 1]), scene: before, edits: 1)
+    precondition(life.waiting(at: before.shelters[0]) == 3 && life.waiting(at: before.shelters[1]) == 1)
+    // The first stop goes. Until the next look, the other keeps its own.
+    precondition(life.waiting(at: after.shelters[0]) == 1, "Another stop shows the people of one that went")
+    // A look at a newer town cannot be matched to the stops of this scene.
+    life.update(queues([7]), scene: before, edits: 2)
+    precondition(life.waiting(at: before.shelters[0]) == 3)
+    life.update(queues([7]), scene: after, edits: 2)
+    precondition(life.waiting(at: after.shelters[0]) == 7)
 }

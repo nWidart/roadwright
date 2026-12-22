@@ -131,12 +131,14 @@ final class FlatMapView: UIView {
         }
         lastLook = CACurrentMediaTime()
         looking = true
-        let area = camera.zoom >= FlatLife.shownFrom ? view.insetBy(dx: -30, dy: -30) : nil
+        // People at a stop show from farther away than a parked car.
+        let area = camera.zoom >= min(FlatLife.shownFrom, FlatArt.shared.shelter.shownFrom) ? view.insetBy(dx: -30, dy: -30) : nil
         Self.reader.async { [weak self] in
-            let edits = game.sceneryVersion().edits
             let found = area.map {
                 game.streetLife(left: Float($0.minX), top: Float($0.minY), right: Float($0.maxX), bottom: Float($0.maxY))
             }
+            // Asked last: if it is that of the scene, so was the look.
+            let edits = game.sceneryVersion().edits
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.looking = false
@@ -144,7 +146,7 @@ final class FlatMapView: UIView {
                 if edits != scene.edits, self.scene === scene { self.read() }
                 guard let found else { return }
                 var life = self.life ?? FlatLife()
-                life.update(found, scene: scene)
+                guard life.update(found, scene: scene, edits: edits) else { return }
                 self.life = life
                 self.onLife?()
             }
