@@ -325,9 +325,8 @@ class Picture(val activity: MainActivity) : AutoCloseable {
     internal val overview: OverviewView?
         get() = activity.window.decorView.all().filterIsInstance<OverviewView>().singleOrNull()
 
-    private fun ready() =
-        !session.loading && !model.sheets.leaving && overview?.settled(session.map) == true &&
-            model.pictures.pending == 0
+    private fun ready() = !session.loading && !model.sheets.leaving && overview?.settled(session.map) == true && model.pictures.pending == 0 &&
+        model.lots.vehicles.painted.idle && model.lots.shelters.painted.idle
 
     // Send one finger's path, in pixels on the screen, to the window on top
     // where it starts, a frame apart.

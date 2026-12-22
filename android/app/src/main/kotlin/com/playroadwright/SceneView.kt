@@ -29,13 +29,13 @@ import uniffi.roadwright_native.Status
 // always show above the cars. The map view makes it in code, so it needs
 // none of the constructors that a layout file asks for.
 @SuppressLint("ViewConstructor")
-class SceneView(context: Context, private val session: Session, private val partners: Partners, lots: LotArt) : View(context) {
+class SceneView(context: Context, private val session: Session, private val partners: Partners, private val lots: LotArt) : View(context) {
     private val density = resources.displayMetrics.density
     // The lens draws the map itself, at its own scale, and the tool draws
     // its buildings and arrows with it.
     private val art = MapArtwork(lots)
     private val signs = JunctionMap(lots)
-    private val vehicles by lazy(LazyThreadSafetyMode.NONE) { VehicleLayer(lots.map.vehicles) }
+    private val vehicles by lazy(LazyThreadSafetyMode.NONE) { VehicleLayer(lots.vehicles) }
     private val levels = VehicleLevels()
 
     // The magnifier shows which way the lanes of highways go.
@@ -79,6 +79,19 @@ class SceneView(context: Context, private val session: Session, private val part
         partner = session.tool?.let(partners::of)
         partner?.read()
         invalidate()
+    }
+
+    // The magnifier has a sprite in its right size.
+    private val sharper: () -> Unit = { if (finger != null) postInvalidate() }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        lots.vehicles.painted.watchers += sharper
+    }
+
+    override fun onDetachedFromWindow() {
+        lots.vehicles.painted.watchers -= sharper
+        super.onDetachedFromWindow()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {

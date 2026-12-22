@@ -30,8 +30,8 @@ import uniffi.roadwright_native.Status
 class TrafficView(context: Context, private val lots: LotArt, private val blend: () -> Float) : View(context), Choreographer.FrameCallback {
     private val density = resources.displayMetrics.density
     private val signs = JunctionMap(lots)
-    private val vehicles by lazy(LazyThreadSafetyMode.NONE) { VehicleLayer(lots.map.vehicles) }
-    private val shelters by lazy(LazyThreadSafetyMode.NONE) { ShelterLayer(lots.map.shelters) }
+    private val vehicles by lazy(LazyThreadSafetyMode.NONE) { VehicleLayer(lots.vehicles) }
+    private val shelters by lazy(LazyThreadSafetyMode.NONE) { ShelterLayer(lots.map.shelters, lots.shelters) }
     private val art = MapArtwork(lots)
     private val levels = VehicleLevels()
     private var shapes: MapShapes? = null
@@ -121,9 +121,18 @@ class TrafficView(context: Context, private val lots: LotArt, private val blend:
         interval = (1e9 / TrafficRefresh.range(screen, power.isPowerSaveMode, thermal).maximum).toLong()
     }
 
+    // A sprite in its right size has come.
+    private val sharper: () -> Unit = ::postInvalidate
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        for (sprites in listOf(lots.vehicles.painted, lots.shelters.painted)) sprites.watchers += sharper
         schedule()
+    }
+
+    override fun onDetachedFromWindow() {
+        for (sprites in listOf(lots.vehicles.painted, lots.shelters.painted)) sprites.watchers -= sharper
+        super.onDetachedFromWindow()
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {

@@ -20,6 +20,7 @@ import com.playroadwright.game.scenery.VehicleArt
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.map.look
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import uniffi.roadwright_native.Status
 
@@ -105,7 +106,8 @@ internal object Phone : Machine {
 private class PhoneLayer(art: VehicleArt) : Layer {
     private val bitmap = createBitmap(Benchmark.WIDTH.toInt() * 3, Benchmark.HEIGHT.toInt() * 3)
     private val canvas = Canvas(bitmap)
-    private val vehicles = VehicleLayer(art)
+    // Each sheet is painted when a frame first asks for it, on its thread.
+    private val vehicles = VehicleLayer(VehicleSheets(Dispatchers.Unconfined) { art })
 
     override fun draw(status: Status, camera: Camera, blend: Float) {
         canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)

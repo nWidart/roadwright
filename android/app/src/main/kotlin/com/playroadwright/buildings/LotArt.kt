@@ -7,6 +7,8 @@ import android.graphics.Path
 import android.util.LruCache
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.core.graphics.createBitmap
+import com.playroadwright.ShelterPictures
+import com.playroadwright.VehicleSheets
 import com.playroadwright.game.scenery.MapArt
 import com.playroadwright.game.scenery.PlotLook
 import com.playroadwright.game.scenery.PlotModel
@@ -29,6 +31,10 @@ class LotArt(private val read: (String) -> ByteArray) {
     // The colour of the bare ground.
     val grass: Int by lazy { paint(map.ground.grass.colour!!) }
 
+    // The sprites of vehicles and bus shelters, painted once for each size.
+    val vehicles = VehicleSheets { map.vehicles }
+    val shelters = ShelterPictures { map.shelters }
+
     private val textures = ConcurrentHashMap<String, Bitmap>()
     private val looks = ConcurrentHashMap<PlotLook, List<Path>>()
     // The pictures of the building cards.
@@ -49,6 +55,8 @@ class LotArt(private val read: (String) -> ByteArray) {
             texture(layer.file)
             layer.far?.let(::texture)
         }
+        vehicles.warm()
+        shelters.warm()
         ready = true
     }
 
