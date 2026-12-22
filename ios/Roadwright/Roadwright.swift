@@ -115,8 +115,6 @@ struct PlayView: View {
                         if let level = session.visibleLevel, let map = session.map {
                             LevelButton(session: session, level: level) { goals = true }
                                 .id(ObjectIdentifier(map))
-                        } else if session.bar == .street, let street = session.sketchedStreet {
-                            SketchBar(session: session, street: street)
                         }
                         Spacer(minLength: 0)
                         TownBalance(status: status, sandbox: session.sandbox, editing: session.drawing)
@@ -132,6 +130,8 @@ struct PlayView: View {
                 }
                 if session.bar == .play, let level = session.visibleLevel, level <= 3, session.overlay == nil {
                     MapGuide(session: session)
+                } else if session.bar == .street, let street = session.sketchedStreet {
+                    SketchBar(session: session, street: street)
                 }
                 if let overlay = session.overlay, !session.drawing {
                     LayerKey(session: session, overlay: overlay).id(overlay.layer)

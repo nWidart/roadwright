@@ -172,8 +172,14 @@ struct SketchBar: View {
             }
             .multilineTextAlignment(.leading).lineLimit(2)
             .padding(.horizontal, 14).padding(.vertical, 5)
-            .frame(minHeight: 48, maxHeight: .infinity)
+            .frame(minHeight: 48)
             .background(paper, in: RoundedRectangle(cornerRadius: 24)).contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .shadow(color: ink.opacity(0.20), radius: 4, y: 2)
+        // Stay clear of the camera buttons on the right.
+        .padding(.leading, 10).padding(.trailing, 76).padding(.top, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
