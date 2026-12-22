@@ -211,7 +211,7 @@ pub struct BusMove {
     pub wait: String,
 }
 
-fn bus_move(lines: &[Line], id: u32) -> Option<BusMove> {
+pub(super) fn bus_move(lines: &[Line], id: u32) -> Option<BusMove> {
     let line = lines.iter().find(|line| line.id == id)?;
     if line.paused || line.fleet() < 2 {
         return None;

@@ -1,6 +1,8 @@
 //! How a line runs and who comes to a stop, in words. See
 //! `app/src/transit/manager.ts`, `arrivals.ts` and `stops.ts`.
+use super::BusMove;
 use super::planning::{Line, Plan, Quote, daily_cost, gap};
+use super::service::bus_move;
 use crate::Game;
 use crate::money::Finances;
 use crate::words::{count, dollars, duration, signed};
@@ -68,6 +70,18 @@ pub struct BusLineNotes {
     /// Ask this before a line resumes. Empty when it resumes without a
     /// purchase, and then there is nothing to ask.
     pub resume_question: String,
+}
+
+/// All that the open page of a line reads from the town, from one look at the
+/// lines.
+#[derive(Debug, PartialEq, uniffi::Record)]
+pub struct BusLinePage {
+    /// The same text as `bus_lines`.
+    pub lines: String,
+    /// None once the line is gone.
+    pub notes: Option<BusLineNotes>,
+    /// None when no other line can take a bus of this one.
+    pub step: Option<BusMove>,
 }
 
 /// What each bus does, and whether it is off duty.
@@ -395,6 +409,21 @@ impl Game {
         let lines = Line::read(sim);
         let line = lines.iter().find(|line| line.id == id)?;
         Some(line_notes(sim, line))
+    }
+
+    /// The lines, with what `bus_line_notes` and `bus_move` say about one. A
+    /// page that stays open calls this one, because all three take their time
+    /// in a large town.
+    pub fn bus_line_page(&self, id: u32) -> BusLinePage {
+        let sim = &self.0.lock().unwrap().sim;
+        let text = sim.bus_lines();
+        let lines = Line::parse(&text);
+        let line = lines.iter().find(|line| line.id == id);
+        BusLinePage {
+            notes: line.map(|line| line_notes(sim, line)),
+            step: bus_move(&lines, id),
+            lines: text,
+        }
     }
 
     /// The list of stops.

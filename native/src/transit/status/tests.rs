@@ -217,3 +217,24 @@ fn the_raw_reports_keep_every_field_the_web_shows() {
         "line bus towards seconds here starts queue",
     );
 }
+
+#[test]
+fn a_line_page_says_what_its_three_parts_say() {
+    let game = shuttle();
+    let other = game.change_bus(BusEdit::Service {
+        id: 0,
+        stops: vec![130., 460., 130., 360.],
+        periods: vec![0, 1],
+        interval: 10,
+    });
+    assert_eq!(other.id, 2, "{}", other.problem);
+    game.advance(100);
+    let page = game.bus_line_page(1);
+    assert_eq!(page.lines, game.bus_lines());
+    assert_eq!(page.notes, game.bus_line_notes(1));
+    assert_eq!(page.step, game.bus_move(1));
+    assert!(page.notes.is_some() && page.step.is_some());
+
+    let gone = game.bus_line_page(9);
+    assert_eq!((gone.notes, gone.step), (None, None));
+}

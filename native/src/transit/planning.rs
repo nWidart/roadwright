@@ -60,7 +60,12 @@ pub(super) struct Bus {
 
 impl Line {
     pub fn read(sim: &Sim) -> Vec<Self> {
-        serde_json::from_str(&sim.bus_lines()).expect("the lines of this build")
+        Self::parse(&sim.bus_lines())
+    }
+
+    /// From the text of `Sim::bus_lines`.
+    pub fn parse(lines: &str) -> Vec<Self> {
+        serde_json::from_str(lines).expect("the lines of this build")
     }
 
     pub fn fleet(&self) -> u32 {

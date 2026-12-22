@@ -9,7 +9,9 @@ pub use planning::{BusDraftNotes, BusProposal, CoverageChange, PeriodNotes};
 pub use report::{BusFigure, BusMoney, BusReport, BusReportDay, StopPressure};
 pub use service::{BusHour, BusMove, BusPeriodSteps, BusSchedule, BusTarget, NewBusLine};
 pub(crate) use status::stop_board;
-pub use status::{BusArrivalNotes, BusLineNotes, BusQueue, BusStopBoard, BusStopNotes, IdleLine};
+pub use status::{
+    BusArrivalNotes, BusLineNotes, BusLinePage, BusQueue, BusStopBoard, BusStopNotes, IdleLine,
+};
 
 #[derive(uniffi::Enum)]
 pub enum BusEdit {

@@ -80,10 +80,10 @@ pub use scenery::{
 pub use sounds::{GrownHomes, StreetSound, StreetVoice};
 pub use statistics::TownReading;
 pub use transit::{
-    BusArrivalNotes, BusDraftNotes, BusEdit, BusFigure, BusHour, BusLineNotes, BusMoney, BusMove,
-    BusPeriodSteps, BusProposal, BusQueue, BusReport, BusReportDay, BusResult, BusSchedule,
-    BusStopBoard, BusStopNotes, BusTarget, CoverageChange, IdleLine, NewBusLine, PeriodNotes,
-    StopPressure,
+    BusArrivalNotes, BusDraftNotes, BusEdit, BusFigure, BusHour, BusLineNotes, BusLinePage,
+    BusMoney, BusMove, BusPeriodSteps, BusProposal, BusQueue, BusReport, BusReportDay, BusResult,
+    BusSchedule, BusStopBoard, BusStopNotes, BusTarget, CoverageChange, IdleLine, NewBusLine,
+    PeriodNotes, StopPressure,
 };
 pub use words::{TownFileNotes, town_file_notes};
 
