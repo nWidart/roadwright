@@ -128,7 +128,7 @@ private fun Fleet(tool: BusTool, session: Session, transit: Transit, line: BusLi
         }
         for ((i, state) in about.buses.withIndex()) {
             val vehicle = line.buses.getOrNull(i) ?: continue
-            val parked = state == OFF_DUTY
+            val parked = about.offDuty.getOrElse(i) { false }
             Row(
                 Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp).clickable(!parked, role = Role.Button) {
                     session.camera = Camera(vehicle.pos.x, vehicle.pos.y, maxOf(2.0, session.camera?.zoom ?: 1.0))
@@ -152,9 +152,6 @@ private fun Fleet(tool: BusTool, session: Session, transit: Transit, line: BusLi
         }
     }
 }
-
-// What Rust calls a bus that waits for its next hours.
-private const val OFF_DUTY = "Off duty"
 
 @Composable
 private fun Stops(session: Session, transit: Transit, line: BusLine, about: BusLineNotes) {
