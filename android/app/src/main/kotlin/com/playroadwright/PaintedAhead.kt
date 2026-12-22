@@ -39,7 +39,7 @@ class PaintedAhead<K : Any, V : Any>(
             } finally {
                 left.decrementAndGet()
             }
-            for (watcher in watchers) watcher()
+            if (made.containsKey(key)) for (watcher in watchers) watcher()
         }
     }
 

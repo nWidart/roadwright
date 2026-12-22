@@ -3,6 +3,7 @@ package com.playroadwright
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
@@ -36,5 +37,22 @@ class PaintedAheadCheck {
         assertEquals("size 5", sizes.get(5))
         assertEquals("size 9", sizes.nearest { abs(it - 8).toFloat() })
         for (thread in threads) assertNotSame(Thread.currentThread(), thread)
+    }
+
+    // A frame asks again for a picture that did not fit in memory. To draw
+    // that frame because the picture failed would never end.
+    @Test
+    fun `a picture that does not fit wakes nobody`() {
+        var fits = false
+        var woken = 0
+        val sizes = PaintedAhead<Int, String>(Dispatchers.Unconfined) { if (fits) "size $it" else throw OutOfMemoryError() }
+        sizes.watchers += { woken++ }
+        assertNull(sizes.get(1))
+        assertEquals(0, woken)
+        assertTrue(sizes.idle)
+        fits = true
+        sizes.ask(1)
+        assertEquals(1, woken)
+        assertEquals("size 1", sizes.get(1))
     }
 }
