@@ -47,7 +47,8 @@ class GeneratedTownsCheck {
         session.settle()
         assertTrue(rules(), "Open")
 
-        // The sandbox is an empty copy of the map with rules of its own.
+        // The sandbox opens every tool, and that alone turns these rules
+        // off. How it makes its map cannot show: both ways make one land.
         session.load(Source.Sandbox)
         session.settle()
         assertFalse(rules(), "Sandbox")
