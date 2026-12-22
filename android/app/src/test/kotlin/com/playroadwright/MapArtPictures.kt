@@ -111,13 +111,16 @@ class MapArtPictures : Pictures() {
     // A second edit comes while the map still shows the one before the
     // first. A picture of the old map must not take the new roads away.
     @Test fun newRoadsStayUntilThePicturesHaveThem() = app {
-        session.camera = Camera(510.0, 680.0, 1.0)
+        // A big town, so that its paths take longer than a frame.
+        look("level-100", -765.0, -1800.0, 1.0)
         session.street()
         settle()
         val before = session.map
-        for (x in listOf(470.0, 550.0)) session.touch(Stroke(Point(x, 680.0), 1.0), ended = true)
+        for (x in listOf(-805.0, -725.0)) session.touch(Stroke(Point(x, -1800.0), 1.0), ended = true)
         Picture.run("the new road") { session.map !== before }
-        Picture.frames(Duration.ofMillis(16))
+        // The paths of the new map are now on their way from another thread.
+        // They arrive on this one, so not before the next frame.
+        map.refresh()
         assertTrue(map.showsNewRoads)
         overview!!.changed()
         assertTrue(map.showsNewRoads)
