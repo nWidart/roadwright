@@ -156,6 +156,24 @@ fn the_stop_that_leaves_most_people_behind_comes_first() {
 }
 
 #[test]
+fn stops_that_left_as_many_behind_go_by_who_waits_then_by_full_buses() {
+    let line = line(json!({
+        "waiting": [0, 1, 3, 3],
+        "stops": [[0., 0.], [9., 0.], [18., 0.], [27., 0.]],
+    }));
+    let tied = |stop, full| json!({ "stop": stop, "full": full, "left": 4, "missed": 1, "missedConnections": 0 });
+    let day = day(json!({ "pressure": [tied(0, 1), tied(1, 7), tied(2, 1), tied(3, 2)] }));
+    let order = |today| -> Vec<u32> {
+        let rows = pressure(&line, &day, today, &[]).into_iter();
+        rows.map(|row| row.number).collect()
+    };
+    assert_eq!(order(true), [4, 3, 2, 1]);
+    // Nobody counts as waiting on a day that is over, so full buses decide.
+    // Stops that are the same in all of it keep the order of the route.
+    assert_eq!(order(false), [2, 4, 1, 3]);
+}
+
+#[test]
 fn a_new_line_has_one_day_and_says_when_it_began() {
     let game = classic_town(Some("river".into())).unwrap();
     game.0.lock().unwrap().sim.set_free_build(true);
