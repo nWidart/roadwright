@@ -70,7 +70,7 @@ internal fun BusManager(tool: BusTool, session: Session) {
     val page = transit.page ?: return
     val title = when (page) {
         is Page.Line -> transit.line(page.id)?.name ?: "Line"
-        is Page.Performance -> transit.line(page.id)?.name ?: "Performance"
+        is Page.Performance -> transit.line(page.id)?.name ?: "Bus performance"
         is Page.Stop -> transit.stop(page.id)?.name ?: "Stop"
         Page.Service -> "Review route"
         Page.Manager -> "Buses"

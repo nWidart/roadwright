@@ -216,7 +216,7 @@ class TransitCheck {
         session.settle()
         assertSame(kept, bus.transit.lines)
 
-        // Fleet and schedule opens a draft of the line on its service page.
+        // Schedule opens a draft of the line on its service page.
         // In the app the preview starts at once, so the page changes while
         // Rust plans the route. The preview keeps the page.
         val line = bus.transit.lines[0]

@@ -81,7 +81,7 @@ internal fun BusLinePage(tool: BusTool, session: Session, transit: Transit, line
         BusFigures(listOf("On board" to line.aboard, "Waiting" to line.waiting.sum(), "Completed" to line.completed))
         CapsuleRow { modifier ->
             CapsuleAction("Edit stops", modifier) { tool.startLine(line) }
-            CapsuleAction("Performance", modifier, primary = false) {
+            CapsuleAction("Bus performance", modifier, primary = false) {
                 session.buses(Request.Inspect(Page.Performance(line.id)))
             }
         }
@@ -122,7 +122,7 @@ private fun Fleet(tool: BusTool, session: Session, transit: Transit, line: BusLi
         BasicText(about.service, style = reportBody.copy(fontWeight = FontWeight.Bold))
         ReportRow("Town fleet", about.townFleet)
         if (about.money.isNotEmpty()) ReportRow("This line", about.money)
-        BusAction("Fleet and schedule", Glyph.TRANSIT_CLOCK) {
+        BusAction("Schedule", Glyph.TRANSIT_CLOCK) {
             tool.startLine(line)
             tool.review()
         }
