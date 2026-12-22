@@ -430,6 +430,9 @@ class Session(
     // The people and the size of a saved town, for the list of towns.
     suspend fun facts(slot: Slot): TownFacts? = worker.facts(slot)
 
+    // The size alone, which costs no reading.
+    suspend fun size(slot: Slot): Long? = worker.size(slot)
+
     fun export(id: UUID) {
         if (loading || sandbox) return
         enqueue {

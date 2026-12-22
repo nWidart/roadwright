@@ -112,6 +112,8 @@ internal class Worker(private val store: TownStore, private val example: () -> B
     // the memory.
     suspend fun facts(slot: Slot): TownFacts? = withContext(reading) { store.facts(slot) }
 
+    suspend fun size(slot: Slot): Long? = withContext(reading) { store.size(slot) }
+
     suspend fun setBackup(id: UUID, owner: UUID, enabled: Boolean): List<Slot> = disk {
         store.setBackup(id, owner, enabled)
         store.slots()
