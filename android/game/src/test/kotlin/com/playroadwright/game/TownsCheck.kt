@@ -4,6 +4,7 @@ import com.playroadwright.game.towns.ClassicMap
 import com.playroadwright.game.towns.Slot
 import com.playroadwright.game.towns.StartMap
 import com.playroadwright.game.towns.Town
+import com.playroadwright.game.towns.TownFacts
 import com.playroadwright.game.towns.TownStore
 import com.playroadwright.game.towns.suggestedName
 import com.playroadwright.game.towns.text
@@ -23,6 +24,23 @@ import kotlinx.serialization.json.jsonPrimitive
 
 // Ports ios/TownsCheck.swift.
 class TownsCheck {
+    // The list of towns shows who lives in a town and the size of its file,
+    // even when the town would not open.
+    @Test
+    fun `a saved town tells its people and its size`() = checking {
+        val store = store("Facts")
+        val session = session(store)
+        session.load(Source.Import(river))
+        session.settle()
+        val slot = session.slots.single()
+        val file = store.directory.resolve("${slot.file.text}.json")
+        assertEquals(TownFacts(session.status!!.people, file.length()), session.facts(slot))
+        file.writeText("{}")
+        assertEquals(TownFacts(null, 2), session.facts(slot))
+        file.delete()
+        assertNull(session.facts(slot))
+    }
+
     @Test
     fun checkTowns() = checking {
         assertEquals(StartMap.Seed(0u), StartMap.fromSeedText(" 0 "))

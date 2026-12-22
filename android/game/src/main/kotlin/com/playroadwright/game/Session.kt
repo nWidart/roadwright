@@ -16,6 +16,7 @@ import com.playroadwright.game.tools.Tool
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.game.towns.Slot
 import com.playroadwright.game.towns.StartMap
+import com.playroadwright.game.towns.TownFacts
 import com.playroadwright.game.towns.TownStore
 import java.util.UUID
 import kotlin.time.Duration.Companion.milliseconds
@@ -420,6 +421,9 @@ class Session(
 
     // The revision of a town to upload, or null when it no longer waits.
     suspend fun upload(slot: Slot, owner: UUID, build: String): TownUpload? = worker.upload(slot, owner, build)
+
+    // The people and the size of a saved town, for the list of towns.
+    suspend fun facts(slot: Slot): TownFacts? = worker.facts(slot)
 
     fun export(id: UUID) {
         if (loading || sandbox) return

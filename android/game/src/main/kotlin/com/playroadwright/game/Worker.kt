@@ -6,6 +6,7 @@ import com.playroadwright.game.towns.Slot
 import com.playroadwright.game.towns.Town
 import com.playroadwright.game.towns.TownError
 import com.playroadwright.game.towns.TownError.Reason
+import com.playroadwright.game.towns.TownFacts
 import com.playroadwright.game.towns.TownStore
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -104,6 +105,10 @@ internal class Worker(private val store: TownStore, private val example: () -> B
     suspend fun slots(): List<Slot> = disk { store.slots() }
 
     suspend fun raw(id: UUID): ByteArray = disk { store.raw(id) }
+
+    // The list of towns asks this for each row. It does not hold up a step
+    // or a save.
+    suspend fun facts(slot: Slot): TownFacts? = withContext(Dispatchers.IO) { store.facts(slot) }
 
     suspend fun setBackup(id: UUID, owner: UUID, enabled: Boolean): List<Slot> = disk {
         store.setBackup(id, owner, enabled)

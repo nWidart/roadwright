@@ -268,6 +268,13 @@ data class Slot(
     val filename: String get() = title.replace(unsafeInFilename, "_")
 }
 
+// The people of a saved town, or null when its file cannot be read, and the
+// size of the file in bytes.
+data class TownFacts(val people: UInt?, val bytes: Long) {
+    @Serializable
+    internal class People(val people: UInt)
+}
+
 private val unsafeInFilename = Regex("""[^\p{L}\p{N} _-]""")
 
 class TownStore(val directory: File) {
@@ -284,6 +291,18 @@ class TownStore(val directory: File) {
     fun raw(id: UUID): ByteArray {
         val slot = slots().find { it.id == id } ?: throw TownError(Reason.DAMAGED)
         return path(slot.file).readBytes()
+    }
+
+    // What the file of a town says about itself, or null when it is gone. A
+    // save puts a whole new file in place, so this can run beside one.
+    fun facts(slot: Slot): TownFacts? {
+        val data = try {
+            path(slot.file).readBytes()
+        } catch (_: IOException) {
+            return null
+        }
+        val people = runCatching { json.decodeFromString<TownFacts.People>(data.decodeToString()).people }.getOrNull()
+        return TownFacts(people, data.size.toLong())
     }
 
     fun open(id: UUID): Town {
