@@ -105,17 +105,17 @@ const TOPICS: [(&str, &[Entry]); 6] = [
             (
                 All,
                 "City finances",
-                "Open Town overview, then Town accounts. Compare daily income and bills with cash changes that include rewards and purchases. Occupied homes and fully supplied shops pay tax. Wider and raised roads cost more to maintain. The forecast uses current schedules, taxes and roads with recent earnings.",
+                "Open Town overview, then City finances. Compare daily income and bills with cash changes that include rewards and purchases. Occupied homes and fully supplied shops pay tax. Wider and raised roads cost more to maintain. The forecast uses current schedules, taxes and roads with recent earnings.",
             ),
             (
                 Numbered,
                 "Fleet and fares",
-                "Each bus costs $800 to buy and $60 per full day in service. Riders pay $3 once, including a transfer. The town earns $3 in funding for a completed commute and $6 more if it reaches the last stop within twice the empty-road drive plus one hour. Five to ten direct commutes cover a bus for a day. Shoppers can ride to a shop and home, with one change each way. They pay fares and earn no funding. Move an empty bus between lines, or pause a line to make all its buses available. If money runs out, resume service when you can afford it.",
+                "Each bus costs $800 to buy and $60 per full day in service. Riders pay $3 once, including a transfer. The town earns $3 in funding for a completed commute and $6 more if it reaches the last stop within twice the empty-road drive plus one hour. Five to ten direct commutes cover a bus for a day. Shoppers can ride to a shop and home, with one change each way. They pay fares and earn no funding. Move an empty bus between lines, or pause a line to make all its buses available. If money runs out, resume service when you can afford it. Open City finances in Town overview to check spending.",
             ),
             (
                 Classic,
                 "Fleet and fares",
-                "Each bus costs $800 to buy and $60 per full day in service. Riders pay $3 once, including a transfer. The town earns $3 in funding for a completed ride and $6 more if it reaches the last stop within twice the empty-road drive plus one hour. Five to ten direct trips cover a bus for a day. Move an empty bus between lines, or pause a line to make all its buses available. If money runs out, resume service when you can afford it.",
+                "Each bus costs $800 to buy and $60 per full day in service. Riders pay $3 once, including a transfer. The town earns $3 in funding for a completed ride and $6 more if it reaches the last stop within twice the empty-road drive plus one hour. Five to ten direct trips cover a bus for a day. Move an empty bus between lines, or pause a line to make all its buses available. If money runs out, resume service when you can afford it. Open City finances in Town overview to check spending.",
             ),
             (
                 All,

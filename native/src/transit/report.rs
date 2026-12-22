@@ -306,7 +306,7 @@ fn words(line: &Line, stations: &[Station], history: &[Day], generated: bool) ->
                 "Financial records start after this day.".into()
             } else {
                 format!(
-                    "{}Riders pay once. Each line earns funding at drop-off. Purchases are in Town accounts.",
+                    "{}Riders pay once. Each line earns funding at drop-off. Purchases are in City finances.",
                     if day.partial_finances { "Recorded since loading. " } else { "" }
                 )
             },
