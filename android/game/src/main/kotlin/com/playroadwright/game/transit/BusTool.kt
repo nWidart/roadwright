@@ -61,7 +61,13 @@ class BusTool(private val session: Session) : Tool {
             if (request == Transit.Request.Open) reopen = true
             return
         }
-        if (request == Transit.Request.Open) transit = Transit()
+        if (request == Transit.Request.Open) {
+            val was = transit
+            transit = Transit().apply {
+                solo = was.solo
+                order = was.order
+            }
+        }
         busy = true
         session.enqueue {
             try {
@@ -89,13 +95,20 @@ class BusTool(private val session: Session) : Tool {
     }
 
     // Draw a new line, change the stops of `line`, or start one at `stop`.
-    fun startLine(line: BusLine? = null, from: BusStop? = null) {
+    fun startLine(line: BusLine? = null, from: BusStop? = null) = draw(BusDraft(line), from)
+
+    // Draw a new line with the stops and the service of `line`.
+    fun copyLine(line: BusLine) = draw(BusDraft(line).copied())
+
+    private fun draw(next: BusDraft, from: BusStop? = null) {
         if (busy) return
         update {
             page = null
             placing = false
             plan = null
-            draft = BusDraft(line).let { draft -> from?.let { draft.added(it.pos) } ?: draft }
+            notes = null
+            demand = null
+            draft = from?.let { next.added(it.pos) } ?: next
         }
         request(Transit.Request.Preview)
     }
@@ -118,11 +131,39 @@ class BusTool(private val session: Session) : Tool {
         page = null
     }
 
-    // Change the draft's service: fleet, periods and gap. Its stops change
-    // with the edits below, which plan the route again.
+    // Change the draft's name, colour or service. Its stops change with the
+    // edits below, which plan the route again.
     fun schedule(next: BusDraft) {
-        if (transit.draft != null) update { draft = next }
+        val before = transit.draft ?: return
+        update { draft = next }
+        if (!next.runsAs(before)) study()
     }
+
+    // The words beside the draft follow each change. Quick presses on a
+    // stepper share one answer.
+    private var studying = false
+
+    private fun study() {
+        if (studying) return
+        studying = true
+        session.enqueue {
+            studying = false
+            if (session.tool !== this || transit.draft == null) return@enqueue
+            val next = transit.copy()
+            session.ask { next.study(it) }
+            if (session.tool !== this || transit.draft == null) return@enqueue
+            update {
+                notes = next.notes
+                demand = next.demand
+            }
+        }
+    }
+
+    // Sort the line list by `column`.
+    fun sort(column: BusColumn) = update { order = order.by(column) }
+
+    // Show only the chosen line on the map, or all of them again.
+    fun showAlone(alone: Boolean) = update { solo = alone }
 
     fun removeStop(index: Int) = editStops { it.removed(index) }
 
@@ -173,10 +214,12 @@ class BusTool(private val session: Session) : Tool {
             if (state.placing) return Hint("Tap a street to place a stop")
             state.draft?.let { draft ->
                 draft.insertAt?.let { return Hint("Tap to insert stop ${it + 1}") }
+                if (draft.stops.isEmpty()) return Hint("Tap a stop or a street near homes")
                 if (draft.stops.size < 2) {
-                    return Hint(if (draft.stops.isEmpty()) "Tap a street or a stop to begin" else "Tap another street or stop")
+                    val nearby = state.notes?.stops?.singleOrNull()?.let { "$it\n" }.orEmpty()
+                    return Hint(nearby + "Tap another stop or a street near jobs")
                 }
-                state.plan?.let { return Hint("${it.demand} direct · ${it.connections} with a change") }
+                state.notes?.let { return Hint("${it.reach} · ${it.coverage}") }
             }
             return Hint(state.focus?.let { state.line(it)?.name } ?: "Tap a stop for arrivals")
         }
@@ -185,10 +228,12 @@ class BusTool(private val session: Session) : Tool {
     // again from the manager.
     override fun replayed(redo: Boolean, note: Any?) = request(Transit.Request.Open)
 
-    // Keep the open page up to date while the town plays, every ten steps.
+    // Keep the open page up to date while the town plays, about twice a
+    // second at every speed. The words of a line plan its route again.
     override suspend fun stepping(from: Status, to: Status) {
         val page = transit.page ?: return
-        if (from.tick / 10u == to.tick / 10u) return
+        val pace = 5u * session.speed.rate.toUInt()
+        if (from.tick / pace == to.tick / pace) return
         val live = transit.copy()
         try {
             session.ask { live.apply(Transit.Request.Inspect(page), it) }
@@ -200,11 +245,13 @@ class BusTool(private val session: Session) : Tool {
         }
         if (session.tool !== this || transit.page != live.page) return
         val shown = transit
-        if (live.history == shown.history && live.arrivals == shown.arrivals &&
-            live.lines == shown.lines && live.budget == shown.budget) return
+        if (live.about == shown.about && live.report == shown.report && live.board == shown.board &&
+            live.stations == shown.stations && live.lines == shown.lines && live.budget == shown.budget) return
         update {
-            history = live.history
-            arrivals = live.arrivals
+            about = live.about
+            report = live.report
+            board = live.board
+            stations = live.stations
             lines = live.lines
             budget = live.budget
         }

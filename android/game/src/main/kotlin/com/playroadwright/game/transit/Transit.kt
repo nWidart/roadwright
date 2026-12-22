@@ -1,5 +1,6 @@
 package com.playroadwright.game.transit
 
+import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.Stroke
 import com.playroadwright.game.towns.TownError
@@ -14,17 +15,19 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonDecoder
-import kotlinx.serialization.json.int
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonPrimitive
+import uniffi.roadwright_native.BusDemand
+import uniffi.roadwright_native.BusDraftNotes
 import uniffi.roadwright_native.BusEdit
+import uniffi.roadwright_native.BusLineNotes
+import uniffi.roadwright_native.BusProposal
+import uniffi.roadwright_native.BusReport
+import uniffi.roadwright_native.BusStopBoard
+import uniffi.roadwright_native.BusStopNotes
 import uniffi.roadwright_native.Game
 
 // Buses: lines, stops, the draft of a line and what Rust says about them.
-// Ported from the iOS Transit folder. Rust answers in JSON, as it does to
-// the web game.
+// Rust answers in JSON, as it does to the web game, and words the notes
+// that the pages show.
 
 private val transitJson = Json { ignoreUnknownKeys = true }
 
@@ -60,82 +63,27 @@ data class BusLine(
     val scheduled: Int,
     val periods: List<List<Int>>,
     val interval: UInt,
+    val completed: Int,
 ) {
     @Serializable
     data class Vehicle(val load: Int, val next: Int, val pos: BusPoint)
 
-    val status: String
-        get() = when {
-            broken -> "Route broken"
-            paused -> "Paused"
-            unfunded -> "Out of funds"
-            scheduled == 0 -> "Off duty"
-            else -> "$scheduled in service"
-        }
+    // How many ride on it now.
+    val aboard: Int get() = buses.sumOf { it.load }
 }
 
 @Serializable
-data class BusStop(val id: UInt, val name: String, val pos: BusPoint, val transfers: Int)
+data class BusStop(val id: UInt, val name: String, val pos: BusPoint)
 
-@Serializable
-data class BusArrival(
-    val line: UInt,
-    val bus: Int,
-    val towards: String,
-    val seconds: Double,
-    val here: Boolean,
-    val starts: Boolean,
-    val queue: List<@Serializable(DestinationSerializer::class) Destination>,
-) {
-    val estimate: String
-        get() = when {
-            here -> "Here"
-            seconds < 1.0 / 6 -> if (starts) "Now" else "Due"
-            else -> "≈ " + busDuration(seconds)
-        }
+// How many colours a line can take.
+const val BUS_COLOURS = 8
 
-    // How many wait for one stop. Rust writes it as [name, count].
-    data class Destination(val name: String, val count: Int)
-
-    internal object DestinationSerializer : KSerializer<Destination> {
-        override val descriptor = JsonArray.serializer().descriptor
-
-        override fun deserialize(decoder: Decoder): Destination {
-            val pair = (decoder as JsonDecoder).decodeJsonElement().jsonArray
-            return Destination(pair[0].jsonPrimitive.content, pair[1].jsonPrimitive.int)
-        }
-
-        override fun serialize(encoder: Encoder, value: Destination) = error("Destinations are only read")
-    }
-}
-
-@Serializable
-data class BusDay(
-    val day: Int,
-    val boarded: Int,
-    val completed: Int,
-    val connections: Int,
-    val missed: Int,
-    val full: Int,
-    val departures: Int,
-    val partial: Boolean,
-    val partialFinances: Boolean,
-    val left: Int,
-    val missedConnections: Int,
-    val avgWait: Double? = null,
-    val costs: Int? = null,
-    val fares: Int? = null,
-    val funding: Int? = null,
-    val cars: Int? = null,
-    val hourly: List<List<Int>>,
-)
+// A line without a colour of its own takes one by its number.
+val BusLine.tint: Int get() = (colour ?: (id.toInt() - 1)).mod(BUS_COLOURS)
 
 @Serializable
 data class BusBudget(
     val cash: Int,
-    val price: Int,
-    val daily: Int,
-    val owned: Int,
     val available: Int,
     val running: Int,
     val free: Boolean,
@@ -170,6 +118,11 @@ fun busDuration(seconds: Double): String {
 // Redo take back one stop edit at a time.
 data class BusDraft(
     val id: UInt = 0u,
+    // Null until Rust has named a new line and given it a colour and buses.
+    val name: String? = null,
+    val colour: Int = 0,
+    // The line that this one is a copy of, or 0.
+    private val copied: UInt = 0u,
     val stops: List<Point> = emptyList(),
     val insertAt: Int? = null,
     val fleet: Int = 1,
@@ -182,28 +135,28 @@ data class BusDraft(
 ) {
     constructor(line: BusLine?) : this(
         id = line?.id ?: 0u,
+        name = line?.name,
+        colour = line?.tint ?: 0,
         stops = line?.stops.orEmpty(),
         fleet = line?.buses?.size ?: 1,
         interval = line?.interval ?: 10u,
         periods = line?.periods.orEmpty(),
     )
 
-    // What the buses not yet owned cost. A paused line buys on resume.
-    fun purchase(budget: BusBudget, replacing: BusLine?): Int {
-        if (budget.free || replacing?.paused == true) return 0
-        return maxOf(0, peak - (replacing?.buses?.size ?: 0) - budget.available) * budget.price
+    // A new line with the stops and the service of this one.
+    fun copied(): BusDraft = copy(id = 0u, name = null, copied = id)
+
+    // A new line with the name, the colour and the buses it starts with.
+    fun named(game: Game): BusDraft {
+        if (name != null) return this
+        val label = game.newBusLabel(copied)
+        return copy(
+            name = label.name, colour = label.colour.toInt(),
+            fleet = if (copied == 0u) game.defaultBusFleet().toInt() else fleet)
     }
 
     // The most buses the line runs at once.
     val peak: Int get() = periods.maxOfOrNull { it[1] } ?: fleet
-
-    // What the line costs a day, at `cost` for a bus all day.
-    fun daily(cost: Int): Double {
-        val first = periods.firstOrNull() ?: return (fleet * cost).toDouble()
-        val ends = periods.drop(1).map { it[0] } + (first[0] + 24)
-        val hours = periods.zip(ends).sumOf { (period, end) -> (end - period[0]) * period[1] }
-        return (hours * cost).toDouble() / 24
-    }
 
     val canUndo: Boolean get() = past.isNotEmpty()
     val canRedo: Boolean get() = future.isNotEmpty()
@@ -229,11 +182,29 @@ data class BusDraft(
     private val coordinates: List<Float> get() = stops.flatMap { listOf(it.x.toFloat(), it.y.toFloat()) }
 
     // The periods, or one fleet all day.
-    private val hours = periods.ifEmpty { listOf(listOf(0, fleet)) }
+    val hours: List<List<Int>> = periods.ifEmpty { listOf(listOf(0, fleet)) }
 
-    // The edit that starts or saves the line.
-    val service: BusEdit.Service
-        get() = BusEdit.Service(id, coordinates, hours.flatten().map { it.toByte() }.toByteArray(), interval)
+    private val schedule: ByteArray get() = hours.flatten().map { it.toByte() }.toByteArray()
+
+    // The edit that starts the line or saves its service.
+    val service: BusEdit.Service get() = BusEdit.Service(id, coordinates, schedule, interval)
+
+    // What Rust words the notes from.
+    val proposal: BusProposal get() = BusProposal(id, coordinates, schedule, interval)
+
+    // Whether the line needs `service` saved. A new name or colour alone
+    // must not stop the buses or send the riders away.
+    fun changes(line: BusLine?): Boolean = line == null || !runsAs(BusDraft(line))
+
+    // Whether both have the same stops and service.
+    fun runsAs(other: BusDraft): Boolean = stops == other.stops && interval == other.interval && hours == other.hours
+
+    // Set the buses of period `i`, or of the whole day.
+    fun running(i: Int, buses: Int): BusDraft {
+        if (periods.isEmpty()) return copy(fleet = buses)
+        val next = periods.mapIndexed { k, period -> if (k == i) listOf(period[0], buses) else period }
+        return copy(periods = next, fleet = next.maxOf { it[1] })
+    }
 
     fun plan(game: Game): BusPlan =
         decodeTransit(game.busPlan(coordinates, id) ?: throw TownError(TownError.Reason.DAMAGED))
@@ -294,7 +265,9 @@ class Transit {
         data object Manager : Page
         data class Line(val id: UInt) : Page
         data class Stop(val id: UInt) : Page
-        // The review of the draft: its route, service and timetable.
+        // How a line did on `day`, or today for null.
+        data class Performance(val id: UInt, val day: UInt? = null) : Page
+        // The review of the draft: its label, route, service and timetable.
         data object Service : Page
     }
 
@@ -304,6 +277,8 @@ class Transit {
         class Tap(val stroke: Stroke) : Request
         data object Preview : Request
         class Change(val edit: BusEdit) : Request
+        // Start the line of the draft, or save what changed.
+        data object Save : Request
     }
 
     var lines = emptyList<BusLine>()
@@ -314,13 +289,25 @@ class Transit {
         internal set
     var budget: BusBudget? = null
         internal set
-    var arrivals = emptyList<BusArrival>()
+    // What the manager says about each stop.
+    var stations = emptyList<BusStopNotes>()
         internal set
-    var history = emptyList<BusDay>()
+    // The words of the open page.
+    var about: BusLineNotes? = null
+        internal set
+    var report: BusReport? = null
+        internal set
+    var board: BusStopBoard? = null
         internal set
     var draft: BusDraft? = null
         internal set
     var plan: BusPlan? = null
+        internal set
+    // The words beside the draft, and the demand of each hour. They follow
+    // the draft a moment later.
+    var notes: BusDraftNotes? = null
+        internal set
+    var demand: BusDemand? = null
         internal set
     // The player places a lone stop with the next tap.
     var placing = false
@@ -331,6 +318,11 @@ class Transit {
     // The line the map shows above the others.
     var focus: UInt? = null
         internal set
+    // The map hides the lines beside it.
+    var solo = false
+        internal set
+    var order = BusOrder()
+        internal set
     var problem: String? = null
         internal set
 
@@ -339,13 +331,19 @@ class Transit {
         it.stops = stops
         it.paths = paths
         it.budget = budget
-        it.arrivals = arrivals
-        it.history = history
+        it.stations = stations
+        it.about = about
+        it.report = report
+        it.board = board
         it.draft = draft
         it.plan = plan
+        it.notes = notes
+        it.demand = demand
         it.placing = placing
         it.page = page
         it.focus = focus
+        it.solo = solo
+        it.order = order
         it.problem = problem
     }
 
@@ -354,6 +352,13 @@ class Transit {
     fun stop(point: Point): BusStop? = stops.firstOrNull { it.pos == point }
 
     fun stop(id: UInt): BusStop? = stops.firstOrNull { it.id == id }
+
+    // The box around the route of a line, for the camera.
+    fun frame(id: UInt): Bounds? {
+        val line = line(id) ?: return null
+        val points = line.stops + paths[id].orEmpty().flatten()
+        return Bounds(points.minOf { it.x }, points.minOf { it.y }, points.maxOf { it.x }, points.maxOf { it.y })
+    }
 
     internal fun refreshService(game: Game) {
         lines = decodeTransit(game.busLines())
@@ -371,12 +376,32 @@ class Transit {
         when (next) {
             is Page.Line -> {
                 focus = next.id
-                history = decodeTransit(game.busHistory(next.id))
+                about = game.busLineNotes(next.id)
             }
-            is Page.Stop -> arrivals = decodeTransit(game.busArrivals(next.id))
-            Page.Manager -> focus = null
+            is Page.Performance -> {
+                focus = next.id
+                report = game.busReport(next.id, next.day)
+            }
+            is Page.Stop -> board = game.busStopBoard(next.id)
+            Page.Manager -> {
+                focus = null
+                stations = game.busStopNotes()
+            }
             Page.Service -> {}
         }
+    }
+
+    // Plan the route of the draft again.
+    private fun preview(next: BusDraft?, game: Game) {
+        draft = next
+        plan = next?.plan(game)
+        study(game)
+    }
+
+    // Word the draft again. Its route stays.
+    internal fun study(game: Game) {
+        notes = draft?.let { game.busDraftNotes(it.proposal) }
+        demand = draft?.let { game.busDemand(it.proposal) }
     }
 
     // Answers whether the town changed. Only the session's worker calls
@@ -386,18 +411,15 @@ class Transit {
         when (request) {
             Request.Open -> {
                 refresh(game)
-                page = Page.Manager
+                details(Page.Manager, game)
             }
             is Request.Inspect -> {
                 refreshService(game)
                 details(request.page, game)
             }
             is Request.Tap -> return tap(request.stroke, game)
-            Request.Preview -> {
-                val current = draft
-                if (current != null && current.id == 0u) budget = decodeTransit<BusBudget>(game.busFinances())
-                plan = current?.plan(game)
-            }
+            Request.Preview -> preview(draft?.named(game), game)
+            Request.Save -> return save(game)
             is Request.Change -> {
                 val edit = request.edit
                 val result = game.changeBus(edit)
@@ -405,10 +427,7 @@ class Transit {
                     problem = result.problem
                     return false
                 }
-                draft = null
-                plan = null
-                placing = false
-                refresh(game)
+                settled(game)
                 when (edit) {
                     is BusEdit.Place, is BusEdit.RenameStop -> details(Page.Stop(result.id), game)
                     is BusEdit.RemoveStop, is BusEdit.RemoveLine -> details(Page.Manager, game)
@@ -422,6 +441,33 @@ class Transit {
             }
         }
         return false
+    }
+
+    // The draft is done, and the lines are new.
+    private fun settled(game: Game) {
+        draft = null
+        placing = false
+        preview(null, game)
+        refresh(game)
+    }
+
+    private fun save(game: Game): Boolean {
+        val draft = draft ?: return false
+        val line = line(draft.id)
+        var id = draft.id
+        if (draft.changes(line)) {
+            val result = game.changeBus(draft.service)
+            if (result.problem.isNotEmpty()) {
+                problem = result.problem
+                return false
+            }
+            id = result.id
+        }
+        game.changeBus(BusEdit.Label(id, draft.name.orEmpty(), draft.colour.toUByte()))
+        settled(game)
+        focus = id
+        page = null
+        return true
     }
 
     // A tap picks a stop for its arrivals, or adds a stop to the draft.
@@ -457,9 +503,7 @@ class Transit {
             problem = "Place stops at least 24 m apart."
             return false
         }
-        val next = current.added(point)
-        plan = next.plan(game)
-        draft = next
+        preview(current.added(point), game)
         return false
     }
 }

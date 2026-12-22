@@ -4,7 +4,11 @@ import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.Stroke
 import com.playroadwright.game.playback.Playback
 import com.playroadwright.game.towns.Town
+import com.playroadwright.game.transit.BusColumn
 import com.playroadwright.game.transit.BusDraft
+import com.playroadwright.game.transit.BusLine
+import com.playroadwright.game.transit.BusOrder
+import com.playroadwright.game.transit.BusSteps
 import com.playroadwright.game.transit.BusTool
 import com.playroadwright.game.transit.Transit
 import com.playroadwright.game.transit.buses
@@ -57,7 +61,7 @@ class TransitCheck {
         draft = draft.undone().added(Point(130.0, 500.0))
         assertFalse(draft.canRedo)
         draft = draft.copy(periods = listOf(listOf(0, 0), listOf(6, 2), listOf(19, 1)))
-        assertTrue(draft.peak == 2 && draft.daily(60) == 77.5)
+        assertTrue(draft.peak == 2)
         val plan = draft.plan(game)
         assertTrue(plan.problem == null && plan.paths.size == 4)
         val projections = listOf(0.0, plan.times.last()).map { draft.departures(plan, it) }
@@ -73,7 +77,9 @@ class TransitCheck {
         assertEquals(3, buses.stops.size)
         buses.details(Transit.Page.Stop(buses.stops[0].id), game)
         buses.details(Transit.Page.Line(line.id), game)
-        assertTrue(buses.history.isNotEmpty())
+        assertTrue(buses.report == null && buses.about != null)
+        buses.details(Transit.Page.Performance(line.id), game)
+        assertEquals(6, buses.report?.charts?.size)
         output(".shuttle").writeBytes(town.export())
     }
 
@@ -120,7 +126,7 @@ class TransitCheck {
         session.settle()
         assertTrue(bus.transit.problem != null && session.status?.budget == cash)
         assertTrue(bus.transit.stops.isEmpty() && bus.transit.draft != null)
-        session.buses(Transit.Request.Change(bus.transit.draft!!.service))
+        session.buses(Transit.Request.Change(bus.transit.draft!!.copy(fleet = 1).service))
         session.settle()
         assertTrue(session.status!!.budget == cash - 800 && session.saved)
         assertTrue(bus.transit.lines.size == 1 && bus.transit.draft == null)
@@ -130,7 +136,7 @@ class TransitCheck {
         assertTrue(saved.stops.size == 2 && saved.lines.size == 1)
         session.buses(Transit.Request.Tap(Stroke(Point(130.0, 360.0), 1.0)))
         session.settle()
-        assertEquals(1u, bus.transit.arrivals.firstOrNull()?.line)
+        assertEquals(1u, bus.transit.board?.arrivals?.firstOrNull()?.line)
         assertTrue(session.playing && session.speed == Playback.Speed.FAST)
         session.buses(Transit.Request.Inspect(Transit.Page.Line(1u)))
         session.settle()
@@ -234,6 +240,106 @@ class TransitCheck {
         assertTrue(!bus.transit.placing && bus.transit.page == Transit.Page.Manager)
         assertTrue(session.back())
         assertNull(session.tool)
+    }
+
+    // A new line starts with a name, a colour and buses of its own. The words
+    // beside it follow each change.
+    @Test
+    fun `a draft has a name and words, and saves only what changed`() = checking {
+        val session = session(store("Bus draft"))
+        session.load(Source.Import(river))
+        session.settle()
+        session.buses()
+        session.settle()
+        val bus = session.tool as BusTool
+        bus.startLine()
+        session.settle()
+        assertEquals("Line 1", bus.transit.draft?.name)
+        assertEquals(2, bus.transit.draft?.fleet)
+        assertNotNull(bus.transit.notes)
+        for (y in listOf(360.0, 460.0)) {
+            session.touch(Stroke(Point(130.0, y), 1.0), ended = true)
+            session.settle()
+        }
+        assertEquals(2, bus.transit.notes?.stops?.size)
+        assertEquals("Peak 2 buses · \$120/day", bus.transit.notes?.peak)
+        bus.schedule(bus.transit.draft!!.running(0, 3))
+        bus.schedule(bus.transit.draft!!.copy(name = "Harbour", colour = 5))
+        session.settle()
+        assertEquals("Peak 3 buses · \$180/day", bus.transit.notes?.peak)
+        assertEquals(listOf("All day"), bus.transit.demand?.names)
+        session.buses(Transit.Request.Save)
+        session.settle()
+        val line = bus.transit.lines.single()
+        assertEquals(Triple("Harbour", 5, 3), Triple(line.name, line.colour, line.buses.size))
+        assertTrue(bus.transit.draft == null && bus.transit.notes == null && bus.transit.page == null)
+        assertEquals(1u, bus.transit.focus)
+
+        // A new name alone keeps the buses where they are.
+        session.step(50)
+        session.settle()
+        session.buses(Transit.Request.Inspect(Transit.Page.Line(1u)))
+        session.settle()
+        val places = bus.transit.lines[0].buses.map { it.pos }
+        bus.startLine(bus.transit.lines[0])
+        session.settle()
+        assertFalse(bus.transit.draft!!.changes(bus.transit.lines[0]))
+        bus.schedule(bus.transit.draft!!.copy(name = "Harbour loop"))
+        session.buses(Transit.Request.Save)
+        session.settle()
+        assertEquals("Harbour loop", bus.transit.lines[0].name)
+        assertEquals(places, bus.transit.lines[0].buses.map { it.pos })
+
+        // A copy has the stops and the buses, and the next free colour.
+        bus.copyLine(bus.transit.lines[0])
+        session.settle()
+        val copy = bus.transit.draft!!
+        assertEquals(Triple(0u, "Copy of Harbour loop", 0), Triple(copy.id, copy.name, copy.colour))
+        assertEquals(bus.transit.lines[0].stops to 3, copy.stops to copy.fleet)
+
+        // The view of the lines stays when the manager opens again.
+        bus.showAlone(true)
+        bus.sort(BusColumn.WAITING)
+        session.buses()
+        session.settle()
+        assertTrue(bus.transit.solo && bus.transit.order == BusOrder(BusColumn.WAITING, up = false))
+        assertEquals("0 waiting", bus.transit.stations.first().status)
+        val frame = bus.transit.frame(1u)!!
+        assertTrue(frame.minY <= 360.0 && frame.maxY >= 460.0)
+    }
+
+    @Test
+    fun `the line list sorts by name and by figure`() {
+        fun line(id: Int, name: String, buses: Int, load: Int, waiting: Int, paused: Boolean = false) = BusLine(
+            id.toUInt(), name, null, paused, broken = false, unfunded = false, stops = emptyList(),
+            buses = List(buses) { BusLine.Vehicle(load, 0, Point(0.0, 0.0)) }, waiting = listOf(waiting, 1),
+            seats = 12, scheduled = 0, periods = emptyList(), interval = 10u, completed = 0)
+        val lines = listOf(
+            line(1, "Line 10", 2, 1, 4), line(2, "line 9", 3, 0, 4), line(3, "Airport", 6, 0, 0, paused = true))
+        fun ids(order: BusOrder) = order.sorted(lines).map { it.id.toInt() }
+        assertEquals(listOf(1, 2, 3), ids(BusOrder()))
+        val name = BusOrder().by(BusColumn.NAME)
+        assertEquals(listOf(3, 2, 1), ids(name))
+        assertEquals(listOf(1, 2, 3), ids(name.by(BusColumn.NAME)))
+        // The most first. A paused line has no buses on the road.
+        assertEquals(listOf(2, 1, 3), ids(BusOrder().by(BusColumn.FLEET)))
+        assertEquals(listOf(3, 1, 2), ids(BusOrder().by(BusColumn.FLEET).by(BusColumn.FLEET)))
+        assertEquals(listOf(1, 2, 3), ids(BusOrder().by(BusColumn.ON_BOARD)))
+        assertEquals(listOf(1, 2, 3), ids(BusOrder().by(BusColumn.WAITING)))
+    }
+
+    @Test
+    fun `a period steps by buses or by gap up to the limit`() {
+        val buses = BusSteps(limit = 3, byGap = false, fewest = 0)
+        assertEquals(listOf(1, 3, null), listOf(0, 2, 3).map { buses.step(it, plus = true) })
+        assertEquals(listOf(4, 0, null), listOf(5, 1, 0).map { buses.step(it, plus = false) })
+        // A longer gap takes buses away, and skips those that change nothing.
+        val gap = buses.copy(byGap = true)
+        assertEquals(listOf(2, 2, 0, null), listOf(5, 3, 1, 0).map { gap.step(it, plus = true) })
+        assertEquals(listOf(2, null), listOf(1, 3).map { gap.step(it, plus = false) })
+        // One service all day keeps a bus. Without a route six is the most.
+        val all = BusSteps(limit = null, byGap = false, fewest = 1)
+        assertEquals(listOf(null, 6, null), listOf(all.step(1, false), all.step(5, true), all.step(6, true)))
     }
 
     // Undo, Back and Discard start again from the manager. One that comes
