@@ -329,14 +329,13 @@ with the busiest group of nearby homes and jobs. Tap the title to expand
 the key, **All** to clear the filter or **×** to turn off the layer. The
 key hides while you edit. The layer stays on when you open another town.
 
-Open **Town statistics** from the layers menu, or with **Statistics** in Town
-overview. Compare
-trip time, queues, budget, happiness, population and vehicles over 6, 12
-or 24 game hours. Tap a graph or slide the time control to read all six
-charts together. A new point appears every 30 game minutes during play.
-Selecting a reading holds the chart still while the town runs. Change the
-time range to see new readings. Opening a town starts a fresh record. Layers,
-filters and chart readings stay out of saves and exports.
+Tap **Statistics** in the layers menu or in Town overview. Compare trip time,
+queues, budget, happiness, population and vehicles over 6, 12 or 24 game
+hours. Tap a graph or slide the time control to read all six charts together.
+A new point appears every 30 game minutes during play. Selecting a reading
+holds the chart still while the town runs. Change the time range to see new
+readings. Opening a town starts a fresh record. Layers, filters and chart
+readings stay out of saves and exports.
 
 ## Check town progress
 
