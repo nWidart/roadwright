@@ -763,7 +763,9 @@ final class Session: ObservableObject {
                 } else if let changed, let map, changed.snapshot.buildings.count > map.snapshot.buildings.count {
                     cue(.grow)
                 }
-                if let report = frame.midnight, reward == nil {
+                // A new level puts away an older day. One that ended with it
+                // waits for its window to close.
+                if let report = frame.midnight {
                     daily = DailyNotice(report)
                 }
                 if current.people != frame.people || current.level != frame.level {

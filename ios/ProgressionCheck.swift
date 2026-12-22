@@ -85,13 +85,17 @@ extension Check {
         precondition(session.visibleLevel == nil)
         session.reward = nil
         precondition(session.playing && session.visibleLevel == 2)
-        session.playing = false
         for unlock in window.unlocks {
+            session.reward = window
+            session.reward = nil
             session.use(unlock.tool)
+            precondition(!session.playing)
             precondition(session.drawing && (session.road.name == unlock.name || session.layoutChoice?.name == unlock.name))
             session.stopDrawing()
             await session.waitForInput()
+            precondition(session.playing)
         }
+        session.playing = false
         precondition(upgraded.mapHint?.hasSuffix("0/\(mission.next.buildings) placed") == true)
         var later = upgraded
         later.level = 3
