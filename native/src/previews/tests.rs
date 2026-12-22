@@ -375,3 +375,76 @@ fn an_end_on_a_slip_road_has_only_the_bar_of_the_lane() {
     let marks = done.marks.as_chunks::<4>().0;
     assert!(marks.iter().all(|m| (m[0], m[1]) != starts), "{marks:?}");
 }
+
+/// The layout on the first spot that can take it.
+fn layout(game: &Game, index: u32) -> LayoutPreview {
+    let spots = (0..400).map(|i| {
+        (
+            (i % 20) as f32 * 100. - 1000.,
+            (i / 20) as f32 * 100. - 500.,
+        )
+    });
+    let mut plans = spots.filter_map(|(x, y)| game.preview_layout(index, x, y, 6., 0.));
+    plans.find(|plan| plan.allowed).unwrap()
+}
+
+#[test]
+fn every_priced_plan_says_its_upkeep() {
+    let game = homes();
+    {
+        let sim = &mut game.0.lock().unwrap().sim;
+        sim.set_free_build(false);
+        sim.add_budget(1_000_000);
+    }
+    // The first roads of a town are cheap to keep. Pass that point.
+    let first = street(&game, (400., 800.), (700., 800.));
+    assert!(game.build_street(first.id));
+    let mut seen = 0;
+    let mut check = |name: &str, cost: i32, upkeep: i32, plan: Option<FinishedPlan>| {
+        let chips = plan.unwrap().chips;
+        let price = format!("${}", thousands(cost as u32));
+        let at = chips.iter().position(|chip| *chip == price);
+        let at = at.unwrap_or_else(|| panic!("{name}: {chips:?}"));
+        let said: Vec<_> = chips.iter().filter(|c| c.contains("upkeep")).collect();
+        assert!(upkeep > 0, "{name}: {cost}");
+        let daily = format!("+${}/day upkeep", thousands(upkeep as u32));
+        assert_eq!(said, [&daily], "{name}");
+        assert_eq!(chips[at + 1], daily, "{name}: {chips:?}");
+        seen += 1;
+    };
+    let plan = street(&game, (400., 700.), (700., 700.));
+    check("street", plan.cost, plan.upkeep, plan.finished);
+    let lane = RoadEdit::Lane {
+        a: 440.,
+        b: 503.,
+        x: 660.,
+        y: 503.,
+        bus: false,
+    };
+    let path = vec![450., 500., 650., 500.];
+    assert!(game.select_road(1, false));
+    for (name, edit) in [("lane", lane), ("upgrade", RoadEdit::Upgrade { path })] {
+        let plan = game.change_road(edit, 6., false).unwrap();
+        check(name, plan.cost, plan.upkeep, plan.finished);
+    }
+    let plan = game.preview_parallel(550., 440., 60.).unwrap();
+    check("parallel", plan.cost, plan.upkeep, plan.finished);
+    for (index, name) in [(0, "ring"), (3, "interchange")] {
+        let plan = layout(&game, index);
+        check(name, plan.cost, plan.upkeep, plan.finished);
+    }
+    let area = ClipboardTarget::Box {
+        ax: 380.,
+        ay: 450.,
+        bx: 720.,
+        by: 560.,
+        roads: true,
+        buildings: true,
+    };
+    let area = game.preview_clipboard(area).unwrap();
+    assert!(game.take_area(area.id, false));
+    let target = ClipboardTarget::Paste { x: 550., y: 900. };
+    let plan = game.preview_clipboard(target).unwrap();
+    check("paste", plan.cost, plan.upkeep, plan.finished);
+    assert_eq!(seen, 7);
+}

@@ -2,13 +2,20 @@ use super::*;
 use crate::JunctionEdit;
 use std::sync::Arc;
 
-/// A town with lights at its first junction.
+/// A numbered town with lights at its first junction.
 fn lit() -> (Arc<Game>, u32) {
+    town(true)
+}
+
+/// The same town, opened from its save as a phone does it. `generated` turns
+/// the rules of a numbered map on.
+fn town(generated: bool) -> (Arc<Game>, u32) {
     let game = crate::tests::demo();
+    game.0.lock().unwrap().sim.set_deck_enabled(true);
+    let game = crate::restore_town(game.save(), generated).unwrap();
+    assert_eq!(game.generated_play(), generated);
     let node = {
         let sim = &mut game.0.lock().unwrap().sim;
-        sim.set_deck_enabled(true);
-        sim.set_generated_play(true);
         let nodes: Vec<u32> = sim.junction_targets().map(|n| n.0).collect();
         let dark = |&n: &u32| sim.can_have_lights(n) && !sim.has_lights(n);
         nodes.into_iter().find(dark).unwrap()
@@ -139,6 +146,22 @@ fn several_presses_keep_the_reading_from_before_the_first() {
     assert_eq!(game.lights_now(node).unwrap().phases[1].before, "");
     assert!(game.undo());
     assert_eq!(game.lights_now(node).unwrap().phases[0].before, "");
+}
+
+// The web shows the reading from before only in a numbered town.
+#[test]
+fn a_town_without_the_rules_compares_nothing() {
+    let changed = |generated| {
+        let (game, node) = town(generated);
+        for _ in 0..5 {
+            game.advance(250);
+        }
+        longer(&game, node);
+        let now = game.lights_now(node).unwrap();
+        now.phases.iter().any(|phase| !phase.before.is_empty())
+    };
+    assert!(changed(true));
+    assert!(!changed(false));
 }
 
 #[test]

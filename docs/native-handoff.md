@@ -243,7 +243,7 @@ names what a phone should stop reading in a numbered town.
 | `progression().pay_record`, `pay_rules` | Texts | `progress/pay.ts` | Town overview |
 | `road_report()` | `RoadReport`: repair, counts, users, queues, loads, change | `progress/road-report.ts` | Traffic results. Old: `commute_sample()` and `comparison` |
 | `finance_notes()` | `FinanceNotes`: week_title, week, warning, days, forecast, rules | `progress/finances.ts`, `card.ts` | Town accounts, beside `accounts` |
-| `upkeep` | Daily upkeep in dollars on `StreetPreview`, `RoadPlan`, `LayoutPreview`, `ClipboardPreview` and `RoadRemoval`. Show "+$N/day upkeep" when it is not zero | `pay.ts` | Every priced preview |
+| `upkeep` | Daily upkeep in dollars on `StreetPreview`, `RoadPlan`, `LayoutPreview`, `ClipboardPreview` and `RoadRemoval`. `FinishedPlan.chips` says "+$N/day upkeep" after the price already. Write it from this field only where there are no such chips: `RoadRemoval`, and the brush and lane removal of `RoadPlan` | `pay.ts` | Every priced preview |
 | `scout_tile(x, y)`, `land_offer()` | `LandScout`: revision, level, title, relief, terrain, sites_note, sites, warning, swaps, tokens, owed, balance, unlock. `LandOffer`: Relief or Site | `progress/land.ts`, `tiles.ts` | Land expansion. Old: "Unlocking land is permanent." |
 | `buy_tile(…)`, `advance_land(…)`, `exchange_tile(…)` | Pass back revision and level from the card. They return an empty text, or the reason for a refusal | `progress/land.ts` | Land expansion. Old: `unlock_tile`, which does not see a level up |
 | `refusal()` | Why the last `undo` or `redo` returned false. Empty when there was nothing to take back | `tools/editor.ts` | Undo and redo buttons |
