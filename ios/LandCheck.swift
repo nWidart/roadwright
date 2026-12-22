@@ -74,6 +74,25 @@ extension Check {
         try await checkLateTaps(root, input)
         try await checkUndoneExchange(root, input)
         try await checkLandChanges(root, input)
+        try await checkUndoneRelief(root, input)
+    }
+
+    // The town needs its mine again after the undo, so the way out comes back.
+    @MainActor
+    static func checkUndoneRelief(_ root: URL, _ input: String) async throws {
+        let town = try await LandTown("last-token", root: root, input: input)
+        let session = town.session
+        await town.scout(far)
+        await town.tap(.buy, 1)
+        let relief = town.card!.relief!
+        await town.swap(far)
+        session.closeLand()
+        session.openLand()
+        await session.waitForInput()
+        precondition(town.card == nil && session.openedLand?.swapped == true)
+        session.undoExchange()
+        await session.waitForInput()
+        precondition(town.card?.relief == relief && !session.land.busy)
     }
 
     @MainActor

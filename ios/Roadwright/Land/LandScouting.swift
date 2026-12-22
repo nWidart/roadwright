@@ -155,7 +155,11 @@ extension Session {
         guard let exchange = openedLand, exchange.swapped, !land.busy, canUndo else { return }
         land.busy = true
         undo { [self] in openedLand == exchange }
-        queueLand { [self] in land.busy = false }
+        queueLand { [self] in
+            defer { land.busy = false }
+            // The town may need the way out again that the exchange gave.
+            if openedLand != exchange && land.showing && land.scout == nil { await readLand(nil) }
+        }
     }
 
     // Show a site a little above the middle, so that the card under it leaves
