@@ -192,6 +192,43 @@ use JSON export and import for the same transfer.
   Native signing, beta distribution and store submission need separate
   release jobs. Record the shared Rust commit and save format in each build.
 
+## Goals, land and money through the bridge
+
+A numbered town follows the rules of the web's generated maps. The bridge
+exports these rules once, with the web's words, so a phone only draws them.
+An empty text means that the web shows nothing there. "Old" in the last column
+names what a phone should stop reading in a numbered town.
+
+| Export | Record fields | Web source | Phone screen |
+| --- | --- | --- | --- |
+| `Game.generated(seed)`, `generated_play()`, `restore(bytes, generated)`, `open_town(…, generated)` | The flag is not in the save. Pass true when `map` is a number, false for `hamlet` and scenarios. The default is false. | `towns/file.ts`, `session.ts`, `town-check.ts` | New game, town store, import check |
+| `progression().card` | `GoalCard`: badge, ready, crossing, goals, goal_count, summary, targets, guide, rows, other_rows | `progress/mission.ts` | Goal card. Old: `objective`, which is None there, and texts built from `mission` |
+| `progression().mission.challenge` | tally and done are now the web's, such as "Waiting for trips" | `progress/mission.ts` | Goal card. Old: "Pending" |
+| `suggest_street()` | `SuggestedStreet`: from_x, from_y, to_x, to_y, length, cost, label | `progress/street.ts`, `city.ts` | Goal card, "Preview a street" |
+| `progression().day_report`, `Midnight.report` | `DayReport`: day, workers, on_time, operating, deliveries, buses, relief, missed, record, title, attendance, paid, note | `progress/pay.ts` | Midnight banner, town overview. Old: `last_day`, `Midnight.result`, `Midnight.worst` and the "$X after $Y upkeep" text |
+| `progression().pay_record`, `pay_rules` | Texts | `progress/pay.ts` | Town overview |
+| `road_report()` | `RoadReport`: repair, counts, users, queues, loads, change | `progress/road-report.ts` | Traffic results. Old: `commute_sample()` and `comparison` |
+| `finance_notes()` | `FinanceNotes`: week_title, week, warning, days, forecast, rules | `progress/finances.ts`, `card.ts` | Town accounts, beside `accounts` |
+| `upkeep` | Daily upkeep in dollars on `StreetPreview`, `RoadPlan`, `LayoutPreview`, `ClipboardPreview` and `RoadRemoval`. Show "+$N/day upkeep" when it is not zero | `pay.ts` | Every priced preview |
+| `scout_tile(x, y)`, `land_offer()` | `LandScout`: revision, level, title, relief, terrain, sites_note, sites, warning, swaps, tokens, owed, balance, unlock. `LandOffer`: Relief or Site | `progress/land.ts`, `tiles.ts` | Land expansion. Old: "Unlocking land is permanent." |
+| `advance_land(…)`, `exchange_tile(…)` | Return an empty text, or the reason for a refusal. `unlock_tile` stays | `progress/land.ts` | Land expansion |
+| `level_up_window(reward)`, `next_unlocks()` | `LevelUpWindow`: kicker, title, money, expand, second_town, goals, buildings, unlocks, pick_tools | `progress/deck.ts`, `unlocks.ts` | Level-up window, "next level" text. Old: `LevelReward.unlocks` and `buildings` |
+| `inspect(…).building` | `BuildingNotes`: summary, score, mood, score_label, verdict, reason, products, capacity, emissions, facts, people | `inspection/building-panel.ts` | Building details. Old: texts built from the raw report |
+| `bus_reach(x, y)` | `BusReach`: access, commuting | `building-panel.ts` | Building details while Bus demand is on |
+| `inspect(…).noise_route` | Points of the observed freight route. Offer "Show freight route" and "Show letter" when it is not empty | `inspection/inspector.ts` | Letter details, inspection map |
+| `ResidentLetter` | New: quote, pin_note, progress | `inspection/letters.ts` | Letter details. Old: "N of M quick drives" |
+| `area_report()` | The JSON already has arrivals, busVisits and focus. They are null without the rules of numbered maps | `progress/areas.ts` | Area details: an Arrivals column, shop visits by bus, "Show blue ring" |
+| `default_bus_fleet()`, `bus_draft_notes(draft)` | `BusDraftNotes`: stops, reach, transfer, coverage, coverage_change, periods, limit, schedule, service, wait, advice, break_even, fare, peak, fleet, payment, payment_on_save, short, can_save. The draft is a `BusProposal` | `transit/finance.ts`, `timetable.ts`, `buses.ts`, `schedule.ts` | Bus planner and schedule |
+| `bus_line_notes(id)` | `BusLineNotes`: status, problem, unfunded, service, town_fleet, money, tip, buses, times, round_trip, resume, short, pause_question, delete_question, resume_question | `transit/manager.ts` | Line manager |
+| `bus_stop_notes()`, `bus_stop_board(id)` | `BusStopNotes`: id, name, x, y, lines, status. `BusStopBoard`: unassigned, arrivals, idle, waiting, transfers, summary, summary_status | `transit/arrivals.ts`, `stops.ts` | Stop list, stop details, stop card on the map |
+| `bus_history(id)`, `bus_lines()`, `bus_plan(…)` | The JSON already has every field of the six charts, stop pressure, peak loads and shopping trips. A test keeps them | `transit/performance.ts`, `schedule.ts` | Bus performance, schedule |
+| `closed_buildings()`, `street_voice(left, top, right, bottom)` | `StreetVoice`: sound (Door, Steps, Mill), pan | `audio/street.ts` | Street sounds |
+
+The phones still write the four market texts of the area report. Copy them from
+`supply` in `progress/areas.ts`. For letter sounds, compare the writers in
+`ResidentMail.open` and the texts in `thanks` with the last look. The first look
+after a load is not news.
+
 ## Delivery and acceptance
 
 | Milestone | Evidence to hand back |
