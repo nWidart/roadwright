@@ -19,7 +19,7 @@ enum GameAudio {
 // The session reports accepted actions. It never owns a speaker or a timer.
 enum GameCue: String, CaseIterable {
     case tool, choose, tick, roadStart, roadBuilt, refused, upgrade, place, demolish
-    case sign, look, close, pause, undo, grow, unlock
+    case sign, look, close, pause, undo, grow, unlock, letter, thanks
 }
 
 struct CueGate {
@@ -30,12 +30,42 @@ struct CueGate {
         case .tick: 0.18
         case .refused: 0.35
         case .grow: 4
-        case .unlock: 0.5
+        case .letter: 0.4
+        case .unlock, .thanks: 0.5
         default: 0.06
         }
         guard now - (last[cue] ?? -.infinity) >= gap else { return false }
         last[cue] = now
         return true
+    }
+}
+
+// One door, one pair of feet or one mill, near the middle of a close view.
+struct StreetEar {
+    private var last: [StreetSound: TimeInterval] = [:]
+
+    static func listens(zoom: Double, hour: Int, luck: Double) -> Bool {
+        zoom >= 2 && (7..<21).contains(hour) && luck < 0.4
+    }
+
+    // Three minutes pass before the same voice returns.
+    mutating func accept(_ sound: StreetSound, at now: TimeInterval) -> Bool {
+        guard now - (last[sound] ?? -.infinity) >= 180 else { return false }
+        last[sound] = now
+        return true
+    }
+}
+
+extension StreetSound {
+    static let takes = 1...3
+
+    func file(_ take: Int) -> String {
+        let name = switch self {
+        case .door: "door"
+        case .steps: "steps"
+        case .mill: "mill"
+        }
+        return "\(name)\(take).wav"
     }
 }
 

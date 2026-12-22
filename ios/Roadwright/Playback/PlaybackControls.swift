@@ -47,11 +47,7 @@ struct PlaybackControls: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Button {
-                session.cue(.pause)
-                session.playing.toggle()
-                if !session.playing { session.save() }
-            } label: {
+            Button { session.togglePlayback() } label: {
                 Image(systemName: session.playing ? "pause.fill" : "play.fill")
                     .padding(.leading, 5)
                     .frame(width: 44, height: 44).contentShape(Rectangle())
@@ -72,6 +68,7 @@ struct PlaybackControls: View {
             .accessibilityHint("Play at \(session.speed.next.rawValue)×")
         }
         .font(.subheadline.bold())
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .overlay {
             Rectangle().fill(ink.opacity(0.16)).frame(width: 1, height: 16).allowsHitTesting(false)
         }

@@ -41,8 +41,17 @@ struct Letters {
     var lastWriter: String?
     var reading: LetterThanks?
 
-    mutating func receive(_ mail: ResidentMail, since tick: UInt64?) {
-        if tick == nil { self = Letters() }
+    // What is new makes a sound. The letters of a town that just opened do not.
+    @discardableResult
+    mutating func receive(_ mail: ResidentMail, since tick: UInt64?) -> [GameCue] {
+        let written = Set(open.map(\.writer)), said = Set(thanks.map(\.said))
+        var news = [GameCue]()
+        if tick != nil {
+            if !mail.open.allSatisfy({ written.contains($0.writer) }) { news.append(.letter) }
+            if !mail.thanks.allSatisfy({ said.contains($0.said) }) { news.append(.thanks) }
+        } else {
+            self = Letters()
+        }
         open = mail.open
         thanks = mail.thanks
         if let reading, !thanks.contains(where: { $0.at == reading.at && $0.said == reading.said }) {
@@ -54,6 +63,7 @@ struct Letters {
                 fresh[heart.at] = .now + .milliseconds(3200)
             }
         }
+        return news
     }
 
     var next: ResidentLetter? {
@@ -79,7 +89,7 @@ struct Letters {
 
 extension Session {
     func receiveLetters(_ mail: ResidentMail) {
-        letters.receive(mail, since: loading ? nil : status?.tick)
+        letters.receive(mail, since: loading ? nil : status?.tick).forEach(cue)
         if let writer = inspector.letterWriter, !mail.open.contains(where: { $0.writer == writer }) {
             dismissInspection()
         }

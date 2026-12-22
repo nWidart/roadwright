@@ -26,7 +26,7 @@ struct PlayView: View {
     #endif
     @StateObject private var gameFeedback = GameFeedback()
     private enum MenuSheet: Hashable, Identifiable {
-        case settings, towns(TownPage)
+        case settings, help, towns(TownPage)
         var id: Self { self }
     }
 
@@ -62,6 +62,7 @@ struct PlayView: View {
             TownSurface(session: session).ignoresSafeArea()
             #else
             OrbitScreen(session: session, cloud: session.cloud)
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { session.mapSize = $0 }
             #endif
             VStack(spacing: 6) {
                 if session.loading {
@@ -168,10 +169,11 @@ struct PlayView: View {
         }
         .sheet(isPresented: Binding(
             get: { session.transit.page != nil },
-            set: { if !$0 { session.transit.page = nil } }
+            set: { if !$0 { session.closeBusSheet() } }
         )) {
             BusManager(session: session)
         }
+        .modifier(LeaveSchedule(session: session, page: false))
         .fullScreenCover(isPresented: $session.planningAreas, onDismiss: {
             if landAfterAreas {
                 landAfterAreas = false
@@ -222,6 +224,7 @@ struct PlayView: View {
                 GameSettings(session: session, feedback: gameFeedback) {
                     menuSheet = .towns(.cloud)
                 }
+            case .help: HelpSheet(session: session)
             case .towns(let page): towns(page)
             }
         }
@@ -281,6 +284,8 @@ struct PlayView: View {
                     menuSheet = .towns(.device)
                 } settings: {
                     menuSheet = .settings
+                } help: {
+                    menuSheet = .help
                 }
             }
             if session.bar == .play || session.bar == .menu {

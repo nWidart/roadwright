@@ -157,6 +157,13 @@ These names belong to the map. The save name and play camera stay unchanged.
 The [area editor](Roadwright/Areas) uses the web game's borders and markets,
 so existing towns and exported copies need no conversion.
 
+## Help
+
+Open **Menu → Help** to read what each tool, gesture and map layer does.
+Search it by any word. **Show hints again** brings back the short hints beside
+the level. The words come from [the native library](../native/src/help.rs), so
+both phones say the same. Change them there when a control changes.
+
 ## Settings
 
 Open **Menu → Settings** with the gear at the right of the bar. The screen
@@ -176,9 +183,13 @@ you pause traffic. Occasional music starts after 30–75 seconds and leaves
 three to six minutes of quiet between pieces. The clock speed has no effect
 on this timing.
 
+A bell rings for a new letter and a soft chime for a thank-you. Zoom in close
+between 07:00 and 21:00 and you may hear a door, footsteps or a mill from the
+building nearest the middle. Each plays at most once in three minutes.
+
 [The audio exporter](audio.mjs) uses the web game’s effect catalogue,
 instruments, scores and environmental sounds. It renders six fixed arrangements
-and uses the Mac’s `afconvert` to compress the music. Run `scripts/ios.sh`
+and three takes of each street sound, and uses the Mac’s `afconvert` to compress the music. Run `scripts/ios.sh`
 after changing those sources. The host checks decode the files and render
 a road impact and a muted placement into memory.
 
@@ -244,25 +255,55 @@ a town keeps its letters and remaining hearts without paying twice.
 
 ## Run buses
 
-Tap **Buses** in the bottom bar. Choose **New line** and tap streets
+Tap **Transport** in the bottom bar. Choose **New line** and tap streets
 in order. Hold and slide for the magnifier. Use two fingers to move the
 map. Tap an existing stop to share it with another line. The circles
-show walking distance. The count shows who could reach work, including
-people who would change buses. It does not predict actual ridership.
+show walking distance. The hint counts the residents and jobs of the first
+stop, then the commuters in reach and who gains or loses access. It does not
+predict actual ridership.
 
-Tap **Review** to check the price, service hours and timetable in each
-direction. Use the menu beside a stop to insert or remove stops. Undo on
-the map takes back one stop edit. **Start line** buys any extra buses
-and saves the stops. Back lets you discard the draft without spending.
+Tap **Review** to name the line, pick one of eight colours, see the
+residents and jobs of each stop, and set its buses. The bar at the bottom
+shows the buses to buy, the daily cost and the money left. Below the
+service hours you read the round trip, the wait to expect, how many
+commutes pay for the line and the fare. Use the menu beside a stop to insert
+or remove stops. Undo on the map takes back one stop edit. **Start line** buys
+any extra buses and saves the stops. **Cancel** on the map lets you discard
+the draft without spending. A new line starts with two buses, or three when
+building is free.
 
-Tap **Play** and tap a stop to see the next buses and queues. **Lines**
-opens the manager. Choose a line to change stops, name, colour or fleet,
-pause it, or check its performance. Removing a line keeps its stops.
+**Lines** opens the list. Each line shows its state, buses, passengers,
+queue, and today’s cost and result. Sort by line, name, fleet, on board or
+waiting. Choose the same order again to reverse it. The stops below show who
+waits there, or that no line uses them.
 
-Under **Fleet and schedule**, choose all day or three to five periods.
-Set zero buses to turn service off for one period. **Match demand** uses
-each period’s busiest hour, using nearby shifts until there are recorded
-trips. The line reserves its peak fleet. Daily cost follows scheduled hours.
+Choose a line for its details. **Show route** fits the whole route on the
+map, and **Show only this line** hides the others, also as you move from line
+to line. **Fleet** says what each
+bus does. Tap one to find it, or move the last bus to another line once it
+is empty. **Copy line** starts a new line with the same stops and schedule.
+A line asks before it pauses, before it resumes when that costs money, and
+before it is deleted. Deleting a line keeps its stops.
+
+**Bus performance** compares up to seven days in six charts. Tap a bar to
+choose its day. In a numbered town, it splits boardings into commutes and shopping. **Stop
+pressure** lists the busiest stops, and **Find stop** shows one on the map.
+**How we count** explains each number.
+
+Tap a stop for its arrivals, seats, queues and transfers. A line without a
+bus on the way gives the reason. A stop can go once no line uses it.
+
+Tap **Schedule** on a line, or use **Service** under **Review**. Choose all
+day or three to five periods. Set each period by its buses or by the gap
+between them. **At limit** means that more buses would not come more often,
+because of the minimum gap. Set zero buses to turn service off for one period.
+A line needs a bus in at least one. **Running now** marks the period of the
+town clock, and its hours stand out under **Hourly demand**. Tap a bar there
+to read its trips and peak load. With three periods or more, **Match demand**
+uses each period’s busiest hour, using nearby shifts until there are recorded
+trips. **Projected times** lists every trip of the day. The line
+reserves its peak fleet. Daily cost follows scheduled hours. **Back**, or a
+swipe down, returns to the line and asks before it discards a change.
 
 ## Explore the map and town statistics
 
@@ -676,6 +717,14 @@ create a separate local save. Older saves and copies stay in the same list.
 Tap a town to resume it, the pencil to rename the current town or the share
 button to export a JSON file for the web game. The save button beside
 **Resume** saves immediately and shows a checkmark once saved.
+
+Each row has a picture of the town, its people and the size of its file. A file
+that does not open says **Unreadable save**. A picture is drawn when its row
+first appears after a save, one town at a time. It stays in the Caches
+folder of the device, is never part of a save or a backup, and goes when the
+town does. Add one to `SavedPicture.art` in
+[SavedTown.swift](Roadwright/Towns/SavedTown.swift) when the look of the map
+changes, so every picture is drawn again.
 
 **Save a copy** takes a snapshot under a new name. Autosave stays with
 the original. While signed in, the copy has its own cloud history. If

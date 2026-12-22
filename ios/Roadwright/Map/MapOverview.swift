@@ -82,7 +82,7 @@ final class MapOverview: UIView {
         Self.queue.asyncAfter(deadline: .now() + .milliseconds(65), execute: job)
     }
 
-    nonisolated private static func render(_ region: MapImageRegion, paths: MapPaths) -> UIImage {
+    nonisolated static func render(_ region: MapImageRegion, paths: MapPaths) -> UIImage {
         let world = region.world
         let pixels = region.pixels
         let format = UIGraphicsImageRendererFormat()

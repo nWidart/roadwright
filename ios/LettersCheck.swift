@@ -13,6 +13,8 @@ extension Check {
         let data = try Data(contentsOf: URL(fileURLWithPath: input + ".letters"))
         let towns = try JSONDecoder().decode(LetterTowns.self, from: data)
         let session = Session(store: store)
+        var heard = [GameCue]()
+        session.cue = { heard.append($0) }
         func open(_ text: String) async throws {
             _ = try store.add(Data(text.utf8))
             session.load(.resume)
@@ -34,10 +36,13 @@ extension Check {
         precondition(session.letters.open.isEmpty)
         await play(200)
         precondition(session.letters.open.first?.said == towns.said)
+        precondition(heard.filter { $0 == .letter }.count == 1)
+        heard.removeAll()
 
         try await open(towns.full)
         let all = session.letters.open
-        precondition(all.count == towns.most)
+        // The letters of a town that opens are not news.
+        precondition(all.count == towns.most && !heard.contains(.letter))
         for letter in all + [all[0]] {
             session.toggleMenu()
             session.nextLetter()
@@ -110,7 +115,9 @@ extension Check {
             precondition(session.inspector.detail!.frame.usual.count >= 4)
             await play(199)
             let before = session.status!
+            heard.removeAll()
             await play(1)
+            precondition(heard.filter { $0 == .thanks }.count == 1)
             let after = session.status!
             precondition(session.inspector.detail == nil && session.letters.open.isEmpty)
             precondition(after.budget - before.budget == Int32(paid))
@@ -129,6 +136,7 @@ extension Check {
             session.load(.resume)
             await session.waitForInput()
             precondition(session.letters.thanks.first?.said == towns.thanked)
+            precondition(heard.filter { $0 == .thanks }.count == 1)
             precondition(session.letters.fresh.isEmpty && session.status?.budget == after.budget)
             session.readMark(.heart(session.letters.thanks[0]))
             precondition(session.letters.reading?.said == towns.thanked)

@@ -5,6 +5,9 @@ struct TownSaveActions: View {
     @ObservedObject var session: Session
     let load: (Source) -> Void
     @State private var copied: String?
+    @State private var naming = false
+    @State private var name = ""
+    @State private var starting = false
 
     var body: some View {
         VStack(alignment: .leading) {
@@ -29,11 +32,30 @@ struct TownSaveActions: View {
                 copied = nil
             }
         }
+        // The buttons change places when the screen turns, so they cannot
+        // hold their questions.
+        .alert("Save a named copy", isPresented: $naming) {
+            TextField("Town name", text: $name)
+            Button("Cancel", role: .cancel) {}
+            let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            Button("Save copy") { session.saveCopy(title) }
+                .disabled(!session.slots.accepts(title))
+        } message: {
+            Text("Choose a unique name up to 48 characters. Autosave will continue in “\(slot.title)”.")
+        }
+        .modifier(SandboxQuestion(slot: slot, exiting: false, load: load, asking: $starting))
     }
 
     @ViewBuilder private var actions: some View {
-        SaveCopyButton(slot: slot, session: session)
-        SandboxButton(slot: slot, exiting: false, load: load)
+        Button {
+            name = session.slots.suggestedName(slot.title, copy: true)
+            naming = true
+        } label: {
+            Label("Save a copy", systemImage: "doc.on.doc").capsuleAction(primary: false)
+        }
+        Button { starting = true } label: {
+            Label("Start sandbox", systemImage: "hammer").capsuleAction(primary: false)
+        }
     }
 }
 
@@ -79,7 +101,7 @@ struct PracticeButton<Content: View>: View {
                                 : "Roads and buses cost money. You keep your budget and daily earnings. Missions are off.")
                         }
                         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let valid = !title.isEmpty && title.utf16.count <= Town.nameLimit && !session.slots.containsName(title)
+                        let valid = session.slots.accepts(title)
                         Button {
                             pending = .allTools(name: title, freeBuild: freeBuild)
                             showing = false
@@ -120,7 +142,18 @@ struct SandboxButton: View {
             Label(exiting ? "Exit sandbox" : "Start sandbox", systemImage: exiting ? "arrow.uturn.backward" : "hammer")
                 .capsuleAction(primary: exiting)
         }
-        .alert(exiting ? "Leave the sandbox?" : "Start a sandbox?", isPresented: $confirming) {
+        .modifier(SandboxQuestion(slot: slot, exiting: exiting, load: load, asking: $confirming))
+    }
+}
+
+private struct SandboxQuestion: ViewModifier {
+    let slot: Slot
+    let exiting: Bool
+    let load: (Source) -> Void
+    @Binding var asking: Bool
+
+    func body(content: Content) -> some View {
+        content.alert(exiting ? "Leave the sandbox?" : "Start a sandbox?", isPresented: $asking) {
             if exiting {
                 Button("Exit sandbox", role: .destructive) { load(.exitSandbox) }
             } else {
@@ -133,51 +166,6 @@ struct SandboxButton: View {
             } else {
                 Text("Save “\(slot.title)” and restart its map with all tools, unlimited buildings and free roads and buses. No missions or earnings. Choose Exit sandbox or quit the app to discard changes and return to “\(slot.title)”.")
             }
-        }
-    }
-}
-
-private struct SaveCopyButton: View {
-    let slot: Slot
-    @ObservedObject var session: Session
-    @State private var naming = false
-    @State private var name = ""
-
-    var body: some View {
-        Button {
-            name = session.slots.suggestedName(slot.title, copy: true)
-            naming = true
-        } label: {
-            Label("Save a copy", systemImage: "doc.on.doc").capsuleAction(primary: false)
-        }
-        .alert("Save a named copy", isPresented: $naming) {
-            TextField("Town name", text: $name)
-            Button("Cancel", role: .cancel) {}
-            let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            Button("Save copy") { session.saveCopy(title) }
-                .disabled(title.isEmpty || title.utf16.count > Town.nameLimit || session.slots.containsName(title))
-        } message: {
-            Text("Choose a unique name up to 48 characters. Autosave will continue in “\(slot.title)”.")
-        }
-    }
-}
-
-struct DeleteLocalButton: View {
-    let slot: Slot
-    let session: Session
-    @State private var confirming = false
-
-    var body: some View {
-        Button(role: .destructive) { confirming = true } label: {
-            Image(systemName: "trash").foregroundStyle(.red)
-                .frame(width: 44, height: 48).contentShape(Rectangle())
-        }
-        .accessibilityLabel("Delete \(slot.title) from this device")
-        .alert("Delete “\(slot.title)” from this device?", isPresented: $confirming) {
-            Button("Delete local save", role: .destructive) { session.deleteLocal(slot) }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This cannot be undone. Changes that haven’t backed up will be lost. Cloud versions stay available. Export first to keep a copy.")
         }
     }
 }

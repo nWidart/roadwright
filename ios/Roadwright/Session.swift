@@ -203,6 +203,8 @@ private actor Worker {
         return (state, changed ? game.advance(steps: 0) : nil)
     }
 
+    func route(of line: UInt32) throws -> BusLineRoute? { try town.map { try BusLineRoute(line, $0.game) } }
+
     func accounts() throws -> Accounts {
         guard let town else { throw TownError.damaged }
         return try Accounts(game: town.game)
@@ -232,6 +234,13 @@ private actor Worker {
     func nextUnlocks() -> [NewUnlock] { town?.game.nextUnlocks() ?? [] }
 
     func queueAdvice() -> QueueAdvice? { town?.game.queueAdvice() }
+
+    func numberedTown() -> Bool { town?.game.generatedPlay() ?? true }
+
+    func streetVoice(_ view: CGRect) -> StreetVoice? {
+        town?.game.streetVoice(left: Float(view.minX), top: Float(view.minY),
+                               right: Float(view.maxX), bottom: Float(view.maxY))
+    }
 
     func progress() -> TownProgress? { town?.game.progression() }
 
@@ -372,6 +381,10 @@ final class Session: ObservableObject {
         }
     }
 
+    // Which town plays now. A sound that waited checks that it is the same one.
+    private var opened = 0
+    var playingTown: Int? { playing ? opened : nil }
+
     @Published var planningAreas = false {
         didSet { updatePlayback() }
     }
@@ -476,6 +489,13 @@ final class Session: ObservableObject {
 
     func nextUnlocks() async -> [NewUnlock] { await worker.nextUnlocks() }
 
+    // Towns from a numbered map have shops, shifts and tiles.
+    func numberedTown() async -> Bool { await worker.numberedTown() }
+
+    func streetVoice(_ view: CGRect) async -> StreetVoice? { await worker.streetVoice(view) }
+
+    var store: TownStore { worker.store }
+
     func reviewQueue(_ report: QueueAdvice, on survey: MapPaths, lanes: Bool) async -> Bool {
         let panel = lanes ? await worker.junction(report.node) : nil
         guard !lanes || panel != nil else { return false }
@@ -559,6 +579,17 @@ final class Session: ObservableObject {
         }
     }
 
+    // The size of the whole map on screen, behind the bars and sheets.
+    var mapSize = CGSize.zero
+
+    // Show all of an area, clear of the clock and the toolbar.
+    func frame(_ area: CGRect) {
+        guard !area.isNull else { return }
+        stopFollowing()
+        let room = CGSize(width: max(60, mapSize.width), height: max(60, mapSize.height - 260))
+        camera = TrafficOverlay.fit(area, in: room, basis: overlayBasis)
+    }
+
     func showLayer(_ layer: MapLayer?) {
         enqueue { [self] in
             cue(.choose)
@@ -600,6 +631,7 @@ final class Session: ObservableObject {
             guard sandbox else { return }
         } else if sandbox { return }
         loading = true
+        opened += 1
         let owner = cloud.user?.id
         dismissInspection()
         stopDrawing()
@@ -693,9 +725,15 @@ final class Session: ObservableObject {
         }
     }
 
-    func deleteLocal(_ slot: Slot) {
+    func deleteLocal(_ slot: Slot, pictures: SavedTowns? = nil) {
         guard !loading, !sandbox else { return }
-        enqueue { [self] in slots = try await worker.deleteLocal(slot) }
+        enqueue { [self] in
+            // Its upload may have ended since the player was asked. The file is still the same.
+            let current = slots.first { $0.id == slot.id && $0.file == slot.file }
+            slots = try await worker.deleteLocal(current ?? slot)
+            // The pictures may still be busy with other towns, and the game must not wait for them.
+            if let pictures { Task { [slots] in await pictures.clean(slots) } }
+        }
     }
 
     func rename(_ name: String) {
@@ -740,12 +778,12 @@ final class Session: ObservableObject {
             cameraAtSave = previous
             throw error
         }
+        let backedUp = slots.first?.backup != nil
+        // A save of a backed-up town is a new file, so say where it is before the views draw again.
+        if backedUp { slots = try await worker.slots() }
         // A gesture may have ended while the worker was writing.
         saved = cameraSave == nil
-        if slots.first?.backup != nil {
-            slots = try await worker.slots()
-            cloud.schedule(self)
-        }
+        if backedUp { cloud.schedule(self) }
     }
 
     func save() {
@@ -754,6 +792,12 @@ final class Session: ObservableObject {
             try await persist()
             cloud.sync(self)
         }
+    }
+
+    func togglePlayback() {
+        cue(.pause)
+        playing.toggle()
+        if !playing { save() }
     }
 
     func play(at speed: Playback.Speed) {
@@ -799,13 +843,8 @@ final class Session: ObservableObject {
                     inspection = (id, await worker.inspect(.refresh))
                 }
                 if bar == .buses, let page = transit.page, current.tick / 10 != frame.tick / 10 {
-                    let (live, _) = try await worker.buses(.inspect(page), transit)
-                    if bar == .buses && transit.page == live.page {
-                        transit.history = live.history
-                        transit.arrivals = live.arrivals
-                        transit.lines = live.lines
-                        transit.budget = live.budget
-                    }
+                    let (live, _) = try await worker.buses(.refresh(page), transit)
+                    if bar == .buses && transit.page == live.page { transit.receive(live) }
                 }
                 await display((changed, frame))
                 // No suspension between publishing a vehicle row and its matching poses.
@@ -843,7 +882,7 @@ final class Session: ObservableObject {
     func buses(_ request: Transit.Request) {
         guard !loading, !transit.busy else { return }
         if case .open = request {
-            transit = Transit()
+            transit = bar == .buses ? Transit(reopening: transit) : Transit()
             bar = .buses
         }
         guard bar == .buses else { return }
@@ -858,6 +897,31 @@ final class Session: ObservableObject {
                 try await persist()
             }
             cue(next.problem != nil ? .refused : frame != nil ? .place : .choose)
+            planLines()
+        }
+    }
+
+    // Each line goes to the end of the queue, so steps and taps come first.
+    private func planLines() {
+        guard bar == .buses, let id = transit.pending.first else { return }
+        enqueue { [self] in
+            guard bar == .buses, transit.pending.contains(id), let route = try await worker.route(of: id),
+                  bar == .buses else { return }
+            transit.receive(route)
+            planLines()
+        }
+    }
+
+    // Price a draft while the player changes its buses. This makes no sound
+    // and never locks the sheet.
+    func reviewBusDraft() {
+        enqueue { [self] in
+            guard bar == .buses, let draft = transit.draft else { return }
+            let (next, _) = try await worker.buses(.preview, transit)
+            guard bar == .buses, transit.draft?.proposal == draft.proposal else { return }
+            transit.plan = next.plan
+            transit.quote = next.quote
+            transit.schedule = next.schedule
         }
     }
 

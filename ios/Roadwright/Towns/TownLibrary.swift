@@ -12,7 +12,19 @@ struct TownLibrary: View {
     let export: (Slot) -> Void
     @State private var renaming = false
     @State private var name = ""
+    @State private var deleting: Slot?
+    @State private var towns: SavedTowns
     @Environment(\.dismiss) private var dismiss
+
+    init(session: Session, cloud: CloudSaves, page: TownPage, importTown: @escaping () -> Void,
+         export: @escaping (Slot) -> Void) {
+        self.session = session
+        self.cloud = cloud
+        self.importTown = importTown
+        self.export = export
+        _page = State(initialValue: page)
+        _towns = State(initialValue: SavedTowns.library(session))
+    }
 
     private var current: Slot? { session.map == nil ? nil : session.slots.first }
 
@@ -73,11 +85,12 @@ struct TownLibrary: View {
             }
         }
         .onAppear { cloud.sync(session) }
+        .task { await towns.clean(session.slots) }
     }
 
     private var localTowns: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 14) {
                 if let current, let status = session.status {
                     activeTown(current, status)
                 }
@@ -97,8 +110,10 @@ struct TownLibrary: View {
                         Text("If a town won’t open, use its share button to recover the original file.")
                             .font(.subheadline)
                     }
-                    ForEach(others) { slot in
-                        savedTown(slot)
+                    LazyVStack(alignment: .leading, spacing: 14) {
+                        ForEach(others) { slot in
+                            savedTown(slot)
+                        }
                     }
                 } else if cloud.user == nil {
                     Text("New games and imports are saved separately on this device.")
@@ -106,6 +121,16 @@ struct TownLibrary: View {
                 }
             }
             .padding(18)
+        }
+        // A row can leave the screen while its question is open.
+        .alert(
+            "Delete “\(deleting?.title ?? "")” from this device?",
+            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting
+        ) { slot in
+            Button("Delete local save", role: .destructive) { session.deleteLocal(slot, pictures: towns) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("This cannot be undone. Changes that haven’t backed up will be lost. Cloud versions stay available. Export first to keep a copy.")
         }
     }
 
@@ -149,28 +174,23 @@ struct TownLibrary: View {
                     Text("Up to 48 characters. Some symbols count twice.")
                 }
             }
-            title(slot)
+            BesidePicture {
+                if let map = session.map { ActiveTownPicture(map: map) }
+                VStack(alignment: .leading, spacing: 4) { title(slot) }
+            }
             if session.choices.first?.remaining != nil {
                 Text("Campaign · Missions and tool unlocks").font(.subheadline)
             } else {
                 Text("Unlimited buildings · Missions off").font(.subheadline)
             }
-            Text("\(status.people) people · \(status.clock) · \(status.budgetLabel)")
+            let size = session.store.bytes(slot)
+            let notes = townFileNotes(people: status.people, bytes: UInt64(size ?? 0))
+            Text(notes.people + (size == nil ? "" : " · " + notes.size)
+                 + " · \(status.clock) · \(status.budgetLabel)")
                 .font(.subheadline).monospacedDigit()
-            HStack {
-                Button {
-                    if session.bar == .menu { session.toggleMenu() }
-                    dismiss()
-                } label: {
-                    Label("Resume", systemImage: "play.fill").capsuleAction(primary: false)
-                }
-                Button { session.save() } label: {
-                    Image(systemName: session.saved ? "checkmark.circle" : "tray.and.arrow.down")
-                        .frame(width: 48, height: 48).contentShape(Rectangle())
-                }
-                .accessibilityLabel(session.saved ? "Saved" : "Save")
-                .accessibilityHint("Save this town now")
-                share(slot)
+            ViewThatFits(in: .horizontal) {
+                HStack { resume; keep(slot) }
+                VStack(alignment: .leading) { resume; HStack { keep(slot) } }
             }
             .padding(.top, 5)
             TownSaveActions(slot: slot, session: session, load: load)
@@ -182,25 +202,49 @@ struct TownLibrary: View {
         .catalogueCard(false)
     }
 
+    private var resume: some View {
+        Button {
+            if session.bar == .menu { session.toggleMenu() }
+            dismiss()
+        } label: {
+            Label("Resume", systemImage: "play.fill").capsuleAction(primary: false)
+        }
+    }
+
+    @ViewBuilder private func keep(_ slot: Slot) -> some View {
+        Button { session.save() } label: {
+            Image(systemName: session.saved ? "checkmark.circle" : "tray.and.arrow.down")
+                .frame(width: 48, height: 48).contentShape(Rectangle())
+        }
+        .accessibilityLabel(session.saved ? "Saved" : "Save")
+        .accessibilityHint("Save this town now")
+        share(slot)
+    }
+
     private func savedTown(_ slot: Slot) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
                 Button { load(.slot(slot.id)) } label: {
-                    VStack(alignment: .leading, spacing: 4) {
+                    SavedTownLabel(slot: slot, towns: towns) {
                         title(slot)
                         if let created = slot.created {
                             Text(created.formatted(date: .abbreviated, time: .shortened))
                                 .font(.caption).foregroundStyle(ink.opacity(0.72))
                         }
                     }
-                    .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
-                    .padding(.vertical, 12).padding(.leading, 16)
+                    .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+                    .padding(.vertical, 12).padding(.leading, 12)
                     .contentShape(Rectangle())
                 }
                 .accessibilityHint("Open this town")
                 share(slot)
                 if slot.id != session.slots.first?.id {
-                    DeleteLocalButton(slot: slot, session: session).padding(.trailing, 8)
+                    Button(role: .destructive) { deleting = slot } label: {
+                        Image(systemName: "trash").foregroundStyle(.red)
+                            .frame(width: 44, height: 48).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Delete \(slot.title) from this device")
+                    .padding(.trailing, 8)
                 }
             }
             if let owner = cloud.user?.id {

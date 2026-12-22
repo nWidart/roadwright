@@ -21,7 +21,8 @@ extension Check {
             }
         }
         precondition(bank.songs.count == 6)
-        for name in bank.songs + ["wind.wav", "river.wav", "traffic.wav", "car.wav", "birds.wav", "night.wav"] {
+        for name in bank.songs + ["wind.wav", "river.wav", "traffic.wav", "car.wav", "birds.wav", "night.wav"]
+            + [StreetSound.door, .steps, .mill].flatMap({ sound in StreetSound.takes.map(sound.file) }) {
             let file = try AVAudioFile(forReading: folder.appendingPathComponent(name))
             let pcm = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 8192)!
             var peak: Float = 0
@@ -87,6 +88,16 @@ extension Check {
         precondition(!gate.accept(.tick, at: 1.05))
         precondition(gate.accept(.roadBuilt, at: 1.06))
         precondition(gate.accept(.tick, at: 1.3))
+        // The bell of a new home, higher and louder, and a softer chime.
+        precondition(bank.effects["letter"]!.rate == 1.5 && abs(bank.effects["letter"]!.gain - 0.15) < 0.001)
+        precondition(abs(bank.effects["thanks"]!.gain - 0.192) < 0.001)
+        precondition(StreetEar.listens(zoom: 2, hour: 7, luck: 0.39))
+        for (zoom, hour, luck) in [(1.9, 12, 0.0), (2, 6, 0), (2, 21, 0), (2, 12, 0.4)] {
+            precondition(!StreetEar.listens(zoom: zoom, hour: hour, luck: luck))
+        }
+        var ear = StreetEar()
+        precondition(ear.accept(.door, at: 0) && !ear.accept(.door, at: 179))
+        precondition(ear.accept(.steps, at: 1) && ear.accept(.door, at: 180))
         var history = MusicHistory()
         for song in bank.songs {
             precondition(history.available(bank.songs, at: 100, occasional: true).contains(song))
@@ -103,6 +114,18 @@ extension Check {
         session.load(.resume)
         await session.waitForInput()
         precondition(heard.isEmpty)
+        // A sound that waited is dropped after a pause or in another town.
+        precondition(session.playingTown == nil)
+        session.playing = true
+        let town = session.playingTown
+        precondition(town != nil && town == session.playingTown)
+        session.load(.new(.classic(.hamlet), name: ""))
+        await session.waitForInput()
+        session.playing = true
+        precondition(session.playingTown != nil && session.playingTown != town)
+        session.load(.slot(session.slots[1].id))
+        await session.waitForInput()
+        precondition(!session.playing)
         session.street()
         heard.removeAll()
         let start = Stroke(CGPoint(x: 130, y: 400), zoom: 1)

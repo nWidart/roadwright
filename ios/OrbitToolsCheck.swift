@@ -59,7 +59,7 @@ func checkOrbitTools(input: Data, directory: URL) async throws {
     camera.angle += .pi
     await tap(CGPoint(x: 130, y: 460))
     precondition(session.transit.plan?.paths.count == 2)
-    session.buses(.change(session.transit.draft!.service))
+    session.buses(.save)
     await session.waitForInput()
     precondition(session.transit.stops.count == 2 && !session.drawing)
     let stop = session.transit.stops[0]
