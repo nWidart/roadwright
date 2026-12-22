@@ -192,7 +192,7 @@ struct Transit {
     var board: BusStopBoard?
     var report: BusReport?
     var move: BusMove?
-    // The route of the open line, or of the draft.
+    // The route of the draft.
     var plan: BusPlan?
     var draft: BusDraft?
     var quote: BusDraftNotes?
@@ -248,17 +248,19 @@ struct Transit {
     // Describing a line plans its route, which takes milliseconds in a large
     // town. While the clock runs, this happens once a second at most, and the
     // list renews one line each time.
-    mutating func details(_ next: Page, _ game: Game, live: Bool = false, at now: ContinuousClock.Instant = .now) {
+    mutating func details(_ next: Page, _ game: Game, live: Bool = false, at now: ContinuousClock.Instant = .now) throws {
         page = next
         let due = !live || planned.duration(to: now) >= .seconds(1)
         if due { planned = now }
         switch next {
         case .line(let id):
             focus = id
-            if due { notes[id] = game.busLineNotes(id: id) }
-            move = game.busMove(id: id)
+            guard due else { break }
+            let page = game.busLinePage(id: id)
+            lines = try decode(page.lines)
+            notes[id] = page.notes
+            move = page.step
             describeStops(game)
-            if !live, let line = line(id) { plan = try? BusDraft(line).plan(game) }
         case .report(let id):
             focus = id
             report = game.busReport(id: id)
@@ -274,6 +276,12 @@ struct Transit {
             }
         case .service, .schedule: break
         }
+    }
+
+    private mutating func visit(_ next: Page, _ game: Game, live: Bool = false) throws {
+        // A line brings the readings of all lines with it.
+        if case .line = next {} else { try refreshService(game) }
+        try details(next, game, live: live)
     }
 
     // Take new readings only. The player may have opened something meanwhile.
@@ -319,13 +327,9 @@ struct Transit {
         switch request {
         case .open:
             try refresh(game)
-            details(.manager, game)
-        case .inspect(let next):
-            try refreshService(game)
-            details(next, game)
-        case .refresh(let current):
-            try refreshService(game)
-            details(current, game, live: true)
+            try details(.manager, game)
+        case .inspect(let next): try visit(next, game)
+        case .refresh(let current): try visit(current, game, live: true)
         case .draft(let id, let copy, let from, let next):
             let old = id.flatMap(line)
             if let old, !copy {
@@ -344,7 +348,7 @@ struct Transit {
             if draft == nil, let nearby {
                 placing = false
                 try refreshService(game)
-                details(.stop(nearby.id), game)
+                try details(.stop(nearby.id), game)
                 return false
             }
             guard editing else { focus = nil; return false }
@@ -374,7 +378,7 @@ struct Transit {
             let result = game.saveBusLine(draft: draft.proposal, name: draft.name, colour: UInt8(draft.colour))
             guard try saved(result, game) else { return false }
             if page == .schedule {
-                details(.line(result.id), game)
+                try details(.line(result.id), game)
             } else {
                 focus = result.id
                 page = nil
@@ -384,9 +388,9 @@ struct Transit {
             let result = game.changeBus(edit: edit)
             guard try saved(result, game) else { return false }
             switch edit {
-            case .place, .renameStop: details(.stop(result.id), game)
-            case .removeStop, .removeLine: details(.manager, game)
-            default: details(.line(result.id), game)
+            case .place, .renameStop: try details(.stop(result.id), game)
+            case .removeStop, .removeLine: try details(.manager, game)
+            default: try details(.line(result.id), game)
             }
             return true
         }

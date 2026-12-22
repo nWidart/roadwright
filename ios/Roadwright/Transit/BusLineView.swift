@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct BusLinePage: View {
+struct BusLineView: View {
     private enum Question { case pause, resume, delete }
 
     @ObservedObject var session: Session
@@ -55,7 +55,7 @@ struct BusLinePage: View {
                         Text(position)
                     }
                 }
-                .disabled(position == "Off duty")
+                .disabled(notes.offDuty[i])
                 .accessibilityHint("Shows the bus on the map")
             }
         }
@@ -70,10 +70,8 @@ struct BusLinePage: View {
         }
         Section("Performance") {
             LabeledContent("Round trip", value: notes.roundTrip)
-            if let plan = state.plan {
-                LabeledContent("Direct reach", value: "\(plan.demand)")
-                LabeledContent("Reach with one change", value: "+\(plan.connections)")
-            }
+            LabeledContent("Direct reach", value: notes.directReach)
+            LabeledContent("Reach with one change", value: notes.transferReach)
             LabeledContent("Seats occupied now", value: "\(line.aboard) / \(line.seats * line.buses.count)")
             LabeledContent("Total boardings", value: "\(line.boarded)")
             LabeledContent("Total who gave up waiting", value: "\(line.missed)")

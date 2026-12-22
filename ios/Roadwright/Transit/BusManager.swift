@@ -63,7 +63,7 @@ struct BusManager: View {
                 switch state.page {
                 case .line(let id):
                     if let line = state.line(id), let notes = state.notes[id] {
-                        BusLinePage(session: session, line: line, notes: notes)
+                        BusLineView(session: session, line: line, notes: notes)
                     }
                 case .stop(let id):
                     if let stop = state.stops.first(where: { $0.id == id }), let board = state.board {
