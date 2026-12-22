@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.playroadwright.game.Session
 import com.playroadwright.game.accounts.dollars
+import com.playroadwright.game.accounts.upkeepNote
 import com.playroadwright.game.buildings.removeBuilding
 import com.playroadwright.game.feedback.Cue
 import com.playroadwright.game.map.Point
@@ -146,7 +147,8 @@ val RoadRemoval.summary: String
         for (i in 2 until line.size step 2) {
             length += hypot((line[i] - line[i - 2]).toDouble(), (line[i + 1] - line[i - 1]).toDouble())
         }
-        val price = if (refund == 0) "No refund" else "${dollars(refund, signed = false)} refund"
+        val back = if (refund == 0) "No refund" else "${dollars(refund, signed = false)} refund"
+        val price = back + upkeepNote(upkeep)
         val question = if (auxiliaryLane) "Remove ramp and auxiliary lane? · $price"
         else "Remove ${length.roundToInt()} m of road? · $price"
         if (lostAccess == 0u) return question

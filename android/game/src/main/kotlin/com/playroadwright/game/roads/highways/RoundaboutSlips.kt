@@ -8,6 +8,7 @@ import com.playroadwright.game.feedback.Cue
 import com.playroadwright.game.junctions.JunctionTool
 import com.playroadwright.game.layouts.layoutStroke
 import com.playroadwright.game.map.Stroke
+import com.playroadwright.game.roads.advanced.editSummary
 import com.playroadwright.game.roads.keepRoadOptions
 import com.playroadwright.game.tools.Hint
 import com.playroadwright.game.tools.Tool
@@ -86,14 +87,7 @@ class RoundaboutSlipsTool(private val session: Session) : Tool {
 
     override val hint: Hint
         get() {
-            plan?.let { plan ->
-                val text = when {
-                    !plan.allowed || plan.roads.isEmpty() -> plan.note
-                    plan.cost < 0 -> "${plan.note} · Refund $${-plan.cost}"
-                    else -> "${plan.note} · $${plan.cost}"
-                }
-                return Hint(text, refused = !plan.allowed)
-            }
+            plan?.let { return Hint(it.editSummary, refused = !it.allowed) }
             session.notice?.let { return Hint(it, refused = true) }
             return Hint("Tap the centre of a four-way roundabout")
         }

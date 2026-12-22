@@ -40,7 +40,7 @@ import com.playroadwright.paper
 // keeps it open. Use it from the main thread. `opened` runs when a sheet
 // opens over none. A `tall` sheet may use the whole height of the
 // screen, as the large iOS sheets of the town library do.
-class Sheets(private val opened: () -> Unit = {}) {
+class Sheets(private val opened: () -> Unit = {}, private val left: () -> Unit = {}) {
     var shown by mutableStateOf<(@Composable () -> Unit)?>(null)
         private set
     var tall by mutableStateOf(false)
@@ -62,6 +62,12 @@ class Sheets(private val opened: () -> Unit = {}) {
 
     fun close() {
         shown = null
+    }
+
+    // A step or a letter on the sheet leads to the map.
+    fun leave() {
+        left()
+        close()
     }
 }
 

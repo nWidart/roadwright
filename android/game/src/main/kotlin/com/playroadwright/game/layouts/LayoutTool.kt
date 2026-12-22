@@ -5,7 +5,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.playroadwright.game.Session
-import com.playroadwright.game.accounts.dollars
+import com.playroadwright.game.accounts.price
 import com.playroadwright.game.feedback.Cue
 import com.playroadwright.game.junctions.JunctionTool
 import com.playroadwright.game.map.Point
@@ -174,7 +174,8 @@ class LayoutTool(private val session: Session, val choice: LayoutChoice) : Tool 
         get() {
             val draft = preview ?: return Hint(choice.hint)
             val note = if (choice.interchange) interchangeHint(draft) else draft.note
-            return if (draft.allowed) Hint("$note · ${dollars(draft.cost, signed = false)}") else Hint(note, refused = true)
+            return if (draft.allowed) Hint("$note · ${price(draft.cost, draft.upkeep)}")
+            else Hint(note, refused = true)
         }
 
     companion object {

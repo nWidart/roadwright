@@ -99,8 +99,8 @@ fun ColumnScope.NewGame(slots: List<Slot>, start: (Source) -> Unit) {
         Option(ClassicMap.HAMLET, Glyph.HOUSE, "Start small on the original map.")
         Headline("Scenarios", Modifier.padding(top = 8.dp))
         Option(ClassicMap.RIVER, Glyph.WAVES, "Get six residents to work on the opposite bank.")
-        Option(ClassicMap.FREIGHT, Glyph.TRUCK, "Deliver six farm loads to shops at least 250 m west.")
-        Option(ClassicMap.PEAK, Glyph.SUNRISE, "Get eight office workers in on time in one day.")
+        Option(ClassicMap.FREIGHT, Glyph.TRUCK, "Deliver six farm loads to shops at least 250 m west of the farms.")
+        Option(ClassicMap.PEAK, Glyph.SUNRISE, "Get eight office workers in on time in a single day.")
     }
     CapsuleAction(
         "Start game", Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),

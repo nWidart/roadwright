@@ -1,5 +1,6 @@
 package com.playroadwright.game.roads.advanced
 
+import com.playroadwright.game.accounts.upkeepNote
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.Stroke
 import uniffi.roadwright_native.RoadEdit
@@ -81,5 +82,5 @@ fun Stroke.roadEdit(mode: RoadEditMode, pin: RoadAnchor?): RoadEdit {
 val RoadPlan.editSummary: String
     get() {
         if (!allowed || roads.isEmpty()) return note
-        return if (cost < 0) "$note · Refund $${-cost}" else "$note · $$cost"
+        return (if (cost < 0) "$note · Refund $${-cost}" else "$note · $$cost") + upkeepNote(upkeep)
     }

@@ -83,6 +83,8 @@ pub(super) struct Feedback {
     result: std::sync::OnceLock<Option<Comparison>>,
     roads: BTreeSet<SegmentId>,
     edited: Option<u64>,
+    /// Goes up with every edit that starts or widens a comparison.
+    pub(super) edits: u32,
     passes: BTreeMap<SegmentId, Passes>,
     turns: BTreeMap<Turn, Reading>,
     last: Option<(Turn, Reading)>,
@@ -93,6 +95,7 @@ pub(super) struct Feedback {
 
 impl Feedback {
     pub(super) fn edit(&mut self, tick: u64, roads: &[SegmentId], continuation: bool) {
+        self.edits += 1;
         self.result.take();
         let related = self
             .edited
@@ -325,6 +328,12 @@ impl Town {
     }
     pub fn original_rush(&self, graph: &Graph) -> Option<Peak> {
         self.feedback.original.map(|p| Feedback::describe(graph, p))
+    }
+    /// Goes up with every road edit of this visit that commutes are compared
+    /// across, and with nothing else. A comparison without matches does
+    /// not say whether the edit is new: the people it matched may be gone.
+    pub fn road_edits(&self) -> u32 {
+        self.feedback.edits
     }
     pub fn recent_repair(&self, tick: u64) -> bool {
         self.feedback

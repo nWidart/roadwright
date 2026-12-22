@@ -105,6 +105,8 @@ fn the_road_report_counts_who_came_back_and_where_they_queued() {
         report.users,
         "2 of 4 repeat commuters drove on the edited roads. 1 were faster."
     );
+    let kinds: Vec<_> = report.queues.iter().map(|q| q.kind).collect();
+    assert_eq!(kinds, [QueueKind::BeforeEdit, QueueKind::LastRush]);
     let labels: Vec<_> = report.queues.iter().map(|q| q.label.as_str()).collect();
     assert_eq!(
         labels,

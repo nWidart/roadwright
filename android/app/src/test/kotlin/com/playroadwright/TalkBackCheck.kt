@@ -15,6 +15,7 @@ import com.playroadwright.game.Source
 import com.playroadwright.game.roads.street
 import com.playroadwright.layouts.layoutsTab
 import com.playroadwright.progression.showGoals
+import com.playroadwright.progression.OverviewTop
 import com.playroadwright.progression.showOverview
 import com.playroadwright.roads.advanced.roadToolsTab
 import com.playroadwright.roads.roadTabs
@@ -62,6 +63,20 @@ class TalkBackCheck : Pictures() {
         screen("buildings", { click("Buildings") })
         screen("street tool", { session.street(); settle() }, { session.stopDrawing() })
         screen("Towns & districts", { openAreas(model); settle() }, { session.stopDrawing() })
+        // A made-up town has the guided card, a window for each level and
+        // a road report.
+        play("level-2")
+        waitFor("Follow worker")
+        screen("guided card", {}, {})
+        screen("guided goals", { showGoals(model.progress, model.sheets); waitFor("Goals") })
+        play("level-4")
+        screen("new level", { step(600); find("Continue") }, { model.progress.closeLevelUp() })
+        play("day-12")
+        screen("day card", { step(1801) }, { model.progress.daily = null })
+        screen("road report", {
+            showOverview(model.progress, model.sheets, OverviewTop.ROADS)
+            waitFor("Road changes and queues")
+        })
         assertEquals("TalkBack would stop on these", "", problems.joinToString("\n"))
     }
 

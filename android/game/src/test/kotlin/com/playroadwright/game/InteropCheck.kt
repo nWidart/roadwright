@@ -46,6 +46,7 @@ class InteropCheck {
         fun count(json: String) = (Json.parseToJsonElement(json) as JsonArray).size
         return buildJsonObject {
             town.name?.let { put("name", it) }
+            put("generated_play", town.game.generatedPlay())
             put("map", town.mapTitle)
             put("level", status.level.toLong())
             put("budget", status.budget)

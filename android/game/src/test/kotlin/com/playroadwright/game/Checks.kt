@@ -14,6 +14,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import uniffi.roadwright_native.Game
+import uniffi.roadwright_native.LevelUpWindow
 import uniffi.roadwright_native.StreetPreview
 import uniffi.roadwright_native.StreetShape
 
@@ -26,6 +27,10 @@ internal val river: ByteArray by lazy {
     check(town.exists()) { "Run scripts/android.sh first. It writes $town." }
     town.readBytes()
 }
+
+// A made-up town as it grows, from android/grown.mjs, such as "level-2".
+internal fun grown(name: String): ByteArray =
+    File(System.getProperty("roadwright.town")).resolveSibling("grown/$name.json").readBytes()
 
 // A file beside the edited town, for the web game to read.
 internal fun output(suffix: String = ""): File =
@@ -72,6 +77,9 @@ internal fun Game.buildBridge(): Boolean {
     val plan = previewStreet(130f, 400f, 370f, 400f, 12f, StreetShape.Straight)
     return plan != null && plan.allowed && plan.cost == 240 && buildStreet(plan.id)
 }
+
+// The window of the level after this one, as it opens when it is reached.
+internal fun Game.nextLevelUp(): LevelUpWindow = levelUpWindow(progression().mission!!.next)
 
 // What the Swift checks read from their session, which holds every tool.
 // Here the street tool holds its own.

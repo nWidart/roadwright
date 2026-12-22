@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
@@ -113,10 +114,11 @@ fun Modifier.floating(insets: WindowInsets, alignment: Alignment): Modifier =
 // A dialog in the middle of the part of the window the bars keep to, off
 // a fold that splits the window, with a margin on each side. While the
 // keyboard shows, the dialog sits above it, as any dialog does. With no
-// such fold it is a plain dialog.
+// such fold it is a plain dialog. A dialog that shows only once stays open
+// after a tap beside it, with `outsideCloses` false.
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun FoldDialog(onDismissRequest: () -> Unit, content: @Composable () -> Unit) {
+fun FoldDialog(onDismissRequest: () -> Unit, outsideCloses: Boolean = true, content: @Composable () -> Unit) {
     val window = LocalWindowInfo.current.containerSize
     val room = foldRoom(window, LocalFold.current).bottom
     val density = LocalDensity.current
@@ -132,7 +134,7 @@ fun FoldDialog(onDismissRequest: () -> Unit, content: @Composable () -> Unit) {
     val y = room.center.y - (top + bottom) / 2
     val width = with(density) { room.width.toDp() } - 32.dp
     val split = room != IntRect(0, 0, window.width, window.height)
-    Dialog(onDismissRequest) {
+    Dialog(onDismissRequest, DialogProperties(dismissOnClickOutside = outsideCloses)) {
         val dialog = (LocalView.current.parent as? DialogWindowProvider)?.window
         val typing = WindowInsets.isImeVisible
         // A fold that opens flat while the dialog shows sends it back to

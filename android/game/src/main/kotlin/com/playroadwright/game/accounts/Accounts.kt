@@ -66,26 +66,11 @@ data class Accounts(
     val previous: Previous? = null,
     val forecast: Forecast,
 ) {
-    // The cash a week from now, if every day goes as forecast.
-    val week: Double get() = cash + 7 * forecast.operating
-
     @Serializable
     data class Activity(
         val deliveries: Int, val letters: Int, val grants: Int, val fares: Int,
         val funding: Int, val costs: Int, val purchases: Int, val roads: Int,
-    ) {
-        val entries: List<AccountEntry>
-            get() = listOf(
-                AccountEntry("Deliveries", deliveries),
-                AccountEntry("Bus fares", fares),
-                AccountEntry("Transit funding", funding),
-                AccountEntry("Bus service", -costs),
-                AccountEntry("Level rewards", grants),
-                AccountEntry("Letters", letters),
-                AccountEntry("Roads after refunds", -roads),
-                AccountEntry("Bus purchases", -purchases),
-            )
-    }
+    )
 
     @Serializable
     data class Assessment(val residential: Int, val commercial: Int, val maintenance: Int)
@@ -98,18 +83,7 @@ data class Accounts(
         val activity: Activity,
         val assessment: Assessment,
         val base: Int, val workers: Int, val toll: Int, val relief: Int, val operating: Int, val net: Int,
-    ) {
-        val entries: List<AccountEntry>
-            get() = activity.entries + listOfNotNull(
-                AccountEntry("Daily grant", base),
-                AccountEntry("On-time workers", workers),
-                AccountEntry("Tolls", toll),
-                AccountEntry("Residential tax", assessment.residential),
-                AccountEntry("Commercial tax", assessment.commercial),
-                AccountEntry("Road upkeep", -assessment.maintenance),
-                if (relief > 0) AccountEntry("Repair relief", relief) else null,
-            )
-    }
+    )
 
     // Some older saves only have a midnight payment and possibly a ledger.
     @Serializable
@@ -121,10 +95,7 @@ data class Accounts(
         val assessment: Assessment,
         val service: Double,
         val operating: Double,
-    ) {
-        // Variable income waits for a full paid day.
-        fun variable(amount: Int): String = if (samples == 0) "Pending" else dollars(amount)
-    }
+    )
 
     companion object {
         private val json = Json { ignoreUnknownKeys = true }
@@ -136,10 +107,8 @@ data class Accounts(
     }
 }
 
-data class AccountEntry(val title: String, val amount: Int)
-
-val List<AccountEntry>.income: Int get() = sumOf { maxOf(0, it.amount) }
-val List<AccountEntry>.expenses: Int get() = sumOf { -minOf(0, it.amount) }
+// One row of the accounts, with a note to show under it.
+data class AccountEntry(val title: String, val amount: Int, val note: String = "")
 
 // All daily bars meet at zero, even when every day made a loss. In points.
 class AccountScale(values: List<Int>) {

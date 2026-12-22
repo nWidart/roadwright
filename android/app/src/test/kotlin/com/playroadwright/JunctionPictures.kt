@@ -6,6 +6,7 @@ import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.Stroke
 import com.playroadwright.game.roads.street
 import com.playroadwright.game.towns.Camera
+import com.playroadwright.progression.OverviewTop
 import com.playroadwright.progression.showOverview
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -117,7 +118,7 @@ class JunctionPictures : Pictures() {
     // iOS.
     @Test fun junctionFromQueue() = picture("junction-from-queue") {
         queue()
-        click("Open junction")
+        click("Junction lanes")
     }
 
     // The level 18 playtest has a queue at the west end of town after a
@@ -126,8 +127,8 @@ class JunctionPictures : Pictures() {
         open(playtest("level-18"))
         step(1800)
         model.progress.daily = null
-        showOverview(model.progress, model.sheets, trafficFirst = true)
-        Picture.run("the queue to show") { runCatching { find("Open junction") }.isSuccess }
+        showOverview(model.progress, model.sheets, OverviewTop.TRAFFIC)
+        Picture.run("the queue to show") { runCatching { find("Junction lanes") }.isSuccess }
         settle()
     }
 }

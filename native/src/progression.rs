@@ -215,6 +215,14 @@ impl Game {
         })
     }
 
+    /// Goes up with every road edit of this visit that commutes are compared
+    /// across, and with nothing else. A closed comparison comes back
+    /// when this changed, not when its count is 0: the people it matched may
+    /// be gone.
+    pub fn road_edits(&self) -> u32 {
+        self.0.lock().unwrap().sim.road_edits()
+    }
+
     pub fn progression(&self) -> TownProgress {
         let state = self.0.lock().unwrap();
         let sim = &state.sim;

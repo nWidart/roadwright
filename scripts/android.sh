@@ -59,6 +59,8 @@ node ios/audio.mjs "$out/android/assets/Audio"
 # It also writes the starter town that ships in the app.
 parts=--only=town,copy,starts,letters,buildings,ramps,areas,layers,survey,shuttle,grid,lane,clipboard
 node ios/roundtrip.mjs "$out/android/Placed.json" $parts
+# A made-up town as it grows, with goals, levels and a queue to report.
+node android/grown.mjs "$out/android/grown"
 # Start clean so a test that stops writing a file cannot pass on an old one.
 rm -rf "$out/android/roundtrip"
 # Compile the benchmark too, so that it keeps up with the code it measures.

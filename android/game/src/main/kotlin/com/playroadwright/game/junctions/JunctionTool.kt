@@ -28,6 +28,9 @@ class JunctionTool(private val session: Session) : Tool {
     // The junction the panel shows. Null while the player picks one.
     var panel by mutableStateOf<JunctionView?>(null)
         private set
+    // The panel opens on its lanes, for a queue that names one.
+    var showsLanes = false
+        private set
     // Why the last lane link was refused, under the Lanes tab.
     var message by mutableStateOf<String?>(null)
 
@@ -58,9 +61,10 @@ class JunctionTool(private val session: Session) : Tool {
     }
 
     // Show this junction in the panel, or none.
-    internal fun select(view: JunctionView?) {
+    internal fun select(view: JunctionView?, lanes: Boolean = false) {
         hover = null
         message = null
+        showsLanes = lanes
         panel = view
     }
 
@@ -148,20 +152,20 @@ class JunctionTool(private val session: Session) : Tool {
 
 // Open the junction tool, with this junction's panel open, or none. The
 // play bar's Junctions button and the road catalogue's Edit junctions
-// call it.
-fun Session.junctions(panel: JunctionView? = null) {
+// call it. A queue names a junction and opens its panel on the `lanes`.
+fun Session.junctions(panel: JunctionView? = null, lanes: Boolean = false) {
     if (loading || status == null) return
     keepRoadOptions()
     val tool = tool as? JunctionTool ?: JunctionTool(this).also(::open)
-    tool.select(panel)
+    tool.select(panel, lanes)
 }
 
-// Centre the map on the queue of the town overview and open its junction.
+// Centre the map on the queue of the town overview and open its lanes.
 // Answers false when the junction or the map changed since the overview
 // read them.
 suspend fun Progress.reviewJunction(report: QueueAdvice, survey: MapPaths): Boolean {
     val panel = read { it.junction(report.node) } ?: return false
     if (!guide(NextStep.Locate(report.x, report.y), survey)) return false
-    session.junctions(panel)
+    session.junctions(panel, lanes = true)
     return true
 }

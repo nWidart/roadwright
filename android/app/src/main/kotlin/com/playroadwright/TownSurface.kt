@@ -35,6 +35,7 @@ import com.playroadwright.map.MapArtwork
 import com.playroadwright.map.MapShapes
 import com.playroadwright.map.OverviewView
 import com.playroadwright.overlays.OverlayView
+import com.playroadwright.progression.StreetSketchMarks
 import kotlin.math.hypot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -94,6 +95,9 @@ class MapView(
     private val marks = InspectionMarks(inspection)
     private val pins = LetterPinsView(context, inspection)
     private val overlay = OverlayView(context)
+    // The first street to copy, over the traffic, and in the scene while
+    // the street tool is open.
+    private val sketch = StreetSketchMarks(session.streetSketch)
     // The card the camera last made room for.
     private var shownSheet: Bounds? = null
     // The town the map is named for, for a screen reader.
@@ -123,8 +127,14 @@ class MapView(
         for (layer in listOf(overview, overlay, names, traffic, scene, pins)) {
             addView(layer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
-        traffic.above = marks::draw
-        scene.layer = overlay::drawLayer
+        traffic.above = { canvas, status, zoom, blend ->
+            sketch.draw(canvas)
+            marks.draw(canvas, status, zoom, blend)
+        }
+        scene.layer = { canvas, zoom ->
+            overlay.drawLayer(canvas, zoom)
+            sketch.draw(canvas)
+        }
         // A screen reader reads the map as one place, named in `refresh`.
         // These actions zoom and fit it without a pinch, as the iOS 3D
         // camera's buttons do. They do nothing while no town shows.
@@ -188,7 +198,10 @@ class MapView(
         traffic.update(status, camera, session.playing && (status?.vehicles ?: 0u) > 0u)
         scene.safeArea = safe
         scene.update(shapes, camera, status)
-        if (marks.changed()) traffic.invalidate()
+        // Ask both, so that neither misses its change.
+        val sketched = sketch.changed()
+        if (sketched) scene.invalidate()
+        if (marks.changed() || sketched) traffic.invalidate()
         // Pins hide while a tool is open.
         pins.isVisible = session.tool == null && !session.loading
         if (pins.isVisible) pins.update(camera, center)

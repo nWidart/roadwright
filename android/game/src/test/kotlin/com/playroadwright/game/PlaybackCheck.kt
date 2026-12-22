@@ -9,6 +9,7 @@ import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
@@ -19,6 +20,25 @@ import kotlinx.coroutines.launch
 
 // Ports ios/PlaybackCheck.swift.
 class PlaybackCheck {
+    // A window over the game holds the clock and keeps the player's choice.
+    @Test
+    fun `a window holds the clock and gives it back`() = checking {
+        val session = session(store("covered"))
+        session.playing = true
+        session.covered = true
+        assertFalse(session.playing)
+        session.covered = false
+        assertTrue(session.playing)
+        // A town paused before or under the window stays paused.
+        session.covered = true
+        session.playing = false
+        session.covered = false
+        assertFalse(session.playing)
+        session.covered = true
+        session.covered = false
+        assertFalse(session.playing)
+    }
+
     @Test
     fun checkPlayback() = checking {
         val start = Playback.now()
