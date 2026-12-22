@@ -100,7 +100,7 @@ fn scenario(id: &str) -> Option<&'static str> {
     })
 }
 
-fn window(sim: &Sim, reward: &LevelReward) -> LevelUpWindow {
+fn window(sim: &Sim, reward: &LevelReward, unlocks: Vec<NewUnlock>) -> LevelUpWindow {
     let level = reward.level;
     let scenario = scenario(&sim.scenario_name());
     let expand = reward.tile_tokens > 0 && sim.tile_info()[0] != 0.;
@@ -148,7 +148,7 @@ fn window(sim: &Sim, reward: &LevelReward) -> LevelUpWindow {
                 hint: format!("Place · {}", placement(model as usize)),
             })
             .collect(),
-        unlocks: unlocks(level),
+        unlocks,
         pick_tools: level == 2,
     }
 }
@@ -157,7 +157,9 @@ fn window(sim: &Sim, reward: &LevelReward) -> LevelUpWindow {
 impl Game {
     /// Ask right after `take_reward`, before the clock runs again.
     pub fn level_up_window(&self, reward: LevelReward) -> LevelUpWindow {
-        window(&self.0.lock().unwrap().sim, &reward)
+        // The first call reads the catalogues, so do it before taking the town.
+        let unlocks = unlocks(reward.level);
+        window(&self.0.lock().unwrap().sim, &reward, unlocks)
     }
 
     /// What the next level opens, for the overview. Empty with all tools.
@@ -275,7 +277,7 @@ mod tests {
         };
         let game = Game::generated(0);
         let state = game.0.lock().unwrap();
-        let shown = window(&state.sim, &reward(3, 0, 2));
+        let shown = window(&state.sim, &reward(3, 0, 2), vec![]);
         assert_eq!(shown.kicker, "Level Up!");
         assert_eq!((shown.money.as_str(), shown.pick_tools), ("", false));
         assert_eq!(shown.expand, "Expand map · 2 tokens");
@@ -288,7 +290,7 @@ mod tests {
                 "Plan a second town"
             }
         );
-        let shown = window(&state.sim, &reward(3, 0, 0));
+        let shown = window(&state.sim, &reward(3, 0, 0), vec![]);
         assert!(shown.expand.is_empty() && shown.second_town.is_empty());
         assert_eq!(placement(sim::town::Model::Farm.index()), "Green farmland");
     }

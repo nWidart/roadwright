@@ -192,14 +192,16 @@ impl Game {
         let state = self.0.lock().unwrap();
         let sim = &state.sim;
         let (version, trees) = (version(sim), sim.trees());
-        let taken = clearing::Clearing::new(
-            &sim.roads(),
-            &sim.sidewalks(),
-            sim_wasm::pavement(),
-            &sim.junctions_for_view(true),
-            &sim.buildings(),
-        );
+        let (roads, sidewalks) = (sim.roads(), sim.sidewalks());
+        let (junctions, buildings) = (sim.junctions_for_view(true), sim.buildings());
         drop(state);
+        let taken = clearing::Clearing::new(
+            &roads,
+            &sidewalks,
+            sim_wasm::pavement(),
+            &junctions,
+            &buildings,
+        );
         StandingTrees {
             version,
             trees: clearing::standing(&trees, &taken).into(),
