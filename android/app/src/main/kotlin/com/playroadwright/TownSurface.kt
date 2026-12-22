@@ -317,7 +317,7 @@ class MapView(
         names.update(shapes?.paths?.takeUnless { session.drawing }, camera)
         traffic.update(status, camera, session.playing && (status?.vehicles ?: 0u) > 0u)
         scene.safeArea = safe
-        scene.update(shapes, camera, status, streets?.look)
+        scene.update(shapes, camera, status, streets?.look, layers?.shownLayer)
         // Ask both, so that neither misses its change.
         val sketched = sketch.changed() or site.changed()
         if (sketched) scene.invalidate()

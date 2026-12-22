@@ -399,10 +399,10 @@ fun ToolHint(tool: Tool) {
 
 // The price of a preview, a refusal, or how to use the tool.
 @Composable
-fun HintLine(hint: Hint) {
+fun HintLine(hint: Hint, modifier: Modifier = Modifier) {
     BasicText(
         hint.text,
-        Modifier.widthIn(max = 288.dp).background(paper, CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
+        modifier.widthIn(max = 288.dp).background(paper, CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
         style = caption.copy(
             color = if (hint.refused) Color(0xFF991F1A) else ink, fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center))

@@ -14,6 +14,7 @@ import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.Magnifier
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.world
+import com.playroadwright.game.overlays.MapLayer
 import com.playroadwright.game.scenery.StreetScene
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.map.MapArtwork
@@ -70,13 +71,13 @@ class SceneView(context: Context, private val session: Session, private val part
 
     // Read what the tool shows. The map view calls this where Compose
     // watches what it reads, so a change in the tool draws again.
-    fun update(shapes: MapShapes?, camera: Camera, status: Status?, streets: StreetScene.Look?) {
+    fun update(shapes: MapShapes?, camera: Camera, status: Status?, streets: StreetScene.Look?, open: MapLayer? = null) {
         this.shapes = shapes
         this.camera = camera
         this.status = status
         this.streets = streets
         partner = session.tool?.let(partners::of)
-        partner?.read()
+        partner?.read(open)
         invalidate()
     }
 
