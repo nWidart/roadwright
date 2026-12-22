@@ -5,18 +5,6 @@ places buildings; every car is a person who picks a route from what they
 remember of the roads. Read `README.md` for how to run it and `plan.md` for
 what comes next.
 
-## Layout
-
-- `sim`: the simulation, in Rust. Roads (`graph.rs`), the road tool
-  (`editor.rs`), cars (`world.rs`, `idm.rs`), junction rules
-  (`junction.rs`), routes (`route.rs`), the town (`town.rs`).
-- `wasm`: the bindings that the browser calls.
-- `app`: the game in the browser. TypeScript, Vite and PixiJS.
-- `tools/browser-check.mjs`: plays the game in headless Chrome, and takes
-  screenshots when asked.
-- `tuning`: the numbers the game is tuned by, which the admin panel
-  (`app/admin.html`) changes.
-
 ## Rules
 
 - Keep the road graph editable at runtime. Do not cache per-junction data
@@ -28,6 +16,23 @@ what comes next.
 - Write a test first when a change has a rule that can be tested.
 - Write comments and docs in plain, simple English, like the code that is
   there.
+
+## Game design skills
+
+Before you plan, design, build or review a change in one of these areas,
+load the skill that fits from `.claude/skills`. Name it in the brief when
+you hand the work to another agent. Skip this for a bug fix that changes no
+design.
+
+- Rules, goals and how systems affect each other: `game-mechanics`,
+  `systems-design`, `game-design-philosophy`.
+- Pay, costs, growth and the numbers in `tuning`: `game-balancing`.
+- Tool bar, panels, guides and the road tool's feel: `game-ui-ux`,
+  `game-accessibility`, `responsive-game-layout`.
+- Start towns and made-up maps: `level-design`, `procedural-generation`.
+- Reasons to keep playing, and playtests: `player-psychology`,
+  `playtesting`.
+- Drawing in PixiJS: `pixijs-rendering`. Sound: `game-audio-design`.
 
 ## Pull requests and releases
 
