@@ -187,6 +187,29 @@ struct BusLineRoute {
     }
 }
 
+// A change that waits for a yes. It keeps the words and the change it was
+// asked about, whatever the page shows by then.
+struct BusQuestion {
+    let words, confirm: String
+    let edit: BusEdit
+    var destructive = true
+
+    // Pauses a line, or resumes one that has to buy buses.
+    static func pause(_ line: BusLine, _ notes: BusLineNotes) -> BusQuestion {
+        let edit = BusEdit.pause(id: line.id, paused: !line.paused)
+        return line.paused ? BusQuestion(words: notes.resumeQuestion, confirm: "Confirm purchase", edit: edit, destructive: false)
+            : BusQuestion(words: notes.pauseQuestion, confirm: "Confirm pause", edit: edit)
+    }
+
+    static func delete(_ line: BusLine, _ notes: BusLineNotes) -> BusQuestion {
+        BusQuestion(words: notes.deleteQuestion, confirm: "Confirm deletion", edit: .removeLine(id: line.id))
+    }
+
+    static func remove(_ stop: BusStop) -> BusQuestion {
+        BusQuestion(words: "Remove this stop?", confirm: "Remove stop", edit: .removeStop(id: stop.id))
+    }
+}
+
 struct Transit {
     enum Page: Hashable { case manager, line(UInt32), report(UInt32), stop(UInt32), service, schedule }
     enum Request {
@@ -215,6 +238,7 @@ struct Transit {
     var schedule: BusSchedule?
     // The player leaves a schedule with changes and has to decide.
     var leaving = false
+    var question: BusQuestion?
     var placing = false
     var editing: Bool { placing || draft != nil }
     var page: Page?
@@ -475,6 +499,12 @@ extension Session {
     func keepSchedule() {
         transit.leaving = false
         transit.page = .schedule
+    }
+
+    func answerBusQuestion() {
+        guard let question = transit.question else { return }
+        transit.question = nil
+        buses(.change(question.edit))
     }
 
     func leaveSchedule() {

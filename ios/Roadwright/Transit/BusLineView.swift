@@ -1,13 +1,9 @@
 import SwiftUI
 
 struct BusLineView: View {
-    private enum Question { case pause, resume, delete }
-
     @ObservedObject var session: Session
     let line: BusLine
     let notes: BusLineNotes
-    @State private var question: Question?
-    @State private var asking = false
     private var state: Transit { session.transit }
 
     var body: some View {
@@ -86,37 +82,13 @@ struct BusLineView: View {
                 if line.paused && notes.resumeQuestion.isEmpty {
                     session.buses(.change(.pause(id: line.id, paused: false)))
                 } else {
-                    ask(line.paused ? .resume : .pause)
+                    session.transit.question = .pause(line, notes)
                 }
             }
             .disabled(line.paused && notes.short)
-            Button("Delete line", role: .destructive) { ask(.delete) }
+            Button("Delete line", role: .destructive) { session.transit.question = .delete(line, notes) }
         } footer: {
             if !notes.resume.isEmpty { Text(notes.resume).foregroundStyle(notes.short ? .red : ink) }
-        }
-        .confirmationDialog(words.0, isPresented: $asking, titleVisibility: .visible) {
-            Button(words.1, role: question == .resume ? nil : .destructive) {
-                switch question {
-                case .pause: session.buses(.change(.pause(id: line.id, paused: true)))
-                case .resume: session.buses(.change(.pause(id: line.id, paused: false)))
-                case .delete: session.buses(.change(.removeLine(id: line.id)))
-                case nil: break
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
-    }
-
-    private func ask(_ next: Question) {
-        question = next
-        asking = true
-    }
-
-    private var words: (String, String) {
-        switch question {
-        case .resume: (notes.resumeQuestion, "Confirm purchase")
-        case .delete: (notes.deleteQuestion, "Confirm deletion")
-        case .pause, nil: (notes.pauseQuestion, "Confirm pause")
         }
     }
 

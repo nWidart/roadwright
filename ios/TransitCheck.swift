@@ -241,10 +241,53 @@ func checkBusSession(store: TownStore, input: Data) async throws {
     session.togglePlayback()
     precondition(session.playing)
 
+    try await checkQuestions(session)
     try await checkSchedule(session)
     try await checkLinesOneByOne(session)
     session.stopDrawing()
     precondition(session.bar == .play && session.transit.lines.isEmpty && session.playing)
+}
+
+// A question stands on its own. The page may renew or change under it.
+@MainActor
+private func checkQuestions(_ session: Session) async throws {
+    func ask(_ question: BusQuestion, words: String, confirm: String) async {
+        session.transit.question = question
+        // The clock renews the page, and then another page opens.
+        let from = session.status!.tick
+        session.playing = true
+        await session.play { deadline in
+            if session.status!.tick >= from + 20 { session.playing = false }
+            return deadline
+        }
+        session.buses(.inspect(.manager))
+        await session.waitForInput()
+        precondition(session.transit.question?.words == words && session.transit.question?.confirm == confirm)
+        session.answerBusQuestion()
+        precondition(session.transit.question == nil)
+        await session.waitForInput()
+        precondition(session.transit.problem == nil)
+    }
+    func line() async -> (BusLine, BusLineNotes) {
+        session.buses(.inspect(.line(1)))
+        await session.waitForInput()
+        return (session.transit.line(1)!, session.transit.notes[1]!)
+    }
+    var (one, notes) = await line()
+    precondition(!notes.pauseQuestion.isEmpty)
+    await ask(.pause(one, notes), words: notes.pauseQuestion, confirm: "Confirm pause")
+    precondition(session.transit.line(1)!.paused)
+    (one, notes) = await line()
+    await ask(.pause(one, notes), words: notes.resumeQuestion, confirm: "Confirm purchase")
+    precondition(!session.transit.line(1)!.paused)
+
+    let stops = session.transit.stops.count
+    session.buses(.change(.place(x: 130, y: 410)))
+    await session.waitForInput()
+    precondition(session.transit.stops.count == stops + 1)
+    await ask(.remove(session.transit.stops.last!), words: "Remove this stop?", confirm: "Remove stop")
+    precondition(session.transit.stops.count == stops)
+    session.playing = true
 }
 
 // Back and a swipe leave the schedule in the same way.
@@ -356,7 +399,10 @@ private func checkLinesOneByOne(_ session: Session) async throws {
         precondition(session.transit.page == .manager && session.transit.solo)
     }
     for id in [UInt32(3), 2] {
-        session.buses(.change(.removeLine(id: id)))
+        session.buses(.inspect(.line(id)))
+        await session.waitForInput()
+        session.transit.question = .delete(session.transit.line(id)!, session.transit.notes[id]!)
+        session.answerBusQuestion()
         await session.waitForInput()
         precondition(session.transit.notes[id] == nil)
     }

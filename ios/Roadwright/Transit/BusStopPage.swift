@@ -4,7 +4,6 @@ struct BusStopPage: View {
     @ObservedObject var session: Session
     let stop: BusStop
     let board: BusStopBoard
-    @State private var remove = false
     @State private var name = ""
     private var lines: [BusLine] { session.transit.lines.filter { $0.stops.contains(stop.pos) } }
 
@@ -62,11 +61,8 @@ struct BusStopPage: View {
                 .onChange(of: name) { _, text in name = String(text.prefix(BusDraft.nameLimit)) }
             Button("Rename") { session.buses(.change(.renameStop(id: stop.id, name: name))) }
                 .disabled(name == stop.name)
-            Button("Remove stop", role: .destructive) { remove = true }
+            Button("Remove stop", role: .destructive) { session.transit.question = .remove(stop) }
                 .disabled(!lines.isEmpty)
-                .confirmationDialog("Remove this stop?", isPresented: $remove, titleVisibility: .visible) {
-                    Button("Remove stop", role: .destructive) { session.buses(.change(.removeStop(id: stop.id))) }
-                }
         } header: {
             Text("Stop name")
         } footer: {

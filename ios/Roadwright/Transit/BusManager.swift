@@ -48,6 +48,7 @@ struct BusManager: View {
                 }
         }
         .modifier(LeaveSchedule(session: session, page: true))
+        .modifier(AskAboutBuses(session: session))
         .tint(ink).disabled(state.busy).interactiveDismissDisabled(state.busy)
         .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
     }
@@ -95,6 +96,20 @@ struct LeaveSchedule: ViewModifier {
         content.alert("Discard schedule changes?", isPresented: Binding(get: { asks }, set: { _ in })) {
             Button("Discard changes", role: .destructive) { session.leaveSchedule() }
             Button("Keep editing", role: .cancel) { session.keepSchedule() }
+        }
+    }
+}
+
+// The question belongs to the sheet. A row that asked can scroll away, and it
+// would take its question along.
+private struct AskAboutBuses: ViewModifier {
+    @ObservedObject var session: Session
+
+    func body(content: Content) -> some View {
+        let question = session.transit.question
+        content.alert(question?.words ?? "", isPresented: Binding(get: { question != nil }, set: { _ in }), presenting: question) {
+            Button($0.confirm, role: $0.destructive ? .destructive : nil) { session.answerBusQuestion() }
+            Button("Cancel", role: .cancel) { session.transit.question = nil }
         }
     }
 }
