@@ -8,6 +8,8 @@ final class Atmosphere {
     private var music: AVAudioPlayer?
     private var resumeTrack = false
     private var detail: AVAudioPlayer?
+    private var listening: Task<Void, Never>?
+    private var ear = StreetEar()
     private var loops: [String: AVAudioPlayer] = [:]
     private var history: MusicHistory
     private var nextMusic = Date.now.addingTimeInterval(.random(in: 30...75))
@@ -26,6 +28,7 @@ final class Atmosphere {
 
     func pause() {
         for loop in loops.values { loop.pause() }
+        listening?.cancel()
         detail?.stop()
         detail = nil
         if music?.isPlaying == true {
@@ -115,12 +118,33 @@ final class Atmosphere {
         nextDetail = Date.now.addingTimeInterval(.random(in: 40...95))
         guard session.playing, zoom >= 0.4 else { return }
         let hour = Int(status.clock.suffix(5).prefix(2)) ?? 12
+        var other: String?
         if moving > 0 && zoom >= 1 {
-            detail = player("car.wav")
+            other = "car.wav"
         } else if moving == 0 {
-            detail = player(hour < 6 || hour >= 19 ? "night.wav" : "birds.wav")
-        } else { return }
+            other = hour < 6 || hour >= 19 ? "night.wav" : "birds.wav"
+        }
+        guard StreetEar.listens(zoom: zoom, hour: hour, luck: .random(in: 0..<1)) else {
+            if let other { play(other, level) }
+            return
+        }
+        listening?.cancel()
+        listening = Task { [weak self] in
+            let voice = await session.streetVoice(view)
+            guard let self, !Task.isCancelled else { return }
+            if let voice, ear.accept(voice.sound, at: ProcessInfo.processInfo.systemUptime),
+               let take = StreetSound.takes.randomElement() {
+                play(voice.sound.file(take), level, pan: voice.pan)
+            } else if let other {
+                play(other, level)
+            }
+        }
+    }
+
+    private func play(_ file: String, _ level: Float, pan: Float = 0) {
+        detail = player(file)
         detail?.volume = level
+        detail?.pan = pan
         detail?.play()
     }
 }

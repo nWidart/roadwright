@@ -40,7 +40,7 @@ if [[ $profile == release ]]; then
     app/src/towns/playtests/level-100.json "$out/results.json"
   exit 0
 fi
-node ios/audio.mjs "$out/Audio"
+node ios/audio.mjs "$out/Audio" takes
 node ios/buildings.mjs "$out/Buildings.xcassets" "$out/Orbit.json"
 node --test ios/art/art.test.mjs
 node ios/map-art.mjs "$out/MapArt"

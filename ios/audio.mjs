@@ -6,8 +6,10 @@ import { join } from 'node:path';
 import { SOUNDS } from '../app/src/audio/effects.ts';
 import { compositions, arrange } from '../app/src/audio/score-pieces.ts';
 import { keyboard } from '../app/src/audio/score-sound.ts';
+import { playStreet } from '../app/src/audio/street.ts';
 import { passingCar, texture, wildlife } from '../app/src/audio/environment-sounds.ts';
 
+// The folder, and `takes` for the street sounds of iOS.
 const dir = process.argv[2];
 mkdirSync(dir, { recursive: true });
 cpSync('app/public/sounds', dir, { recursive: true });
@@ -80,8 +82,7 @@ function recording(name) {
   return Float32Array.from({ length: count }, (_, i) => file.readInt16LE(at + 8 + 2 * i) / 32768);
 }
 
-// The sounds of `app/src/audio/street.ts`, muffled as from a distance. The
-// phone only moves each to its side and changes its pitch a little.
+// The sounds of `app/src/audio/street.ts`, muffled as from a distance.
 function street(name, cutoff, layers) {
   const rate = 44100;
   const parts = layers.map(([file, speed, gain, delay = 0]) =>
@@ -111,10 +112,36 @@ function street(name, cutoff, layers) {
   buffer.getChannelData(1).set(mix);
   wave(name + '.wav', buffer, 2);
 }
-street('door', 1150, [['thump', 0.73, 0.036], ['latch', 0.76, 0.026, 0.04]]);
-street('steps', 1150, [0, 1, 2, 3].map(i =>
-  ['footstep_concrete_00' + i % 3, [0.88, 0.95, 0.85, 0.92][i], 0.028 - i * 0.004, 0.45 * i]));
-street('mill', 350, [['impactMining_001', 0.38, 0.035], ['thump', 0.33, 0.024, 0.27]]);
+if (process.argv[3] === 'takes') {
+  // Three of each for iOS, as the web plays them with its own chances. The
+  // phone picks one and changes nothing but the side.
+  for (const sound of ['door', 'steps', 'mill']) {
+    for (const take of [1, 2, 3]) {
+      const layers = [];
+      const node = { connect: next => next };
+      const filter = { ...node, frequency: {} };
+      filter.context = {
+        currentTime: 0,
+        createBiquadFilter: () => filter,
+        createStereoPanner: () => ({ ...node, pan: {} }),
+        createGain: () => ({ ...node, gain: {} }),
+        createBufferSource: () => ({
+          playbackRate: {},
+          connect(level) { this.level = level.gain; return level; },
+          start(when) { layers.push([this.buffer, this.playbackRate.value, this.level.value, when]); },
+        }),
+      };
+      playStreet({ sound, pan: 0 }, filter, { get: name => name });
+      street(sound + take, filter.frequency.value, layers);
+    }
+  }
+} else {
+  // One of each. The phone moves it to its side and changes its pitch a little.
+  street('door', 1150, [['thump', 0.73, 0.036], ['latch', 0.76, 0.026, 0.04]]);
+  street('steps', 1150, [0, 1, 2, 3].map(i =>
+    ['footstep_concrete_00' + i % 3, [0.88, 0.95, 0.85, 0.92][i], 0.028 - i * 0.004, 0.45 * i]));
+  street('mill', 350, [['impactMining_001', 0.38, 0.035], ['thump', 0.33, 0.024, 0.27]]);
+}
 
 const sample = keyboard(context);
 const rate = 16000;
@@ -158,4 +185,12 @@ const songs = compositions.map(piece => {
   unlinkSync(join(dir, 'score.wav'));
   return name;
 });
-writeFileSync(join(dir, 'bank.json'), JSON.stringify({ songs, effects: SOUNDS }));
+
+// News from the town, as the web plays it: the bell of a home that went up,
+// higher, for a letter, and the chime of a milestone, softer, for a thank-you.
+const effects = {
+  ...SOUNDS,
+  letter: { ...SOUNDS.grow, rate: 1.5, gain: SOUNDS.grow.gain * 1.5 },
+  thanks: { ...SOUNDS.unlock, gain: SOUNDS.unlock.gain * 0.6 },
+};
+writeFileSync(join(dir, 'bank.json'), JSON.stringify({ songs, effects }));
