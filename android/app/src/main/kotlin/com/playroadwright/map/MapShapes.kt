@@ -11,6 +11,7 @@ import com.playroadwright.game.scenery.PlottedArt
 import com.playroadwright.game.scenery.art
 import com.playroadwright.game.towns.Camera
 import uniffi.roadwright_native.BusShelter
+import uniffi.roadwright_native.Coat
 import uniffi.roadwright_native.CoatKind
 import uniffi.roadwright_native.RaisedDeck
 
@@ -167,7 +168,7 @@ class MapShapes(val paths: MapPaths, private val lots: LotArt, earlier: MapShape
             coat.paths.bounds?.inset(-coat.width / 2.0, -coat.width / 2.0)
         }.reduceOrNull { all, next -> next.union(all) ?: all }
         return DeckShapes(
-            deck.level.toInt(), shadow, deck.shadowAlpha, coats, markingCoats(deck.lines, lots.map.roads.markings, pieces = true, ::dark),
+            deck.level.toInt(), deck.shadow + deck.coats + deck.joins, shadow, deck.shadowAlpha, coats, markingCoats(deck.lines, lots.map.roads.markings, pieces = true, ::dark),
             bounds ?: Bounds(0.0, 0.0, 0.0, 0.0))
     }
 
@@ -230,15 +231,12 @@ class MapShapes(val paths: MapPaths, private val lots: LotArt, earlier: MapShape
     }
 }
 
-// One level of raised roads. The shadow goes on as one layer.
+// One level of raised roads. The shadow goes on as one layer. `from` is
+// what Rust gave for it.
 internal class DeckShapes(
-    val level: Int, val shadow: List<MapCoat>, val shadowAlpha: Float, val coats: List<MapCoat>, val markings: List<MapCoat>,
+    val level: Int, val from: List<Coat>, val shadow: List<MapCoat>, val shadowAlpha: Float, val coats: List<MapCoat>, val markings: List<MapCoat>,
     val bounds: Bounds,
-) {
-    // This part of the map has some of the roads or their shadow in it.
-    // Their lines stay inside them.
-    fun touches(part: Bounds) = (coats + shadow).any { it.paths.touches(part, it.width) }
-}
+)
 
 // A path through a line of x and y pairs.
 fun FloatArray.path(): Path {

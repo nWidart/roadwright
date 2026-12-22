@@ -16,6 +16,7 @@ import com.playroadwright.buildings.LotArt
 import com.playroadwright.game.MapPaths
 import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.MapImageRegion
+import com.playroadwright.game.scenery.deckSquares
 import com.playroadwright.game.towns.Camera
 import java.util.concurrent.Executors
 import kotlin.time.Duration.Companion.milliseconds
@@ -52,19 +53,41 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
 
     private class Deck(val level: Int, val world: Bounds, val image: Bitmap)
 
+    // A picture that shows, with the squares of each level that are on screen.
+    private class Sight(val layer: Layer, val decks: Map<Int, List<Deck>>)
+
     private val density = resources.displayMetrics.density
     private val art = MapArtwork(lots)
     private val image = Paint(Paint.FILTER_BITMAP_FLAG)
     private val frame = RectF()
     private var scope: CoroutineScope? = null
     private var source: MapShapes? = null
+        set(value) {
+            field = value
+            sight = null
+        }
     private var camera = Camera(0.0, 0.0, 1.0)
+        set(value) {
+            field = value
+            sight = null
+        }
     // The region of the whole town, and its picture. After an edit the
     // pictures from before it stay until there are new ones.
     private var town: MapImageRegion? = null
     private var base: Layer? = null
+        set(value) {
+            field = value
+            sight = null
+        }
     // The sharper pictures, the latest first.
     private var details = emptyList<Layer>()
+        set(value) {
+            field = value
+            sight = null
+        }
+    // What the last frame showed. Traffic draws the raised roads in every
+    // frame, while the camera and the pictures mostly stay the same.
+    private var sight: List<Sight>? = null
     // The picture being painted, or about to be, and whether it has begun.
     private var pending: MapImageRegion? = null
     private var painting = false
@@ -126,7 +149,7 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
     // What this view shows now, for the map benchmark. Reading it changes
     // nothing.
     internal fun showing() = OverviewShowing(
-        layers().firstOrNull()?.shapes?.paths, camera, source != null && sharp(visible(), source))
+        sight().firstOrNull()?.layer?.shapes?.paths, camera, source != null && sharp(visible(), source))
 
     // The bytes of the picture of the whole town and of the sharper ones,
     // for the map benchmark's memory samples. Reading them changes nothing.
@@ -258,29 +281,19 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
             together { painter, i, all ->
                 paint(image, region.world, image.height * i / all, image.height * (i + 1) / all) { painter.ground(this, shapes, zoom, scale) }
             }
-            val squares = shapes.decks.flatMap { deck -> squares(region).filter(deck::touches).map { deck.level to it } }
+            // Their lines stay inside the roads.
+            val squares = shapes.decks.flatMap { deck -> deckSquares(deck.from, region, SQUARE).map { deck.level to it } }
             val decks = together { painter, i, all ->
-                squares.filterIndexed { place, _ -> place % all == i }.map { (level, world) ->
-                    val square = createBitmap(SQUARE, SQUARE)
-                    paint(square, world, 0, SQUARE) { painter.deck(this, shapes, level, zoom, scale) }
-                    Deck(level, world, square)
+                squares.filterIndexed { place, _ -> place % all == i }.map { (level, square) ->
+                    val picture = createBitmap(square.width, square.height)
+                    paint(picture, square.world, 0, square.height) { painter.deck(this, shapes, level, zoom, scale) }
+                    Deck(level, square.world, picture)
                 }
             }.flatten()
             // Send them to the graphics card now, not during the first frame.
             image.prepareToDraw()
             for (deck in decks) deck.image.prepareToDraw()
             Layer(shapes, region, image, decks)
-        }
-    }
-
-    // The squares over a picture, each `SQUARE` of its pixels on a side.
-    private fun squares(region: MapImageRegion): List<Bounds> {
-        val wide = SQUARE * region.world.width / region.width
-        val high = SQUARE * region.world.height / region.height
-        return (0..(region.height - 1) / SQUARE).flatMap { row ->
-            (0..(region.width - 1) / SQUARE).map { column ->
-                Bounds.of(region.world.minX + column * wide, region.world.minY + row * high, wide, high)
-            }
         }
     }
 
@@ -314,14 +327,22 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
         return if (full < 0) best else best.take(full + 1)
     }
 
-    // Draw one level of the raised roads. The canvas counts in metres.
-    fun drawDeck(canvas: Canvas, level: Int) = canvas.withSave {
+    private fun sight(): List<Sight> = sight ?: run {
         val visible = visible()
-        for (layer in layers()) {
-            for (deck in layer.decks) {
-                if (deck.level == level && deck.world.intersects(visible)) drawPicture(this, deck.image, deck.world)
+        layers().map { layer ->
+            Sight(layer, layer.decks.filter { it.world.intersects(visible) }.groupBy { it.level })
+        }.also { sight = it }
+    }
+
+    // Draw one level of the raised roads. The canvas counts in metres.
+    fun drawDeck(canvas: Canvas, level: Int) {
+        val sight = sight()
+        if (sight.none { level in it.decks }) return
+        canvas.withSave {
+            for (part in sight) {
+                part.decks[level]?.forEach { drawPicture(this, it.image, it.world) }
+                clipOut(this, part.layer.region.world)
             }
-            clipOut(this, layer.region.world)
         }
     }
 
@@ -346,9 +367,9 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
         art.grass(canvas, zoom, zoom * density)
         val shapes = source ?: return
         canvas.withSave {
-            for (layer in layers()) {
-                drawPicture(this, layer.image, layer.region.world)
-                clipOut(this, layer.region.world)
+            for (part in sight()) {
+                drawPicture(this, part.layer.image, part.layer.region.world)
+                clipOut(this, part.layer.region.world)
             }
         }
         art.landBoundary(canvas, shapes, zoom)
@@ -356,6 +377,7 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
 
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
+        sight = null
         choose()
     }
 
@@ -406,6 +428,7 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
                 work.run()
             }.apply { isDaemon = true }
         }.asCoroutineDispatcher()
+        // The side of a picture of the raised roads, in pixels.
         const val SQUARE = 128
         // How long the camera is still, in milliseconds, before the map rests.
         const val SETTLED = 100L

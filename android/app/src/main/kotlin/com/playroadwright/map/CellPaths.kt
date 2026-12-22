@@ -78,11 +78,6 @@ internal class CellPaths {
         if (once && !joined.isEmpty) canvas.drawPath(joined, paint)
     }
 
-    // Something comes within `reach` of this part of the map.
-    fun touches(part: Bounds, reach: Float) = cells.values.any {
-        it.right + reach > part.minX && it.left - reach < part.maxX && it.bottom + reach > part.minY && it.top - reach < part.maxY
-    }
-
     private companion object {
         const val SIDE = 160f
     }
