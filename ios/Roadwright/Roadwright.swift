@@ -41,6 +41,8 @@ struct PlayView: View {
     @State private var overview: OverviewPage?
     @State private var land = false
     @State private var landAfterAreas = false
+    // A sheet makes way for a site on the map.
+    @State private var showingSite = false
     @State private var layers = false
     @State private var catalogue = false
     @State private var roads = false
@@ -54,6 +56,14 @@ struct PlayView: View {
 
     private var sheetOpen: Bool {
         land || session.planningAreas || roads || catalogue || overview != nil || layers || menuSheet != nil
+    }
+
+    // The card of a site on the map, while nothing else is open. A phone on its
+    // side has room for a banner or for this.
+    private var visibleSite: LandSite? {
+        guard session.bar == .play, !sheetOpen, session.inspector.request == nil,
+              height != .compact || (session.visibleDay == nil && session.visibleCommutes == nil) else { return nil }
+        return session.landSite
     }
 
     var body: some View {
@@ -92,6 +102,8 @@ struct PlayView: View {
                     InspectionSheet(session: session, detail: detail)
                 } else if let heart = session.letters.reading {
                     ThanksCard(session: session, heart: heart)
+                } else if let site = visibleSite {
+                    LandSiteCard(session: session, site: site) { land = true }
                 }
                 toolbar
             }
@@ -132,6 +144,15 @@ struct PlayView: View {
                     LayerKey(session: session, overlay: overlay).id(overlay.layer)
                 }
             }
+        }
+        // The second tap of a double tap on that sheet must not reach Undo or
+        // Roads under it. Wait for the sheet to close, and a double tap more.
+        .allowsHitTesting(!showingSite)
+        .task(id: session.landSite) {
+            guard session.landSite != nil else { return }
+            showingSite = true
+            try? await Task.sleep(for: .milliseconds(700))
+            showingSite = false
         }
         .accessibilityHidden(session.planningAreas)
         .foregroundStyle(ink)

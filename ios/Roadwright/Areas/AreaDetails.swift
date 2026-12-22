@@ -11,7 +11,16 @@ struct AreaDetails: View {
         NavigationStack {
             Form {
                 if planner.draft == nil, planner.selection?.parent ?? 0 == 0, let plan = planner.report.plan {
-                    Section("Plan a second town") { Text(plan) }
+                    Section("Plan a second town") {
+                        Text(plan)
+                        if planner.report.focus != nil {
+                            Button("Show blue ring") {
+                                planner.showRing()
+                                dismiss()
+                            }
+                            .accessibilityHint("Show the place on the map")
+                        }
+                    }
                 }
                 if let draft = planner.draft {
                     Section {
@@ -51,7 +60,7 @@ struct AreaDetails: View {
                         }
                     }
                     totals(area)
-                    connections(area)
+                    if let notes = planner.report.notes.first(where: { Int($0.id) == area.id }) { connections(notes) }
                     region
                 }
             }
@@ -111,25 +120,22 @@ struct AreaDetails: View {
         }
     }
 
-    private func connections(_ area: MapArea) -> some View {
-        let rows = planner.report.connections(area)
-        return Section {
-            if rows.isEmpty {
-                Text("No cross-border jobs or shop visits yet.")
-            }
-            ForEach(rows.keys.sorted(), id: \.self) { name in
-                if let values = rows[name] {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(name).bold()
-                        LabeledContent("Workers", value: "\(values[0]) in · \(values[1]) out")
-                        LabeledContent("Visits", value: "\(values[2]) in · \(values[3]) out")
-                    }
+    private func connections(_ notes: AreaNotes) -> some View {
+        Section {
+            if !notes.noBorders.isEmpty { Text(notes.noBorders) }
+            ForEach(notes.borders.indices, id: \.self) { i in
+                let border = notes.borders[i]
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(border.name).bold()
+                    ForEach(border.counts, id: \.label) { LabeledContent($0.label, value: $0.value) }
                 }
+                .accessibilityElement(children: .combine)
             }
+            if !notes.busVisits.isEmpty { Text(notes.busVisits) }
         } header: {
             Text("Across the border")
         } footer: {
-            Text("Workers reflect current job assignments. Visits count shoppers admitted in the last 24 game hours, grouped by home. Visits are recorded only while the map has named areas.")
+            Text(notes.note)
         }
     }
 }

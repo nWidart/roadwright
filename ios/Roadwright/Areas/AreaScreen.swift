@@ -130,11 +130,13 @@ private struct AreaEditor: View {
                 } label: {
                     Text(planner.orbitEnabled ? "2D" : "3D")
                         .frame(width: 44, height: 44).background(paper, in: Circle())
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 }
                 .accessibilityLabel(planner.orbitEnabled ? "Switch planner to 2D" : "Switch planner to 3D")
             }
             Button { planner.fit(size, map: session.map) } label: {
                 Image(systemName: "scope").frame(width: 44, height: 44).background(paper, in: Circle())
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             }
             .accessibilityLabel("Fit all areas")
         }

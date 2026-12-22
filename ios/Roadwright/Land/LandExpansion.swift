@@ -4,6 +4,7 @@ struct LandButton: View {
     @ObservedObject var session: Session
     let missions: Bool
     @State private var showingLand = false
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         if let map = session.map, map.snapshot.tiles[0] == 1 {
@@ -19,15 +20,9 @@ struct LandButton: View {
             .sheet(isPresented: $showingLand) {
                 LandExpansion(session: session, missions: missions)
             }
+            // A site shows on the map, so put this sheet away too.
+            .onChange(of: session.landSite) { _, site in if site != nil { dismiss() } }
         }
-    }
-}
-
-extension MapPaths {
-    var tileTokens: Int { Int(snapshot.tiles[5]) }
-    var landSummary: String {
-        if snapshot.unlockable.isEmpty { return "All tiles open" }
-        return tileTokens == 1 ? "1 token" : "\(tileTokens) tokens"
     }
 }
 
@@ -40,7 +35,9 @@ struct LandExpansion: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.verticalSizeClass) private var verticalSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var orbit: OrbitChoice
+    @State private var detent = PresentationDetent.height(640)
 
     init(session: Session, missions: Bool) {
         self.session = session
@@ -50,35 +47,55 @@ struct LandExpansion: View {
 
     private func grid(_ map: MapPaths) -> LandGrid {
         let projection = orbit.enabled ? OrbitAreaGrid(angle: orbit.angle, elevation: orbit.elevation) : nil
-        return LandGrid(map: map, selection: $selection, projection: projection)
+        guard scouting else { return LandGrid(map: map, selection: $selection, projection: projection) }
+        let picked = Binding(get: { session.land.scout?.tile }) { tile in
+            // The tile of the open card closes it.
+            if let tile = tile ?? session.land.scout?.tile { session.scoutLand(tile) }
+        }
+        return LandGrid(map: map, selection: picked, projection: projection, scouting: true,
+                        swaps: Set(session.land.scout?.swaps.map { LandTile(x: $0.x, y: $0.y) } ?? []))
     }
+
+    private var scouting: Bool { session.land.scouts == true }
+    private var busy: Bool { unlocking || session.land.busy }
 
     var body: some View {
         if let map = session.map {
             let compact = verticalSize == .compact
-            let layout = compact ? AnyLayout(HStackLayout(spacing: 20)) : AnyLayout(VStackLayout(spacing: 18))
-            ScrollView {
-                layout {
-                    grid(map)
-                        .frame(maxWidth: compact ? 260 : 480)
-                        .disabled(unlocking)
-                    details(map)
+            let layout = compact && !typeSize.isAccessibilitySize ? AnyLayout(HStackLayout(spacing: 20)) : AnyLayout(VStackLayout(spacing: 18))
+            ScrollViewReader { scroll in
+                ScrollView {
+                    layout {
+                        grid(map)
+                            .frame(maxWidth: compact ? 340 : 480)
+                            .disabled(busy)
+                        if scouting {
+                            LandSurvey(session: session, map: map, missions: missions)
+                                .frame(maxWidth: 480, alignment: .leading)
+                        } else if session.land.scouts != nil {
+                            details(map)
+                        }
+                    }
+                    .padding(16)
                 }
-                .padding(16)
+                .scrollBounceBehavior(.basedOnSize)
+                // Also when the player comes back from a site on the map.
+                .task(id: session.land.scout?.tile) {
+                    if let tile = session.land.scout?.tile { show(tile, in: scroll, compact: compact) }
+                }
             }
-            .scrollBounceBehavior(.basedOnSize)
             .safeAreaInset(edge: .top) {
                 HStack {
                     Text("Map tiles").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                     Spacer()
                     Button(orbit.enabled ? "2D" : "3D") { orbit.enabled.toggle() }
-                        .font(.subheadline.bold()).frame(width: 44, height: 44)
+                        .font(.subheadline.bold()).frame(width: 44, height: 44).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                         .accessibilityLabel(orbit.enabled ? "Switch tiles to 2D" : "Switch tiles to 3D")
-                        .disabled(unlocking)
+                        .disabled(busy)
                     Button("Done") { dismiss() }
                         .font(.subheadline.bold()).padding(.horizontal, 16)
                         .frame(minHeight: 44).background(sun, in: Capsule())
-                        .disabled(unlocking)
+                        .disabled(busy)
                 }
                 .padding(.horizontal, 16).padding(.top, compact ? 6 : 16)
                 .background(paper)
@@ -86,32 +103,35 @@ struct LandExpansion: View {
             .buttonStyle(.plain).foregroundStyle(ink)
             .presentationBackground(paper).presentationCornerRadius(28)
             .presentationDragIndicator(.visible)
-            .presentationDetents(compact || typeSize.isAccessibilitySize ? [.large] : [.height(640), .large])
-            .interactiveDismissDisabled(unlocking)
+            .presentationDetents(compact || typeSize.isAccessibilitySize ? [.large] : [.height(640), .large],
+                                 selection: $detent)
+            .interactiveDismissDisabled(busy)
+            .onAppear(perform: session.openLand)
+            .onDisappear(perform: session.closeLand)
+            .onChange(of: session.landSite) { _, site in if site != nil { dismiss() } }
+            .onChange(of: session.error) { _, error in if error != nil { dismiss() } }
             .onChange(of: selection) { _, next in if next != nil { session.cue(.choose) } }
         }
+    }
+
+    private func show(_ tile: LandTile, in scroll: ScrollViewProxy, compact: Bool) {
+        detent = .large
+        // Start at the name of a card that may be taller than the screen.
+        let anchor: UnitPoint = compact || typeSize.isAccessibilitySize ? .top : .bottom
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { scroll.scrollTo(tile, anchor: anchor) }
     }
 
     private func details(_ map: MapPaths) -> some View {
         let radius = Int32(map.snapshot.tiles[4])
         return VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Label(map.landSummary, systemImage: "square.stack.3d.up").bold()
-                Spacer()
-                Text("\(map.snapshot.unlocked.count / 2) owned").font(.subheadline)
-            }
+            LandTotals(map: map)
             if let opened, selection == nil {
-                Label("Tile \(opened.name(radius: radius)) unlocked", systemImage: "checkmark.circle.fill")
-                    .font(.headline)
-                if let status = session.status, status.level >= 2, status.people > 0, map.townPins.count < 2 {
-                    Text("Room for a second town. Open Towns & districts to plan a road link and compare jobs and visits.")
-                        .font(.subheadline)
-                }
+                UnlockedLand(name: opened.name(radius: radius))
+                SecondTownHint(session: session, map: map)
             }
             if !map.snapshot.unlockable.isEmpty {
                 if map.tileTokens == 0 {
-                    Text(missions ? "Reach the next city level to earn a tile token."
-                        : "This town has missions turned off and cannot earn more tokens.")
+                    NoTokens(map: map, missions: missions)
                 } else if let selection {
                     Text("Unlocking land is permanent.").font(.subheadline)
                     Button {

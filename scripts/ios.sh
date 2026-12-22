@@ -19,7 +19,7 @@ else
 fi
 target/debug/bindings generate -n -l swift -o "$out" "target/$profile/libroadwright_native.dylib"
 swiftc -Xcc "-fmodule-map-file=$out/roadwright_nativeFFI.modulemap" "$out/roadwright_native.swift" \
-  ios/Roadwright/Orbit/*.swift ios/Roadwright/TrafficView.swift ios/Roadwright/Shared/HistoryButtons.swift \
+  ios/Roadwright/Orbit/*.swift ios/Roadwright/TrafficView.swift ios/Roadwright/Shared/{HistoryButtons,MapMarks}.swift \
   ios/Roadwright/Map/Flat{Art,Scene,Painter,Tiles,Sheets,Traffic}.swift \
   ios/Roadwright/{MapPaths,Playback,VehiclePose,Session,Overlays/TrafficOverlay,Towns/TownStore,Towns/SavedTown,Towns/StartMap}.swift \
   ios/Roadwright/Roads/Clipboard/ClipboardTool.swift \
@@ -32,7 +32,7 @@ swiftc -Xcc "-fmodule-map-file=$out/roadwright_nativeFFI.modulemap" "$out/roadwr
   ios/Roadwright/Areas/{AreaReport,AreaDraft,AreaGeometry}.swift \
   ios/Roadwright/Cloud/{Backup,GoogleLogin,Supabase,CloudSaves}.swift \
   ios/Roadwright/Feedback/{Feedback,SoundBank}.swift \
-  ios/Roadwright/Letters/Letters.swift \
+  ios/Roadwright/{Land/LandScouting,Letters/Letters}.swift \
   ios/Roadwright/{Accounts/Accounts,Inspection/Inspector,Transit/Transit,Transit/Timetable}.swift \
   "${program[@]}" -L "target/$profile" -lroadwright_native
 
@@ -45,6 +45,7 @@ bun ios/audio.mjs "$out/Audio" takes
 bun ios/buildings.mjs "$out/Orbit.json"
 bun test --timeout 0 ./ios/art/art.test.mjs
 bun ios/map-art.mjs "$out/MapArt"
+bun android/grown.mjs "$out/grown"
 bun ios/roundtrip.mjs "$out/Placed.json"
 DYLD_LIBRARY_PATH="$PWD/target/debug" "$out/roundtrip" "$out/Placed.json" "$out/Edited.json"
 bun ios/roundtrip.mjs "$out/Placed.json" "$out/Edited.json" "$out/River.json"

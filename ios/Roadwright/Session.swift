@@ -211,9 +211,15 @@ private actor Worker {
         return try Accounts(game: town.game)
     }
 
-    func inspect(_ request: InspectionRequest) -> InspectionDetail? {
-        town?.game.inspect(request: request).map(InspectionDetail.init)
+    // An unchanged answer keeps its detail, so nothing reads its report again.
+    func inspect(_ request: InspectionRequest, current: InspectionDetail? = nil) -> InspectionDetail? {
+        town?.game.inspect(request: request).map { frame in
+            if let current, current.frame == frame { return current }
+            return InspectionDetail(frame)
+        }
     }
+
+    func busReach(at point: CGPoint) -> BusReach? { town?.game.busReach(x: Float(point.x), y: Float(point.y)) }
 
     func statistics() -> [TownReading] { town?.game.statistics() ?? [] }
 
@@ -293,7 +299,7 @@ private actor Worker {
     func replay(redo: Bool) throws -> (MapPaths, Status) {
         guard let game = town?.game else { throw EditError() }
         let changed = redo ? game.redo() : game.undo()
-        guard changed else { throw EditError() }
+        guard changed else { throw EditError(reason: game.refusal()) }
         return try snapshot()
     }
 
@@ -305,7 +311,8 @@ private actor Worker {
 }
 
 private struct EditError: LocalizedError {
-    var errorDescription: String? { "The town changed. Try the edit again." }
+    var reason = ""
+    var errorDescription: String? { reason.isEmpty ? "The town changed. Try the edit again." : reason }
 }
 
 @MainActor
@@ -420,6 +427,7 @@ final class Session: ObservableObject {
     }
     @Published var letters = Letters()
     @Published var inspector = Inspector()
+    @Published var land = LandScouting()
     @Published private(set) var bar = Bar.play {
         didSet {
             updatePlayback()
@@ -557,7 +565,7 @@ final class Session: ObservableObject {
     }
 
     private var overlayZoom: CGFloat = 1
-    private var overlayBasis = CGAffineTransform.identity
+    private(set) var overlayBasis = CGAffineTransform.identity
     private var overlayLift = CGVector.zero
     func updateOverlayZoom(_ zoom: CGFloat, basis: CGAffineTransform = .identity, lift: CGVector = .zero) {
         overlayBasis = basis
@@ -591,7 +599,9 @@ final class Session: ObservableObject {
     }
 
     // The size of the whole map on screen, behind the bars and sheets.
-    var mapSize = CGSize.zero
+    var mapSize = CGSize.zero {
+        didSet { if mapSize != oldValue { showSite(beside: land.card) } }
+    }
 
     // Show all of an area, clear of the clock and the toolbar.
     func frame(_ area: CGRect) {
@@ -634,6 +644,7 @@ final class Session: ObservableObject {
         if let changed { map = changed }
         if let mail = frame.mail { receiveLetters(mail) }
         status = frame
+        followLand()
     }
 
     func load(_ source: Source) {
@@ -668,6 +679,7 @@ final class Session: ObservableObject {
             reward = nil
             daily = nil
             goalHelp = GoalHelp()
+            land = LandScouting()
             camera = view
             cameraAtSave = view
             if case .unlimited = source, let first = choices.first {
@@ -854,7 +866,7 @@ final class Session: ObservableObject {
                 }
                 var inspection: (UUID, InspectionDetail?)?
                 if let id = inspector.request, inspector.needsRefresh(from: current.tick, to: frame.tick) {
-                    inspection = (id, await worker.inspect(.refresh))
+                    inspection = (id, await worker.inspect(.refresh, current: inspector.detail))
                 }
                 if bar == .buses, let page = transit.page, current.tick / 10 != frame.tick / 10 {
                     let (live, _) = try await worker.buses(.refresh(page), transit)
@@ -883,6 +895,15 @@ final class Session: ObservableObject {
             guard inspector.request == id else { return }
             if let writer = detail?.frame.writer { letters.lastWriter = writer }
             cue(.look)
+        }
+    }
+
+    // How the people of a building can commute by bus and how they commute now,
+    // or nil when nobody commutes. It checks every worker in town, so ask only
+    // while the map shows bus demand. It takes its turn in the queue.
+    func busReach(of building: BuildingReport) async -> BusReach? {
+        await withCheckedContinuation { done in
+            enqueue { [self] in done.resume(returning: await worker.busReach(at: building.at)) }
         }
     }
 
@@ -1533,9 +1554,11 @@ final class Session: ObservableObject {
     }
 
     func undo() { replay(redo: false) }
+    // Undo only while `current` still holds when its turn comes.
+    func undo(while current: @escaping () -> Bool) { replay(redo: false, while: current) }
     func redo() { replay(redo: true) }
 
-    private func replay(redo: Bool) {
+    private func replay(redo: Bool, while current: @escaping () -> Bool = { true }) {
         guard redo ? canRedo : canUndo, !junction.busy, !clipboard.busy else { return }
         if bar == .clipboard { clipboard.reset(pasting: clipboard.pasting) }
         playing = false
@@ -1549,7 +1572,7 @@ final class Session: ObservableObject {
             defer { if node != nil { junction.busy = false } }
             roadPin = nil
             grid = RoadGrid()
-            guard let current = status, redo ? current.canRedo : current.canUndo else { return }
+            guard current(), let status, redo ? status.canRedo : status.canUndo else { return }
             try await display(worker.replay(redo: redo))
             if bar == .buses { buses(.open) }
             cue(.undo)
@@ -1576,7 +1599,7 @@ final class Session: ObservableObject {
 private extension Worker {
     func areaReport(revision: UInt32) throws -> AreaReport {
         guard let town else { throw EditError() }
-        var report = try JSONDecoder().decode(AreaReport.self, from: Data(town.game.areaReport().utf8))
+        var report = try AreaReport.read(town.game.notedAreas())
         report.townID = town.id
         report.revision = revision
         return report
@@ -1612,6 +1635,52 @@ extension Session {
                 }
             }
         }
+    }
+}
+
+private extension Worker {
+    // The site to mark for a building in the deck, and the card of a tile. With
+    // no tile, the card that the town needs first.
+    func land(_ tile: LandTile?) -> (LandSite?, LandScout?) {
+        guard let game = town?.game else { return (nil, nil) }
+        var guide: LandSite?
+        switch game.landOffer() {
+        case .relief(let scout) where tile == nil || tile == scout.tile: return (nil, scout)
+        case .site(let site): guide = site
+        default: break
+        }
+        return (guide, tile.flatMap { game.scoutTile(x: $0.x, y: $0.y) })
+    }
+
+    func change(_ action: LandAction, on card: LandScout) -> String {
+        guard let game = town?.game else { return EditError().localizedDescription }
+        switch action {
+        case .buy: return game.buyTile(x: card.x, y: card.y, revision: card.revision, level: card.level)
+        case .advance: return game.advanceLand(x: card.x, y: card.y, revision: card.revision, level: card.level)
+        case .exchange(let old):
+            return game.exchangeTile(x: old.x, y: old.y, scoutedX: card.x, scoutedY: card.y,
+                                     revision: card.revision, level: card.level)
+        }
+    }
+}
+
+// What LandScouting.swift needs of the queue and the worker.
+extension Session {
+    func queueLand(_ action: @escaping @MainActor () async throws -> Void) { enqueue(action) }
+
+    func surveyLand(_ tile: LandTile?) async -> (LandSite?, LandScout?) { await worker.land(tile) }
+
+    func commitLand(_ action: LandAction, on card: LandScout) async -> String { await worker.change(action, on: card) }
+
+    // Show the changed land, then save it.
+    func finishLand(undoable: Bool, then: () async -> Void) async throws {
+        try await display(worker.snapshot())
+        choices = await worker.catalogue()
+        // A purchase is for good. Keep road Undo and Redo where they are.
+        if undoable { pins.record() }
+        await then()
+        cue(.unlock)
+        try await persist()
     }
 }
 

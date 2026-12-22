@@ -49,9 +49,8 @@ struct LetterDetails: View {
     let letter: ResidentLetter
 
     var body: some View {
-        let words = letter.said.split(separator: ": ", maxSplits: 1).last ?? ""
         Label {
-            Text("“\(words.prefix(1).uppercased())\(words.dropFirst())”")
+            Text(letter.quote)
                 .font(.subheadline.weight(.medium)).fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(systemName: "envelope.fill")
@@ -60,22 +59,16 @@ struct LetterDetails: View {
         if letter.needed > 0 {
             VStack(alignment: .leading, spacing: 5) {
                 ProgressView(value: Double(letter.quick), total: Double(letter.needed)) {
-                    Text("\(letter.quick) of \(letter.needed) quick drives in a row").bold()
+                    Text(letter.count).bold().fixedSize(horizontal: false, vertical: true)
                 }.tint(ink)
-                Text("A quick drive takes at most \(letter.quickLimit.formatted())× the time on empty roads. Late starts don’t count.")
-                Text("Latest drive · \(letter.latest.formatted(.number.precision(.fractionLength(0)))) s")
-                if letter.reward > 0 {
-                    Text("Answering pays \(dollars(Int(letter.reward), signed: false)).").bold()
-                }
+                Text(letter.rule).fixedSize(horizontal: false, vertical: true)
             }
         }
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) { actions }.fixedSize(horizontal: true, vertical: false)
             VStack(alignment: .leading, spacing: 0) { actions }
         }
-        .fontWeight(.semibold)
-        .buttonStyle(.bordered)
-        .tint(ink)
+        .buttonStyle(LetterPress())
         Divider()
     }
 
@@ -84,16 +77,25 @@ struct LetterDetails: View {
             session.stopFollowing()
             session.focusInspection(letter.pin)
             session.inspector.expanded = false
-        } label: { Label("Pin", systemImage: "scope").frame(minHeight: 30) }
+        } label: { Label("Pin", systemImage: "scope").frame(minHeight: 44) }
             .accessibilityLabel("Show the problem on the map")
         Button { session.showLetterHome(letter) } label: {
-            Label("Home", systemImage: "house.fill").frame(minHeight: 30)
+            Label("Home", systemImage: "house.fill").frame(minHeight: 44)
         }
         if session.letters.open.count > 1 {
             Button(action: session.nextLetter) {
-                Label("Next", systemImage: "envelope").frame(minHeight: 30)
+                Label("Next", systemImage: "envelope").frame(minHeight: 44)
             }.accessibilityLabel("Next letter")
         }
+    }
+}
+
+// The whole target is 44 points high. The paper is a little lower.
+private struct LetterPress: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.fontWeight(.semibold).padding(.horizontal, 12)
+            .background { RoundedRectangle(cornerRadius: 10).fill(ink.opacity(configuration.isPressed ? 0.16 : 0.08)).padding(.vertical, 4) }
+            .contentShape(Rectangle())
     }
 }
 

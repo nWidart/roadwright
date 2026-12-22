@@ -9,6 +9,7 @@ final class OrbitMarkup: UIView {
     private var camera: OrbitCamera?
     private var blend: CGFloat = 1
     var planner: AreaPlanner?
+    var site: LandSiteMark?
 
     init(session: Session) {
         self.session = session
@@ -53,6 +54,8 @@ final class OrbitMarkup: UIView {
             }
             ctx.restoreGState()
         }
+        // Over the signs and the tools, as on the flat map.
+        defer { site?.draw(in: ctx, metre: camera.camera.zoom) { camera.project($0, center: center) } }
         let projection = inspection.projection
         session.sketchedStreet?.draw(in: ctx, metre: camera.camera.zoom, point: 1) {
             projection.point($0, level: 0)
@@ -149,6 +152,7 @@ final class OrbitLens: MTKView {
         frame = lens.frame
         layer.cornerRadius = bounds.midX
         markup.frame = bounds
+        markup.site = owner.siteMark
         dot.center = CGPoint(x: bounds.midX, y: bounds.midY)
         let zoomed = view.magnified(at: finger, center: CGPoint(x: owner.bounds.midX, y: owner.bounds.midY))
         camera = zoomed

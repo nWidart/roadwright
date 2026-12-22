@@ -7,9 +7,12 @@ extension ResidentLetter {
     var guidance: String {
         if !help.isEmpty { return help }
         if !hasStretch { return "The usual route is broken. The pin marks home for now." }
-        return atDrive ? "The wait starts here, pulling out of the driveway."
-            : "The pin marks the slowest part of the drive."
+        return pinNote
     }
+
+    // The count, then the rule behind it.
+    var count: String { progress.range(of: ". ").map { progress[..<$0.lowerBound] + "." } ?? progress }
+    var rule: String { progress.range(of: ". ").map { String(progress[$0.upperBound...]) } ?? "" }
 }
 
 extension LetterThanks {
@@ -99,6 +102,10 @@ extension Session {
         guard let writer = inspector.detail?.frame.writer else { return nil }
         return letters.open.first { $0.writer == writer }
     }
+
+    // That letter, if the card opened from its pin. The card is about the
+    // letter then, and not about its writer.
+    var pickedLetter: ResidentLetter? { selectedLetter.flatMap { $0.writer == inspector.letterWriter ? $0 : nil } }
 
     func nextLetter() {
         if let next = letters.next { readMark(.envelope(next)) }
