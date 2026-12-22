@@ -725,6 +725,12 @@ after changing them.
 
 ## Inspect the map and resident letters
 
+With no tool open, hold a finger still on a building, road, junction or bus
+stop. A label tells you about it, with the reading of the map layer that is
+on, and what it is about gets an outline. Lift the finger to put it away.
+Move the finger and the map moves with it, as always. With TalkBack, the actions of the map read what is
+in its middle, zoom it and fit the town.
+
 With no tool open, tap a road, a building or a car to see its card above
 the bar. A home card lists its residents; tap one to see their day and
 their usual drive. The card of a building gives its satisfaction out of
@@ -750,7 +756,8 @@ lives and Next opens the next letter. A resident with a letter whom you
 open from a home or a car tells their day first, and the letter below it.
 When trucks cause the noise, **Show freight route** folds the letter and
 fits their route in the free part of the map. **Show letter** brings the
-letter back. When a letter is answered, a heart shows over the home for a
+letter back. A resident opened another way keeps the usual way to work on
+the map. When a letter is answered, a heart shows over the home for a
 while. Tap it to read the thanks and the payment. The town overview lists
 the letters too: the count with the next writer, and each thank-you with
 its payment. A tap shows it on the map.
@@ -837,13 +844,20 @@ original keeps its deck. The catalogue opens on the tab you saw last,
 and on Homes after a copy.
 
 Hold near a street and slide to see where the building would go: its
-lot with a green edge, or a red one where it cannot go, and above the bar
-the satisfaction it can expect and what spoils it. Rings show the
+lot with a green edge, or a red one where it cannot go. The labels tell the
+satisfaction it can expect, the noise and air of the place, and the homes in
+reach of a shop or park. In a made-up town the ground shows how the noise or
+air would be with the building there. Rings show the
 buildings whose air (solid) or noise (dashed) would reach it, and a
 shaded circle shows how far a shop, office or producer reaches. The
 magnifier keeps clear of the rings. Lift to place the building, and tap
 another spot to place another of the same kind. Tap the name in the bar
 to open the catalogue again.
+
+To put up a row, slide along a road at once, without holding first. A
+building goes up at each free spot on that side, until you lift the finger,
+the money or the cards run out, or a second finger touches the map. One Undo
+takes the whole row away.
 
 - **Move**: tap a building, then tap or drag to a new spot beside a
   road. Back drops the building you picked.
@@ -863,6 +877,10 @@ map's art, and the
 [catalogue](app/src/main/kotlin/com/playroadwright/buildings/BuildingCatalogue.kt) with the
 art in `LocalLots`. The building cases of `Check` and `BuildingToolCheck`
 test the tool, and `BuildingPictures` takes its pictures.
+[BuildingRow](game/src/main/kotlin/com/playroadwright/game/buildings/BuildingRow.kt)
+finds the spots of a row. Each one goes through `Session.extend`, which adds
+it to the edit before it. `BuildingRowCheck` tests it, and `PlacingPictures`
+takes the pictures of a row and of the labels.
 
 ## Towns and saves
 
@@ -1177,8 +1195,9 @@ pictures.
 
 ## Edit a junction
 
-Tap **Junctions** on the play bar. The clock stops, and every junction
-shows a yellow ring. Tap a ring, or slide to it with the magnifier, to
+Tap **Junctions** on the play bar. The clock stops until you pick a
+junction. Then the town runs on behind the panel, if it did before. Every
+junction shows a yellow ring. Tap a ring, or slide to it with the magnifier, to
 open its panel; the ring turns white. On a new River crossing map, build
 the bridge first to get a junction at each end. In the town overview,
 **Junction lanes** beside the worst queue centres it and opens its lanes.
@@ -1189,10 +1208,15 @@ the bridge first to get a junction at each end. In the town overview,
 - **Lights**. Turn lights on for automatic phases. Pick a phase and use
   minus or plus to change its duration. Tap an incoming lane to change
   its light. Dashed green turns give way. Scroll for phase order, adding
-  or deleting phases and restoring automatic phases.
+  or deleting phases and restoring automatic phases. The card at the top
+  tells which phase has the lights and how many seconds are left. Below the
+  lanes you read how much of the green was used, its share of the cycle, the
+  longest queue and how long the sample is. After a change to the times it
+  also shows the numbers from before.
 - **Lanes**. Choose an incoming lane and tap a destination to change
-  where drivers may go. Lanes are numbered from the kerb. Each road
-  must keep a way out.
+  where drivers may go. Ways out that the lane does not have are dashed in
+  the diagram, and you can tap them there too. Lanes are numbered from the
+  kerb. Each road must keep a way out.
 
 Edits save at once, and Undo and Redo in the panel take them back. While
 an edit is on its way, they wait. **Reset junction** restores automatic
@@ -1227,7 +1251,12 @@ limit. **Traffic flow** shows seconds lost per lane, and **Lane usage**
 counts the vehicles on each lane. **Logistics** traces freight from
 suppliers to buyers. **Trip access**, **Noise** and **Air pollution** colour
 each plot, and **Happiness** colours the homes and shows how far parks
-reach. **Bus demand** shows where workers live and work: **Estimated reach**
+reach. On the freight map each link has one of seven states, from working
+well to no supplier in reach. The key names and counts them, and a held
+finger reads the state of a building in words. Tap a building to see only
+its own links. In a made-up town, Noise and Air pollution also colour the
+ground with the estimated penalty at each place. Pick one group in the key
+to see its plots. **Bus demand** shows where workers live and work: **Estimated reach**
 counts them by the bus lines they could use, and **Commuting now** by how
 they travel at this moment. The key under the balance uses the same colours
 and ranges as the web map.
@@ -1236,11 +1265,16 @@ Tap a colour in the key to show only that group. **Find next** centres the
 next match and folds the key. On the bus map it follows one commute at a
 time, from the busiest group of homes and jobs. Tap the title to fold or
 unfold the key, **All** to clear the filter and **×** to turn the layer off.
-The key hides while you draw a road. The layer stays on when you open
-another town. The Access and Logistics goal steps, **Review traffic** and the
+The key hides while you draw a road, but stays while you draw a bus line.
+The layer stays on when you open another town. The Access and Logistics goal steps, **Review traffic** and the
 queue's **Lane delay** in the town overview open their layers and close the
 menu, and the commute banner and the guided card hide while a layer shows. Lane delay centres
 the queue and shows the traffic flow.
+
+Rings with a number mark the three junctions where drivers lost the most
+time. A road you built or changed gets a label that tells how drivers took
+to it. In a numbered town the labels hide while you build; the rings
+stay. TalkBack reads both as a list over the map.
 
 **Statistics** opens from the layers sheet and from the town overview.
 Its **View on map** buttons show a layer and close the sheets and the menu.
@@ -1248,6 +1282,8 @@ Six charts show trip time, queues, budget, happiness, people and vehicles
 over 6, 12 or 24 game hours, with a point every 30 game minutes. Tap or drag
 on a chart, or slide the time control, to read all six at one time. Back or
 **Done** closes the page. Layers, filters and readings stay out of saves.
+**Bus performance** opens the charts of the first bus line, or the list of
+lines when there are none.
 
 For developers: the layers and the survey are plain Kotlin in
 [game/overlays](game/src/main/kotlin/com/playroadwright/game/overlays), and the
@@ -1265,6 +1301,15 @@ checks `OverlayCheck` and `SurveyCheck` are ports of the iOS ones and write
 the layers and the survey for the round trip. `OverlayDrawingCheck` checks
 the pixels the layer paints, and `LayerPictures` takes the pictures.
 
+[MapStudy](game/src/main/kotlin/com/playroadwright/game/study/MapStudy.kt) reads
+what the map tells beside the layer: the rings, the labels on roads, the
+field of noise and air, and what lies under a finger held still
+([HeldReading](game/src/main/kotlin/com/playroadwright/game/study/HeldReading.kt)).
+It asks Rust beside the edit queue, so a road never waits for it. The app
+draws all of it in [app/study](app/src/main/kotlin/com/playroadwright/study).
+`TownStudyCheck` and `HeldReadingCheck` test it, and `HeldReadingPictures`
+takes the pictures.
+
 ## Run buses
 
 Tap **Transport** on the play bar to open the bus manager. The town goes
@@ -1274,7 +1319,8 @@ place its stops. Hold or slide a finger for the magnifier, and use two
 fingers to move the map. Tap a stop that is already there to share it
 with another line. The circles show how far people walk to each stop.
 The line above the bar counts the commuters in reach and says who gains
-or loses access. It does not predict who will ride. **Place a stop** puts
+or loses access. It does not predict who will ride. Turn on **Bus demand**
+in the bar to see under the route where workers live and work. **Place a stop** puts
 down a stop of no line yet, and **Done** ends it.
 
 While you draw a line, the bar shows **Cancel** and Undo and Redo of one
@@ -1293,7 +1339,8 @@ read an hour. **Match demand** shares the buses out by each period's
 busiest hour, from nearby shifts until the line has recorded trips. The
 line keeps its peak fleet, and the daily cost follows the scheduled hours.
 
-**Lines** opens the manager. Tap **Name**, **Fleet**, **On board** or
+Tap a line on the map to open its page. Where lines share a road, the one
+closest to your finger opens. **Lines** opens the manager. Tap **Name**, **Fleet**, **On board** or
 **Waiting** to sort the lines, and again to turn the order round. A line's
 page shows what each bus does, today's cost and result, and who waits at
 each stop. **Show on map** fits the whole route between the bars, and
