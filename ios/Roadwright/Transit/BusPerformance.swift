@@ -41,7 +41,7 @@ struct BusPerformance: View {
             HStack { linePicker; dayPicker }
             VStack(alignment: .leading) { linePicker; dayPicker }
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.bordered).dynamicTypeSize(...DynamicTypeSize.accessibility3)
     }
 
     private var linePicker: some View {
