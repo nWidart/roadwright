@@ -12,6 +12,14 @@ data class MapImageRegion(val world: Bounds, val width: Int, val height: Int) {
     companion object {
         const val SIDE = 2560
 
+        // The order to show images in: first one that is sharp on the whole
+        // screen, then those that are sharp where they reach. One image
+        // alone leaves no edges on the map.
+        fun sharpest(visible: Bounds, scale: Double): Comparator<MapImageRegion> = compareBy(
+            { !it.covers(visible, scale) },
+            { !it.covers(it.world.intersection(visible) ?: visible, scale) },
+        )
+
         fun detail(world: Bounds, visible: Bounds, scale: Double): MapImageRegion? {
             val area = visible.intersection(world) ?: return null
             // Split spare pixels between room to pan and room to zoom in.

@@ -254,7 +254,7 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
         val scale = camera.zoom * density
         // A picture of the map as it is now goes before one from before an
         // edit, and a picture that is sharp before one that is not.
-        val order = compareBy<Layer> { it.shapes !== source }.thenBy { !it.region.covers(it.region.world.intersection(visible) ?: visible, scale) }
+        val order = compareBy<Layer> { it.shapes !== source }.thenBy(MapImageRegion.sharpest(visible, scale)) { it.region }
         val best = details.filter { it.region.world.intersects(visible) }.sortedWith(order) + listOfNotNull(base)
         val full = best.indexOfFirst { it.region.world.contains(visible) }
         return if (full < 0) best else best.take(full + 1)
@@ -276,9 +276,13 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
         canvas.drawBitmap(picture, null, frame, image)
     }
 
-    // What lies under a picture must not show through its clear parts.
-    private fun clipOut(canvas: Canvas, world: Bounds) =
-        canvas.clipOutRect(world.minX.toFloat(), world.minY.toFloat(), world.maxX.toFloat(), world.maxY.toFloat())
+    // What lies under a picture must not show through its clear parts. It
+    // may show for one pixel at the edge, or grass would show between the two.
+    private fun clipOut(canvas: Canvas, world: Bounds) {
+        val pixel = 1 / (camera.zoom * density)
+        val under = world.inset(pixel, pixel)
+        canvas.clipOutRect(under.minX.toFloat(), under.minY.toFloat(), under.maxX.toFloat(), under.maxY.toFloat())
+    }
 
     override fun onDraw(canvas: Canvas) {
         val zoom = camera.zoom.toFloat()

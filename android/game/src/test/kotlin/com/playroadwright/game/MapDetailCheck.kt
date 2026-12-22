@@ -3,6 +3,7 @@ package com.playroadwright.game
 import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.MapImageRegion
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -40,5 +41,13 @@ class MapDetailCheck {
         assertTrue(world.contains(crop.world))
         assertNull(MapImageRegion.detail(world, edge.offset(8000.0, 0.0), 1.0))
         assertNull(MapImageRegion.detail(world, world, 2.0))
+    }
+    @Test fun `one image that is sharp on the whole screen goes before a newer one on part of it`() {
+        val visible = Bounds.of(0.0, 0.0, 100.0, 200.0)
+        val whole = MapImageRegion(Bounds.of(-10.0, -10.0, 120.0, 220.0), 240, 440)
+        val part = MapImageRegion(Bounds.of(20.0, 20.0, 40.0, 80.0), 400, 800)
+        val coarse = MapImageRegion(Bounds.of(-500.0, -500.0, 1000.0, 1000.0), 500, 500)
+        val best = listOf(coarse, part, whole).sortedWith(MapImageRegion.sharpest(visible, 2.0))
+        assertEquals(listOf(whole, part, coarse), best)
     }
 }
