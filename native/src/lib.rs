@@ -70,6 +70,7 @@ struct Session {
     draft: Option<Draft>,
     layout: Option<layouts::Placement>,
     clipboard_preview: Option<clipboard::Pending>,
+    refusal: String,
 }
 
 fn valid_point(x: f32, y: f32, reach: f32) -> bool {
@@ -94,6 +95,15 @@ struct Draft {
 }
 
 impl Session {
+    /// Keep the reason now. A later preview writes its own in the same place.
+    fn note_refusal(&mut self, refused: bool) {
+        self.refusal = if refused {
+            self.sim.build_note()
+        } else {
+            String::new()
+        };
+    }
+
     fn cancel(&mut self) {
         self.draft = None;
         self.layout = None;
@@ -245,6 +255,7 @@ impl Game {
             draft: None,
             layout: None,
             clipboard_preview: None,
+            refusal: String::new(),
         }))
     }
 }
@@ -444,16 +455,30 @@ impl Game {
         built
     }
 
+    /// After false, `refusal` says why.
     pub fn undo(&self) -> bool {
         let mut state = self.0.lock().unwrap();
         state.cancel();
-        state.sim.undo()
+        let done = state.sim.undo();
+        let refused = !done && state.sim.can_undo();
+        state.note_refusal(refused);
+        done
     }
 
+    /// After false, `refusal` says why.
     pub fn redo(&self) -> bool {
         let mut state = self.0.lock().unwrap();
         state.cancel();
-        state.sim.redo()
+        let done = state.sim.redo();
+        let refused = !done && state.sim.can_redo();
+        state.note_refusal(refused);
+        done
+    }
+
+    /// Why the last undo or redo did not happen. Empty when it did, or when
+    /// there was nothing to take back.
+    pub fn refusal(&self) -> String {
+        self.0.lock().unwrap().refusal.clone()
     }
 
     pub fn scenario_name(&self) -> String {

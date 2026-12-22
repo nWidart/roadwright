@@ -52,7 +52,7 @@ fn a_scout_warns_before_the_last_token_then_relief_opens_the_site() {
     assert_eq!(mine.label, "Copper mine · Proposed street in white");
 
     // The player buys the bad tile anyway.
-    assert!(game.unlock_tile(-1, 1, bad.revision));
+    assert_eq!(game.buy_tile(-1, 1, bad.revision, bad.level), "");
     let Some(LandOffer::Relief { scout }) = game.land_offer() else {
         panic!("no relief");
     };
@@ -90,6 +90,11 @@ fn a_scout_warns_before_the_last_token_then_relief_opens_the_site() {
     assert_eq!(copy.land_offer(), Some(LandOffer::Site { site }));
     let next = game.scout_tile(-2, 0).unwrap();
     assert_eq!(next.balance, "0 tokens available · 1 token owed");
+    // The next level repays the advance before it gives a token.
+    let next = game.progression().mission.unwrap().next;
+    assert_eq!(next.level, 5);
+    let award = sim::progress::level_spec(5).tile_tokens;
+    assert_eq!(next.tile_tokens, award.saturating_sub(1));
 }
 
 #[test]
@@ -169,4 +174,72 @@ fn a_town_without_the_rules_has_nothing_to_scout() {
     let revision = game.map().revision;
     assert_ne!(game.advance_land(tile[0], tile[1], revision, 1), "");
     assert_ne!(game.exchange_tile(0, 0, tile[0], tile[1], revision, 1), "");
+}
+
+#[test]
+fn a_level_up_makes_a_scouting_card_stale() {
+    let game = classic_town(Some("river".into())).unwrap();
+    let street = crate::StreetShape::Straight;
+    let bridge = game.preview_street(130., 400., 370., 400., 6., street);
+    assert!(game.build_street(bridge.unwrap().id));
+    let before = game.map();
+    assert_eq!(game.progression().level, 1);
+    assert_eq!(game.advance(4000).level, 2);
+    let now = game.map();
+    assert_eq!(now.revision, before.revision, "a level up is not an edit");
+    let (x, y) = (now.unlockable[0], now.unlockable[1]);
+    assert_eq!(
+        game.buy_tile(x, y, before.revision, 1),
+        "The town changed. Scout the tile again."
+    );
+    assert_eq!(unlocked(&game), now.unlocked);
+    assert_eq!(game.buy_tile(x, y, now.revision, 2), "");
+    assert_ne!(unlocked(&game), now.unlocked);
+    let after = game.map().revision;
+    assert_eq!(
+        game.buy_tile(x, y, after, 2),
+        "Tile unavailable. Scout the map again."
+    );
+}
+
+#[test]
+fn a_refused_undo_of_an_exchange_says_why() {
+    let game = level_four(&[(-1, 0), (0, 1)]);
+    let next_to = |a: [i32; 2], b: [i32; 2]| a[0].abs_diff(b[0]) + a[1].abs_diff(b[1]) == 1;
+    // Swap for a tile, then buy one that only this tile joins to the town.
+    let target = game.map().unlockable;
+    let mut outer = None;
+    for &[x, y] in target.as_chunks::<2>().0 {
+        let Some(scout) = game.scout_tile(x, y) else {
+            continue;
+        };
+        for swap in scout.swaps {
+            let said = game.exchange_tile(swap.x, swap.y, x, y, game.map().revision, 4);
+            assert_eq!(said, "");
+            let map = game.map();
+            let land = map.unlocked.as_chunks::<2>().0;
+            outer = (map.unlockable.as_chunks::<2>().0.iter().copied()).find(|&tile| {
+                let joined = land.iter().filter(|&&own| next_to(own, tile));
+                joined.eq([&[x, y]]) && !next_to(tile, [swap.x, swap.y])
+            });
+            if outer.is_some() {
+                break;
+            }
+            assert!(game.undo());
+        }
+        if outer.is_some() {
+            break;
+        }
+    }
+    let [x, y] = outer.expect("a tile beyond the swapped one");
+    assert_eq!(game.refusal(), "");
+    assert_eq!(game.buy_tile(x, y, game.map().revision, 4), "");
+    assert!(!game.undo());
+    let why = "The tile is in use or would cut off another tile.";
+    assert_eq!(game.refusal(), why);
+    // A preview keeps its own note, and a redo with nothing to do has none.
+    game.building_site(0., 0., 0, None, true);
+    assert_eq!(game.refusal(), why);
+    assert!(!game.redo());
+    assert_eq!(game.refusal(), "");
 }

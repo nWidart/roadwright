@@ -185,7 +185,7 @@ fn mission(
             } else {
                 next.money_reward
             },
-            tile_tokens: next.tile_tokens,
+            tile_tokens: sim.tokens_left_of(next.tile_tokens),
             buildings_added: next.buildings.iter().map(|(_, n)| n).sum(),
         }
         .into(),
@@ -259,6 +259,7 @@ impl Game {
         }
     }
 
+    /// Buy a tile without its scouting card. With a card, use `buy_tile`.
     pub fn unlock_tile(&self, x: i32, y: i32, revision: u32) -> bool {
         let mut state = self.0.lock().unwrap();
         if state.sim.edit_revision() != revision || !state.sim.unlock_tile(x, y) {

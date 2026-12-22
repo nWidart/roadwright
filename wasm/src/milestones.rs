@@ -32,6 +32,11 @@ impl Sim {
         status
     }
 
+    /// The tile tokens that the player keeps from a level award.
+    pub fn tokens_left_of(&self, award: u32) -> u32 {
+        self.town.tokens_left_of(award)
+    }
+
     pub fn take_level_reward(&mut self) -> Option<town::LevelUp> {
         self.town.take_level_up()
     }

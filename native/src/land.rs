@@ -100,7 +100,7 @@ pub struct LandScout {
     pub tokens: u32,
     pub owed: u32,
     pub balance: String,
-    /// The button that calls `unlock_tile`. Empty without a token. If there is
+    /// The button that calls `buy_tile`. Empty without a token. If there is
     /// a warning, ask for `land_offer` after the purchase.
     pub unlock: String,
 }
@@ -304,6 +304,13 @@ impl Game {
         site.map(|site| LandOffer::Site {
             site: site.show(false),
         })
+    }
+
+    /// Buy the scouted tile with a token. Returns what went wrong, or an empty
+    /// text. A level up can put a building in the deck that needs this token
+    /// elsewhere, so it makes the card stale too.
+    pub fn buy_tile(&self, x: i32, y: i32, revision: u32, level: u32) -> String {
+        self.change_land(revision, level, |sim| sim.unlock_tile(x, y))
     }
 
     /// Take the relief of a scouted tile. Undo does not give it back. Returns
