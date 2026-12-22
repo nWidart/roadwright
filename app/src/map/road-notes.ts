@@ -56,7 +56,7 @@ export function setupRoadNotes(
     const sizes = labels.map((label) => [label.offsetWidth, label.offsetHeight]);
     const shown: DOMRect[] = note.hidden ? [] : [note.getBoundingClientRect()];
     if (generated) {
-      for (const control of document.querySelectorAll('#left > :not([hidden]), #time, #right > :not([hidden]), #dock')) {
+      for (const control of document.querySelectorAll(':is(#left, #goal-cards) > :not([hidden], #goal-cards), #time, #right > :not([hidden]), #dock')) {
         shown.push(control.getBoundingClientRect());
       }
     }

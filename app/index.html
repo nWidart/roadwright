@@ -87,32 +87,35 @@
     </div>
     <header id="top">
       <div id="left">
-        <div class="stats-row">
-          <button type="button" id="stats-button" class="card" aria-expanded="false" aria-controls="stats">
-            <span id="stats-summary">
-              <span id="glance-people"></span>
-              <span id="glance-happy" hidden></span>
-              <span id="glance-drives"></span>
-              <span id="glance-budget"></span>
-              <span id="sandbox-label" hidden>Sandbox · this tab</span>
-            </span>
-            <progress id="milestone-bar" max="1" value="0" aria-hidden="true"></progress>
-          </button>
-          <button type="button" id="letters-button" class="card" hidden></button>
-          <p id="town-warning" class="card ui-feedback" data-warning hidden></p>
-          <p id="keep-note" class="card ui-feedback" data-warning hidden>
-            <span id="keep-note-text"></span>
-            <span id="keep-note-buttons">
-              <button type="button" id="keep-retry" hidden>Try again</button>
-              <button type="button" id="keep-this" hidden>Keep this one instead</button>
-              <button type="button" id="keep-note-close" class="ui-icon" aria-label="Dismiss">×</button>
-            </span>
-          </p>
-        </div>
-        <section id="mission-card" class="card" aria-label="City level mission"></section>
-        <div class="card" id="guide" hidden>
-          <button type="button" id="guide-action"></button>
-          <button type="button" id="guide-close" class="ui-icon" aria-label="Dismiss guide">×</button>
+        <!-- The cards that share the room above the dock, with the guide last. -->
+        <div id="goal-cards">
+          <div class="stats-row">
+            <button type="button" id="stats-button" class="card" aria-expanded="false" aria-controls="stats">
+              <span id="stats-summary">
+                <span id="glance-people"></span>
+                <span id="glance-happy" hidden></span>
+                <span id="glance-drives"></span>
+                <span id="glance-budget"></span>
+                <span id="sandbox-label" hidden>Sandbox · this tab</span>
+              </span>
+              <progress id="milestone-bar" max="1" value="0" aria-hidden="true"></progress>
+            </button>
+            <button type="button" id="letters-button" class="card" hidden></button>
+            <p id="town-warning" class="card ui-feedback" data-warning hidden></p>
+            <p id="keep-note" class="card ui-feedback" data-warning hidden>
+              <span id="keep-note-text"></span>
+              <span id="keep-note-buttons">
+                <button type="button" id="keep-retry" hidden>Try again</button>
+                <button type="button" id="keep-this" hidden>Keep this one instead</button>
+                <button type="button" id="keep-note-close" class="ui-icon" aria-label="Dismiss">×</button>
+              </span>
+            </p>
+          </div>
+          <section id="mission-card" class="card" aria-label="City level mission"></section>
+          <div class="card" id="guide" hidden>
+            <button type="button" id="guide-action"></button>
+            <button type="button" id="guide-close" class="ui-icon" aria-label="Dismiss guide">×</button>
+          </div>
         </div>
         <section id="day-card" class="card" aria-labelledby="day-title" hidden></section>
         <section id="stats" class="card" aria-label="The town in numbers" hidden>

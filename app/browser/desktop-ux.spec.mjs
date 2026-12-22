@@ -167,16 +167,57 @@ test.describe('Desktop controls', { tag: '@desktop' }, () => {
       if (height === 768) await game.shot('short-desktop-guide');
     }
     // A small window starts with the goals folded. Opened, they scroll and
-    // leave the guide where it can be read.
+    // leave the guide where it can be read, even under a letter.
+    const guide = page.locator('#guide');
+    const last = page.locator('#mission-goals').getByRole('button', { name: 'Map tiles' });
+    const goalsScroll = async () => {
+      await expect(guide).toBeInViewport({ ratio: 1 });
+      await expect(last).not.toBeInViewport();
+      await last.scrollIntoViewIfNeeded();
+      await expect(last).toBeInViewport();
+      await expect(guide).toBeInViewport({ ratio: 1 });
+    };
     await page.setViewportSize({ width: 1024, height: 700 });
     await page.locator('#mission-toggle[aria-expanded=false]').click();
-    await expect(page.locator('#guide')).toBeInViewport({ ratio: 1 });
     await game.shot('short-desktop-goals-open');
-    const last = page.locator('#mission-goals').getByRole('button', { name: 'Map tiles' });
-    await expect(last).not.toBeInViewport();
-    await last.scrollIntoViewIfNeeded();
-    await expect(last).toBeInViewport({ ratio: 1 });
-    await expect(page.locator('#guide')).toBeInViewport({ ratio: 1 });
+    await goalsScroll();
+    await page.setViewportSize({ width: 821, height: 640 });
+    await page.locator('#mission-goals').evaluate(goals => { goals.scrollTop = 0; });
+    await goalsScroll();
+    await page.locator('#mission-goals').evaluate(goals => { goals.scrollTop = 0; });
+    // The game hides the button again while no letter waits.
+    await page.addStyleTag({ content: '#letters-button[hidden] { display: inline-flex !important }' });
+    await page.locator('#letters-button').evaluate(letters => { letters.textContent = '1 letter'; });
+    await game.shot('smallest-desktop-letter');
+    await goalsScroll();
+  });
+
+  test('cards below the guide leave the goals and the guide where they are', async ({ page, game }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.keyboard.press('r');
+    const goals = page.locator('#mission-goals');
+    const guide = page.locator('#guide');
+    await expect(guide).toBeInViewport({ ratio: 1 });
+    await game.settle();
+    const before = [await goals.boundingBox(), await guide.boundingBox()];
+    // Show the delays and the day's card as a busy town does at midnight.
+    await page.evaluate(() => {
+      document.head.append(Object.assign(document.createElement('style'), {
+        textContent: ':is(#lost-time, #day-card)[hidden] { display: grid !important }',
+      }));
+      document.querySelector('#lost-time ol').innerHTML = [1, 2, 3].map(rank =>
+        `<li><button type="button"><span class="lost-rank">${rank}</span>${5 - rank} cars held up</button></li>`).join('');
+      document.querySelector('#day-title').textContent = 'Day 12 is done';
+      document.querySelector('#day-card .went').textContent = '148 of 161 workers got in on time.';
+    });
+    await game.settle();
+    await game.shot('cards-below-guide');
+    expect([await goals.boundingBox(), await guide.boundingBox()]).toEqual(before);
+    expect(await goals.evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
+    // The whole column scrolls to them.
+    const lost = page.locator('#lost-time');
+    await lost.getByRole('button').last().scrollIntoViewIfNeeded();
+    await expect(lost.getByRole('button').last()).toBeInViewport({ ratio: 1 });
   });
 
   test('sandbox is offered with the maps and names its temporary save', async ({ page, game }) => {

@@ -89,27 +89,35 @@
 #mission-card .m-sublabel {
   flex: 1;
 }
+#goal-cards { display: contents; }
 /* Keep the guide in view above the dock. When the column is short, the list
-   of goals gives up the room and scrolls, and the other cards keep theirs.
-   Touch screens never show the guide. */
+   of goals gives up the room and scrolls. Cards after the guide take no room
+   from the goals: the whole column scrolls to them. Touch screens never show
+   the guide. */
 @media (min-width: 821px) and (pointer: fine) {
   /* Set on the id alone, so the rules that hide the card still win. */
   #mission-card { display: flex; flex-direction: column; }
-  #left:has(#guide:not([hidden])) {
+  #goal-cards:has(#guide:not([hidden])) {
     display: flex;
     flex-direction: column;
     align-items: start;
+    gap: 8px;
+    box-sizing: border-box;
+    /* Reach over the padding of the column, which leaves room for shadows. */
+    margin: -2px -6px -6px -2px;
+    padding: 2px 6px 6px 2px;
+    max-height: var(--panel-height);
+    overflow-y: auto;
   }
-  #left:has(#guide:not([hidden])) > * { flex: none; }
-  #left:has(#guide:not([hidden])) > #mission-card:has(#mission-goals:not([hidden])) {
+  #goal-cards:has(#guide:not([hidden])) > * { flex: none; }
+  #goal-cards:has(#guide:not([hidden])) > #mission-card:has(#mission-goals:not([hidden])) {
     flex: 0 1 auto;
-    /* The heading and about two goals. */
-    min-height: 7.5rem;
+    /* The heading and one goal. */
+    min-height: 4.25rem;
   }
-  #left:has(#guide:not([hidden])) #mission-goals {
+  #goal-cards:has(#guide:not([hidden])) #mission-goals {
     min-height: 0;
     overflow-y: auto;
-    overscroll-behavior: contain;
     /* A shadow on the bottom edge says there are more goals. The paper over
        it moves with the list, and covers the shadow at the end. */
     background:
