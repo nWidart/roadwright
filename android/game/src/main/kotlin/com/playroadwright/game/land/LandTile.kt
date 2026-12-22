@@ -11,6 +11,9 @@ data class LandTile(val x: Int, val y: Int) {
     // A letter for the column and a number for the row, as on a map.
     fun name(radius: Int): String = "${'A' + (x + radius)}${y + radius + 1}"
 
+    // The name in the card of a scouted tile, as Rust writes it.
+    val coordinates: String get() = "($x, $y)"
+
     companion object {
         // The tiles of a list of x and y pairs.
         fun tiles(coordinates: List<Int>): Set<LandTile> =
