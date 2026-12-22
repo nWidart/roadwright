@@ -382,12 +382,13 @@ line instead: the main thread and the render thread's commands are the
 work the app gives a phone.
 
 On 22 December 2026, on that emulator, Alderhaven at 22:00 gave a
-render-thread command time of about 0.8 ms a frame with the map still,
-1.2 ms during a pan at 0.3× and 2 ms during one at 4×. Zoom settled in
-under 135 ms with no blank or stale frame. After an edit the map was sharp
-again in about 200 to 260 ms, and a new road shows before that. Memory came
-back to 133 MiB after a trim and a collection. The Mac was busy, with a load
-of 43 to 126, so the frame times themselves say little. On 20 and 21
+render-thread command time of about 0.6 ms a frame with the map still,
+1.4 ms during a pan at 0.3× and 2.1 ms during one at 4×. Zoom settled in
+about 115 ms and under 200 ms, with no blank or stale frame. After an edit
+the map was sharp again in about 165 to 230 ms, and a new road shows before
+that. Memory came back to about 133 MiB after a trim and a collection. The
+Mac had other work, with a load of 11 to 23, so single frames were late now
+and then in both the old and the new map. On 20 and 21
 December the Java memory in use did not keep growing over an hour. The
 evening step at Fastest
 takes about 5 ms against its 12.5 ms budget, and a step with an
@@ -608,7 +609,8 @@ into lines and bounds, off the main thread.
 [MapShapes](app/src/main/kotlin/com/playroadwright/map/MapShapes.kt) turns the lines into
 paths, also off the main thread, while the screen keeps the last map. Only
 the first map of a new map view is built on the main thread, so the town
-never opens on an empty screen. [MapArtwork](app/src/main/kotlin/com/playroadwright/map/MapArtwork.kt)
+never opens on an empty screen. Only when the art or the scenery is not
+ready yet does that map take the other way too. [MapArtwork](app/src/main/kotlin/com/playroadwright/map/MapArtwork.kt)
 paints the paths.
 
 Compose hosts one [MapView](app/src/main/kotlin/com/playroadwright/TownSurface.kt). It holds
@@ -627,7 +629,8 @@ the same on both phones.
   After an edit the last pictures stay until the new ones are ready. A new
   road is painted over them at once.
   Android drops the sharp ones when it is short of memory or the app
-  leaves the screen.
+  leaves the screen. When a picture does not fit in memory, the view does
+  so itself and tries again after two seconds.
 - [TrafficView](app/src/main/kotlin/com/playroadwright/TrafficView.kt) draws vehicles,
   parked cars, bus shelters and signal lamps over it. The raised roads are
   in pictures of their own, one for each level. This view draws them
