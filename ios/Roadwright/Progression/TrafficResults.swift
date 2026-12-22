@@ -69,7 +69,7 @@ struct TrafficResults: View {
 
     @ViewBuilder private func actions(_ report: QueueAdvice) -> some View {
         Button { review(report, true) } label: {
-            Text("Open junction").bold().padding(.horizontal, 12)
+            Text("Junction lanes").bold().padding(.horizontal, 12)
                 .frame(minHeight: 44).background(sun, in: Capsule())
         }
         Button { review(report, false) } label: {
