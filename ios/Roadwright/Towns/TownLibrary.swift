@@ -12,6 +12,7 @@ struct TownLibrary: View {
     let export: (Slot) -> Void
     @State private var renaming = false
     @State private var name = ""
+    @State private var towns: SavedTowns?
     @Environment(\.dismiss) private var dismiss
 
     private var current: Slot? { session.map == nil ? nil : session.slots.first }
@@ -73,6 +74,11 @@ struct TownLibrary: View {
             }
         }
         .onAppear { cloud.sync(session) }
+        .task {
+            let towns = SavedTowns.library(session)
+            self.towns = towns
+            await towns.clean(session.slots)
+        }
     }
 
     private var localTowns: some View {
@@ -149,13 +155,18 @@ struct TownLibrary: View {
                     Text("Up to 48 characters. Some symbols count twice.")
                 }
             }
-            title(slot)
+            HStack(spacing: 12) {
+                if let map = session.map { ActiveTownPicture(map: map) }
+                VStack(alignment: .leading, spacing: 4) { title(slot) }
+            }
             if session.choices.first?.remaining != nil {
                 Text("Campaign · Missions and tool unlocks").font(.subheadline)
             } else {
                 Text("Unlimited buildings · Missions off").font(.subheadline)
             }
-            Text("\(status.people) people · \(status.clock) · \(status.budgetLabel)")
+            let size = session.saved ? session.store.bytes(slot) : nil
+            Text((size.map { savedTownSummary(people: Int(status.people), bytes: $0) } ?? "\(status.people) people")
+                 + " · \(status.clock) · \(status.budgetLabel)")
                 .font(.subheadline).monospacedDigit()
             HStack {
                 Button {
@@ -186,15 +197,19 @@ struct TownLibrary: View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
                 Button { load(.slot(slot.id)) } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        title(slot)
-                        if let created = slot.created {
-                            Text(created.formatted(date: .abbreviated, time: .shortened))
-                                .font(.caption).foregroundStyle(ink.opacity(0.72))
+                    Group {
+                        if let towns {
+                            SavedTownLabel(slot: slot, towns: towns) {
+                                title(slot)
+                                if let created = slot.created {
+                                    Text(created.formatted(date: .abbreviated, time: .shortened))
+                                        .font(.caption).foregroundStyle(ink.opacity(0.72))
+                                }
+                            }
                         }
                     }
-                    .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
-                    .padding(.vertical, 12).padding(.leading, 16)
+                    .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+                    .padding(.vertical, 12).padding(.leading, 12)
                     .contentShape(Rectangle())
                 }
                 .accessibilityHint("Open this town")

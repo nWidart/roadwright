@@ -9,6 +9,8 @@ extension Check {
             precondition(StartMap(seedText: bad) == nil)
         }
 
+        try await checkSavedTowns(root: root.appendingPathComponent("Rows"), input: input)
+
         // A pre-library index has no map details. Its files must survive new games.
         let store = TownStore(directory: root)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -104,4 +106,56 @@ extension Check {
         precondition(imported.game.save() == before && recovery.slots[0].mapTitle == "Morning peak")
         precondition(recovery.slots.dropFirst().map(\.id) == prior)
     }
+}
+
+private final class DrawCount: @unchecked Sendable {
+    var value = 0
+}
+
+private func checkSavedTowns(root: URL, input: Data) async throws {
+    precondition(savedTownSummary(people: 312, bytes: 48 * 1024 - 5) == "312 people · 48 KB")
+    precondition(savedTownSummary(people: 1, bytes: 1) == "1 person · 1 KB")
+    precondition(savedTownSummary(people: 0, bytes: 1_300_000) == "0 people · 1.2 MB")
+    precondition(savedTownSummary(people: nil, bytes: 2048) == "Unreadable save · 2 KB")
+    let picture = SavedPicture(file: UUID(), modified: 12, people: 3)
+    precondition(SavedPicture(name: picture.name) == picture && SavedPicture(name: "notes.txt") == nil)
+
+    let store = TownStore(directory: root.appendingPathComponent("Towns"))
+    let folder = root.appendingPathComponent("Pictures")
+    let count = DrawCount()
+    let towns = SavedTowns(store: store, folder: folder) { map in
+        count.value += 1
+        return Data("\(map.roads.count) roads".utf8)
+    }
+    func names() -> [String] { (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] }
+    let town = try store.add(input)
+    var slot = try store.slots()[0]
+    let people = town.game.advance(steps: 0).people
+    let bytes = try Data(contentsOf: store.file(slot)).count
+    let first = await towns.read(slot)!
+    precondition(first.summary == savedTownSummary(people: Int(people), bytes: bytes) && first.picture != nil)
+    // The picture is made once for each version of the file.
+    let again = await towns.read(slot)!
+    precondition(count.value == 1 && again.summary == first.summary && again.picture == first.picture)
+    try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 9)], ofItemAtPath: store.file(slot).path)
+    _ = await towns.read(slot)
+    precondition(count.value == 2 && names().count == 1)
+    // Nothing new goes into the save or beside it, so nothing new is uploaded.
+    let kept = try FileManager.default.contentsOfDirectory(atPath: store.directory.path)
+    let size = try Data(contentsOf: store.file(slot)).count
+    precondition(kept.count == 2 && size == bytes)
+
+    try Data("{".utf8).write(to: store.file(slot))
+    let damaged = await towns.read(slot)!
+    precondition(damaged.summary == "Unreadable save · 1 KB" && damaged.picture == nil && names().isEmpty)
+    try input.write(to: store.file(slot))
+    _ = await towns.read(slot)
+    precondition(names().count == 1)
+    await towns.clean([slot])
+    precondition(names().count == 1)
+    await towns.clean([])
+    precondition(names().isEmpty)
+    slot.revision = UUID()
+    let missing = await towns.read(slot)
+    precondition(missing == nil)
 }
