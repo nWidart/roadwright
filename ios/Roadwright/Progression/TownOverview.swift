@@ -129,7 +129,7 @@ struct TownOverview: View {
                 if await session.follow(step, on: request.map, compactHeight: height == .compact) { dismiss() }
             }
         }
-        .onAppear { roadsOpen = page == .roads }
+        .onAppear { roadsOpen = page == .roads || page == .traffic }
         // Another town has its own queue.
         .onChange(of: session.loading) { _, loading in if loading { queue = QueueReview() } }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
