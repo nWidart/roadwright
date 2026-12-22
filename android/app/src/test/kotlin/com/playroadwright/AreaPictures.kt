@@ -87,6 +87,12 @@ class AreaPictures : Pictures() {
         }
         assertEquals(1, plan.painted)
         assertTrue(plan.showing().sharp)
+        // The play map keeps its own sharp pictures meanwhile, so one more
+        // is enough here. A picture takes up to 36 million bytes.
+        planner.camera = Camera(37.0, 109.0, 1.2)
+        settle()
+        assertEquals(2, plan.painted)
+        assertTrue(plan.pictureBytes().second < 40_000_000)
     }
 
     @Test fun draft() = picture("areas-draft") {

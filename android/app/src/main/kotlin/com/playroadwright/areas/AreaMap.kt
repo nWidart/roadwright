@@ -59,8 +59,9 @@ class AreaMapView(
     private val lots: LotArt,
 ) : FrameLayout(context) {
     private val density = resources.displayMetrics.density
-    // The same pictures of the town as on the play screen.
-    private val ground = OverviewView(context, lots)
+    // The same pictures of the town as on the play screen. That screen
+    // keeps its sharp ones meanwhile, so hold only one more here.
+    private val ground = OverviewView(context, lots, kept = 1)
     private val roads = AreaRoads(context, ground, lots)
     private val plan = AreaPlan(context, planner)
     private val fingers = HashMap<Int, Point>()

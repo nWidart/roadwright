@@ -43,14 +43,20 @@ import kotlinx.coroutines.withContext
 // cover the last few places the camera looked at. Only the grass and the
 // edge of the land are drawn afresh. The map view makes it in
 // code, so it needs none of the constructors that a layout file asks for.
+// It keeps `kept` sharp pictures, which take 26 MB or more each.
 @SuppressLint("ViewConstructor")
-class OverviewView(context: Context, private val lots: LotArt) : View(context), ComponentCallbacks2 {
+class OverviewView(context: Context, private val lots: LotArt, private val kept: Int = 2) : View(context), ComponentCallbacks2 {
     // Part of the map, clear where the grass shows. The raised roads are in
     // pictures of their own, as the traffic on the ground passes under them.
     // Those are small squares, only where there is such a road. A phone with
     // little memory for graphics can hold them beside the rest.
     private class Layer(val shapes: MapShapes, val region: MapImageRegion, val image: Bitmap, val decks: List<Deck>) {
         val bytes = image.allocationByteCount.toLong() + decks.sumOf { it.image.allocationByteCount.toLong() }
+
+        fun recycle() {
+            image.recycle()
+            for (deck in decks) deck.image.recycle()
+        }
 
         // It shows all that `other` does, and as sharply.
         fun replaces(other: Layer) =
@@ -85,9 +91,12 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
             field = value
             sight = null
         }
-    // The sharper pictures, the latest first.
+    // The sharper pictures, the latest first. No other view has them, so
+    // give back the memory of those that go, which are too big to leave to
+    // the garbage collector. A frame on its way keeps what it draws.
     private var details = emptyList<Layer>()
         set(value) {
+            for (layer in field) if (layer !in value) layer.recycle()
             field = value
             sight = null
         }
@@ -252,7 +261,7 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
                 details = details.filter { it.shapes === shapes }
             } else {
                 // A picture inside this one is of no more use.
-                details = (listOf(layer) + details.filterNot { layer.replaces(it) }).take(KEPT)
+                details = (listOf(layer) + details.filterNot { layer.replaces(it) }).take(kept)
                 if (base?.shapes !== shapes) asked = null
             }
             choose()
@@ -461,8 +470,6 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
         // How many times sharper than its picture the screen may be while
         // the map moves.
         const val COARSEST = 2
-        // How many sharp pictures to keep.
-        const val KEPT = 2
     }
 }
 
