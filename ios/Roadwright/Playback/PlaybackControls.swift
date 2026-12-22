@@ -68,6 +68,7 @@ struct PlaybackControls: View {
             .accessibilityHint("Play at \(session.speed.next.rawValue)×")
         }
         .font(.subheadline.bold())
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .overlay {
             Rectangle().fill(ink.opacity(0.16)).frame(width: 1, height: 16).allowsHitTesting(false)
         }
