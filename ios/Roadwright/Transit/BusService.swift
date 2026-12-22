@@ -202,14 +202,16 @@ struct BusSave: View {
                 if !quote.fleet.isEmpty { Text(quote.fleet) }
                 if !quote.payment.isEmpty { Text(quote.payment).foregroundStyle(quote.short ? .red : ink) }
             }
-            .font(.caption).accessibilityElement(children: .combine)
+            .font(.caption).fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
         }
     }
 
     private func save(_ ready: Bool) -> some View {
         Button { session.buses(.save) } label: {
             Text(draft.id == 0 ? "Start line" : session.transit.page == .schedule ? "Save schedule" : "Save changes")
-                .bold().padding(.horizontal, 16).frame(minHeight: 44).background(sun, in: Capsule())
+                .bold().multilineTextAlignment(.center)
+                .padding(.horizontal, 24).padding(.vertical, 4).frame(minHeight: 44).background(sun, in: Capsule())
         }
         .buttonStyle(.plain).disabled(!ready).opacity(ready ? 1 : 0.45)
     }

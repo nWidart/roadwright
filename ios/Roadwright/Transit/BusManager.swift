@@ -4,6 +4,8 @@ struct BusManager: View {
     @ObservedObject var session: Session
     // The day of the report stays when the player looks at another line.
     @State private var day: UInt32?
+    // Very large words would leave no room above a fixed bar.
+    @Environment(\.dynamicTypeSize) private var typeSize
     private var state: Transit { session.transit }
 
     private var title: String {
@@ -35,7 +37,7 @@ struct BusManager: View {
                 }
                 .safeAreaInset(edge: .bottom) {
                     VStack(spacing: 0) {
-                        if state.page == .service || state.page == .schedule, let draft = state.draft {
+                        if !typeSize.isAccessibilitySize, state.page == .service || state.page == .schedule, let draft = state.draft {
                             BusSave(session: session, draft: draft)
                         }
                         if let issue = state.problem {
@@ -72,6 +74,7 @@ struct BusManager: View {
                         BusService(session: session, scheduling: state.page == .schedule, draft: Binding(
                             get: { session.transit.draft ?? draft },
                             set: { session.transit.draft = $0 }))
+                        if typeSize.isAccessibilitySize { Section { BusSave(session: session, draft: draft) } }
                     }
                 default: BusList(session: session)
                 }

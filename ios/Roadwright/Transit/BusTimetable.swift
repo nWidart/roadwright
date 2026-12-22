@@ -10,6 +10,7 @@ struct BusTimetable: View {
     @State private var hour: Int?
     @ScaledMetric private var rowHeight: CGFloat = 40
     @ScaledMetric private var column: CGFloat = 58
+    @ScaledMetric private var chartHeight: CGFloat = 110
 
     var body: some View {
         Section("Hourly demand") {
@@ -61,7 +62,7 @@ struct BusTimetable: View {
             }
             .accessibilityHidden(true)
         }
-        .frame(height: 110)
+        .frame(height: min(220, chartHeight))
     }
 
     private func bar(_ i: Int) -> some ChartContent {
