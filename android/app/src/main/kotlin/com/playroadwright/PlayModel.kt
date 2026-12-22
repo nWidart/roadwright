@@ -17,6 +17,7 @@ import com.playroadwright.game.Session
 import com.playroadwright.game.Source
 import com.playroadwright.game.feedback.Cue
 import com.playroadwright.game.feedback.GameFeedback
+import com.playroadwright.game.feedback.TownNews
 import com.playroadwright.game.inspection.Inspection
 import com.playroadwright.game.progression.Progress
 import com.playroadwright.game.towns.TownError
@@ -65,6 +66,7 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
 
     init {
         session.cue = feedback::play
+        TownNews(session, feedback)
         // An app opened again at once can find the last town still saving.
         // Read it once it is saved, or this session would write it back
         // older.
