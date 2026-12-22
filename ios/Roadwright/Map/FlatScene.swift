@@ -12,6 +12,10 @@ final class FlatScene: @unchecked Sendable {
         Box(Float(rect.minX), Float(rect.minY), -Float(rect.maxX), -Float(rect.maxY))
     }
 
+    static func rect(_ box: Box) -> CGRect {
+        CGRect(x: CGFloat(box.x), y: CGFloat(box.y), width: CGFloat(-box.z - box.x), height: CGFloat(-box.w - box.y))
+    }
+
     // Many things of one kind. The marks tell whether what a tile shows of
     // them is still the same after an edit, without painting it again.
     struct Pile<Item> {
@@ -33,9 +37,21 @@ final class FlatScene: @unchecked Sendable {
 
         func visible(_ view: Box) -> [Item] { indices(in: view).map { items[$0] } }
 
+        // Those that meet some of the places, and the places they meet.
+        func touching(_ places: [Box]) -> (items: [Item], places: [Box]) {
+            guard let first = places.first else { return ([], []) }
+            var met = Array(repeating: false, count: places.count), found: [Item] = []
+            for i in indices(in: places.reduce(first) { pointwiseMin($0, $1) }) {
+                let box = boxes[i], far = Box(-box.z, -box.w, -box.x, -box.y)
+                var any = false
+                for (k, place) in places.enumerated() where Swift.all(place .<= far) { (any, met[k]) = (true, true) }
+                if any { found.append(items[i]) }
+            }
+            return (found, zip(places, met).filter(\.1).map(\.0))
+        }
+
         var all: [(item: Item, box: CGRect)] {
-            zip(items, boxes).map { ($0, CGRect(x: CGFloat($1.x), y: CGFloat($1.y),
-                                                width: CGFloat(-$1.z - $1.x), height: CGFloat(-$1.w - $1.y))) }
+            zip(items, boxes).map { ($0, FlatScene.rect($1)) }
         }
 
         func sign(_ view: Box, into hasher: inout Hasher) {
@@ -96,8 +112,10 @@ final class FlatScene: @unchecked Sendable {
 
     struct Deck {
         let level: Int
-        let shadow: [Coat]
-        let shadowAlpha: CGFloat
+        // Outlines that do not overlap, so that it is no darker where two
+        // shadows fall.
+        let shadow: Pile<CGPath>
+        let shadowColour: CGColor
         let coats: [Coat]
         let pillars: [Coat]
         let surfaces: Pile<Strip>
@@ -218,7 +236,8 @@ final class FlatScene: @unchecked Sendable {
         arrows.sign(view, into: &hasher)
         trees.sign(view, into: &hasher)
         for deck in decks {
-            for coat in deck.shadow + deck.coats + deck.joins { coat.shapes.sign(view, into: &hasher) }
+            deck.shadow.sign(view, into: &hasher)
+            for coat in deck.coats + deck.joins { coat.shapes.sign(view, into: &hasher) }
             deck.surfaces.sign(view, into: &hasher)
             deck.lines.sign(view, into: &hasher)
             deck.arrows.sign(view, into: &hasher)
@@ -335,10 +354,30 @@ extension FlatScene.Lot {
 }
 
 private extension FlatScene.Deck {
+    private static func outlines(_ coats: [Coat]) -> FlatScene.Pile<CGPath> {
+        var all = FlatScene.Pile<CGPath>()
+        for coat in coats {
+            for (range, box) in FlatScene.Coat(coat).shapes.all {
+                var shape: CGPath
+                switch coat.kind {
+                case .line:
+                    shape = coat.shapes.lapped((range.lowerBound + 1)..<range.upperBound)
+                        .copy(strokingWithWidth: CGFloat(coat.width), lineCap: .butt, lineJoin: .round, miterLimit: 1)
+                case .dots: shape = CGPath(ellipseIn: box, transform: nil)
+                default: shape = coat.shapes[(range.lowerBound + 1)..<range.upperBound].linePath
+                }
+                shape = shape.normalized(using: .winding)
+                for other in all.visible(FlatScene.box(box)) { shape = shape.subtracting(other) }
+                all.add(shape, box, mark: FlatScene.mark(coat.shapes[range]) ^ coat.width.hashValue)
+            }
+        }
+        return all
+    }
+
     init(_ deck: RaisedDeck, arrows: FlatScene.Pile<FlatScene.Arrow>, art: FlatArt) {
         level = Int(deck.level)
-        shadow = deck.shadow.map(FlatScene.Coat.init)
-        shadowAlpha = CGFloat(deck.shadowAlpha)
+        shadow = Self.outlines(deck.shadow)
+        shadowColour = FlatArt.colour(Int(deck.shadow.first?.colour ?? 0), alpha: CGFloat(deck.shadowAlpha))
         coats = deck.coats.map(FlatScene.Coat.init)
         // The only coats of a deck with round ends.
         pillars = coats.filter(\.coat.roundEnds)

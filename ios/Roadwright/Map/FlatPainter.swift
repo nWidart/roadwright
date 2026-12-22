@@ -75,7 +75,10 @@ struct FlatPainter {
     }
 
     private func lay(_ coat: FlatScene.Coat, _ view: FlatScene.Box, _ area: CGRect) {
-        let ranges = coat.shapes.visible(view)
+        lay(coat, coat.shapes.visible(view), area)
+    }
+
+    private func lay(_ coat: FlatScene.Coat, _ ranges: [Range<Int>], _ area: CGRect = .null) {
         guard !ranges.isEmpty else { return }
         let style = coat.coat, floats = coat.floats
         ctx.saveGState()
@@ -307,39 +310,49 @@ struct FlatPainter {
     }
 
     // The shadow and the pillars of a deck fall on the vehicles below it.
-    // `boxes` are the places of those, in a picture with nothing else.
-    func shade(by deck: FlatScene.Deck, on boxes: [CGRect]) {
-        let coats = deck.shadow + deck.pillars
-        let hit = boxes.filter { box in
-            let place = FlatScene.box(box)
-            return coats.contains { !$0.shapes.indices(in: place).isEmpty }
-        }
-        guard let first = hit.first else { return }
-        let area = hit.reduce(first) { $0.union($1) }, view = FlatScene.box(area)
+    // `places` are where those stand, in a picture with nothing else. Each
+    // frame does this, so take only what meets one of them.
+    func shade(by deck: FlatScene.Deck, on places: [FlatScene.Box]) {
         ctx.saveGState()
-        ctx.clip(to: hit)
         ctx.setBlendMode(.sourceAtop)
-        shadow(of: deck, view, area)
-        for coat in deck.pillars { lay(coat, view, area) }
+        let shadows = deck.shadow.touching(places)
+        // One path with shapes all over the screen takes many times as long.
+        clip(to: shadows.places) { for shadow in shadows.items { lay([shadow], deck.shadowColour) } }
+        for coat in deck.pillars {
+            let legs = coat.shapes.touching(places)
+            clip(to: legs.places) { for leg in legs.items { lay(coat, [leg]) } }
+        }
         ctx.restoreGState()
     }
 
-    // All the shadows as one picture, no darker where two meet.
-    private func shadow(of deck: FlatScene.Deck, _ view: FlatScene.Box, _ area: CGRect) {
-        guard deck.shadow.contains(where: { !$0.shapes.indices(in: view).isEmpty }) else { return }
+    // Clears the place of a deck, to show it in the picture below. Only the
+    // `places` have something there.
+    func wipe(_ deck: FlatScene.Deck, on places: [FlatScene.Box]) {
+        let covers = deck.cover.touching(places)
+        clip(to: covers.places) { ctx.wipe(covers.items) }
+    }
+
+    // Whole pixels, which cost much less to clip to.
+    private func clip(to places: [FlatScene.Box], _ draw: () -> Void) {
+        guard !places.isEmpty else { return }
         ctx.saveGState()
-        ctx.setAlpha(deck.shadowAlpha)
-        ctx.beginTransparencyLayer(in: area, auxiliaryInfo: nil)
-        for coat in deck.shadow { lay(coat, view, area) }
-        ctx.endTransparencyLayer()
+        ctx.clip(to: places.map { ctx.convertToUserSpace(ctx.convertToDeviceSpace(FlatScene.rect($0)).integral) })
+        draw()
         ctx.restoreGState()
+    }
+
+    private func lay(_ shadows: [CGPath], _ colour: CGColor) {
+        guard !shadows.isEmpty else { return }
+        ctx.setFillColor(colour)
+        for path in shadows { ctx.addPath(path) }
+        ctx.fillPath()
     }
 
     private func paint(_ deck: FlatScene.Deck, _ view: FlatScene.Box, _ area: CGRect) {
         let strips = deck.surfaces.visible(view)
         ctx.saveGState()
         defer { ctx.restoreGState() }
-        shadow(of: deck, view, area)
+        lay(deck.shadow.visible(view), deck.shadowColour)
         for coat in deck.coats { lay(coat, view, area) }
         ctx.setLineCap(.butt)
         for strip in strips { paint(strip) }

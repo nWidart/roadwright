@@ -430,6 +430,68 @@ private func checkRaisedJunctions(_ art: FlatArt) throws {
         }
     }
     precondition(checked > 0, "No raised junction is larger than its roads")
+    // Where the two cross, their shadows do too.
+    let area = CGRect(origin: middle, size: .zero).insetBy(dx: -70, dy: -70)
+    checkShadows(reading, scene, area, art)
+    checkHidden(status, scene, area, art)
+}
+
+// Many shadows of a deck are one picture, no darker where two fall.
+private func checkShadows(_ reading: FlatReading, _ scene: FlatScene, _ area: CGRect, _ art: FlatArt) {
+    for (raw, deck) in zip(reading.decks, scene.decks) where raw.level == 1 {
+        let one = Canvas(area, scale: 3), other = Canvas(area, scale: 3)
+        for canvas in [one, other] {
+            canvas.ctx.setFillColor(art.paper)
+            canvas.ctx.fill(area)
+        }
+        FlatPainter(one.ctx, zoom: 3, scale: 3, art: art).shade(by: deck, on: [FlatScene.box(area)])
+        other.ctx.setAlpha(CGFloat(raw.shadowAlpha))
+        other.ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+        other.ctx.setLineJoin(.round)
+        for coat in raw.shadow {
+            let colour = FlatArt.colour(Int(coat.colour!))
+            other.ctx.setFillColor(colour)
+            other.ctx.setStrokeColor(colour)
+            other.ctx.setLineWidth(CGFloat(coat.width))
+            for (range, box) in FlatScene.Coat(coat).shapes.all {
+                if coat.kind == .dots { other.ctx.fillEllipse(in: box); continue }
+                other.ctx.addPath(coat.shapes[(range.lowerBound + 1)..<range.upperBound].linePath)
+                other.ctx.drawPath(using: coat.kind == .line ? .stroke : .fill)
+            }
+        }
+        other.ctx.endTransparencyLayer()
+        // The legs lie over the shadow, and edges can differ by a pixel.
+        var off = 0, dark = 0
+        for x in stride(from: area.minX + 0.5, to: area.maxX, by: 1) {
+            for y in stride(from: area.minY + 0.5, to: area.maxY, by: 1) {
+                let (a, b) = (one[x, y], other[x, y])
+                if b[0] < 240 { dark += 1 }
+                let leg = deck.pillars.contains { !$0.shapes.indices(in: FlatScene.box(CGRect(x: x, y: y, width: 0, height: 0))).isEmpty }
+                if !leg, abs(a[0] - b[0]) > 3 { off += 1 }
+            }
+        }
+        precondition(dark > 500 && off < dark / 50, "The shadow of deck \(raw.level) differs at \(off) of \(dark) places")
+    }
+}
+
+// Of a field full of cars, nothing may be left on a deck, at any zoom.
+private func checkHidden(_ frame: Status, _ scene: FlatScene, _ area: CGRect, _ art: FlatArt) {
+    var status = frame
+    status.positions = stride(from: area.minX, to: area.maxX, by: 7).flatMap { x in
+        stride(from: area.minY, to: area.maxY, by: 7).flatMap { y in [Float(x), Float(y), Float(x + y), 0, 0] }
+    }
+    status.motion = status.positions
+    status.vehicles = UInt32(status.positions.count / VehiclePose.stride)
+    for zoom in [0.3, 0.7, 1.5, 4] as [CGFloat] {
+        let canvas = Canvas(area, scale: 4)
+        FlatTraffic(canvas.ctx, zoom: zoom, art: art).draw(status, scene: scene, life: nil, blend: 1, alone: true)
+        let before = canvas.ctx.makeImage()!.dataProvider!.data!
+        precondition((before as Data).contains { $0 != 0 })
+        for deck in scene.decks { canvas.ctx.wipe(deck.cover.visible(FlatScene.box(canvas.area))) }
+        let after = canvas.ctx.makeImage()!.dataProvider!.data!
+        let left = zip(before as Data, after as Data).reduce(0) { $0 + (abs(Int($1.0) - Int($1.1)) > 24 ? 1 : 0) }
+        precondition(left < 40, "\(left) values are left on the decks at zoom \(zoom)")
+    }
 }
 
 // The people at a stop stay with it, whatever its place in the list becomes.

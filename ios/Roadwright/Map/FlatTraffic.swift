@@ -33,8 +33,7 @@ struct FlatTraffic {
         // A deck just out of view can still have its shadow in it.
         let box = FlatScene.box(clip.insetBy(dx: -8, dy: -8))
         let decks = scene?.decks ?? []
-        let covers = decks.map { $0.cover.visible(box) }
-        let bridged = covers.contains { !$0.isEmpty }
+        let bridged = decks.contains { !$0.cover.indices(in: box).isEmpty }
         if bridged && !alone { ctx.beginTransparencyLayer(auxiliaryInfo: nil) }
 
         var levels = Array(repeating: [Car](), count: 3)
@@ -57,25 +56,28 @@ struct FlatTraffic {
         }
         if let life, zoom >= FlatLife.shownFrom { levels[0] += life.cars(at: FlatLife.now(status, blend: blend), in: view) }
         draw(levels[0])
-        if let scene, !scene.closedPlots.isEmpty { close(scene.closedPlots, view) }
+        // What a deck above may have to hide.
+        var places = levels[0].map(place)
+        if let scene, !scene.closedPlots.isEmpty { places += close(scene.closedPlots, view) }
         let painter = FlatPainter(ctx, zoom: zoom, scale: zoom, art: art)
-        for (deck, cover) in zip(decks, covers) where bridged {
+        for deck in decks where bridged {
             // From farther away a shadow is no wider than a few pixels.
-            if zoom >= FlatLife.shownFrom { painter.shade(by: deck, on: levels[..<deck.level].joined().map(place)) }
-            ctx.wipe(cover)
+            if zoom >= FlatLife.shownFrom { painter.shade(by: deck, on: places) }
+            painter.wipe(deck, on: places)
             draw(levels[deck.level])
+            places += levels[deck.level].map(place)
         }
         if bridged && !alone { ctx.endTransparencyLayer() }
         if let scene, let life { people(scene, life, in: view) }
     }
 
     // The place of a vehicle, whichever way it stands.
-    private func place(_ car: Car) -> CGRect {
+    private func place(_ car: Car) -> FlatScene.Box {
         let model = art.vehicles[min(car.kind, art.vehicles.count - 1)]
-        let half = hypot(model.length, model.width) / 2
+        let half = hypot(model.length, model.width) / 2 * (zoom < art.detailFrom ? VehiclePose.growth(zoom: zoom) : 1)
         let middle = CGPoint(x: car.point.x - cos(car.heading) * model.length / 2,
                              y: car.point.y - sin(car.heading) * model.length / 2)
-        return CGRect(x: middle.x - half, y: middle.y - half, width: 2 * half, height: 2 * half)
+        return FlatScene.box(CGRect(x: middle.x - half, y: middle.y - half, width: 2 * half, height: 2 * half))
     }
 
     func draw(_ cars: [Car]) {
@@ -127,15 +129,19 @@ struct FlatTraffic {
     }
 
     // Workplaces that closed are grey, with the cars on them.
-    private func close(_ plots: [Plot], _ view: CGRect) {
+    private func close(_ plots: [Plot], _ view: CGRect) -> [FlatScene.Box] {
         ctx.setFillColor(FlatArt.colour(art.colours.CLOSED, alpha: 0.7))
-        for plot in plots where view.insetBy(dx: -80, dy: -80).contains(CGPoint(x: CGFloat(plot.x), y: CGFloat(plot.y))) {
+        return plots.compactMap { plot in
+            let at = CGPoint(x: CGFloat(plot.x), y: CGFloat(plot.y))
+            guard view.insetBy(dx: -80, dy: -80).contains(at) else { return nil }
             ctx.saveGState()
-            ctx.translateBy(x: CGFloat(plot.x), y: CGFloat(plot.y))
+            ctx.translateBy(x: at.x, y: at.y)
             ctx.rotate(by: CGFloat(plot.facing) - .pi / 2)
             ctx.fill(CGRect(x: -CGFloat(plot.width) / 2, y: -CGFloat(plot.depth) / 2,
                             width: CGFloat(plot.width), height: CGFloat(plot.depth)))
             ctx.restoreGState()
+            let half = hypot(CGFloat(plot.width), CGFloat(plot.depth)) / 2
+            return FlatScene.box(CGRect(origin: at, size: .zero).insetBy(dx: -half, dy: -half))
         }
     }
 
