@@ -58,6 +58,8 @@ import com.playroadwright.shared.catalogueCard
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import uniffi.roadwright_native.TownFileNotes
+import uniffi.roadwright_native.townFileNotes
 
 // Saved games: the towns on this device. The current town, with Resume,
 // Save, export, rename, copies and practice, then every other town to
@@ -82,6 +84,8 @@ private fun TownLibrary(model: PlayModel, start: TownPage) {
     // Something went wrong: show it over the map, as iOS does.
     LaunchedEffect(session.error) { if (session.error != null) model.sheets.close() }
     CloudTownsEffects(model) { page = it }
+    LaunchedEffect(Unit) { model.pictures.take() }
+    LaunchedEffect(session.slots) { model.pictures.follow(session.slots) }
     Column(Modifier.fillMaxWidth()) {
         if (newGame) {
             SheetTitle("New game", back = "Towns" to { newGame = false })
@@ -146,6 +150,7 @@ private fun ActiveTown(model: PlayModel, slot: Slot) {
         derivedStateOf { session.status?.let { "${it.people} people · ${it.clock} · ${it.budgetLabel}" } }
     }
     val line = summary ?: return
+    val facts = townFacts(model, slot)
     var renaming by rememberSaveable { mutableStateOf(false) }
     // The open town plays the campaign, or has every building with missions off.
     val campaign by produceState<Boolean?>(null, session.map) { value = session.campaign() }
@@ -158,11 +163,14 @@ private fun ActiveTown(model: PlayModel, slot: Slot) {
             BasicText("Current town", Modifier.padding(start = 6.dp).weight(1f), style = heading.copy(fontSize = 14.sp))
             GlyphButton(Glyph.PENCIL, "Rename town") { renaming = true }
         }
-        TownTitle(slot)
-        campaign?.let {
-            Body(if (it) "Campaign · Missions and tool unlocks" else "Unlimited buildings · Missions off")
+        Pictured(model.pictures, slot) {
+            TownTitle(slot)
+            campaign?.let {
+                Body(if (it) "Campaign · Missions and tool unlocks" else "Unlimited buildings · Missions off")
+            }
         }
         Body(line)
+        facts?.let { Body("${it.size} on this device", faint = true) }
         Row(Modifier.padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             CapsuleAction("Resume", Modifier.weight(1f), Glyph.PLAY, primary = false) {
                 model.menu = false
@@ -189,13 +197,14 @@ private fun SavedTown(model: PlayModel, slot: Slot) {
     var deleting by rememberSaveable(slot.id) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().catalogueCard(false)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(
+            Pictured(
+                model.pictures, slot,
                 Modifier.weight(1f).defaultMinSize(minHeight = 50.dp)
                     .clickable(onClickLabel = "Open this town", role = Role.Button) { openTown(model, Source.Open(slot.id)) }
-                    .padding(start = 16.dp, top = 12.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                    .padding(start = 12.dp, top = 12.dp, bottom = 12.dp),
             ) {
                 TownTitle(slot)
+                townFacts(model, slot)?.let { BasicText("${it.people} · ${it.size}", style = caption) }
                 slot.created?.let {
                     BasicText(dates.format(it.atZone(ZoneId.systemDefault())), style = caption.copy(color = ink.copy(alpha = 0.72f)))
                 }
@@ -222,6 +231,16 @@ private fun SavedTown(model: PlayModel, slot: Slot) {
             }
         }
     }
+}
+
+// What the file of a town says, read again after each save.
+@Composable
+private fun townFacts(model: PlayModel, slot: Slot): TownFileNotes? {
+    val session = model.session
+    val notes by produceState<TownFileNotes?>(null, slot, session.saved) {
+        session.facts(slot)?.let { value = townFileNotes(it.people, it.bytes.toULong()) }
+    }
+    return notes
 }
 
 internal val dates = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)

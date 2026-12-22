@@ -54,6 +54,10 @@ class TownsPictures : Pictures() {
         click("Saved games")
     }
 
+    // Each town has a picture of where the player left it, its people and
+    // the size of its file.
+    @Test fun townsSaved() = picture("towns-saved") { savedTowns() }
+
     // A named copy shows below the current town, which keeps autosaving.
     @Test fun townsCopy() = picture("towns-copy") {
         click("Menu")
@@ -76,6 +80,34 @@ class TownsPictures : Pictures() {
         click("Delete local save")
         assertEquals(listOf("River crossing"), session.slots.map { it.title })
         assertThrows(IllegalStateException::class.java) { click(note) }
+    }
+
+    // A copy starts with the picture of its town, which goes with the copy.
+    // The sandbox draws none.
+    @Test fun townsPictures() = app {
+        val folder = activity.noBackupFilesDir.resolve("town-pictures")
+        fun files() = folder.listFiles().orEmpty().map { it.name }.toSet()
+        fun names() = session.slots.map { "${it.id}.webp" }.toSet()
+        click("Menu")
+        click("Saved games")
+        Picture.run("the picture") { files() == names() && files().size == 1 }
+        val drawn = folder.listFiles()!!.single()
+        assertTrue(drawn.length() in 200..20_000)
+        click("Save a copy")
+        click("Save copy")
+        Picture.run("the copy's picture") { files() == names() && files().size == 2 }
+        assertEquals(1, folder.listFiles()!!.map { it.readBytes().toList() }.distinct().size)
+        click("Delete River crossing copy from this device")
+        click("Delete local save")
+        Picture.run("the picture to go") { files() == names() && files().size == 1 }
+        val before = drawn.lastModified()
+        session.load(Source.Sandbox)
+        settle()
+        val changes = model.pictures.changes
+        model.pictures.take()
+        settle()
+        assertEquals(changes, model.pictures.changes)
+        assertEquals(before, drawn.lastModified())
     }
 
     @Test fun townsRename() = picture("towns-rename") {
@@ -101,6 +133,13 @@ class TownsPictures : Pictures() {
         click("Menu")
         click("Saved games")
         click("New game")
+    }
+
+    @Test
+    @Config(qualifiers = "+land")
+    fun townsSavedLandscape() = picture("towns-saved-landscape") {
+        savedTowns()
+        drag(450f, 360f, 450f, 40f)
     }
 
     @Test

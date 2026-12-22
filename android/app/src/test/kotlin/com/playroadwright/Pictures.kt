@@ -17,6 +17,7 @@ import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.playroadwright.game.Session
 import com.playroadwright.game.Source
 import com.playroadwright.map.OverviewView
+import com.playroadwright.towns.showTowns
 import java.io.File
 import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
@@ -93,6 +94,20 @@ abstract class Pictures {
 
     // A town file from the web game's playtests, such as "level-25".
     fun playtest(name: String): ByteArray = File(property("roadwright.playtests"), "$name.json").readBytes()
+
+    // Leave two towns with a picture each and show Towns over a third.
+    fun Picture.savedTowns() {
+        for (level in listOf("level-10", "level-5")) {
+            open(playtest(level))
+            model.pictures.take()
+            settle()
+        }
+        session.load(Source.Open(session.slots.last().id))
+        settle()
+        showTowns(model)
+        waitFor("a town's people") { it.contains(" people · ") && it.endsWith("KB") }
+        Picture.run("the pictures") { model.pictures.changes >= 4 }
+    }
 
     // What every picture needs, with what to do when it is missing.
     private fun prepared() {

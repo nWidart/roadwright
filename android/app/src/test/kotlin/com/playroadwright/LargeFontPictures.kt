@@ -82,6 +82,12 @@ class LargeFontPictures : Pictures() {
 
     @Test fun towns() = picture("towns-largest-font") { showTowns(model) }
 
+    @Test fun townsSaved() = picture("towns-saved-largest-font") {
+        savedTowns()
+        scrollTo("On this device")
+        drag(200f, 700f, 200f, 300f, steps = 40)
+    }
+
     @Test fun townsCopy() = picture("towns-copy-largest-font") {
         showTowns(model)
         scrollTo("Save a copy")
