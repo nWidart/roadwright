@@ -27,9 +27,11 @@ private func near(_ pixel: [Int], _ colour: CGColor, by: Int = 14) -> Bool {
     zip(pixel, colour.components!).allSatisfy { abs($0 - Int(($1 * 255).rounded())) <= by }
 }
 
+@MainActor
 func checkFlatMap(_ game: Game) throws {
     let art = try FlatArt(folder: URL(fileURLWithPath: "target/mobile/MapArt"))
     checkGrid()
+    checkSheets()
     let map = MapPaths(game)
     guard let reading = FlatReading(map, after: nil) else { fatalError("The town did not move on") }
     precondition(FlatReading(MapPaths(map.snapshot), after: nil) == nil, "A picture without a game has no scenery")

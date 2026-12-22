@@ -14,7 +14,7 @@ extension FlatScene: FlatPicture {
 
 // Three sheets of tiles lie on top of each other. The base covers the whole
 // town at one modest sharpness. The detail has the exact sharpness of the
-// camera, for the view and one tile around it. While a new detail is on its
+// camera, for the view and one tile around it: a tile takes a megabyte. While a new detail is on its
 // way, the last one stays.
 @MainActor
 final class FlatSheets {
@@ -70,8 +70,11 @@ final class FlatSheets {
     private var screenScale: CGFloat = 1
     private var base, detail, previous: Sheet?
     private var batch: Batch?
+    // False while a pinch goes on.
     private var settled = true
-    private var moves = 0
+    private var zooms = 0
+    // True for a moment after painting failed.
+    private var resting = false
 
     init(root: CALayer, work: @escaping (@escaping @Sendable () -> Void, @escaping Then) -> Void,
          later: @escaping (Double, @escaping Then) -> Void) {
@@ -89,9 +92,20 @@ final class FlatSheets {
 
     func contents(_ tile: FlatGrid.Tile) -> Any? { detail?.entries[tile]?.layer.contents }
 
+    // A map that is not on screen holds no pictures.
+    var awake = true {
+        didSet {
+            guard awake != oldValue else { return }
+            if awake { next() } else { clear() }
+        }
+    }
+
     // MARK: What to show
 
-    func cover(_ whole: (grid: FlatGrid, area: CGRect)?) { self.whole = whole }
+    func cover(_ whole: (grid: FlatGrid, area: CGRect)?) {
+        self.whole = whole
+        trimBase()
+    }
 
     func show(_ scene: any FlatPicture) {
         self.scene = scene
@@ -104,13 +118,16 @@ final class FlatSheets {
             clear()
             self.screenScale = screenScale
         }
-        if self.view != view || self.zoom != zoom {
-            (self.view, self.zoom) = (view, zoom)
+        self.view = view
+        if self.zoom != zoom {
+            self.zoom = zoom
             settled = false
-            moves += 1
-            // Stretch what is there during a pinch. Paint once it rests.
-            later(0.065) { [weak self, moves] in
-                guard let self, self.moves == moves else { return }
+            zooms += 1
+            // Stretch what is there during a pinch. Paint once it rests. A
+            // pan has the right sharpness already, and following a vehicle
+            // is a pan that may never rest.
+            later(0.065) { [weak self, zooms] in
+                guard let self, self.zooms == zooms else { return }
                 settled = true
                 next()
             }
@@ -138,7 +155,16 @@ final class FlatSheets {
     }
 
     private func trim(_ sheet: Sheet, margin: Int) {
-        let keep = Set(sheet.grid.tiles(covering: view, margin: margin))
+        trim(sheet, to: sheet.grid.tiles(covering: view, margin: margin))
+    }
+
+    // The town can get smaller. What the base has outside it is out of date.
+    private func trimBase() {
+        if let base, let whole, base.grid == whole.grid { trim(base, to: whole.grid.tiles(covering: whole.area)) }
+    }
+
+    private func trim(_ sheet: Sheet, to tiles: [FlatGrid.Tile]) {
+        let keep = Set(tiles)
         for (tile, entry) in sheet.entries where !keep.contains(tile) {
             entry.layer.removeFromSuperlayer()
             sheet.entries[tile] = nil
@@ -164,7 +190,10 @@ final class FlatSheets {
 
     // One batch at a time, the one that the player needs most.
     private func next() {
-        guard let scene, !view.isEmpty else { return }
+        guard let scene, awake, !resting, !view.isEmpty else { return }
+        // Now, not once a batch is done: a camera that keeps moving always
+        // has another one to paint.
+        if let detail { trim(detail, margin: 1) }
         let wanted = FlatGrid(zoom: zoom, scale: zoom * screenScale)
         if let batch {
             // After a long pinch or jump, a batch may show none of the view.
@@ -177,14 +206,17 @@ final class FlatSheets {
         let seen = detail.map { $0.grid.tiles(covering: view) } ?? []
         let poor = detail.map { !$0.covers(seen) || !$0.grid.serves(wanted) } ?? true
         var target = detail
-        if detail?.grid != wanted, settled || poor { target = Sheet(wanted, screenScale: screenScale) }
+        if detail?.grid != wanted, settled || poor {
+            target = Sheet(wanted, screenScale: screenScale)
+            // The old one only fills the gap until the new one is here.
+            if let detail { trim(detail, margin: 0) }
+        }
         if let target, start(target, target.grid.tiles(covering: view), scene) { return }
         if let (grid, area) = whole {
             let sheet = base.flatMap { $0.grid == grid ? $0 : nil } ?? Sheet(grid, screenScale: screenScale)
             if start(sheet, grid.tiles(covering: area), scene, isBase: true) { return }
         }
         guard settled, let detail else { return }
-        trim(detail, margin: 2)
         _ = start(detail, detail.grid.tiles(covering: view, margin: 1), scene)
     }
 
@@ -211,10 +243,16 @@ final class FlatSheets {
         guard !batch.stop.called else { return }
         self.batch = nil
         let sheet = batch.sheet, points = CGFloat(sheet.grid.side) / screenScale
+        var failed = false
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        for (i, (tile, _)) in batch.tiles.enumerated() {
+        for (i, (tile, last)) in batch.tiles.enumerated() {
             guard let (image, signature) = results[i] else { continue }
+            guard image != nil || signature == last else {
+                // No memory for a picture. The tile stays out of date.
+                failed = true
+                continue
+            }
             if var entry = sheet.entries[tile] {
                 if let image { entry.layer.contents = image }
                 entry.signature = signature
@@ -242,12 +280,20 @@ final class FlatSheets {
                 root.addSublayer(sheet.layer)
             }
         }
+        if batch.isBase { trimBase() }
         if let detail, detail.covers(detail.grid.tiles(covering: view)) {
             previous?.layer.removeFromSuperlayer()
             previous = nil
         }
         CATransaction.commit()
         place()
+        if failed {
+            resting = true
+            later(0.5) { [weak self] in
+                self?.resting = false
+                self?.next()
+            }
+        }
         next()
     }
 }
