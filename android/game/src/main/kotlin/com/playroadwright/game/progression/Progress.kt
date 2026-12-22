@@ -296,12 +296,10 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
     suspend fun roadReport(): RoadReport? = attempt { read { it.roadReport() } }.getOrNull()
 
     // Open the lanes of a queue in the road report. The roads can change
-    // between reading the report and the tap, so read it again. The first
-    // words of a label name its queue: before the edit, or the last rush.
-    // Without its junction, show where it was under the traffic layer.
+    // between reading the report and the tap, so read it again. Without its
+    // junction, show where it was under the traffic layer.
     suspend fun openQueue(queue: QueuePeak, survey: MapPaths): Boolean {
-        fun QueuePeak.name() = label.substringBefore(" · ")
-        val peak = roadReport()?.queues?.firstOrNull { it.name() == queue.name() } ?: return false
+        val peak = roadReport()?.queues?.firstOrNull { it.kind == queue.kind } ?: return false
         val panel = peak.node?.let { node -> attempt { read { it.junction(node) } }.getOrNull() }
         if (!guide(NextStep.Locate(peak.x, peak.y), survey)) return false
         if (panel != null) session.junctionLanes(panel) else layers.showLayer(MapLayer.FLOW)

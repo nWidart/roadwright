@@ -27,7 +27,7 @@ import uniffi.roadwright_native.GoalRow
 import uniffi.roadwright_native.GuideItem
 import uniffi.roadwright_native.GuideStep
 import uniffi.roadwright_native.NewTool
-import uniffi.roadwright_native.QueuePeak
+import uniffi.roadwright_native.QueueKind
 
 // The guided card of a made-up town and the places its buttons lead to.
 class GoalGuideCheck {
@@ -244,10 +244,10 @@ class GoalGuideCheck {
         session.step(4300)
         session.settle()
         val report = progress.roadReport()!!
-        val rush = report.queues.single { it.label.startsWith("Last rush · ") }
+        val rush = report.queues.single { it.kind == QueueKind.LAST_RUSH }
         val map = session.map!!
         // A queue the report no longer has opens nothing.
-        assertFalse(progress.openQueue(QueuePeak("Before edit · Day 1", 1f, 2f, null), map))
+        assertFalse(progress.openQueue(rush.copy(kind = QueueKind.BEFORE_EDIT), map))
         assertNull(session.tool)
         assertTrue(progress.openQueue(rush, map))
         session.settle()
