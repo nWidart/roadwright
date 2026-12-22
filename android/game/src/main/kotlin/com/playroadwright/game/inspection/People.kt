@@ -1,5 +1,6 @@
 package com.playroadwright.game.inspection
 
+import kotlinx.coroutines.CompletableDeferred
 import uniffi.roadwright_native.BusReach
 import uniffi.roadwright_native.PersonNotes
 
@@ -27,6 +28,12 @@ internal fun InspectionDetail.people(order: PeopleOrder): List<PersonRow> {
 
 // How the people of a building can commute by bus and how they commute
 // now, or null when nobody commutes. It checks every worker in town, so
-// ask only while the map shows bus demand.
-suspend fun Inspection.busReach(building: BuildingReport): BusReach? =
-    session.ask { it.busReach(building.point.x.toFloat(), building.point.y.toFloat()) }
+// ask only while the map shows bus demand. It takes its turn in the queue,
+// which also reports a failure. Then the answer is null.
+suspend fun Inspection.busReach(building: BuildingReport): BusReach? {
+    val answer = CompletableDeferred<BusReach?>()
+    session.enqueueAside {
+        answer.complete(session.ask { it.busReach(building.point.x.toFloat(), building.point.y.toFloat()) })
+    }.invokeOnCompletion { answer.complete(null) }
+    return answer.await()
+}

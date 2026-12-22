@@ -7,6 +7,7 @@ import com.playroadwright.game.checking
 import com.playroadwright.game.grown
 import com.playroadwright.game.letters.LetterMark
 import com.playroadwright.game.letters.guidance
+import com.playroadwright.game.letters.pickedLetter
 import com.playroadwright.game.letters.pin
 import com.playroadwright.game.letters.readMark
 import com.playroadwright.game.map.Bounds
@@ -19,6 +20,10 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 import uniffi.roadwright_native.InspectionRequest
 
 // The words and the people on the card of a building in a made-up town,
@@ -72,28 +77,38 @@ class BuildingCardCheck {
     }
 
     // The order stays while the clock runs, and on the way back from one of
-    // the people.
+    // the people, also once Rust ranks them another way.
     @Test
-    fun `the people of a home stay in their rows`() = checking {
+    fun `the workers of a shop stay in their rows`() = checking {
         val (session, inspection) = town()
-        val home = inspection.building(0f) { it.building!!.people.size > 1 }
-        val rows = inspection.people(home).map { it.person.id }
-        assertEquals(home.frame.building!!.people.map { it.id }, rows)
-        inspection.inspectPerson(rows.last())
-        session.settle()
-        session.step(20)
-        session.settle()
-        inspection.backToBuilding()
-        session.settle()
-        val after = inspection.people(inspection.inspector.detail!!).map { it.person.id }
-        assertEquals(rows.filter { it in after }, after.take(rows.count { it in after }))
+        val shop = inspection.building(3f) { it.building!!.people.size > 2 }
+        fun ranked() = inspection.inspector.detail!!.frame.building!!.people.map { it.id }
+        val rows = inspection.people(shop).map { it.person.id }
+        assertEquals(ranked(), rows)
+        for (hour in 1..24) {
+            inspection.inspectPerson(rows.last())
+            session.settle()
+            session.step(steps = 150)
+            session.settle()
+            inspection.backToBuilding()
+            session.settle()
+            assertEquals(rows, inspection.people(inspection.inspector.detail!!).map { it.person.id })
+            if (ranked() != rows) return@checking
+        }
+        error("Rust never ranked them another way")
     }
 
     @Test
     fun `a home with workers has a bus reach`() = checking {
-        val (_, inspection) = town()
+        val (session, inspection) = town()
         val home = inspection.building(0f) { it.building!!.people.isNotEmpty() }
-        val reach = inspection.busReach(home.building!!)
+        // It waits for its turn behind what is queued.
+        val gate = CompletableDeferred<Unit>()
+        session.enqueueAside { gate.await() }
+        val answer = async { inspection.busReach(home.building!!) }
+        assertNull(withTimeoutOrNull(200.milliseconds) { answer.join() })
+        gate.complete(Unit)
+        val reach = answer.await()
         assertNotNull(reach)
         assertTrue(reach.access.startsWith("No link ") && reach.commuting.endsWith("on bus"))
     }
@@ -113,6 +128,9 @@ class BuildingCardCheck {
         session.settle()
         val route = inspection.inspector.detail!!.frame.noiseRoute
         assertTrue(route.size >= 4 && inspection.inspector.expanded)
+        // The card opened for the letter. Opened for its writer, it is about
+        // both.
+        assertEquals(letter, inspection.pickedLetter)
         // The card moves off the pin, not off the writer.
         val view = Camera(letter.pin.x, letter.pin.y - 100, 1.0)
         val covering = Bounds(8.0, 400.0, 352.0, 720.0)
