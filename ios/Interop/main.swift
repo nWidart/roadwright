@@ -35,6 +35,7 @@ struct Goal: Encodable {
 struct Summary: Encodable {
     let name: String?
     let map: String
+    let generated_play: Bool
     let level: UInt32
     let budget: Int32
     let clock: String
@@ -55,6 +56,7 @@ struct Summary: Encodable {
         }
         name = town.name
         self.map = town.mapTitle
+        generated_play = town.game.generatedPlay()
         level = status.level
         budget = status.budget
         clock = status.clock
