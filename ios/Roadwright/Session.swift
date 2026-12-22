@@ -244,6 +244,8 @@ private actor Worker {
 
     func progress() -> TownProgress? { town?.game.progression() }
 
+    func townGlance() -> TownGlance? { town?.game.townGlance() }
+
     // Read the window before the clock runs on: it shows the level just reached.
     func takeReward() -> LevelUpWindow? {
         guard let game = town?.game, let reward = game.takeReward() else { return nil }
@@ -525,6 +527,11 @@ final class Session: ObservableObject {
     func townProgress() async -> TownProgress? {
         await waitForInput()
         return await worker.progress()
+    }
+
+    func townGlance() async -> TownGlance? {
+        await waitForInput()
+        return await worker.townGlance()
     }
 
     // Keep gestures, background saves and file changes in submission order.
