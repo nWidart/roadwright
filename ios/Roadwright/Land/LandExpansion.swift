@@ -62,7 +62,7 @@ struct LandExpansion: View {
     var body: some View {
         if let map = session.map {
             let compact = verticalSize == .compact
-            let layout = compact ? AnyLayout(HStackLayout(spacing: 20)) : AnyLayout(VStackLayout(spacing: 18))
+            let layout = compact && !typeSize.isAccessibilitySize ? AnyLayout(HStackLayout(spacing: 20)) : AnyLayout(VStackLayout(spacing: 18))
             ScrollViewReader { scroll in
                 ScrollView {
                     layout {
@@ -82,7 +82,9 @@ struct LandExpansion: View {
                 .onChange(of: session.land.scout?.tile) { _, tile in
                     guard let tile else { return }
                     detent = .large
-                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { scroll.scrollTo(tile, anchor: .bottom) }
+                    // Start at the name of a card that may be taller than the screen.
+                    let anchor: UnitPoint = compact || typeSize.isAccessibilitySize ? .top : .bottom
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { scroll.scrollTo(tile, anchor: anchor) }
                 }
             }
             .safeAreaInset(edge: .top) {
@@ -90,7 +92,7 @@ struct LandExpansion: View {
                     Text("Map tiles").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                     Spacer()
                     Button(orbit.enabled ? "2D" : "3D") { orbit.enabled.toggle() }
-                        .font(.subheadline.bold()).frame(width: 44, height: 44)
+                        .font(.subheadline.bold()).frame(width: 44, height: 44).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                         .accessibilityLabel(orbit.enabled ? "Switch tiles to 2D" : "Switch tiles to 3D")
                         .disabled(busy)
                     Button("Done") { dismiss() }

@@ -46,11 +46,14 @@ struct LandSurvey: View {
 
 struct LandTotals: View {
     let map: MapPaths
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack {
+        // The largest text sizes leave no room side by side.
+        let large = typeSize.isAccessibilitySize
+        (large ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())) {
             Label(map.landSummary, systemImage: "square.stack.3d.up").bold()
-            Spacer()
+            if !large { Spacer() }
             Text("\(map.snapshot.unlocked.count / 2) owned").font(.subheadline)
         }
     }
