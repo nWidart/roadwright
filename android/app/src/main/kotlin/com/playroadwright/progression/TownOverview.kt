@@ -31,15 +31,10 @@ import com.playroadwright.game.accounts.wholeNumber
 import com.playroadwright.game.junctions.reviewJunction
 import com.playroadwright.game.land.landSummary
 import com.playroadwright.game.progression.Progress
-import com.playroadwright.game.progression.attendance
-import com.playroadwright.game.progression.payment
-import com.playroadwright.game.progression.step
 import com.playroadwright.game.progression.summary
-import com.playroadwright.game.progression.trafficBlocked
 import com.playroadwright.heading
 import com.playroadwright.land.LandExpansion
 import com.playroadwright.letters.LettersLink
-import com.playroadwright.overlays.ShowCongestionButton
 import com.playroadwright.shared.Divider
 import com.playroadwright.shared.Glyph
 import com.playroadwright.shared.GlyphImage
@@ -47,19 +42,24 @@ import com.playroadwright.shared.Sheets
 import com.playroadwright.shared.windowHeight
 import com.playroadwright.statistics.StatisticsLink
 import kotlinx.coroutines.launch
-import uniffi.roadwright_native.DayResult
+import uniffi.roadwright_native.GuideStep
 import uniffi.roadwright_native.LevelReward
+import uniffi.roadwright_native.NewUnlock
 import uniffi.roadwright_native.NextStep
 import uniffi.roadwright_native.QueueAdvice
+import uniffi.roadwright_native.RoadReport
 import uniffi.roadwright_native.TownProgress
 
 // Open the town overview. The play menu's "Town overview" opens it, and
-// the commute banner opens it with the traffic results first. `leaving`
-// runs when a step or a letter it shows leads to the map.
-fun showOverview(progress: Progress, sheets: Sheets, trafficFirst: Boolean = false, leaving: () -> Unit = {}) =
-    sheets.show(overviewTitle(progress, goalsOnly = false)) {
-        TownOverview(progress, sheets, trafficFirst = trafficFirst, leaving = leaving)
-    }
+// the commute banner opens it with the traffic results first. The day
+// report opens it with the road report first and open. `leaving` runs when
+// a step or a letter it shows leads to the map.
+fun showOverview(
+    progress: Progress, sheets: Sheets, trafficFirst: Boolean = false, roadsFirst: Boolean = false,
+    leaving: () -> Unit = {},
+) = sheets.show(overviewTitle(progress, goalsOnly = false)) {
+    TownOverview(progress, sheets, trafficFirst = trafficFirst, roadsFirst = roadsFirst, leaving = leaving)
+}
 
 // Open the goals of the level, from the level button or a reward.
 fun showGoals(progress: Progress, sheets: Sheets) =
@@ -67,7 +67,7 @@ fun showGoals(progress: Progress, sheets: Sheets) =
 
 // What TalkBack calls the overview, or the goals, as it opens: its heading.
 private fun overviewTitle(progress: Progress, goalsOnly: Boolean) =
-    if (goalsOnly) "Level ${progress.session.status?.level ?: 1u}" else "Town overview"
+    if (goalsOnly) "City Level ${progress.session.status?.level ?: 1u}" else "Town overview"
 
 // The town at a glance: the next step, the level, the last day, traffic,
 // land and the goals. The goals sheet shows only what concerns the
@@ -78,6 +78,7 @@ private fun TownOverview(
     sheets: Sheets,
     goalsOnly: Boolean = false,
     trafficFirst: Boolean = false,
+    roadsFirst: Boolean = false,
     leaving: () -> Unit = {},
 ) {
     val session = progress.session
@@ -85,29 +86,31 @@ private fun TownOverview(
     val scope = rememberCoroutineScope()
     var town by remember { mutableStateOf<TownProgress?>(null) }
     var queue by remember { mutableStateOf<QueueAdvice?>(null) }
+    var roads by remember { mutableStateOf<RoadReport?>(null) }
+    var unlocks by remember { mutableStateOf(emptyList<NewUnlock>()) }
     var survey by remember { mutableStateOf<MapPaths?>(null) }
     LaunchedEffect(session.map) {
         val map = session.map
-        // Sample once when a blocker appears, never on every clock refresh.
-        var sampled = false
+        // Read these once, never on every clock refresh.
+        val advice = if (goalsOnly) null else progress.queueAdvice()
+        if (session.map === map) queue = advice
         progress.refreshReport {
             val next = progress.townProgress()
+            val report = if (goalsOnly) null else progress.roadReport()
+            val opens = if (next?.level == town?.level) unlocks else progress.nextUnlocks()
             if (session.map !== map) return@refreshReport
-            val needed = !goalsOnly || next?.trafficBlocked == true
-            if (needed != sampled) {
-                val advice = if (needed) progress.queueAdvice() else null
-                if (session.map !== map) return@refreshReport
-                queue = advice
-                sampled = needed
-            }
             survey = map
+            roads = report
+            unlocks = opens
             town = next
         }
     }
     LaunchedEffect(session.error) { if (session.error != null) sheets.close() }
     // Come back here from a page that opened from this one.
     val reopen = {
-        sheets.show(overviewTitle(progress, goalsOnly)) { TownOverview(progress, sheets, goalsOnly, trafficFirst, leaving) }
+        sheets.show(overviewTitle(progress, goalsOnly)) {
+            TownOverview(progress, sheets, goalsOnly, trafficFirst, roadsFirst, leaving)
+        }
     }
     // Go to the map, to a step or a letter.
     val leave = {
@@ -123,38 +126,50 @@ private fun TownOverview(
     }
     // Centre the queue and show the traffic flow there.
     val laneDelay = { report: QueueAdvice -> if (survey?.let { progress.showLaneDelay(report, it) } == true) leave() }
+    // A phone on its side moves an opened card to the left.
+    val compact = windowHeight() < 480.dp
+    val take: (GuideStep) -> Unit = { step ->
+        survey?.let { map -> scope.launch { takeGoalStep(progress, sheets, step, map, compact, leave) } }
+    }
+    val changes = @Composable {
+        roads?.let { report ->
+            RoadChanges(report, open = roadsFirst) { queue ->
+                survey?.let { map -> scope.launch { if (progress.openQueue(queue, map)) leave() } }
+            }
+        }
+    }
     val current = town
     // The level alone, so the sheet does not redraw with every step.
     val level by remember(session) { derivedStateOf { session.status?.level ?: 1u } }
     ReportSheet(
-        if (goalsOnly) "Level $level" else "Town overview", "Done", sheets::close,
+        if (goalsOnly) "City Level $level" else "Town overview", "Done", sheets::close,
         subtitle = current?.clock,
     ) {
         if (current == null) {
             Box(Modifier.fillMaxWidth().height(120.dp))
             return@ReportSheet
         }
+        if (roadsFirst) changes()
         if (trafficFirst) TrafficResults(current, queue, guide, review, laneDelay)
         current.objective?.let { ObjectiveCard(it, guide) }
+        val card = current.card
+        if (card != null && card.guide.isNotEmpty()) {
+            Column(Modifier.reportCard(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ReportHeader("Next step")
+                GuideItems(progress, card.guide, stops = true, leave, take)
+            }
+        }
         if (!goalsOnly) {
             Summary(progress, current, sheets, reopen, leave)
-            Results(current.lastDay)
+            Results(current)
+            if (!roadsFirst) changes()
+            if (!trafficFirst) TrafficResults(current, queue, guide, review, laneDelay)
         }
-        if (!trafficFirst && (!goalsOnly || current.trafficBlocked)) TrafficResults(current, queue, guide, review, laneDelay)
-        if (current.trafficBlocked && queue == null) ShowCongestionButton(progress, survey, leave)
         LandButton(progress, sheets, missions = current.mission != null, back = reopen)
         val mission = current.mission
-        if (mission != null) {
-            val crossing = current.level == 1u && current.scenario == "river" && mission.challenge?.done == false
-            // A phone on its side moves an opened card to the left.
-            val compact = windowHeight() < 480.dp
-            MissionCard(crossing, mission, current::step) { goal ->
-                val map = survey ?: return@MissionCard
-                scope.launch {
-                    if (progress.guide(goal, current.level, map, compact)) leave()
-                }
-            }
-            Rewards(mission.next)
+        if (mission != null && card != null) {
+            MissionCard(card, take)
+            Rewards(mission.next, unlocks)
             ReportToggle("Show map hints", hints.shown, hints::show)
         } else {
             BasicText("Missions are off with unlimited buildings.", style = reportBody)
@@ -166,7 +181,9 @@ private fun TownOverview(
 private fun Summary(progress: Progress, town: TownProgress, sheets: Sheets, back: () -> Unit, leave: () -> Unit) {
     val session = progress.session
     Column(Modifier.sunCard(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ReportHeader("City level ${town.level}")
+        val card = town.card
+        ReportHeader(if (card == null) "All tools" else "City Level ${town.level} · ${card.summary}")
+        card?.let { BasicText(it.targets, style = reportFootnote) }
         if (town.scenario.isNotEmpty()) {
             val completed = town.level > 1u && town.mission != null
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -207,14 +224,14 @@ private fun scenarioName(name: String): String = when (name) {
 }
 
 @Composable
-private fun Rewards(reward: LevelReward) {
+private fun Rewards(reward: LevelReward, unlocks: List<NewUnlock>) {
     Column(Modifier.sunCard(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             GlyphImage(ProgressGlyphs.STAR, size = 18.dp)
             ReportHeader("Level ${reward.level} · ${reward.theme}")
         }
         BasicText(reward.summary, style = heading)
-        if (reward.unlocks.isNotEmpty()) BasicText("Unlocks ${listed(reward.unlocks)}", style = reportBody)
+        if (unlocks.isNotEmpty()) BasicText("Unlocks ${listed(unlocks.map { it.name })}", style = reportBody)
     }
 }
 
@@ -225,17 +242,13 @@ private fun listed(items: List<String>): String = when (items.size) {
     else -> items.dropLast(1).joinToString(", ") + ", and " + items.last()
 }
 
+// How the last day went and what a day pays, in the words of the web.
 @Composable
-private fun Results(day: DayResult?) {
+private fun Results(town: TownProgress) {
     Column(Modifier.reportCard(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (day != null) {
-            ReportHeader("Day ${day.day} results")
-            BasicText(day.attendance, style = reportBody)
-            BasicText(day.payment, style = heading)
-        } else {
-            ReportHeader("Day results")
-            BasicText("The first results arrive at midnight.", style = reportBody)
-        }
+        ReportHeader("Day results")
+        BasicText(town.payRecord, style = reportBody)
+        if (town.payRules.isNotEmpty()) BasicText(town.payRules, style = reportFootnote)
     }
 }
 

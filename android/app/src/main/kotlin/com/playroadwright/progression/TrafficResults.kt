@@ -72,7 +72,8 @@ internal fun TrafficResults(
             BasicText("Waiting for commutes or deliveries.", style = reportBody)
         }
         if (town.mission == null) BasicText(town.growth, style = reportBody)
-        if (town.comparison.isNotEmpty()) {
+        // A made-up town has the same words with its road report.
+        if (town.comparison.isNotEmpty() && (town.mission == null || town.objective != null)) {
             Divider()
             BasicText(town.comparison, style = heading)
         }

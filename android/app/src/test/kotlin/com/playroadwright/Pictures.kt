@@ -111,6 +111,9 @@ abstract class Pictures {
         Picture.run("the pictures") { session.slots.all { model.pictures.version(it.id) > 0 } }
     }
 
+    // A made-up town as it grows, from android/grown.mjs, such as "level-2".
+    fun grown(name: String): ByteArray = File(property("roadwright.assets")).resolveSibling("grown/$name.json").readBytes()
+
     // What every picture needs, with what to do when it is missing.
     private fun prepared() {
         val library = File(property("roadwright.hostLibrary"))
@@ -218,6 +221,16 @@ class Picture(val activity: MainActivity) : AutoCloseable {
         } ?: error("Nothing on screen shows \"$label\"")
         // Tapping the first of two would hide a wrong label.
         return view to (nodes.singleOrNull() ?: error("${nodes.size} things on screen show \"$label\""))
+    }
+
+    // The first text on screen that matches, whole, to pass to `click` or
+    // `find` when only the start of it is known.
+    fun words(match: (String) -> Boolean): String? = windows().asReversed().firstNotNullOfOrNull { root ->
+        root.all().filterIsInstance<ViewRootForTest>().flatMap { compose ->
+            compose.updateSemanticsForTest()
+            compose.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false).filter { !it.hidden() }
+                .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
+        }.map { it.text }.firstOrNull(match)
     }
 
     // Run the app until it shows all that was asked of it: no town loading,

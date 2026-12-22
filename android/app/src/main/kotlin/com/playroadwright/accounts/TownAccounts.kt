@@ -13,16 +13,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.playroadwright.game.accounts.AccountEntry
-import com.playroadwright.game.accounts.Accounts
+import com.playroadwright.game.accounts.TownBooks
 import com.playroadwright.game.accounts.dollars
-import com.playroadwright.game.accounts.expenses
-import com.playroadwright.game.accounts.income
 import com.playroadwright.game.progression.Progress
 import com.playroadwright.heading
 import com.playroadwright.ink
@@ -46,12 +45,13 @@ import kotlin.coroutines.cancellation.CancellationException
 @Composable
 internal fun TownAccounts(progress: Progress, back: () -> Unit) {
     BackHandler(onBack = back)
-    var report by remember { mutableStateOf<Accounts?>(null) }
+    var books by remember { mutableStateOf<TownBooks?>(null) }
+    var day by rememberSaveable { mutableStateOf<Int?>(null) }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(progress) {
         progress.refreshReport {
             try {
-                report = progress.accounts()
+                books = progress.books()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -60,13 +60,16 @@ internal fun TownAccounts(progress: Progress, back: () -> Unit) {
         }
     }
     ReportSheet("Town accounts", "Back", back) {
-        val current = report
+        val current = books
         when {
             current != null -> {
-                Budget(current)
+                // The day the history shows. The warning speaks of it too.
+                val report = current.accounts
+                val selected = report.days.firstOrNull { it.day == day } ?: report.days.lastOrNull()
+                Budget(current, current.warning(selected))
                 Today(current)
-                AccountHistory(current)
-                if (!current.free) Forecast(current.forecast)
+                AccountHistory(current, selected) { day = it }
+                if (!report.free) Forecast(current)
             }
             failed -> BasicText(
                 "Couldn’t read this town’s accounts. Close and reopen Town accounts to try again.", style = reportBody)
@@ -76,7 +79,8 @@ internal fun TownAccounts(progress: Progress, back: () -> Unit) {
 }
 
 @Composable
-private fun Budget(report: Accounts) {
+private fun Budget(books: TownBooks, warning: String) {
+    val report = books.accounts
     Column(Modifier.sunCard(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (report.free) {
             ReportHeader("Free build")
@@ -84,17 +88,11 @@ private fun Budget(report: Accounts) {
         } else {
             ReportRow("Budget", dollars(report.cash, signed = false), style = heading.copy(fontSize = 20.sp))
             ReportRow("Forecast per day", dollars(report.forecast.operating))
-            ReportRow(
-                if (report.week < 0) "7-day shortfall" else "Cash in 7 days", dollars(report.week, signed = false))
-            if (report.forecast.samples == 0) {
-                BasicText("Forecast excludes variable income until a full paid day ends.", style = reportFootnote)
-            }
-            if (report.forecast.operating < 0) {
+            ReportRow(books.notes.weekTitle, dollars(books.notes.week, signed = false))
+            if (warning.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     GlyphImage(ProgressGlyphs.WARNING, size = 16.dp)
-                    BasicText(
-                        "Running costs exceed expected income. Check road upkeep and bus schedules.",
-                        style = reportFootnote)
+                    BasicText(warning, style = reportFootnote)
                 }
             }
         }
@@ -103,53 +101,56 @@ private fun Budget(report: Accounts) {
 }
 
 @Composable
-private fun Today(report: Accounts) {
+private fun Today(books: TownBooks) {
+    val report = books.accounts
     Column(Modifier.reportCard(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ReportHeader("Today so far")
-        AccountBreakdown(report.today.entries, report.todayNet)
+        AccountRows(books.activity(report.today))
+        AccountTotal("Cash change so far", report.todayNet)
         if (!report.free) {
             BasicText(
-                "Pending until midnight · Grant, worker pay, tolls, taxes and upkeep.",
+                "Taxes, commuter income and upkeep settle at midnight.",
                 style = reportFootnote.copy(color = ink.copy(alpha = 0.78f)))
         }
     }
 }
 
 @Composable
-private fun Forecast(f: Accounts.Forecast) {
+private fun Forecast(books: TownBooks) {
+    val f = books.accounts.forecast
     Column(Modifier.reportCard(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ReportDisclosure({ ReportRow("Daily forecast", dollars(f.operating), this, reportHeadline) }) {
             ReportRow("Daily grant", dollars(f.base))
-            ReportRow("On-time workers", f.variable(f.workers))
+            ReportRow("On-time workers", dollars(f.workers))
             ReportRow("Residential tax", dollars(f.assessment.residential))
             ReportRow("Commercial tax", dollars(f.assessment.commercial))
-            ReportRow("Deliveries and tolls", f.variable(f.deliveries + f.toll))
-            ReportRow("Fares and funding", if (f.service > 0) f.variable(f.transit) else dollars(0))
+            ReportRow("Deliveries and tolls", dollars(f.deliveries + f.toll))
+            ReportRow("Fares and transit funding", dollars(f.transit))
             ReportRow("Scheduled buses", dollars(-f.service))
             ReportRow("Road upkeep", dollars(-f.assessment.maintenance))
-            Divider()
-            BasicText(
-                "Taxes depend on residents and filled jobs in stocked shops. Upkeep follows the value of the road " +
-                    "network. Rewards, purchases and repair relief are excluded.",
-                style = reportFootnote)
+            AccountTotal("Operating result", f.operating)
         }
-        if (f.samples > 0) {
-            BasicText(
-                "Variable income uses ${f.samples} recent ${if (f.samples == 1) "day" else "days"}.",
-                style = reportFootnote)
+        BasicText(books.notes.forecast, style = reportFootnote)
+        ReportDisclosure({ BasicText("What changes the balance?", this, style = reportHeadline) }) {
+            for (rule in books.notes.rules) BasicText(rule, style = reportBody)
         }
     }
 }
 
-// Income, expenses and the cash change, which opens to every payment.
 @Composable
-internal fun AccountBreakdown(entries: List<AccountEntry>, net: Int) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ReportRow("Income", dollars(entries.income))
-        ReportRow("Expenses", dollars(-entries.expenses))
-        Divider()
-        ReportDisclosure({ ReportRow("Cash change", dollars(net), this, heading) }) {
-            for (entry in entries) ReportRow(entry.title, dollars(entry.amount))
-        }
-    }
+internal fun AccountRows(entries: List<AccountEntry>) {
+    for (entry in entries) ReportRow(entry.title, dollars(entry.amount))
+}
+
+// A sum under its rows, with a line above it.
+@Composable
+internal fun AccountTotal(title: String, amount: Int) = AccountTotal(title, dollars(amount))
+
+@Composable
+private fun AccountTotal(title: String, amount: Double) = AccountTotal(title, dollars(amount))
+
+@Composable
+private fun AccountTotal(title: String, amount: String) {
+    Divider()
+    ReportRow(title, amount, style = heading)
 }

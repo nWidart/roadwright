@@ -5,15 +5,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.playroadwright.game.MapPaths
 import com.playroadwright.game.Session
-import com.playroadwright.game.accounts.Accounts
+import com.playroadwright.game.accounts.TownBooks
 import com.playroadwright.game.buildings.BuildingTool
 import com.playroadwright.game.buildings.available
 import com.playroadwright.game.buildings.buildings
 import com.playroadwright.game.feedback.Cue
 import com.playroadwright.game.inspection.Inspection
+import com.playroadwright.game.junctions.junctions
+import com.playroadwright.game.layouts.LayoutTool
+import com.playroadwright.game.layouts.chooseLayout
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.overlays.MapLayer
 import com.playroadwright.game.overlays.MapLayers
+import com.playroadwright.game.playback.Playback
+import com.playroadwright.game.roads.StreetTool
 import com.playroadwright.game.roads.street
 import com.playroadwright.game.towns.TownError
 import java.util.UUID
@@ -24,11 +29,16 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import uniffi.roadwright_native.CommuteSample
+import uniffi.roadwright_native.DayLink
 import uniffi.roadwright_native.Game
+import uniffi.roadwright_native.GuideStep
 import uniffi.roadwright_native.InspectionRequest
-import uniffi.roadwright_native.LevelReward
+import uniffi.roadwright_native.NewTool
+import uniffi.roadwright_native.NewUnlock
 import uniffi.roadwright_native.NextStep
 import uniffi.roadwright_native.QueueAdvice
+import uniffi.roadwright_native.QueuePeak
+import uniffi.roadwright_native.RoadReport
 import uniffi.roadwright_native.Status
 import uniffi.roadwright_native.TownProgress
 
@@ -41,25 +51,25 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
     // under. Made first, so they read a step before the banners do.
     val layers = MapLayers(session)
 
-    private var shownReward by mutableStateOf<LevelReward?>(null)
+    private var shownLevelUp by mutableStateOf<LevelUp?>(null)
 
-    // The reward of the level just reached, until the player closes it. It
-    // takes the place of the day report.
-    var reward: LevelReward?
-        get() = shownReward
+    // The level just reached, until the player closes its window. It takes
+    // the place of the day report.
+    var levelUp: LevelUp?
+        get() = shownLevelUp
         set(value) {
-            if (value != shownReward) rewardAnnounced = false
-            shownReward = value
+            shownLevelUp = value
             if (value != null) daily = null
         }
 
-    // TalkBack has read the reward. Like a day report, it is read once,
-    // so a banner that comes back after a sheet or a tool stays quiet.
-    var rewardAnnounced by mutableStateOf(false)
+    // The player folded the guide of a made-up town. The street sketch
+    // goes with it, as on the web.
+    var guideFolded by mutableStateOf(false)
         private set
 
-    fun announced(reward: LevelReward) {
-        if (reward == this.reward) rewardAnnounced = true
+    fun foldGuide(folded: Boolean) {
+        guideFolded = folded
+        if (folded) session.streetSketch.hide()
     }
 
     fun announced(notice: DailyNotice) {
@@ -80,7 +90,7 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
 
     // What the steps under way bring, read in the queue before they show.
     // It shows with their status, as on iOS, where the play tick reads it.
-    private class Stepped(val levelUp: Boolean, val reward: LevelReward?, val daily: DailyNotice? = null)
+    private class Stepped(val leveled: Boolean, val levelUp: LevelUp?, val daily: DailyNotice? = null)
 
     private var stepped: Stepped? = null
 
@@ -90,13 +100,13 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
 
     override suspend fun stepping(from: Status, to: Status) {
         stepped = null
-        val levelUp = to.level > from.level
-        val next = if (levelUp) session.ask { it.takeReward() } else reward
-        // Rust hands a reward over once. Keep it even when a later read fails.
-        stepped = Stepped(levelUp, next)
+        val leveled = to.level > from.level
+        // Rust hands a reward over once. The words of its window are those
+        // of this moment, so read both at once.
+        val next = if (leveled) session.ask { game -> game.takeReward()?.let { LevelUp(it, game.levelUpWindow(it)) } } else levelUp
         val midnight = to.midnight
-        val daily = if (midnight != null && next == null) session.ask { DailyNotice(midnight, it.busFinances()) } else null
-        stepped = Stepped(levelUp, next, daily)
+        val daily = midnight?.report?.takeIf { next == null }?.let { DailyNotice(it, midnight.revision) }
+        stepped = Stepped(leveled, next, daily)
     }
 
     override fun shown(previous: Status?, status: Status) {
@@ -104,20 +114,21 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
         stepped = null
         if (previous == null) {
             opened += 1
-            reward = null
+            levelUp = null
+            guideFolded = false
             daily = null
             commutes = CommuteFeedback.Waiting
             return
         }
         if (step != null) {
-            if (step.levelUp) {
-                reward = step.reward
+            if (step.leveled) {
+                levelUp = step.levelUp
                 session.cue(Cue.UNLOCK)
             }
             step.daily?.let { daily = it }
         }
         if (commutes.needsSample(previous.tick, status.tick)) {
-            later { commutes = commutes.receive(session.ask { it.commuteSample() }) }
+            later { commutes = commutes.receive(session.ask { if (it.generatedPlay()) null else it.commuteSample() }) }
         }
     }
 
@@ -142,16 +153,16 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
     // The level of the button at the top, or null while it hides. It
     // shows with the menu open too, but never in a sandbox.
     val visibleLevel: UInt?
-        get() = if (playBar && !session.sandbox && missions && !covered && reward == null) session.status?.level else null
+        get() = if (playBar && !session.sandbox && missions && !covered && levelUp == null) session.status?.level else null
 
-    val visibleReward: LevelReward? get() = if (playBar) reward else null
+    val visibleLevelUp: LevelUp? get() = if (playBar) levelUp else null
 
-    val visibleDay: DailyNotice? get() = if (playBar && reward == null && !inspecting) daily else null
+    val visibleDay: DailyNotice? get() = if (playBar && levelUp == null && !inspecting) daily else null
 
     val visibleCommutes: CommuteSample?
         get() {
             val sample = (commutes as? CommuteFeedback.Showing)?.sample ?: return null
-            return if (playBar && reward == null && daily == null && !covered && layers.shownLayer == null) sample else null
+            return if (playBar && levelUp == null && daily == null && !covered && layers.shownLayer == null) sample else null
         }
 
     // Time the day report was on screen while the town played. A cancelled
@@ -162,10 +173,19 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
         daily = if (elapsed >= notice.remaining) null else notice.copy(remaining = notice.remaining - elapsed)
     }
 
-    // Show the worst junction of the day, unless the roads changed since.
+    // Whether the note of a day still leads somewhere. A junction does not
+    // once the roads changed.
+    fun leads(notice: DailyNotice): Boolean = when (notice.report.note?.link) {
+        null -> false
+        is DayLink.Junction -> notice.revision == session.map?.snapshot?.revision
+        DayLink.RoadReport -> true
+    }
+
+    // Show the worst junction of the day. The road report is a page of the
+    // app's own.
     fun locateWorst(notice: DailyNotice) {
-        val worst = notice.worst ?: return
-        if (visibleDay?.id != notice.id || notice.revision != session.map?.snapshot?.revision) return
+        val worst = notice.report.note?.link as? DayLink.Junction ?: return
+        if (visibleDay?.id != notice.id || !leads(notice)) return
         focus(worst.x, worst.y)
         daily = null
     }
@@ -210,18 +230,26 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
 
     private fun focus(x: Float, y: Float) = inspection.focus(Point(x.toDouble(), y.toDouble()))
 
-    // Read the goals again, since playback can finish a trip or change
-    // the worst junction while the sheet is open, and take the step of
-    // one of them. A card that opens is moved clear of the map's middle:
-    // to the left on a phone on its side, up otherwise.
-    suspend fun guide(goal: MissionGoal, level: UInt, survey: MapPaths, compactHeight: Boolean = false): Boolean {
-        val town = townProgress() ?: return false
-        if (town.level != level) return false
-        val step = town.step(goal) ?: return false
-        if (!guide(step, survey)) return false
-        when (step) {
+    // Take the step of a button on the goal card, on the map the card was
+    // read from. Answers whether it was taken. A card that opens is moved
+    // clear of the map's middle: to the left on a phone on its side, up
+    // otherwise.
+    suspend fun take(step: GuideStep, survey: MapPaths, compactHeight: Boolean = false): Boolean {
+        val target = when (step) {
+            is GuideStep.Step -> step.step
+            is GuideStep.People -> NextStep.Inspect(step.x, step.y)
+            is GuideStep.Follow -> NextStep.Resident(step.id)
+            GuideStep.RunFast -> {
+                if (session.loading || survey !== session.map || session.tool != null) return false
+                session.play(Playback.Speed.FAST)
+                return true
+            }
+            GuideStep.ReviewTraffic -> return showWorstDelay(survey)
+        }
+        if (!guide(target, survey)) return false
+        when (target) {
             is NextStep.Inspect ->
-                inspection.inspector = inspection.inspector.copy(expanded = true, people = goal.showPeople)
+                inspection.inspector = inspection.inspector.copy(expanded = true, people = step is GuideStep.People)
             is NextStep.Resident -> {
                 val request = inspection.inspector.request
                 // Wait for the card the step asked for, not for later steps.
@@ -229,8 +257,7 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
                 val status = session.status
                 if (inspection.inspector.request != request || status == null) return false
                 inspection.focus(inspection.inspector.detail?.position(status, 1f) ?: return false)
-                // The first commuter of the river town is followed on the way.
-                if (goal == MissionGoal.Challenge && town.level == 1u && town.scenario == "river") {
+                if (step is GuideStep.Follow) {
                     if (!inspection.inspector.following) inspection.toggleFollowing()
                     return true
                 }
@@ -245,6 +272,56 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
         return true
     }
 
+    // Review traffic, when no queue stands out: the worst junction under
+    // the congestion layer.
+    private suspend fun showWorstDelay(survey: MapPaths): Boolean {
+        val worst = townProgress()?.delays?.firstOrNull()
+        if (!showCongestion(survey)) return false
+        worst?.let { focus(it.x, it.y) }
+        return true
+    }
+
+    // Pick a tool that a new level opened.
+    fun use(tool: NewTool) {
+        if (session.loading || session.tool != null) return
+        when (tool) {
+            is NewTool.Road -> StreetTool.roads.firstOrNull { it.index == tool.index }?.let { session.street(it) }
+            is NewTool.Layout -> LayoutTool.choices.firstOrNull { it.index == tool.index }?.let { session.chooseLayout(it) }
+            NewTool.RaisedRoads -> session.street()
+        }
+    }
+
+    // Changes to the roads and the queues they made, or null while there
+    // is nothing to report.
+    suspend fun roadReport(): RoadReport? = attempt { read { it.roadReport() } }.getOrNull()
+
+    // Open the lanes of a queue in the road report. The roads can change
+    // between reading the report and the tap, so read it again. The first
+    // words of a label name its queue: before the edit, or the last rush.
+    // Without its junction, show where it was under the traffic layer.
+    suspend fun openQueue(queue: QueuePeak, survey: MapPaths): Boolean {
+        fun QueuePeak.name() = label.substringBefore(" · ")
+        val peak = roadReport()?.queues?.firstOrNull { it.name() == queue.name() } ?: return false
+        val panel = peak.node?.let { node -> attempt { read { it.junction(node) } }.getOrNull() }
+        if (!guide(NextStep.Locate(peak.x, peak.y), survey)) return false
+        if (panel != null) session.junctions(panel) else layers.showLayer(MapLayer.FLOW)
+        return true
+    }
+
+    // The goals with the map they were read from.
+    private class Goals(val map: MapPaths, val town: TownProgress)
+
+    private var goalsRead by mutableStateOf<Goals?>(null)
+
+    // The goals for the level button and the guide on the map. An edit or
+    // another town makes a new map, and the goals of the old one go.
+    val goals: TownProgress? get() = goalsRead?.takeIf { it.map === session.map }?.town
+
+    suspend fun readGoals() {
+        val map = session.map ?: return
+        townProgress()?.let { if (session.map === map) goalsRead = Goals(map, it) }
+    }
+
     // Null also when the read failed. The level button, the banners and
     // the goals then wait for the next reading, as when no town is open.
     suspend fun townProgress(): TownProgress? = attempt { read { it.progression() } }.getOrNull()
@@ -252,7 +329,10 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
     // The worst queue in town and what might ease it.
     suspend fun queueAdvice(): QueueAdvice? = attempt { read { it.queueAdvice() } }.getOrNull()
 
-    suspend fun accounts(): Accounts = read { Accounts.read(it) } ?: throw TownError(TownError.Reason.DAMAGED)
+    // What the next level opens.
+    suspend fun nextUnlocks(): List<NewUnlock> = attempt { read { it.nextUnlocks() } }.getOrNull().orEmpty()
+
+    suspend fun books(): TownBooks = read(TownBooks::read) ?: throw TownError(TownError.Reason.DAMAGED)
 
     // Read the town for a sheet. The read waits its turn in the queue, as
     // `Session.ask` asks, so it sees the town after the input before it.

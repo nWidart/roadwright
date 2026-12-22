@@ -1,0 +1,62 @@
+package com.playroadwright.game.accounts
+
+import uniffi.roadwright_native.DayNotes
+import uniffi.roadwright_native.FinanceNotes
+import uniffi.roadwright_native.Game
+
+// The accounts with the words that go with them, read at one moment.
+class TownBooks(val accounts: Accounts, val notes: FinanceNotes, private val generated: Boolean) {
+    fun notes(day: Accounts.Statement): DayNotes? = notes.days.firstOrNull { it.day.toInt() == day.day }
+
+    // What keeps the balance low, for the day on show.
+    fun warning(day: Accounts.Statement?): String = day?.let(::notes)?.warning ?: notes.warning
+
+    // The rows of a day in the order and the words of the web's City
+    // finances. A made-up town tells fares from funding, and level grants
+    // from letters.
+    fun operating(day: Accounts.Statement): List<AccountEntry> {
+        val a = day.activity
+        return listOf(
+            AccountEntry("Daily grant", day.base),
+            AccountEntry(ON_TIME_WORKERS, day.workers),
+            AccountEntry("Residential tax", day.assessment.residential),
+            AccountEntry("Commercial tax", day.assessment.commercial),
+            AccountEntry("Deliveries and tolls", a.deliveries + day.toll),
+        ) + transit(a) + listOf(
+            AccountEntry("Bus service", -a.costs),
+            AccountEntry("Road upkeep", -day.assessment.maintenance),
+        )
+    }
+
+    // What changed the cash beside the operating result.
+    fun other(day: Accounts.Statement): List<AccountEntry> =
+        rewards(day.activity) + building(day.activity) +
+            listOfNotNull(if (day.relief != 0) AccountEntry("Repair relief", day.relief) else null)
+
+    // The rows of today so far, and of a day in an old save that has no
+    // statement.
+    fun activity(a: Accounts.Activity): List<AccountEntry> =
+        listOf(AccountEntry("Deliveries", a.deliveries)) + transit(a) +
+            AccountEntry("Bus service", -a.costs) + rewards(a) + building(a)
+
+    private fun transit(a: Accounts.Activity) =
+        if (generated) listOf(AccountEntry("Bus fares", a.fares), AccountEntry("Transit funding", a.funding))
+        else listOf(AccountEntry("Fares and transit funding", a.fares + a.funding))
+
+    private fun rewards(a: Accounts.Activity) =
+        if (generated) listOf(AccountEntry("Level grants", a.grants), AccountEntry("Letters", a.letters))
+        else listOf(AccountEntry("Levels and letters", a.grants + a.letters))
+
+    private fun building(a: Accounts.Activity) =
+        listOf(AccountEntry("Roads after refunds", -a.roads), AccountEntry("Bus purchases", -a.purchases))
+
+    companion object {
+        const val ON_TIME_WORKERS = "On-time workers"
+
+        fun read(game: Game) = TownBooks(Accounts.read(game), game.financeNotes(), game.generatedPlay())
+    }
+}
+
+// What an edit adds to the daily upkeep, to say after its price. Nothing
+// when the upkeep stays as it was.
+fun upkeepNote(upkeep: Int): String = if (upkeep == 0) "" else " · ${dollars(upkeep)}/day upkeep"

@@ -2,7 +2,6 @@ package com.playroadwright.accounts
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -40,6 +39,7 @@ import com.playroadwright.caption
 import com.playroadwright.game.accounts.AccountEntry
 import com.playroadwright.game.accounts.AccountScale
 import com.playroadwright.game.accounts.Accounts
+import com.playroadwright.game.accounts.TownBooks
 import com.playroadwright.game.accounts.dollars
 import com.playroadwright.ink
 import com.playroadwright.progression.ReportHeader
@@ -47,46 +47,53 @@ import com.playroadwright.progression.ReportRow
 import com.playroadwright.progression.reportBody
 import com.playroadwright.progression.reportCard
 import com.playroadwright.progression.reportFootnote
+import com.playroadwright.progression.reportHeadline
 import com.playroadwright.sun
 
 // Up to seven days of statements, as bars to pick a day from, and the
 // chosen day in full. Ported from the iOS AccountHistory.
 @Composable
-internal fun AccountHistory(report: Accounts) {
-    var selectedDay by rememberSaveable { mutableStateOf<Int?>(null) }
+internal fun AccountHistory(books: TownBooks, selected: Accounts.Statement?, select: (Int) -> Unit) {
+    val report = books.accounts
     var cashChange by rememberSaveable { mutableStateOf(false) }
-    val selected = report.days.firstOrNull { it.day == selectedDay } ?: report.days.lastOrNull()
     Column(Modifier.reportCard(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ReportHeader("History")
         val previous = report.previous
         if (selected != null) {
             Segments(cashChange) { cashChange = it }
-            Bars(report, selected.day, { if (cashChange) it.net else it.operating }) { selectedDay = it }
-            ReportHeader(if (selected.day == report.days.last().day) "Day ${selected.day} · Yesterday" else "Day ${selected.day}")
-            if (selected.free) {
-                BasicText("Free build at midnight", style = reportFootnote)
-            } else if (selected.day == 1) {
-                BasicText("Opening day · From dawn", style = reportFootnote)
-            }
-            ReportRow("Operating result", dollars(selected.operating))
-            AccountBreakdown(selected.entries, selected.net)
-            if (selected.relief > 0) {
-                BasicText(
-                    "Repair relief covered ${dollars(selected.relief, signed = false)} of road upkeep.",
-                    style = reportFootnote)
-            }
+            Bars(report, selected.day, { if (cashChange) it.net else it.operating }, select)
+            Statement(books, selected)
         } else if (previous != null) {
             ReportRow("Day ${previous.day} · Midnight pay", dollars(previous.earned))
             val activity = previous.activity
             val net = previous.net
             if (activity != null && net != null) {
-                AccountBreakdown(activity.entries + AccountEntry("Midnight pay", previous.earned), net)
+                AccountRows(books.activity(activity) + AccountEntry("Midnight pay", previous.earned))
+                AccountTotal("Cash change", net)
             }
             BasicText("This save has no detailed statements. The next one arrives at midnight.", style = reportFootnote)
         } else {
-            BasicText("First statement at midnight. Compare up to seven days here.", style = reportBody)
+            BasicText("First statement at midnight", style = reportHeadline)
+            BasicText("Compare up to seven days of results here.", style = reportBody)
         }
     }
+}
+
+// One day in full, in the order of the web.
+@Composable
+private fun Statement(books: TownBooks, day: Accounts.Statement) {
+    val notes = books.notes(day)
+    ReportHeader(notes?.title ?: "Day ${day.day}")
+    for (entry in books.operating(day)) {
+        ReportRow(entry.title, dollars(entry.amount))
+        if (entry.title == TownBooks.ON_TIME_WORKERS && !notes?.attendance.isNullOrEmpty()) {
+            BasicText(notes.attendance, style = reportFootnote)
+        }
+    }
+    AccountTotal("Operating result", day.operating)
+    if (!notes?.comparison.isNullOrEmpty()) BasicText(notes.comparison, style = reportFootnote)
+    AccountRows(books.other(day))
+    AccountTotal("Cash change", day.net)
 }
 
 // Operating or Cash change, as the iOS segmented picker.

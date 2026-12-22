@@ -9,11 +9,8 @@ import com.playroadwright.game.land.townPinCount
 import com.playroadwright.game.overlays.MapLayer
 import com.playroadwright.game.playback.Playback
 import com.playroadwright.game.progression.CommuteFeedback
-import com.playroadwright.game.progression.MissionGoal
 import com.playroadwright.game.progression.Progress
 import com.playroadwright.game.progression.mapHint
-import com.playroadwright.game.progression.step
-import com.playroadwright.game.progression.trafficBlocked
 import com.playroadwright.game.roads.StreetTool
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.game.towns.ClassicMap
@@ -32,7 +29,9 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CompletableDeferred
 import uniffi.roadwright_native.CommuteSample
-import uniffi.roadwright_native.JunctionDelay
+import uniffi.roadwright_native.GoalCard
+import uniffi.roadwright_native.GoalRow
+import uniffi.roadwright_native.GuideStep
 import uniffi.roadwright_native.NextStep
 import uniffi.roadwright_native.QueueAdvice
 import uniffi.roadwright_native.Status
@@ -66,7 +65,6 @@ class ProgressionCheck {
         assertTrue(game.progression().mapHint?.startsWith("Leaves ") == true)
         game.advance(40u)
         assertEquals("Worker en route · 0/6 arrived", game.progression().mapHint)
-        assertNotNull(game.progression().step(MissionGoal.Challenge))
         game.advance(740u)
         assertEquals("1/6", game.progression().mission?.challenge?.tally)
         game.advance(961u)
@@ -89,7 +87,7 @@ class ProgressionCheck {
         val day = reading.lastDay!!
         assertTrue(day.day == 1u && day.onTime == 3u && day.workers == 3u)
         assertTrue(day.earned == 101u && day.upkeep == 5u)
-        assertNull(progress.reward)
+        assertNull(progress.levelUp)
 
         // Cross the level boundary in normal playback without waiting for wall time.
         session.playing = true
@@ -98,8 +96,8 @@ class ProgressionCheck {
             deadline + 250.milliseconds
         }
         val upgraded = progress.townProgress()!!
-        assertTrue(upgraded.level == 2u && progress.reward == mission.next)
-        assertTrue(progress.visibleReward == mission.next && progress.daily == null)
+        assertTrue(upgraded.level == 2u && progress.levelUp?.reward == mission.next)
+        assertTrue(progress.visibleLevelUp?.reward == mission.next && progress.daily == null)
         assertEquals(mission.next.buildings, session.deck.choices.mapNotNull { it.remaining }.sum())
         assertEquals(mission.next.buildings, upgraded.mission?.unplaced)
         assertEquals(listOf("Country road", "Expressway"), upgraded.mission?.next?.unlocks)
@@ -109,7 +107,10 @@ class ProgressionCheck {
         assertTrue(shifts.done)
         assertEquals("3/3 yesterday", shifts.tally)
         assertNull(progress.visibleLevel)
-        progress.reward = null
+        // The words are those of the moment the level was reached.
+        val window = progress.levelUp!!.window
+        assertTrue(window.title.isNotEmpty() && window.buildings.isNotEmpty() && window.unlocks.isNotEmpty())
+        progress.levelUp = null
         assertEquals(2u, progress.visibleLevel)
         assertTrue(upgraded.mapHint?.endsWith("0/${mission.next.buildings} placed") == true)
         val later = upgraded.copy(level = 3u)
@@ -118,9 +119,7 @@ class ProgressionCheck {
         val step = upgraded.objective!!.action
         assertTrue(step is NextStep.Place, "Expected a new building")
         session.play(Playback.Speed.FAST)
-        assertEquals(step, upgraded.step(MissionGoal.Placement))
-        val selected = progress.guide(MissionGoal.Placement, upgraded.level, session.map!!)
-        assertTrue(selected)
+        assertTrue(progress.take(upgraded.card!!.goal("Place "), session.map!!))
         assertTrue(session.buildingMode == BuildingTool.Mode.Place((step as NextStep.Place).model) && progress.visibleLevel == null)
         session.stopDrawing()
         assertTrue(session.playing)
@@ -143,11 +142,11 @@ class ProgressionCheck {
         assertEquals(listOf(0, 0, -1, 1), expanded.game.map().unlocked)
         // A load drops the reward, the day report and the commutes of the
         // town before.
-        progress.reward = mission.next
+        progress.levelUp = session.ask { it.nextLevelUp() }
         progress.commutes = CommuteFeedback.Showing(CommuteSample(count = 3u, before = 30f, after = 20f, faster = 2u))
         session.load(Source.Resume)
         session.waitForInput()
-        assertTrue(session.status?.level == 2u && progress.reward == null && progress.daily == null)
+        assertTrue(session.status?.level == 2u && progress.levelUp == null && progress.daily == null)
         assertEquals(CommuteFeedback.Waiting, progress.commutes)
         assertEquals(2u, progress.visibleLevel)
         // A second town is suggested on the map tiles once this one has grown.
@@ -159,6 +158,19 @@ class ProgressionCheck {
         checkCommuterGoal(store)
     }
 
+    private val GoalRow.step: GuideStep?
+        get() = when (this) {
+            is GoalRow.Goal -> show
+            is GoalRow.Part -> show
+            else -> null
+        }
+
+    private val GoalRow.resident: Boolean get() = (step as? GuideStep.Step)?.step is NextStep.Resident
+
+    // The step of the goal whose words start like this.
+    private fun GoalCard.goal(start: String): GuideStep =
+        (rows + otherRows).firstNotNullOf { row -> (row as? GoalRow.Goal)?.takeIf { it.label.startsWith(start) }?.show }
+
     private suspend fun Checking.checkCommuterGoal(store: TownStore) {
         val town = Town.create(StartMap.Classic(ClassicMap.HAMLET), "Two blocks")
         val game = town.game
@@ -167,11 +179,11 @@ class ProgressionCheck {
             assertTrue(game.buildStreet(street.id))
         }
         assertTrue(game.buildingSite(290f, 520f, 0u, null, true).allowed)
-        assertEquals(NextStep.Place(3u), game.progression().step(MissionGoal.Placement))
+        assertEquals(GuideStep.Step(NextStep.Place(0u)), game.progression().card!!.goal("Place "))
         assertTrue(game.buildingSite(515f, 520f, 3u, null, true).allowed)
         for (i in 0 until 180) {
             game.advance(10u)
-            if (game.progression().step(MissionGoal.Challenge) != null) break
+            if (game.progression().card!!.rows.any { it.resident }) break
         }
         val session = session(store)
         val inspection = Inspection(session)
@@ -179,25 +191,24 @@ class ProgressionCheck {
         session.load(Source.Import(town.export()))
         session.waitForInput()
         val map = session.map!!
-        val waiting = progress.townProgress()!!.mission!!.waiting
-        val people = waiting.first { MissionGoal.Waiting(it.reason).showPeople }
+        val card = progress.townProgress()!!.card!!
         // A goal about the people at a building opens its card on its people.
-        val building = people.action as NextStep.Inspect
-        assertTrue(progress.guide(MissionGoal.Waiting(people.reason), 1u, map))
+        val building = (card.rows + card.otherRows).firstNotNullOf { it.step as? GuideStep.People }
+        assertTrue(progress.take(building, map))
         assertTrue(inspection.inspector.request != null && inspection.inspector.expanded && inspection.inspector.people)
         val zoom = session.camera!!.zoom
         assertEquals(Camera(building.x.toDouble(), building.y + 150 / zoom, zoom), session.camera)
         assertNull(progress.visibleLevel)
         // The commuter goal opens the commuter's card and shows them,
         // clear of the card.
-        val resident = progress.townProgress()!!.step(MissionGoal.Challenge) as NextStep.Resident
+        val resident = progress.townProgress()!!.card!!.rows.first { it.resident }.step!!
         session.camera = null
-        assertTrue(progress.guide(MissionGoal.Challenge, 1u, map, compactHeight = true))
+        assertTrue(progress.take(resident, map, compactHeight = true))
         session.waitForInput()
         val detail = inspection.inspector.detail!!
         val point = detail.position(session.status!!, 1f)!!
         assertEquals(Camera(point.x + 160 / 1.5, point.y, 1.5), session.camera)
-        assertTrue(resident.id.isNotEmpty() && !inspection.inspector.following)
+        assertFalse(inspection.inspector.following)
         inspection.dismiss()
 
         // The buildings left to place follow an edit, and Undo.
@@ -213,7 +224,7 @@ class ProgressionCheck {
         assertEquals(left, session.deck.choices.sumOf { it.remaining?.toInt() ?: 0 })
         game.advance(3600u)
         val after = game.progression()
-        assertTrue(after.mission?.challenge?.done == true && after.step(MissionGoal.Challenge) == null)
+        assertTrue(after.mission?.challenge?.done == true)
     }
 
     private suspend fun Checking.checkGoalNavigation(store: TownStore) {
@@ -225,50 +236,33 @@ class ProgressionCheck {
         val map = session.map!!
         val town = progress.townProgress()!!
         val mission = town.mission!!
-        assertTrue(town.step(MissionGoal.Placement) == null && town.step(MissionGoal.Challenge) == null)
-        assertEquals(town.step(MissionGoal.Waiting("No route")), town.step(MissionGoal.Trips))
-        assertEquals(mission.penalties.firstOrNull()?.action, town.step(MissionGoal.Satisfaction))
-        assertNotNull(town.step(MissionGoal.Penalty(mission.penalties[0].reason)))
-
         session.play(Playback.Speed.FAST)
         // A building with no route opens its card.
-        assertTrue(progress.guide(MissionGoal.Waiting("No route"), town.level, map))
+        val stuck = mission.waiting.first { it.reason == "No route" }.action as NextStep.Inspect
+        assertTrue(progress.take(GuideStep.Step(stuck), map))
         assertTrue(inspection.inspector.request != null && inspection.inspector.expanded)
         assertFalse(inspection.inspector.people)
-        val gone = progress.guide(MissionGoal.Waiting("Trip underway"), town.level, map)
-        val stale = progress.guide(MissionGoal.Trips, town.level + 1u, map)
-        assertTrue(!gone && !stale && session.tool == null && session.playing)
+        assertTrue(session.tool == null && session.playing)
         inspection.dismiss()
         // The clock goal runs the clock.
         session.playing = false
         assertTrue(progress.guide(NextStep.Run, map))
         assertTrue(session.playing)
+        // Run fast sets its own speed.
+        session.play(Playback.Speed.NORMAL)
+        session.playing = false
+        assertTrue(progress.take(GuideStep.RunFast, map))
+        assertTrue(session.playing && session.speed == Playback.Speed.FAST)
 
         // A step never runs on the map of a town that has since closed.
         session.load(Source.Resume)
         session.waitForInput()
         assertFalse(progress.guide(NextStep.Road, map))
+        assertFalse(progress.take(GuideStep.RunFast, map))
+        assertFalse(progress.take(GuideStep.ReviewTraffic, map))
         assertTrue(progress.guide(NextStep.Road, session.map!!))
         assertTrue(session.tool is StreetTool)
         session.stopDrawing()
-
-        town.delays = listOf(JunctionDelay(x = 4f, y = 7f, level = 0f, lost = 160f))
-        assertTrue(!town.trafficBlocked && town.step(MissionGoal.Flow) == null)
-        town.mission!!.flow = mission.targetFlow - 0.01f
-        assertTrue(town.trafficBlocked && town.step(MissionGoal.Flow) == NextStep.Locate(4f, 7f))
-        town.mission!!.flow = mission.targetFlow
-        town.mission!!.satisfaction = mission.targetSatisfaction
-        assertTrue(town.step(MissionGoal.Flow) == null && town.step(MissionGoal.Satisfaction) == null)
-        assertNotNull(town.step(MissionGoal.Penalty(mission.penalties[0].reason)))
-        assertFalse(town.trafficBlocked)
-        val delayGoal = town.copy(
-            level = 4u, mission = town.mission!!.copy(challenge = town.mission!!.challenge!!.copy(done = false)))
-        assertTrue(delayGoal.trafficBlocked)
-        delayGoal.mission!!.challenge!!.done = true
-        assertFalse(delayGoal.trafficBlocked)
-        town.delays = emptyList()
-        town.mission!!.flow = 0f
-        assertNull(town.step(MissionGoal.Flow))
 
         assertTrue(progress.showCongestion(session.map!!))
         session.waitForInput()
@@ -343,7 +337,7 @@ class ProgressionCheck {
         session.waitForInput()
         // The step still showed, as the session promises.
         assertEquals(2u, session.status?.level)
-        assertTrue(progress.reward == next && Cue.UNLOCK in cues)
+        assertTrue(progress.levelUp?.reward == next && Cue.UNLOCK in cues)
     }
 
     // Not in the Swift checks: a step that was under way when a load began
@@ -377,6 +371,6 @@ class ProgressionCheck {
         session.waitForInput()
         assertNotNull(session.error)
         assertEquals(2u, session.status?.level)
-        assertEquals(next, progress.reward)
+        assertEquals(next, progress.levelUp?.reward)
     }
 }

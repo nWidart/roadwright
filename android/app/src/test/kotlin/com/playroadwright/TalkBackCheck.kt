@@ -62,6 +62,24 @@ class TalkBackCheck : Pictures() {
         screen("buildings", { click("Buildings") })
         screen("street tool", { session.street(); settle() }, { session.stopDrawing() })
         screen("Towns & districts", { openAreas(model); settle() }, { session.stopDrawing() })
+        // A made-up town has the guided card, a window for each level and
+        // a road report.
+        fun play(town: String) {
+            open(grown(town))
+            session.playing = false
+        }
+        play("level-2")
+        waitFor("Follow worker")
+        screen("guided card", {}, {})
+        screen("guided goals", { showGoals(model.progress, model.sheets); waitFor("Goals") })
+        play("level-4")
+        screen("new level", { step(600); find("Continue") }, { model.progress.levelUp = null })
+        play("day-12")
+        screen("day card", { step(1801) }, { model.progress.daily = null })
+        screen("road report", {
+            showOverview(model.progress, model.sheets, roadsFirst = true)
+            waitFor("Road changes and queues")
+        })
         assertEquals("TalkBack would stop on these", "", problems.joinToString("\n"))
     }
 

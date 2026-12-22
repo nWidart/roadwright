@@ -536,7 +536,7 @@ class LargeFontPictures : Pictures() {
     @Test fun overview() = picture("progress-overview-largest-font") {
         click("Menu")
         click("Town overview")
-        waitFor("City level 1")
+        waitFor("City Level 1 …") { it.startsWith("City Level 1 · ") }
     }
 
     @Test fun overviewSandbox() = picture("progress-overview-sandbox-largest-font") {
@@ -585,12 +585,12 @@ class LargeFontPictures : Pictures() {
 
     @Test fun reward() = picture("progress-reward-largest-font") {
         levelTwo()
-        waitFor("Next · …") { it.startsWith("Next · ") }
+        find("Continue")
     }
 
     @Test fun land() = picture("progress-land-largest-font") {
         levelTwo()
-        click("Expand map")
+        click(words { it.startsWith("Expand map") }!!)
         click("Tile B4")
     }
 

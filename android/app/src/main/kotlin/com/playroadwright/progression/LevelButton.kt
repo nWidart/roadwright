@@ -17,9 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -35,9 +33,8 @@ import com.playroadwright.paper
 import com.playroadwright.shared.GlyphImage
 import com.playroadwright.sun
 import uniffi.roadwright_native.NextStep
-import uniffi.roadwright_native.TownProgress
 
-// The level at the top left, with a short hint at levels 1 and 2. It
+// The level at the top left, with a short hint under it. It
 // opens the goals. It hides while a tool is open or a reward shows, and
 // in towns without missions. Ported from the iOS LevelButton.
 @Composable
@@ -52,25 +49,17 @@ private fun LevelCapsule(progress: Progress, level: UInt, open: () -> Unit, modi
     val session = progress.session
     val hints = levelHints()
     // Survey larger towns less often during playback. Early hints track
-    // departures.
+    // departures, and so does the guide of a made-up town.
     val sample by remember(progress, level) {
         derivedStateOf {
             val status = session.status
             if (!hints.shown || progress.visibleLevel != level || status == null) null
-            else if (session.playing) status.tick / (if (level <= 2u) 60u else 300u)
+            else if (session.playing) status.tick / (if (level <= 3u) 60u else 300u)
             else status.tick
         }
     }
-    // A new map is a new town or an edit. Drop the hint of the last one, as
-    // iOS does, and read its progress afresh.
-    var town by remember(session.map) { mutableStateOf<TownProgress?>(null) }
-    LaunchedEffect(sample, session.map) {
-        if (sample == null) return@LaunchedEffect
-        val map = session.map
-        val next = progress.townProgress()
-        if (session.map === map && next?.level == level) town = next
-    }
-    val current = town?.takeIf { sample != null && it.level == level }
+    LaunchedEffect(sample, session.map) { if (sample != null) progress.readGoals() }
+    val current = progress.goals?.takeIf { sample != null && it.level == level }
     val hint = current?.mapHint?.let {
         if (!session.playing && current.objective?.action == NextStep.Run) "Play · $it" else it
     }

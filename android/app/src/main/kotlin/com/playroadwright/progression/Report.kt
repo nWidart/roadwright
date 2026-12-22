@@ -150,10 +150,13 @@ internal fun ReportToggle(title: String, on: Boolean, change: (Boolean) -> Unit)
     }
 }
 
-// A row that opens to show more, as the iOS DisclosureGroup.
+// A row that opens to show more, as the iOS DisclosureGroup. `opened` is
+// how it starts.
 @Composable
-internal fun ReportDisclosure(label: @Composable Modifier.() -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    var open by rememberSaveable { mutableStateOf(false) }
+internal fun ReportDisclosure(
+    label: @Composable Modifier.() -> Unit, opened: Boolean = false, content: @Composable ColumnScope.() -> Unit,
+) {
+    var open by rememberSaveable { mutableStateOf(opened) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
