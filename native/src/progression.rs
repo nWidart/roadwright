@@ -1,11 +1,15 @@
 //! The town sheet reads a live survey. Goal actions point into that same town.
 mod daily;
 mod guidance;
+mod guide;
+mod street;
 use crate::Game;
 pub use daily::{DayResult, JunctionDelay, Midnight};
 pub use guidance::{NextStep, Objective};
+pub use guide::{GoalCard, GoalRow, GoalTone, GuideAction, GuideItem, GuideStep};
 use sim::{progress, town};
 use sim_wasm::Sim;
+pub use street::SuggestedStreet;
 
 #[derive(uniffi::Record)]
 pub struct TownProgress {
@@ -25,7 +29,11 @@ pub struct TownProgress {
     pub stops: f32,
     pub growth: String,
     pub delays: Vec<JunctionDelay>,
+    /// The next step in a town without the rules of numbered maps. A
+    /// numbered town has its guide in `card` instead.
     pub objective: Option<Objective>,
+    /// The goal card with the words of the web game. None with all tools.
+    pub card: Option<GoalCard>,
 }
 
 #[derive(uniffi::Record)]
@@ -99,7 +107,7 @@ impl From<town::LevelUp> for LevelReward {
 fn mission(
     sim: &Sim,
     status: town::MissionStatus,
-    objective: &Objective,
+    objective: Option<&Objective>,
     worst: Option<&JunctionDelay>,
 ) -> MissionProgress {
     let next = progress::level_spec(status.level + 1);
@@ -107,8 +115,8 @@ fn mission(
     MissionProgress {
         unplaced: status.unplaced_count,
         // Prefer the same card as Next step, even when other models remain.
-        unplaced_model: match objective.action {
-            NextStep::Place { model } => Some(model),
+        unplaced_model: match objective.map(|o| &o.action) {
+            Some(&NextStep::Place { model }) => Some(model),
             _ if !status.all_placed => sim
                 .deck_counts()
                 .iter()
@@ -132,12 +140,8 @@ fn mission(
             .collect(),
         challenge: status.challenge.map(|c| MissionChallenge {
             goal: c.goal.into(),
-            tally: if status.measured || status.level == 1 {
-                c.tally
-            } else {
-                "Pending".into()
-            },
-            done: status.measured && c.done,
+            tally: c.tally,
+            done: c.done,
             action: match status.level {
                 1 if worker.is_some() => worker.map(|id| NextStep::Resident { id }),
                 1 if !c.done && sim.scenario_name().is_empty() => {
@@ -206,14 +210,18 @@ impl Game {
         let sim = &state.sim;
         let summary = sim.town_summary();
         let delays = daily::delays(sim, 3);
-        let (mission, objective) = sim
-            .deck_enabled()
-            .then(|| {
-                let status = sim.mission_status();
-                let objective = guidance::objective(sim, &status, delays.first());
-                (mission(sim, status, &objective, delays.first()), objective)
-            })
-            .unzip();
+        let mut objective = None;
+        let mut card = None;
+        let mission = sim.deck_enabled().then(|| {
+            // One survey, so that the totals, the reasons and the guide agree.
+            let status = sim.mission_survey();
+            let worst = delays.first();
+            card = Some(guide::card(sim, &status, worst));
+            if !sim.generated_play() {
+                objective = Some(guidance::objective(sim, &status, worst));
+            }
+            mission(sim, status, objective.as_ref(), worst)
+        });
         TownProgress {
             level: sim.city_level(),
             scenario: sim.scenario_name(),
@@ -235,6 +243,7 @@ impl Game {
             },
             delays,
             objective,
+            card,
         }
     }
 
@@ -355,7 +364,7 @@ mod tests {
         };
         let target = |status: &sim::town::MissionStatus| {
             let objective = super::guidance::objective(&sim, status, Some(&delay));
-            super::mission(&sim, status.clone(), &objective, Some(&delay))
+            super::mission(&sim, status.clone(), Some(&objective), Some(&delay))
                 .challenge
                 .unwrap()
                 .action

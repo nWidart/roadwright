@@ -236,8 +236,8 @@ fn checked_restore_tests_a_copy_and_keeps_building_designs() {
     let people = game.advance(0).people;
     let designs = vec![123; game.designs().len()];
     assert!(!designs.is_empty());
-    assert!(open_town(bytes.clone(), people + 1, designs.clone(), vec![]).is_none());
-    let loaded = open_town(bytes.clone(), people, designs.clone(), vec![]).unwrap();
+    assert!(open_town(bytes.clone(), people + 1, designs.clone(), vec![], false).is_none());
+    let loaded = open_town(bytes.clone(), people, designs.clone(), vec![], false).unwrap();
     assert_eq!(loaded.save(), bytes);
     assert_eq!(loaded.designs(), designs);
 }

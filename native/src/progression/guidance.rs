@@ -10,7 +10,7 @@ pub struct Objective {
     pub action: NextStep,
 }
 
-#[derive(uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum NextStep {
     Road,
     Place { model: u32 },

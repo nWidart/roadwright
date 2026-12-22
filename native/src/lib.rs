@@ -20,6 +20,7 @@ mod road_edits;
 mod roads;
 mod statistics;
 mod transit;
+mod words;
 pub use buildings::{BuildingChoice, BuildingSite, BuildingTarget, Plot};
 pub use clipboard::{ClipboardPreview, ClipboardTarget};
 pub use inspection::{InspectedRoad, InspectionFrame, InspectionRequest, VehicleTarget};
@@ -31,8 +32,9 @@ pub use letters::{LetterThanks, ResidentLetter, ResidentMail};
 pub use overlays::{FreightMap, TrafficLanes, TrafficLayer, park_radius};
 pub use packed::PackedFloats;
 pub use progression::{
-    CommuteSample, DayResult, JunctionDelay, LevelReward, Midnight, MissionChallenge,
-    MissionProgress, NextStep, Objective, SatisfactionLoss, TownProgress, TripWait,
+    CommuteSample, DayResult, GoalCard, GoalRow, GoalTone, GuideAction, GuideItem, GuideStep,
+    JunctionDelay, LevelReward, Midnight, MissionChallenge, MissionProgress, NextStep, Objective,
+    SatisfactionLoss, SuggestedStreet, TownProgress, TripWait,
 };
 pub use road_edits::{ChangedRoad, ProjectedTool, RoadEdit, RoadPin, RoadPlan};
 pub use roads::options::{StreetOptions, StreetStart};
@@ -234,6 +236,21 @@ impl Game {
     #[uniffi::constructor]
     pub fn new(seed: u32) -> Self {
         Self::with(Sim::made_up(seed))
+    }
+
+    /// A fresh regular town on a numbered map, with the web game's rules for
+    /// such towns. Pass `generated` when opening its save later.
+    #[uniffi::constructor]
+    pub fn generated(seed: u32) -> Self {
+        let mut sim = Sim::generated(seed);
+        sim.set_generated_play(true);
+        Self::with(sim)
+    }
+
+    /// Whether this town plays by the rules of regular numbered maps. A
+    /// scenario or a town with all tools never does.
+    pub fn generated_play(&self) -> bool {
+        self.0.lock().unwrap().sim.generated_play()
     }
 
     /// Call before map or advance to include 3D data for this game.
@@ -448,11 +465,26 @@ pub fn classic_town(scenario: Option<String>) -> Option<Arc<Game>> {
     Some(Arc::new(Game::with(sim)))
 }
 
-#[uniffi::export]
-pub fn restore(bytes: Vec<u8>) -> Option<Arc<Game>> {
-    Sim::from_bytes(&bytes)
-        .ok()
-        .map(|sim| Arc::new(Game::with(sim)))
+/// The save does not say which rules a town plays by. Pass `generated` for a
+/// numbered map outside the sandbox, as `generatedPlay` in the web game does.
+#[uniffi::export(name = "restore", default(generated = false))]
+pub fn restore_town(bytes: Vec<u8>, generated: bool) -> Option<Arc<Game>> {
+    let sim = load(&bytes, generated)?;
+    Some(Arc::new(Game::with(sim)))
+}
+
+/// What the phones get when they leave `generated` out.
+#[cfg(test)]
+fn restore(bytes: Vec<u8>) -> Option<Arc<Game>> {
+    restore_town(bytes, false)
+}
+
+fn load(bytes: &[u8], generated: bool) -> Option<Sim> {
+    let mut sim = Sim::from_bytes(bytes).ok()?;
+    if generated {
+        sim.set_generated_play(true);
+    }
+    Some(sim)
 }
 
 #[uniffi::export]
@@ -461,15 +493,18 @@ pub fn save_version() -> u32 {
 }
 
 /// Try the next five seconds on a disposable town before opening the original.
-#[uniffi::export]
+/// Both copies play by the same rules. See `restore_town` for
+/// `generated`.
+#[uniffi::export(default(generated = false))]
 pub fn open_town(
     bytes: Vec<u8>,
     people: u32,
     designs: Vec<i32>,
     boarding: Vec<u32>,
+    generated: bool,
 ) -> Option<Arc<Game>> {
     std::panic::catch_unwind(|| {
-        let mut trial = Sim::from_bytes(&bytes).ok()?;
+        let mut trial = load(&bytes, generated)?;
         if trial.glance()[0] as u32 != people {
             return None;
         }
@@ -477,7 +512,7 @@ pub fn open_town(
             trial.step();
         }
         drop(trial);
-        let mut sim = Sim::from_bytes(&bytes).ok()?;
+        let mut sim = load(&bytes, generated)?;
         sim.restore_designs(&designs);
         sim.restore_boarding(&boarding);
         Some(Arc::new(Game::with(sim)))
@@ -488,3 +523,6 @@ pub fn open_town(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod generated_tests;

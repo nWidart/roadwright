@@ -1,0 +1,57 @@
+//! Numbers in words, as the web game writes them.
+
+/// An amount with a dollar sign, a real minus sign and commas.
+pub(crate) fn dollars(amount: i64) -> String {
+    let digits = amount.unsigned_abs().to_string();
+    let mut text = String::from(if amount < 0 { "−$" } else { "$" });
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            text.push(',');
+        }
+        text.push(digit);
+    }
+    text
+}
+
+/// The same with a plus sign for a gain.
+pub(crate) fn signed(amount: i64) -> String {
+    let sign = if amount > 0 { "+" } else { "" };
+    format!("{sign}{}", dollars(amount))
+}
+
+/// A share as a percentage with one decimal. JavaScript rounds an exact half
+/// up, Rust rounds it to the even digit.
+pub(crate) fn percent(share: f32) -> String {
+    let value = f64::from(share) * 100.;
+    let half = value * 4. % 4. == 1.;
+    format!("{:.1}%", if half { value + 0.01 } else { value })
+}
+
+/// A share as a whole percentage.
+pub(crate) fn whole_percent(share: f32) -> String {
+    format!("{}%", (f64::from(share) * 100.).round())
+}
+
+/// "1 car" or "2 cars".
+pub(crate) fn count(n: u32, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn money_and_shares_read_as_on_the_web() {
+        assert_eq!(dollars(0), "$0");
+        assert_eq!(dollars(999), "$999");
+        assert_eq!(dollars(-1234567), "−$1,234,567");
+        assert_eq!(signed(1000), "+$1,000");
+        assert_eq!(signed(0), "$0");
+        assert_eq!(signed(-80), "−$80");
+        assert_eq!(percent(0.0625), "6.3%");
+        assert_eq!(percent(0.9), "90.0%");
+        assert_eq!(whole_percent(0.7), "70%");
+        assert_eq!(count(1, "car", "cars"), "1 car");
+    }
+}
