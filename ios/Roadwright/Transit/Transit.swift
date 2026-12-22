@@ -213,7 +213,7 @@ struct BusQuestion {
 struct Transit {
     enum Page: Hashable { case manager, line(UInt32), report(UInt32), stop(UInt32), service, schedule }
     enum Request {
-        case open, inspect(Page), refresh(Page), tap(Stroke), preview, save, change(BusEdit)
+        case open, performance, inspect(Page), refresh(Page), tap(Stroke), preview, save, change(BusEdit)
         // A new line from a stop, a copy of a line or a change to it.
         case draft(line: UInt32?, copy: Bool, stop: UInt32?, page: Page?)
     }
@@ -402,6 +402,10 @@ struct Transit {
         case .open:
             try refresh(game)
             try details(.manager, game)
+        // The days of the first line. Without a line the list says what to do.
+        case .performance:
+            try refresh(game)
+            try details(lines.first.map { .report($0.id) } ?? .manager, game)
         case .inspect(let next): try visit(next, game)
         case .refresh(let current): try visit(current, game, live: true)
         case .draft(let id, let copy, let from, let next):
@@ -425,7 +429,14 @@ struct Transit {
                 try details(.stop(nearby.id), game)
                 return false
             }
-            guard editing else { focus = nil; return false }
+            guard editing else {
+                // A line under the finger opens. One more tap gives the next
+                // line there. A line on its own hides the others from taps.
+                let line = alone ? nil : game.busLineAt(x: Float(p.x), y: Float(p.y), reach: stroke.reach, selected: focus ?? 0)
+                guard let line else { focus = nil; return false }
+                try visit(.line(line), game)
+                return false
+            }
             let point: CGPoint
             if let nearby {
                 point = nearby.pos

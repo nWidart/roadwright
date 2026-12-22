@@ -140,7 +140,7 @@ struct PlayView: View {
                 } else if session.bar == .street, let street = session.sketchedStreet {
                     SketchBar(session: session, street: street)
                 }
-                if let overlay = session.overlay, !session.drawing {
+                if let overlay = session.overlay, !session.drawing || session.bar == .buses {
                     LayerKey(session: session, overlay: overlay).id(overlay.layer)
                 }
             }

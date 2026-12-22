@@ -932,9 +932,11 @@ final class Session: ObservableObject {
 
     func buses(_ request: Transit.Request) {
         guard !loading, !transit.busy else { return }
-        if case .open = request {
+        switch request {
+        case .open, .performance:
             transit = bar == .buses ? Transit(reopening: transit) : Transit()
             bar = .buses
+        default: break
         }
         guard bar == .buses else { return }
         transit.busy = true
