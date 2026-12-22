@@ -32,6 +32,7 @@ class OverlayView(context: Context) : View(context) {
         }
         if (changed || camera != view) invalidate()
         if (changed) overlay = next
+        if (next == null) painter.clear()
         camera = view
         return changed
     }

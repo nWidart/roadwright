@@ -10,13 +10,17 @@ import com.playroadwright.game.towns.Town
 import com.playroadwright.map.look
 import com.playroadwright.map.paint
 import com.playroadwright.overlays.OverlayPainter
+import com.playroadwright.overlays.OverlayView
 import java.io.File
+import java.lang.ref.WeakReference
 import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 // The drawing parts of ios/OverlayCheck.swift and ios/SurveyCheck.swift,
@@ -40,6 +44,28 @@ class OverlayDrawingCheck {
             OverlayPainter().draw(canvas, roads, zoom)
             assertEquals(paint(0x8fe07a), bitmap.getPixel(10, 10))
         }
+    }
+
+    // A layer that is off must not keep the whole map of its town.
+    @Test
+    fun `a hidden layer lets go of its town`() {
+        val view = OverlayView(RuntimeEnvironment.getApplication())
+        val map = show(view)
+        view.update(null, Camera(0.0, 0.0, 1.0))
+        for (i in 1..20) {
+            if (map.get() == null) return
+            System.gc()
+            Thread.sleep(20)
+        }
+        fail("The map is still there")
+    }
+
+    private fun show(view: OverlayView): WeakReference<MapPaths> {
+        val game = town(File(System.getProperty("roadwright.assets"), "River.json"))
+        val map = MapPaths(game.map())
+        view.update(TrafficOverlay.read(game, MapLayer.CONGESTION, map, previous = null, filter = null, size = 100.0), Camera(0.0, 0.0, 1.0))
+        view.drawLevel(Canvas(Bitmap.createBitmap(20, 20, Bitmap.Config.ARGB_8888)), 0, 1f)
+        return WeakReference(map)
     }
 
     // Each match that Find next shows on a busy morning paints something.

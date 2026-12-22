@@ -38,6 +38,13 @@ class OverlayPainter {
     private val box = RectF()
     private val path = Path()
 
+    // Forget the last shapes, and with them the map of their town.
+    fun clear() {
+        geometry = null
+        paths = emptyList()
+        parks.rewind()
+    }
+
     fun draw(canvas: Canvas, overlay: TrafficOverlay, zoom: Float) {
         if (geometry !== overlay.geometry) {
             geometry = overlay.geometry
