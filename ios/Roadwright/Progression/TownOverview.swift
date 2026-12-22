@@ -26,6 +26,7 @@ struct TownOverview: View {
     @State private var roadsOpen = false
     // Count the taps on Review traffic, so that each one scrolls there.
     @State private var reviews = 0
+    @AccessibilityFocusState private var heard: RoadChanges.Part?
     @State private var request: GuideRequest?
     @State private var size = CGSize.zero
     @Environment(\.verticalSizeClass) private var height
@@ -78,7 +79,11 @@ struct TownOverview: View {
                 .scrollBounceBehavior(.basedOnSize)
                 .onChange(of: reviews) { scroll.scrollTo("queue", anchor: .top) }
                 .task {
-                    if page == .traffic || page == .roads { scroll.scrollTo("roads", anchor: .top) }
+                    guard page == .traffic || page == .roads else { return }
+                    scroll.scrollTo("roads", anchor: .top)
+                    // VoiceOver goes to the top of a new sheet first.
+                    try? await Task.sleep(for: .milliseconds(700))
+                    if !Task.isCancelled { heard = page == .traffic ? .comparison : .title }
                 }
                 }
             } else {
@@ -166,7 +171,7 @@ struct TownOverview: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 6).catalogueCard(false)
         if roads != nil || !town.comparison.isEmpty {
-            RoadChanges(comparison: town.comparison, report: roads, expanded: $roadsOpen) { queue in
+            RoadChanges(comparison: town.comparison, report: roads, expanded: $roadsOpen, heard: $heard) { queue in
                 guard let survey else { return }
                 Task { if await session.review(queue, on: survey) { dismiss() } }
             }
