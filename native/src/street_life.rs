@@ -369,7 +369,8 @@ pub(crate) fn raised(sim: &Sim) -> PackedFloats {
         .into()
 }
 
-/// Where those who wait sit and stand at a shelter, in the order they come.
+/// Where those who wait sit and stand at a shelter, in the order they come,
+/// in the tilted view. The flat map draws the `people` of `art.json`.
 #[uniffi::export]
 pub fn waiting_places() -> Vec<WaitingPlace> {
     [
