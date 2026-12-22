@@ -205,7 +205,9 @@ private fun SavedTown(model: PlayModel, slot: Slot) {
                     .padding(start = 12.dp, top = 12.dp, bottom = 12.dp),
             ) {
                 TownTitle(slot)
-                townFacts(model, slot)?.let { BasicText("${it.people} · ${it.size}", style = caption) }
+                townFacts(model, slot)?.let {
+                    BasicText(if (it.people.isEmpty()) it.size else "${it.people} · ${it.size}", style = caption)
+                }
                 slot.created?.let {
                     BasicText(dates.format(it.atZone(ZoneId.systemDefault())), style = caption.copy(color = ink.copy(alpha = 0.72f)))
                 }
@@ -234,14 +236,17 @@ private fun SavedTown(model: PlayModel, slot: Slot) {
     }
 }
 
-// What the file of a town says. The open town is read again after each
-// save, and another one only when it has a new file.
+// What the file of a town says, without the people of a file too large to
+// read. The open town is read again after each save, and another one only
+// when it has a new file.
 @Composable
 private fun townFacts(model: PlayModel, slot: Slot): TownFileNotes? {
     val session = model.session
     val saved = session.saved || slot.id != session.slots.firstOrNull()?.id
     val notes by produceState<TownFileNotes?>(null, slot.file, saved) {
-        if (saved) session.facts(slot)?.let { value = townFileNotes(it.people, it.bytes.toULong()) }
+        val facts = (if (saved) session.facts(slot) else null) ?: return@produceState
+        val notes = townFileNotes(facts.people, facts.bytes.toULong())
+        value = if (facts.read) notes else notes.copy(people = "")
     }
     return notes
 }

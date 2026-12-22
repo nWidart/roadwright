@@ -12,6 +12,7 @@ import com.playroadwright.progression.LevelHints
 import com.playroadwright.towns.replacePicture
 import com.playroadwright.towns.showTowns
 import java.io.IOException
+import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.time.Duration
 import java.util.UUID
@@ -254,6 +255,18 @@ class TownsPictures : Pictures() {
             Thread.sleep(10)
         }
         find(facts)
+    }
+
+    // Nobody has read this town, but it is no broken save.
+    @Test fun townsLarge() = app {
+        session.saveCopy("Metropolis")
+        settle()
+        val file = activity.filesDir.resolve("towns").listFiles()!!
+            .single { it.name.startsWith(session.slots[1].file.toString(), ignoreCase = true) }
+        RandomAccessFile(file, "rw").use { it.setLength(20L shl 20) }
+        click("Menu")
+        click("Saved games")
+        waitFor(townFileNotes(null, 20uL shl 20).size)
     }
 
     @Test fun townsRename() = picture("towns-rename") {

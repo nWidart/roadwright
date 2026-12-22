@@ -268,9 +268,10 @@ data class Slot(
     val filename: String get() = title.replace(unsafeInFilename, "_")
 }
 
-// The people of a saved town, or null when its file cannot be read, and the
-// size of the file in bytes.
-data class TownFacts(val people: UInt?, val bytes: Long) {
+// The people of a saved town, or null when its file says nothing of them,
+// and the size of the file in bytes. `read` is false for a file that was too
+// large to look into.
+data class TownFacts(val people: UInt?, val bytes: Long, val read: Boolean = true) {
     @Serializable
     internal class People(val people: UInt)
 }
@@ -293,12 +294,13 @@ class TownStore(val directory: File) {
         return path(slot.file).readBytes()
     }
 
-    // What the file of a town says about itself, or null when it is gone or
-    // too large to read. A save puts a whole new file in place, so this can
-    // run beside one.
+    // What the file of a town says about itself, or null when it is gone. A
+    // save puts a whole new file in place, so this can run beside one. Towns
+    // may grow to LIMIT, but a list need not fill the memory with one.
     fun facts(slot: Slot): TownFacts? {
         val file = path(slot.file)
-        if (file.length() > IMPORT_LIMIT) return null
+        val large = TownFacts(null, file.length(), read = false)
+        if (large.bytes > IMPORT_LIMIT) return large
         return try {
             val data = file.readBytes()
             TownFacts(people(data.decodeToString()), data.size.toLong())
@@ -306,7 +308,7 @@ class TownStore(val directory: File) {
             null
         } catch (_: OutOfMemoryError) {
             // The open town may leave too little room for another one.
-            null
+            large
         }
     }
 

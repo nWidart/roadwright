@@ -38,10 +38,11 @@ class TownsCheck {
         assertEquals(TownFacts(session.status!!.people, file.length()), session.facts(slot))
         file.writeText("{}")
         assertEquals(TownFacts(null, 2), session.facts(slot))
-        // No town is this large, and the second would not fit in memory.
-        for (size in listOf(TownStore.IMPORT_LIMIT + 1L, 3L shl 30)) {
+        // A town can grow larger than a file that the app imports. This list
+        // does not read it, and the last one would not even fit in memory.
+        for (size in listOf(TownStore.IMPORT_LIMIT + 1L, TownStore.LIMIT.toLong(), 3L shl 30)) {
             RandomAccessFile(file, "rw").use { it.setLength(size) }
-            assertNull(session.facts(slot))
+            assertEquals(TownFacts(null, size, read = false), session.facts(slot))
         }
         file.delete()
         assertNull(session.facts(slot))
