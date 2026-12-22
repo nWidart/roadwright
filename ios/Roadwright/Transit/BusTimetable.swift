@@ -41,9 +41,7 @@ struct BusTimetable: View {
 
     private var chart: some View {
         Chart(schedule.hours.indices, id: \.self) { i in
-            BarMark(x: .value("Hour", Double(i) + 0.5), y: .value("Demand", schedule.hours[i].demand), width: .ratio(0.8))
-                .foregroundStyle(i == hour ? Color(paint(busColours[2])) : Color(paint(busColours[draft.colour])))
-                .accessibilityLabel(schedule.hours[i].reading)
+            bar(i)
         }
         .chartXScale(domain: 0...24)
         .chartXAxis {
@@ -64,6 +62,15 @@ struct BusTimetable: View {
             .accessibilityHidden(true)
         }
         .frame(height: 110)
+    }
+
+    private func bar(_ i: Int) -> some ChartContent {
+        let start = Double(i) + 0.1
+        let reading = schedule.hours[i]
+        return RectangleMark(xStart: .value("Hour", start), xEnd: .value("Hour", start + 0.8),
+                             yStart: .value("Demand", 0.0), yEnd: .value("Demand", Double(reading.demand)))
+            .foregroundStyle(Color(paint(busColours[i == hour ? 2 : draft.colour])))
+            .accessibilityLabel(reading.reading)
     }
 
     // The names stay while the trips move sideways.

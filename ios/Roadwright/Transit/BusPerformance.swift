@@ -24,13 +24,14 @@ struct BusPerformance: View {
                 Text(chosen.recording).font(.footnote)
                 pressure(chosen)
             }
-            DisclosureGroup("How we count") {
+            DisclosureGroup {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(report.guide, id: \.self) { Text($0) }
                 }
                 .font(.subheadline).padding(.top, 8).frame(maxWidth: .infinity, alignment: .leading)
+            } label: {
+                Text("How we count").bold()
             }
-            .bold()
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding()
     }
