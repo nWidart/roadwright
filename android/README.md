@@ -878,9 +878,14 @@ own reader that:
 - the game is byte for byte the web game's own copy played the same
   number of ticks, so Rust on the phone and WebAssembly play the same;
 - the summary the hop read on import matches what the web game reads
-  from the same file: name, map title, level, money, clock, people,
-  roads, buildings, tile tokens, bus lines, stops, and the goal's
-  buildings left to place, count and tally.
+  from the same file: name, whether it plays by the rules of numbered
+  maps, map title, level, money, clock, people, roads, buildings, tile
+  tokens, bus lines, stops, and the goal's buildings left to place, count
+  and tally.
+
+The iOS app does not play numbered maps by their own rules yet. While its
+summary leaves out `generated_play`, the check expects the classic rules of
+the iOS hop alone.
 
 `scripts/android.sh` runs it at the end of its checks. To run it again
 alone, run `scripts/interop.sh`. It takes under a minute on a quiet
@@ -968,12 +973,12 @@ A new level opens a window with its money, the map tokens and the goals.
 Tap a new building to place it. From level 5, tap a new road or layout to
 use it.
 
-A banner above the tools shows the day that ended at midnight, and in
-Hamlet and the scenarios the comparison of commutes after a road edit. A
-banner hides while a sheet is open. The day stays for 15 seconds of play.
-It tells how many workers were on time and the operating result, with
-deliveries and buses in it. Tap its last line to see the worst junction,
-or the road report of a made-up town.
+A banner above the tools shows the day that ended at midnight, and the
+comparison of commutes after a road edit. Close the comparison and it stays
+away until the next road edit. A banner hides while a sheet is open. The
+day stays for 15 seconds of play. It tells how many workers were on time
+and the operating result, with deliveries and buses in it. Tap its last
+line to see the worst junction, or the road report of a made-up town.
 
 The town overview holds the town, its letters, its last day, its traffic
 results, free build and links to the accounts and the map tiles. In a
