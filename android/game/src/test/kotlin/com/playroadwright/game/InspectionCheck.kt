@@ -59,6 +59,9 @@ class InspectionCheck {
         val building = inspection.inspector.detail!!.building!!
         assertTrue(building.kind == "home" && building.needs.isNotEmpty())
         assertEquals(BuildingMood.PENDING, inspection.inspector.detail!!.frame.building!!.mood)
+        // The card shows it as the map does.
+        assertTrue(inspection.plot(building)!! in session.map!!.lots.map { it.plot })
+        assertEquals(building.model, inspection.plot(building)!!.model.toInt())
         inspection.inspectPerson(building.people.first().id)
         session.settle()
         assertTrue(inspection.inspector.detail!!.frame.marks.size >= 6)

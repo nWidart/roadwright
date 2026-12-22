@@ -107,6 +107,7 @@ struct Session {
     environment: environment::Environment,
     row: Option<placing::Row>,
     raised_traffic: bool,
+    verges: scenery::verge::Worn,
     lights: Option<lights::Before>,
 }
 
@@ -330,6 +331,7 @@ impl Game {
             environment: Default::default(),
             row: None,
             raised_traffic: false,
+            verges: Default::default(),
             lights: None,
         }))
     }

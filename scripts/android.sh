@@ -49,7 +49,6 @@ target/debug/bindings generate -n -l kotlin -o "$out/kotlin" "target/debug/$libr
 # keep everything that writes an asset below this line.
 bun run --cwd app wasm
 rm -rf "$out/android/assets"
-bun ios/buildings.mjs "$out/android/assets/lots.json"
 bun test --timeout 0 ./ios/art/art.test.mjs
 bun ios/map-art.mjs "$out/android/assets/MapArt"
 bun ios/audio.mjs "$out/android/assets/Audio"

@@ -32,8 +32,13 @@ import com.playroadwright.benchmark.report
 import com.playroadwright.feedback.GameSound
 import com.playroadwright.game.Session
 import com.playroadwright.game.Source
+import com.playroadwright.game.areas.AreaPlanner
+import com.playroadwright.game.areas.planAreas
 import com.playroadwright.game.land.tileRadius
+import com.playroadwright.game.map.Point
+import com.playroadwright.game.map.Stroke
 import com.playroadwright.game.playback.Playback
+import com.playroadwright.game.roads.street
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.map.OverviewShowing
 import com.playroadwright.map.OverviewView
@@ -54,14 +59,19 @@ import org.json.JSONObject
 // benchmark of ios/Benchmark/Zoom.md: the benchmark sets the play camera
 // once per frame along a fixed path. Start it with `adb shell am
 // instrument`, as android/README.md shows. `-e minutes N` sets how long
-// the town plays at the end to watch memory, 3 when left out.
+// the town plays at the end to watch memory, 3 when left out. `-e only
+// edits,planner` runs only these parts of: frames, settle, edits, planner
+// and memory.
 class MapBenchmarkRunner : Instrumentation() {
     // Three samples at least, so the soak can tell memory that keeps growing.
     private var minutes = 3
+    // The parts to run, such as "edits,planner". All of them when left out.
+    private var only = emptySet<String>()
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         minutes = arguments?.getString("minutes")?.toIntOrNull()?.coerceAtLeast(0) ?: minutes
+        only = arguments?.getString("only")?.split(',')?.toSet() ?: only
         start()
     }
 
@@ -71,7 +81,7 @@ class MapBenchmarkRunner : Instrumentation() {
             // pass for this one's, even when the run fails at once.
             File(targetContext.getExternalFilesDir(null), MapBenchmark.FILE).delete()
             checkMapMeasurements()
-            MapBenchmark(this, minutes, ::print).run()
+            MapBenchmark(this, minutes, only, ::print).run()
             Activity.RESULT_OK
         } catch (failure: Throwable) {
             // A failed check, a town Rust refused or a bug: say so, rather
@@ -92,6 +102,7 @@ class MapBenchmarkRunner : Instrumentation() {
 private class MapBenchmark(
     private val instrumentation: Instrumentation,
     private val minutes: Int,
+    private val only: Set<String>,
     private val print: (String) -> Unit,
 ) {
     private val context = instrumentation.targetContext
@@ -99,6 +110,7 @@ private class MapBenchmark(
     private val started = System.nanoTime()
     private lateinit var activity: MainActivity
     private lateinit var overview: OverviewView
+    private lateinit var map: MapView
     private lateinit var frames: FrameRecorder
     private val session: Session get() = activity.model.session
     // The benchmark's own data waits on disk, so it stays out of the
@@ -177,6 +189,7 @@ private class MapBenchmark(
         // No touch feedback either. This build keeps its own settings.
         val feedback = activity.model.feedback
         feedback.mix = feedback.mix.copy(muted = true, haptics = false)
+        map = activity.window.decorView.allViews.filterIsInstance<MapView>().single()
         overview = activity.window.decorView.allViews.filterIsInstance<OverviewView>().singleOrNull()
             ?: throw BenchmarkError("No map on screen")
         @Suppress("DEPRECATION")
@@ -188,16 +201,26 @@ private class MapBenchmark(
         try {
             open()
             memory("Opened")
-            trials()
-            memory("After the frame trials")
-            settling()
-            zoomAround()
-            memory("After zooming in and out three times")
-            trim()
-            soak()
+            part("frames") {
+                trials()
+                memory("After the frame trials")
+            }
+            part("settle") { settling() }
+            part("edits") { edits() }
+            part("planner") { planner() }
+            part("memory") {
+                zoomAround()
+                memory("After zooming in and out three times")
+                trim()
+                soak()
+            }
         } finally {
             frames.close()
         }
+    }
+
+    private suspend fun part(name: String, run: suspend () -> Unit) {
+        if (only.isEmpty() || name in only) run()
     }
 
     // Open a fresh copy of the evening town and wait until its map is painted.
@@ -393,8 +416,91 @@ private class MapBenchmark(
         )
     }
 
-    private fun look(showing: OverviewShowing) =
-        mapLook(showing.paths != null, showing.paths === session.map, showing.picture, showing.pending)
+    private fun look(showing: OverviewShowing) = mapLook(showing.paths != null, showing.paths === session.map, showing.sharp)
+
+    // Build a street on open land, take it back and build it again, and
+    // time how long the map takes to show each change at full sharpness.
+    private suspend fun edits() {
+        val results = JSONArray().also { json.put("edits", it) }
+        print("Map redraw after an edit, paused")
+        for (zoom in listOf(MapCameras.CLOSE.zoom, 1.0, MapCameras.MIDDLE)) {
+            open()
+            session.camera = MapCameras.LAND.copy(zoom = zoom)
+            waitForMap()
+            val times = mutableListOf<Double>()
+            val roads = mutableListOf<Double>()
+            suspend fun time(adds: Boolean, edit: () -> Unit) {
+                val before = session.map
+                val start = System.nanoTime()
+                edit()
+                // A new road shows before the pictures have it.
+                if (adds) {
+                    waitFor("the new road", 20_000) {
+                        session.map !== before && (map.showsNewRoads || look(overview.showing()) != MapLook.STALE)
+                    }
+                    roads += (System.nanoTime() - start) / 1e6
+                }
+                waitFor("the edit to show", 20_000) { session.map !== before && look(overview.showing()).sharp }
+                times += (System.nanoTime() - start) / 1e6
+                waitForMap()
+            }
+            session.street()
+            for (x in listOf(-40.0, 40.0)) {
+                val stroke = Stroke(Point(MapCameras.LAND.x + x, MapCameras.LAND.y), zoom)
+                if (x < 0) session.touch(stroke, ended = true) else time(adds = true) { session.touch(stroke, ended = true) }
+                session.waitForInput()
+            }
+            session.stopDrawing()
+            frames.record()
+            repeat(3) {
+                time(adds = false) { session.undo() }
+                time(adds = true) { session.redo() }
+            }
+            val drawn = frames.stop().map { it.time }
+            print("  Zoom $zoom: " + times.joinToString { "%.0f".format(Locale.ROOT, it) } + " ms")
+            print("  New road shows: " + roads.joinToString { "%.0f".format(Locale.ROOT, it) } + " ms, ${drawn.size} frames drawn meanwhile")
+            drawn.report("Frame", print)
+            results.put(
+                JSONObject().put("zoom", zoom).put("ms", JSONArray(times)).put("roadMs", JSONArray(roads))
+                    .put("frameMs", JSONArray(drawn.map { it.totalMs })))
+        }
+    }
+
+    // Open Towns & districts and pan its map, near and far.
+    private suspend fun planner() {
+        val results = JSONArray().also { json.put("planner", it) }
+        open()
+        suspend fun time(label: String, run: suspend () -> Unit) {
+            frames.record()
+            run()
+            val drawn = frames.stop().map { it.time }
+            print("Towns & districts, $label, ${drawn.size} frames drawn")
+            drawn.report("Frame", print)
+            results.put(JSONObject().put("label", label).put("totalMs", JSONArray(drawn.map { it.totalMs })))
+        }
+        time("opening") {
+            session.planAreas()
+            waitFor("the planner to open", 20_000) { (session.tool as? AreaPlanner)?.report != null }
+            delay(1_500.milliseconds)
+        }
+        val planner = session.tool as AreaPlanner
+        for (zoom in listOf(MapCameras.MIDDLE, 1.0)) {
+            val from = MapCameras.CLOSE.copy(zoom = zoom)
+            planner.camera = from
+            delay(1_500.milliseconds)
+            time("pan at $zoom") {
+                for (index in 1..TRIAL_FRAMES) {
+                    planner.camera = MapCameras.pan(index, TRIAL_FRAMES, from, PAN_POINTS)
+                    awaitFrame()
+                }
+            }
+        }
+        memory("In Towns & districts")
+        collect()
+        memory("In Towns & districts, after collecting garbage")
+        session.stopDrawing()
+        waitForMap()
+    }
 
     // All the way in and out, three times, 30 frames each way.
     private suspend fun zoomAround() {
@@ -421,14 +527,16 @@ private class MapBenchmark(
         waitFor("the sharp pictures to go", 5_000) { overview.pictureBytes().second == 0L }
         if (before == 0L) print("  The map held no sharp picture to let go of")
         memory("After trimming memory")
-        // The pictures' pixels go only once their bitmaps are collected.
-        withContext(Dispatchers.Default) {
-            repeat(2) {
-                Runtime.getRuntime().gc()
-                delay(500.milliseconds)
-            }
-        }
+        collect()
         memory("After trimming memory and collecting garbage")
+    }
+
+    // What nothing uses any more goes only once it is collected.
+    private suspend fun collect() = withContext(Dispatchers.Default) {
+        repeat(2) {
+            Runtime.getRuntime().gc()
+            delay(500.milliseconds)
+        }
     }
 
     // Play at Normal and sample memory once a minute, so memory that keeps
@@ -498,12 +606,13 @@ private class MapBenchmark(
         val start = System.nanoTime()
         while (!done()) {
             if (System.nanoTime() - start > limit * 1_000_000) throw BenchmarkError("Gave up waiting for $what")
-            delay(16.milliseconds)
+            delay(POLL)
         }
     }
 
     companion object {
         const val FILE = "map-benchmark.json"
+        val POLL = 4.milliseconds
         // As many frames as each iOS phase.
         const val TRIAL_FRAMES = 240
         const val PINCH_FRAMES = 12

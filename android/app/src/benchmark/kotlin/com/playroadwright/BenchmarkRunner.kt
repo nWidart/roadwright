@@ -15,9 +15,12 @@ import com.playroadwright.benchmark.BenchmarkError
 import com.playroadwright.benchmark.Garbage
 import com.playroadwright.benchmark.Layer
 import com.playroadwright.benchmark.Machine
+import com.playroadwright.buildings.LotArt
+import com.playroadwright.game.scenery.VehicleArt
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.map.look
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import uniffi.roadwright_native.Status
 
@@ -34,10 +37,11 @@ class BenchmarkRunner : Instrumentation() {
     override fun onStart() {
         val code = try {
             val town = context.assets.open("Alderhaven.json").use { it.readBytes() }
+            val art = LotArt { file -> context.assets.open("MapArt/$file").use { it.readBytes() } }.map.vehicles
             val root = File(targetContext.cacheDir, "benchmark")
             root.deleteRecursively()
             try {
-                runBlocking { Benchmark(Phone, root, ::PhoneLayer, ::print).run(town) }
+                runBlocking { Benchmark(Phone, root, { PhoneLayer(art) }, ::print).run(town) }
             } finally {
                 root.deleteRecursively()
             }
@@ -99,10 +103,11 @@ internal object Phone : Machine {
 
 // The app's own vehicle drawing, into a phone-sized bitmap at 3×, as the
 // iOS benchmark does. It leaves out the map, the lamps and the screen itself.
-private class PhoneLayer : Layer {
+private class PhoneLayer(art: VehicleArt) : Layer {
     private val bitmap = createBitmap(Benchmark.WIDTH.toInt() * 3, Benchmark.HEIGHT.toInt() * 3)
     private val canvas = Canvas(bitmap)
-    private val vehicles = VehicleLayer()
+    // Each sheet is painted when a frame first asks for it, on its thread.
+    private val vehicles = VehicleLayer(VehicleSheets(Dispatchers.Unconfined) { art })
 
     override fun draw(status: Status, camera: Camera, blend: Float) {
         canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)

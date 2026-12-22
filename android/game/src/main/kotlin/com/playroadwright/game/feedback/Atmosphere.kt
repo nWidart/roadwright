@@ -6,11 +6,11 @@ import com.playroadwright.game.VehiclePose
 import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.MIN_ZOOM
 import com.playroadwright.game.map.Point
+import com.playroadwright.game.map.distance
+import com.playroadwright.game.map.sees
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.game.towns.hour
-import kotlin.math.hypot
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.sqrt
 import kotlin.random.Random
 import uniffi.roadwright_native.StreetSound
@@ -299,12 +299,6 @@ class Atmosphere(
     }
 }
 
-// The part of the map on a screen of this size in dp.
-internal fun Camera.sees(width: Double, height: Double): Bounds {
-    val zoom = max(MIN_ZOOM, zoom)
-    return Bounds.of(x - width / zoom / 2, y - height / zoom / 2, width / zoom, height / zoom)
-}
-
 // Water is near when the point is in a lake, or within 90 metres of the
 // edge of a lake or a river's bank.
 internal fun MapPaths.Terrain.nearWater(x: Double, y: Double): Boolean {
@@ -329,20 +323,4 @@ private fun encloses(line: FloatArray, x: Double, y: Double): Boolean {
         if (ay > y && by <= y && side < 0) winding -= 1
     }
     return winding != 0
-}
-
-// How far the point is from an open line.
-private fun distance(line: FloatArray, x: Double, y: Double): Double {
-    if (line.size < 2) return Double.POSITIVE_INFINITY
-    var nearest = hypot(x - line[0], y - line[1])
-    for (k in 2 until line.size - 1 step 2) {
-        val ax = line[k - 2].toDouble()
-        val ay = line[k - 1].toDouble()
-        val dx = line[k] - ax
-        val dy = line[k + 1] - ay
-        val length = dx * dx + dy * dy
-        val t = if (length == 0.0) 0.0 else (((x - ax) * dx + (y - ay) * dy) / length).coerceIn(0.0, 1.0)
-        nearest = min(nearest, hypot(x - ax - t * dx, y - ay - t * dy))
-    }
-    return nearest
 }

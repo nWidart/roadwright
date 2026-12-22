@@ -20,6 +20,7 @@ import com.playroadwright.game.feedback.GameFeedback
 import com.playroadwright.game.feedback.TownNews
 import com.playroadwright.game.inspection.Inspection
 import com.playroadwright.game.progression.Progress
+import com.playroadwright.game.scenery.StreetScene
 import com.playroadwright.game.towns.TownError
 import com.playroadwright.game.towns.TownStore
 import com.playroadwright.game.towns.readTownFile
@@ -57,9 +58,11 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
     val progress = Progress(session, inspection)
     // Town files sent to the app open one at a time.
     private val opening = Mutex()
-    val lots = LotArt { app.assets.open("lots.json").use { it.readBytes().decodeToString() } }
+    val lots = LotArt { file -> app.assets.open("MapArt/$file").use { it.readBytes() } }
     // The small pictures in the list of towns.
     val pictures = TownPictures(app, session, lots, scope)
+    // Parked cars and the people at bus stops.
+    val streets = StreetScene(session) { lots.plots }
     val partners = Partners()
     // Sound and touch for what the player does. See Feedback.
     val feedback = GameFeedback(PhoneSpeaker(app), PhoneDefaults(app))

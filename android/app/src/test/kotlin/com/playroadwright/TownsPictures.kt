@@ -11,6 +11,7 @@ import com.playroadwright.game.towns.Camera
 import com.playroadwright.game.towns.Slot
 import com.playroadwright.help.showHelp
 import com.playroadwright.progression.LevelHints
+import com.playroadwright.towns.TownPictures
 import com.playroadwright.towns.replacePicture
 import com.playroadwright.towns.showTowns
 import java.io.IOException
@@ -170,7 +171,7 @@ class TownsPictures : Pictures() {
     @Test fun townsPictures() = app {
         val folder = activity.noBackupFilesDir.resolve("town-pictures")
         fun files() = folder.listFiles().orEmpty().map { it.name }.toSet()
-        fun names() = session.slots.map { "${it.id}-1.webp" }.toSet()
+        fun names() = session.slots.map { TownPictures.name(it.id) }.toSet()
         savedGames()
         Picture.run("the picture") { files() == names() && files().size == 1 }
         val drawn = folder.listFiles()!!.single()
@@ -240,7 +241,7 @@ class TownsPictures : Pictures() {
         assertNull(runBlocking { model.pictures.read(session.slots[0]) })
         assertTrue(folder.isFile && folder.delete())
         model.pictures.take()
-        Picture.run("the picture") { folder.list().orEmpty().toList() == listOf("${session.slots[0].id}-1.webp") }
+        Picture.run("the picture") { folder.list().orEmpty().toList() == listOf(TownPictures.name(session.slots[0].id)) }
     }
 
     // A picture that cannot be read, or shows an older look of the map, is

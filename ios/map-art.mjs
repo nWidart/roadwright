@@ -34,5 +34,6 @@ writeFileSync(join(folder, 'art.json'), JSON.stringify({
   trees: shapes.trees(),
   vehicles: shapes.vehicles(vehicle_length()),
   shelters: shapes.shelters(),
+  signs: { giveWay: shapes.giveWay() },
 }));
 writeFileSync(join(folder, 'lots.json'), JSON.stringify(lots(readCatalogue(), pavement(), model_smaller_sizes)));

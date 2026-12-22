@@ -101,6 +101,7 @@ class ProgressPictures : Pictures() {
     @Test fun land() = picture("progress-land") {
         levelTwo()
         clickStart("Expand map")
+        waitForTag("Land picture")
         click("Tile B4")
     }
 
@@ -109,6 +110,7 @@ class ProgressPictures : Pictures() {
     fun landLandscape() = picture("progress-land-landscape") {
         levelTwo()
         clickStart("Expand map")
+        waitForTag("Land picture")
     }
 
     // A week of days, then the accounts and the history of the last one.

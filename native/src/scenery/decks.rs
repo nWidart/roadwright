@@ -2,7 +2,7 @@
 //! level a shadow, pillars, a concrete deck and the road, which takes on more
 //! of the colour of its level as it climbs.
 use super::verge::KERB;
-use super::{Coat, CoatKind, Point, lay};
+use super::{Coat, CoatKind, Point, lay, lines};
 use crate::theme::{BRIDGE, INK, LEVEL_TINT, LEVELS, PILLAR, SHADE, mix, road_colour};
 use std::collections::BTreeMap;
 
@@ -16,7 +16,7 @@ const PILLAR_WIDTH: f64 = 1.3;
 /// A road lower than this, in levels, needs no pillar.
 const PILLAR_FROM: f64 = 0.35;
 /// A road is raised from this high, in levels: all of a ramp but its foot.
-const RAISED_FROM: f64 = 0.02;
+pub(crate) const RAISED_FROM: f64 = 0.02;
 /// The steps of colour along a ramp, in levels.
 const SHADE_STEP: f64 = 0.1;
 
@@ -87,27 +87,40 @@ fn roads(mut rows: &[f32]) -> Vec<Road> {
 }
 
 /// The rows of `Sim::raised_junctions` at one level.
-fn meetings(mut rows: &[f32], level: u32) -> Vec<Meeting> {
-    let mut found = Vec::new();
-    while let [count, at_level, radius, speed, x, y, rest @ ..] = rows {
-        let (corners, after) = rest.split_at(2 * *count as usize);
-        if *at_level == level as f32 {
-            found.push(Meeting {
-                radius: f64::from(*radius),
-                colour: road_colour(*speed),
-                at: super::wide([*x, *y]),
-                corners: (corners.as_chunks::<2>().0.iter())
-                    .map(|&p| super::wide(p))
-                    .collect(),
-            });
-        }
-        rows = after;
+fn meetings(rows: &[f32], level: u32) -> Vec<Meeting> {
+    lines(rows, 5)
+        .filter(|row| row.extra[0] == level as f32)
+        .map(|row| Meeting {
+            radius: f64::from(row.extra[1]),
+            colour: road_colour(row.extra[2]),
+            at: super::wide([row.extra[3], row.extra[4]]),
+            corners: row.points.iter().copied().map(super::wide).collect(),
+        })
+        .collect()
+}
+
+/// The height, in levels, from which something is painted at a level above
+/// the ground.
+fn start_of(level: u32) -> f64 {
+    if level == 1 {
+        RAISED_FROM
+    } else {
+        f64::from(level) - 0.5
     }
-    found
+}
+
+/// The heights, in levels, from which something is painted on each level
+/// above the ground, the lowest first. A vehicle goes on the level that is the
+/// number of these at or below its height. They never change.
+#[uniffi::export]
+pub fn deck_starts() -> Vec<f32> {
+    (1..=sim::elevation::HIGHEST as u32)
+        .map(|level| start_of(level) as f32)
+        .collect()
 }
 
 /// The level that something at a height is painted at.
-fn level_of(height: f64, highest: u32) -> u32 {
+pub(crate) fn level_of(height: f64, highest: u32) -> u32 {
     if height < RAISED_FROM {
         0
     } else {
@@ -133,12 +146,7 @@ fn stretches(spots: &[Spot], level: u32, highest: u32) -> Vec<Vec<Spot>> {
         }
         // A straight road may climb through two levels with only two points.
         let cut = |side: u32| {
-            let lower = if side < level { level - 1 } else { level };
-            let height = if lower == 0 {
-                RAISED_FROM
-            } else {
-                f64::from(lower) + 0.5
-            };
+            let height = start_of(if side < level { level } else { level + 1 });
             let mut at = toward(a, b, (height - a[2]) / (b[2] - a[2]));
             at[2] = height;
             at

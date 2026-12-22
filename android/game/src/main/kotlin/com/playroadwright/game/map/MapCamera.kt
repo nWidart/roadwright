@@ -54,6 +54,12 @@ fun Camera.revealing(point: Point, sheet: Bounds, center: Point): Camera {
 fun Camera.world(point: Point, center: Point) =
     Point(x + (point.x - center.x) / zoom, y + (point.y - center.y) / zoom)
 
+// The part of the map on a view of this size in points.
+fun Camera.sees(width: Double, height: Double): Bounds {
+    val zoom = maxOf(MIN_ZOOM, zoom)
+    return Bounds.of(x - width / zoom / 2, y - height / zoom / 2, width / zoom, height / zoom)
+}
+
 // Zoom and keep the ground under `point` where it is.
 fun Camera.zoomed(scale: Double, point: Point, center: Point): Camera {
     val anchor = world(point, center)

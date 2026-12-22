@@ -1,6 +1,7 @@
 package com.playroadwright.game
 
 import com.playroadwright.game.cloud.TownUpload
+import com.playroadwright.game.scenery.SceneryReader
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.game.towns.Slot
 import com.playroadwright.game.towns.Town
@@ -31,6 +32,8 @@ internal class Worker(private val store: TownStore, private val example: () -> B
     private val thread = Dispatchers.Default.limitedParallelism(1)
     private val reading = Dispatchers.IO.limitedParallelism(1)
     private var town: Town? = null
+    // Reads the scenery of the open town's game.
+    private var scenery: SceneryReader? = null
     // The town a sandbox replaced, while the sandbox is open.
     private var original: Town? = null
     // Held by every call that reads or writes the town files, and by an
@@ -51,10 +54,25 @@ internal class Worker(private val store: TownStore, private val example: () -> B
 
     private suspend fun <T> work(block: () -> T): T = withContext(thread) { block() }
 
+    // The map of the open town as it is now.
+    private fun paths(game: Game): MapPaths {
+        val reader = scenery?.takeIf { it.game === game } ?: SceneryReader(game).also {
+            scenery = it
+            // The traffic on raised roads goes over the rest.
+            game.enableRaisedTraffic()
+        }
+        return MapPaths(game.map(), reader.read())
+    }
+
     private suspend fun <T> disk(block: () -> T): T = files.withLock { work(block) }
 
     // A new game or an import backs up to `owner`, when there is one.
-    suspend fun load(source: Source, owner: UUID?): Triple<MapPaths, Status, Camera?> = disk { open(source, owner) }
+    suspend fun load(source: Source, owner: UUID?): Triple<MapPaths, Status, Camera?> =
+        disk { open(source, owner) }.also { (map) ->
+            // The first map of a town is laid out on the main thread. Have
+            // all it needs from Rust ready by then.
+            map.scenery.prepare()
+        }
 
     private fun open(source: Source, owner: UUID?): Triple<MapPaths, Status, Camera?> {
         val next = when (source) {
@@ -79,7 +97,7 @@ internal class Worker(private val store: TownStore, private val example: () -> B
             Source.ExitSandbox -> (original ?: throw TownError(Reason.CHANGED)).also { original = null }
         }
         town = next
-        return Triple(MapPaths(next.game.map()), next.game.advance(0u), next.camera)
+        return Triple(paths(next.game), next.game.advance(0u), next.camera)
     }
 
     suspend fun saveCopy(name: String, camera: Camera?, owner: UUID?): List<Slot> = disk {
@@ -172,7 +190,7 @@ internal class Worker(private val store: TownStore, private val example: () -> B
     suspend fun edit(change: (Game) -> Boolean): Pair<MapPaths, Status> = work {
         val game = town?.game ?: throw EditError()
         if (!change(game)) throw EditError()
-        MapPaths(game.map()) to game.advance(0u)
+        paths(game) to game.advance(0u)
     }
 
     // Ask the town something that leaves the map as it is, such as where a
@@ -187,6 +205,6 @@ internal class Worker(private val store: TownStore, private val example: () -> B
     suspend fun tick(buildings: UInt, level: UInt, steps: Int): Pair<Status, MapPaths?>? = work {
         val game = town?.game ?: return@work null
         val status = game.advance(steps.toUShort())
-        status to if (status.buildings == buildings && status.level == level) null else MapPaths(game.map())
+        status to if (status.buildings == buildings && status.level == level) null else paths(game)
     }
 }

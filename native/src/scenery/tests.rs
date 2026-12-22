@@ -397,6 +397,29 @@ fn trees_and_verges_follow_a_demolished_road_and_its_undo() {
 }
 
 #[test]
+fn an_edit_works_out_only_the_verges_it_changes() {
+    let game = towns()[2].1.clone();
+    let shapes = |game: &Game| -> Vec<_> {
+        let coats = game.roadside().coats;
+        coats.into_iter().map(|coat| coat.shapes).collect()
+    };
+    let fresh = || game.0.lock().unwrap().verges.fresh;
+    shapes(&game);
+    let all = fresh();
+    let road = (0..200)
+        .find_map(|road| game.road_removal_by_id(road))
+        .unwrap();
+    assert!(game.remove_road(road.road, road.revision));
+    // A town that opens in this state has nothing to go by.
+    let opened = restore(game.save()).unwrap();
+    assert_eq!(shapes(&game), shapes(&opened));
+    let after = fresh();
+    assert!(after * 10 < all, "{after} of {all} runs");
+    shapes(&game);
+    assert_eq!(fresh(), 0);
+}
+
+#[test]
 fn a_reading_says_which_roads_and_buildings_it_was_made_from() {
     let game = towns()[1].1.clone();
     let read = || {
@@ -592,4 +615,23 @@ fn a_ramp_changes_level_halfway_and_blends_its_two_speeds() {
     }
     // The line keeps the kind and speed that `TownMap.markings` has.
     assert_eq!(decks[1].lines[..], [2., 2., 30. / 3.6, 150., 0., 200., 0.]);
+}
+
+#[test]
+fn the_phones_put_a_vehicle_on_the_deck_it_drives_on() {
+    let starts = decks::deck_starts();
+    assert_eq!(starts, [0.02, 1.5]);
+    // A road from the ground to the top changes deck where the starts say.
+    let road = [2., 0., 7., 10., 10., 0., 0., 0., 200., 0., 2.];
+    let decks = decks::decks(&road, &[], starts.len() as u32);
+    let begins = decks.iter().map(|deck| surfaces(deck)[0].1[0][0] / 100.);
+    assert_eq!(begins.collect::<Vec<_>>(), starts);
+}
+
+#[test]
+fn an_old_speed_limit_has_the_surface_that_the_web_gives_it() {
+    let colour = |kmh: f32| theme::road_colour(kmh / 3.6);
+    assert_eq!(colour(100.), colour(50.));
+    assert_eq!(colour(40.), colour(30.));
+    assert_ne!(colour(100.), colour(90.));
 }

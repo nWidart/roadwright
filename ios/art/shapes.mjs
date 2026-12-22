@@ -9,6 +9,7 @@ import { Cars, DETAIL_ZOOM } from '../../app/src/map/cars.ts';
 import { KERB, noise } from '../../app/src/map/draw.ts';
 import { FAR_KERB, drawMarkings, outlineAlpha } from '../../app/src/map/roads.ts';
 import { Trees } from '../../app/src/map/scenery.ts';
+import { YIELD, drawControl } from '../../app/src/junctions/signs.ts';
 import { LEAST_WIDTH, SHOWN_FROM, passengers, shelter } from '../../app/src/transit/shelters.ts';
 import { seats } from '../../app/src/transit/stop-model.ts';
 
@@ -105,6 +106,15 @@ export function shelters() {
     coats: metres(shelter().coats),
     people: seats.map((_, i) => metres(queue.coats.slice(i * each, (i + 1) * each))),
   };
+}
+
+/** A give-way sign of size 1 for traffic that goes along x, with its middle
+ *  at 0, 0. Its edge is as wide as the web draws it at zoom 4. */
+export function giveWay() {
+  const layer = new Graphics();
+  drawControl(layer, YIELD, 0, 0, 0, 1 / 4);
+  const size = layer.coats[0].shapes[0].poly[0];
+  return layer.coats.map(coat => movedCoat(coat, 0, 0, 1 / size));
 }
 
 /** The surface of a road at each speed limit in km/h, on the ground and

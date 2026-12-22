@@ -1,6 +1,8 @@
 package com.playroadwright.game
 
+import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.Point
+import com.playroadwright.game.map.bounds
 import com.playroadwright.game.playback.Playback
 import com.playroadwright.game.roads.StreetTool
 import com.playroadwright.game.towns.Town
@@ -17,6 +19,7 @@ import uniffi.roadwright_native.Game
 import uniffi.roadwright_native.LevelUpWindow
 import uniffi.roadwright_native.StreetPreview
 import uniffi.roadwright_native.StreetShape
+import uniffi.roadwright_native.TownMap
 
 // What the Swift host checks get on their command line. scripts/android.sh
 // writes the first with the web game and reads the others back with it.
@@ -88,3 +91,16 @@ internal val Session.start: Point? get() = streetTool?.start
 internal val Session.preview: StreetPreview? get() = streetTool?.preview
 internal val Session.corner: Point? get() = streetTool?.corner
 internal fun Session.clearStart() = streetTool!!.clearStart()
+
+// One painted line of a map: its kind, and the box around its points.
+internal class Marking(val kind: Int, val bounds: Bounds)
+
+internal val TownMap.paint: List<Marking>
+    get() = buildList {
+        var i = 0
+        while (i < markings.size) {
+            val count = markings[i].toInt()
+            add(Marking(markings[i + 1].toInt(), FloatArray(count * 2) { markings[i + 3 + it] }.bounds()))
+            i += 3 + count * 2
+        }
+    }

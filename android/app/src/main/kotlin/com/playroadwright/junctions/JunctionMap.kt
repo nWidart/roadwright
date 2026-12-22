@@ -6,9 +6,11 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import androidx.core.graphics.withTranslation
+import com.playroadwright.buildings.LotArt
 import com.playroadwright.game.junctions.JunctionControl
 import com.playroadwright.map.MapArtwork
 import com.playroadwright.map.paint
+import com.playroadwright.map.path
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -16,12 +18,12 @@ import kotlin.math.sin
 // Draws the signs and the signal lamps at junctions. Rust sends kind, x,
 // y, angle, elevation and lane for every sign or lamp. Use one of these
 // from one thread only.
-class JunctionMap {
+class JunctionMap(lots: LotArt) {
+    // The web's own give-way sign.
+    private val giveWay by lazy(LazyThreadSafetyMode.NONE) { lots.map.signs.giveWay.map { it to it.shapes.path() } }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeJoin = Paint.Join.ROUND
-    }
+    // Its corners are sharp, as on the web.
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val clip = Rect()
 
     fun controls(values: FloatArray, canvas: Canvas, zoom: Float) {
@@ -37,8 +39,16 @@ class JunctionMap {
                 scale(size, size)
                 line.strokeWidth = 0.26f
                 line.color = MapArtwork.OUTLINE
+                // These turn with their traffic, and the bus lane sign does not.
+                if (kind in 4..6) rotate(Math.toDegrees(values[i + 3].toDouble()).toFloat())
                 when {
                     kind == 7 -> busLane(this)
+                    kind == 4 -> for ((coat, path) in giveWay) {
+                        val brush = if (coat.stroke == null) fill else line
+                        brush.color = paint(coat.fill ?: coat.stroke!!, coat.alpha)
+                        line.strokeWidth = coat.width
+                        drawPath(path, brush)
+                    }
                     kind < 4 -> {
                         fill.color = if (kind == 0) RED else if (kind == 1) ORANGE else GREEN
                         drawCircle(0f, 0f, 1f, fill)
@@ -49,20 +59,14 @@ class JunctionMap {
                         }
                     }
                     else -> {
-                        // Give way is a triangle, stop has eight sides and
-                        // priority is a diamond.
-                        val polygon = if (kind == 4) TRIANGLE else if (kind == 5) OCTAGON else DIAMOND
+                        // Stop has eight sides and priority is a diamond.
+                        val polygon = if (kind == 5) OCTAGON else DIAMOND
                         fill.color = if (kind == 6) YELLOW else RED
                         drawPath(polygon, fill)
                         drawPath(polygon, line)
                         scale(0.55f, 0.55f)
-                        if (kind == 4) {
-                            fill.color = Color.WHITE
-                            drawPath(polygon, fill)
-                        } else {
-                            line.color = Color.WHITE
-                            drawPath(polygon, line)
-                        }
+                        line.color = Color.WHITE
+                        drawPath(polygon, line)
                     }
                 }
             }
@@ -91,7 +95,6 @@ class JunctionMap {
         private val ORANGE = paint(0xff9500)
         private val GREEN = paint(0x34c759)
         val YELLOW = paint(0xffcc00)
-        private val TRIANGLE = polygon(3, PI / 2)
         private val OCTAGON = polygon(8, PI / 8)
         private val DIAMOND = polygon(4, 0.0)
 

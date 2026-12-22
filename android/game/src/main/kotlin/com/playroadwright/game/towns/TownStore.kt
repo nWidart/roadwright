@@ -2,6 +2,7 @@ package com.playroadwright.game.towns
 
 import com.playroadwright.game.MapPaths
 import com.playroadwright.game.cloud.TownUpload
+import com.playroadwright.game.scenery.SceneryReader
 import com.playroadwright.game.towns.TownError.Reason
 import java.io.File
 import java.io.IOException
@@ -340,12 +341,13 @@ class TownStore(val directory: File) {
     // The map of a saved town and where the player left it, to draw its
     // picture. Null when its file is gone, broken or too large to open beside
     // the town that is open.
-    fun look(slot: Slot): Pair<MapPaths, Camera?>? {
+    suspend fun look(slot: Slot): Pair<MapPaths, Camera?>? {
         val file = path(slot.file)
         if (file.length() > IMPORT_LIMIT) return null
         return try {
             val town = Town.open(slot.id, file.readBytes())
-            town.game.use { MapPaths(it.map()) } to town.camera
+            // The game closes again, so work out all that the map asks of it.
+            town.game.use { game -> MapPaths(game.map(), SceneryReader(game).read().also { it.prepare() }) } to town.camera
         } catch (_: IOException) {
             null
         } catch (_: TownError) {

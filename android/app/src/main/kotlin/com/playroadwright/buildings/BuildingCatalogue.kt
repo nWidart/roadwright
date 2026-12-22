@@ -204,7 +204,7 @@ private fun Miniature(choice: BuildingChoice, lots: LotArt, selected: Boolean) {
         drawContent()
         drawIntoCanvas { it.restore() }
     }
-    Box(Modifier.fillMaxWidth().height(if (choice.kind == 3u) 78.dp else 94.dp).then(grey).background(Color(0xFFBAE08A))) {
+    Box(Modifier.fillMaxWidth().height(if (choice.kind == 3u) 78.dp else 94.dp).then(grey).background(Color(lots.grass))) {
         Column {
             if (roof != null) {
                 Image(

@@ -1,5 +1,8 @@
 package com.playroadwright.game.map
 
+import kotlin.math.hypot
+import kotlin.math.min
+
 // A place on the map in metres, or on the screen in points.
 data class Point(val x: Double, val y: Double)
 
@@ -69,4 +72,20 @@ internal fun FloatArray.bounds(): Bounds {
         maxY = maxOf(maxY, this[i + 1])
     }
     return Bounds(minX.toDouble(), minY.toDouble(), maxX.toDouble(), maxY.toDouble())
+}
+
+// How far the point is from an open line.
+internal fun distance(line: FloatArray, x: Double, y: Double): Double {
+    if (line.size < 2) return Double.POSITIVE_INFINITY
+    var nearest = hypot(x - line[0], y - line[1])
+    for (k in 2 until line.size - 1 step 2) {
+        val ax = line[k - 2].toDouble()
+        val ay = line[k - 1].toDouble()
+        val dx = line[k] - ax
+        val dy = line[k + 1] - ay
+        val length = dx * dx + dy * dy
+        val t = if (length == 0.0) 0.0 else (((x - ax) * dx + (y - ay) * dy) / length).coerceIn(0.0, 1.0)
+        nearest = min(nearest, hypot(x - ax - t * dx, y - ay - t * dy))
+    }
+    return nearest
 }

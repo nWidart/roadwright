@@ -12,10 +12,8 @@ import com.playroadwright.game.towns.Camera
 import com.playroadwright.game.towns.TownStore
 import kotlin.math.PI
 import kotlin.test.Test
-import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 // Ports ios/MapCheck.swift.
@@ -39,16 +37,6 @@ class MapCheck {
         assertEquals(22f, Stroke(Point(0.0, 0.0), 1.0).inspectionReach)
         assertEquals(36f, Stroke(Point(0.0, 0.0), 0.03).inspectionReach)
         assertEquals(3f, Stroke(Point(0.0, 0.0), 8.0).inspectionReach)
-        assertEquals(8.0, VehiclePose.body(0.5).width)
-        assertEquals(5.0, VehiclePose.body(3.0).width)
-        assertEquals(-2.5, VehiclePose.body(0.03).midX)
-        // Never enlarge a reduced lot. The lens can exceed the camera's
-        // normal zoom limit and must fall back to the original art.
-        assertEquals(1, MapPaths.lotScale(0.5))
-        assertEquals(3, MapPaths.lotScale(1.01))
-        assertEquals(6, MapPaths.lotScale(3.1))
-        assertEquals(6, MapPaths.lotScale(6.0))
-        assertNull(MapPaths.lotScale(6.01))
         // The centre line can miss the viewport even when the kerb overlaps.
         // Include horizontal and vertical paths with zero height or width.
         var town = source.copy(
@@ -57,25 +45,19 @@ class MapCheck {
             levels = byteArrayOf(0, 0, 1, 2),
             markingLevels = byteArrayOf(2),
             markings = listOf(2f, 7f, 10f, 0f, 0f, 0f, 100f),
-            bridges = listOf(2f, 8f, 20f, 0f, 40f, 0f),
             tiles = listOf(1f, 0f, 0f, 1000f),
             unlocked = listOf(0, 0, 1, 0),
         )
         val map = MapPaths(town)
-        assertContentEquals(floatArrayOf(40f, 0f), map.bridges.first().line.takeLast(2).toFloatArray())
         assertEquals(6, map.boundary.size / 4) // No line between the two owned tiles.
         assertEquals(4, map.ends.size) // Different decks at the same coordinate stay distinct.
         town = town.copy(levels = byteArrayOf(0, 0, 0, 0))
         assertEquals(2, MapPaths(town).ends.size)
-        assertTrue(map.decks[0].roads == listOf(0) && map.decks[2].roads == listOf(1))
-        assertEquals(listOf(0), map.decks[2].markings)
         val horizontal = Bounds.of(40.0, 5.0, 10.0, 10.0)
         val vertical = Bounds.of(5.0, 40.0, 10.0, 10.0)
         assertEquals(1, map.roads.count { it.bounds.intersects(horizontal) })
         assertTrue(map.roads[1].bounds.intersects(vertical))
         assertFalse(map.roads[0].bounds.intersects(vertical))
-        assertTrue(map.markings[0].bounds.intersects(Bounds.of(0.8, 10.0, 1.0, 1.0)))
-        assertFalse(map.markings[0].bounds.intersects(vertical))
         // The overview includes outlying art, the far bank and unlocked
         // ground even when the roads are all near the origin.
         town = town.copy(
@@ -132,6 +114,24 @@ class MapCheck {
         assertEquals(Camera(0.0, 0.0, 400.0 / 1040), empty)
     }
 
+    @Test
+    fun `a new road is told from one that was cut in two`() = checking {
+        val source = TownStore(root).add(river).game.map()
+        fun map(vararg roads: List<Float>) = MapPaths(
+            source.copy(
+                roads = roads.flatMap { listOf(it.size / 2f, 10f, 8f) + it },
+                oneWay = roads.map { false }, levels = ByteArray(2 * roads.size)))
+        val before = map(listOf(0f, 0f, 100f, 0f))
+        // A road that leaves the first one from its middle.
+        val after = map(listOf(0f, 0f, 50f, 0f), listOf(50f, 0f, 100f, 0f), listOf(50f, 0f, 50f, 80f))
+        assertEquals(listOf(after.roads[2]), after.roadsSince(before))
+        assertTrue(after.roadsSince(after).isEmpty())
+        assertTrue(before.roadsSince(after).isEmpty())
+        // A road over another one is new.
+        val over = MapPaths(before.snapshot.copy(levels = byteArrayOf(1, 1)))
+        assertEquals(1, map(listOf(0f, 0f, 90f, 0f)).roadsSince(over).size)
+    }
+
     // Not in the Swift check. A line with no points has no box, as a
     // Swift path has a null one, and adds nothing to what holds it.
     @Test
@@ -144,7 +144,6 @@ class MapCheck {
             markings = listOf(0f, 2f, 10f),
             markingLevels = byteArrayOf(0),
             terrain = listOf(2f, 60f, 0f),
-            bridges = listOf(0f, 8f),
             trees = emptyList(),
             buildings = listOf(1000f, 1000f, 0f, 1f, 20f, 20f),
             tiles = listOf(0f, 0f, 0f, 1000f),
@@ -155,9 +154,7 @@ class MapCheck {
         assertTrue(map.ends.isEmpty())
         val origin = Bounds.around(0.0, 0.0, 1.0)
         assertFalse(map.roads[0].bounds.intersects(origin))
-        assertFalse(map.markings[0].bounds.intersects(origin))
         assertFalse(map.terrain[0].bounds.intersects(origin))
-        assertFalse(map.bridges[0].bounds.intersects(origin))
         // Only the building counts, far from the origin.
         assertFalse(map.openingFrame.contains(Point(0.0, 0.0)))
         assertFalse(map.overview.world.contains(Point(0.0, 0.0)))

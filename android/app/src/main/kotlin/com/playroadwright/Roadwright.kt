@@ -149,7 +149,8 @@ private fun PlayScreen(model: PlayModel) {
         // Compose hands TalkBack the map's own view unless a parent hides it.
         Box(Modifier.fillMaxSize().underAreaPlanner(session).underSheet(sheets)) {
             TownSurface(
-                session, partners, inspection, covers::contains, Modifier.fillMaxSize(), layers = model.progress.layers)
+                session, partners, inspection, covers::contains, Modifier.fillMaxSize(), layers = model.progress.layers,
+                streets = model.streets)
         }
         Box(Modifier.fillMaxSize().safeDrawingPadding().underAreaPlanner(session).underSheet(sheets)) {
             // In a short window the open menu takes the room of the level,
