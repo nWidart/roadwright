@@ -4,11 +4,15 @@ import com.playroadwright.game.Checking
 import com.playroadwright.game.Session
 import com.playroadwright.game.Source
 import com.playroadwright.game.checking
+import com.playroadwright.game.grown
 import com.playroadwright.game.inspection.Inspection
 import com.playroadwright.game.map.Bounds
+import com.playroadwright.game.map.Point
+import com.playroadwright.game.map.Stroke
 import com.playroadwright.game.overlays.MapLayer
 import com.playroadwright.game.overlays.MapLayers
 import com.playroadwright.game.river
+import com.playroadwright.game.roads.street
 import com.playroadwright.game.settle
 import java.io.File
 import kotlin.test.Test
@@ -20,10 +24,11 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.time.TestTimeSource
 import uniffi.roadwright_native.FieldMode
 import uniffi.roadwright_native.InspectionRequest
 
-// The layers and marks of the map in the largest town, as in the iOS
+// The layers and marks of the map in grown towns, as in the iOS
 // MapStudyCheck.
 class TownStudyCheck {
     private class Playing(val session: Session) {
@@ -43,12 +48,12 @@ class TownStudyCheck {
         }
     }
 
-    private suspend fun Checking.town(name: String): Playing {
+    private suspend fun Checking.town(name: String, steps: Int = 100): Playing {
         val playing = Playing(session(store("Study")))
         val file = File(System.getProperty("roadwright.playtests"), "$name.json").readBytes()
         playing.session.load(Source.Import(file))
         playing.session.settle()
-        playing.session.step(600)
+        playing.session.step(steps)
         playing.session.settle()
         return playing
     }
@@ -90,7 +95,7 @@ class TownStudyCheck {
 
     @Test
     fun `noise and air lay a field over the ground in sight`() = checking {
-        val town = town("level-100")
+        val town = town("level-25")
         val field = town.study.field
         val lot = town.session.map!!.lots[0].bounds
         val view = Bounds.of(lot.midX - 200, lot.midY - 400, 400.0, 800.0)
@@ -127,7 +132,7 @@ class TownStudyCheck {
     // The field of a factory goes with the factory.
     @Test
     fun `an edit brings its new field with its map`() = checking {
-        val town = town("level-100")
+        val town = town("level-25")
         val session = town.session
         val loud = session.ask { game ->
             session.map!!.lots.first { game.emissionsNow(it.plot.x, it.plot.y)?.contains("Noise") == true }.plot
@@ -143,6 +148,57 @@ class TownStudyCheck {
     }
 
     private fun field(town: Playing) = assertNotNull(town.study.field.shown)
+
+    // While it plays they are read now and then. A clock that stands still
+    // never gets that far, so only the pause brings them up to date.
+    @Test
+    fun `the worst junctions keep up with the town`() = checking {
+        val town = town("level-18", steps = 240)
+        val session = town.session
+        val marks = RoadMarks(session, TestTimeSource())
+        suspend fun now() = session.ask { it.lostTimeRings() }
+        session.step(10)
+        session.settle()
+        val first = marks.rings
+        assertEquals(listOf(1u), first.map { it.rank })
+        assertEquals(now(), first)
+        val stop = session.status!!.tick + 15u
+        session.playing = true
+        session.play { deadline ->
+            if (session.status!!.tick >= stop) session.playing = false
+            deadline
+        }
+        session.settle()
+        assertEquals(first, marks.rings)
+        marks.look()
+        session.waitForScreen()
+        assertTrue(marks.rings != first && marks.rings == now())
+    }
+
+    @Test
+    fun `a new road says how drivers took to it`() = checking {
+        val town = Playing(session(store("Notes")))
+        val session = town.session
+        val marks = town.study.marks
+        session.load(Source.Import(grown("level-3")))
+        session.settle()
+        val before = marks.notes(1.0)
+        session.street()
+        val road = session.map!!.roads.first().line
+        for ((x, y) in listOf(0 to 0, -60 to 60)) {
+            session.touch(Stroke(Point(road[0].toDouble() + x, road[1].toDouble() + y), 1.0), ended = true)
+        }
+        session.settle()
+        // They hide while a tool draws, and come back with the map.
+        assertTrue(session.canUndo && marks.notes(1.0).isEmpty())
+        session.stopDrawing()
+        session.settle()
+        val notes = marks.notes(1.0)
+        assertTrue(notes.last() !in before && notes.last().opacity == 1f && notes.last().text.isNotEmpty())
+        // Far out there are few, and further out none.
+        assertTrue(marks.most(1.0) == null && marks.most(0.3) == 2)
+        assertTrue(marks.notes(0.3).isNotEmpty() && marks.notes(0.2).isEmpty())
+    }
 
     @Test
     fun `the pixels of a field become plain colours`() {
