@@ -5,7 +5,8 @@ extension MapLayer {
     var field: FieldMode? { self == .noise ? .noise : self == .air ? .air : nil }
 }
 
-// What the map tells beside the open layer: the noise and the air.
+// What the map tells beside the open layer: where drivers lose time, how they
+// took to new roads, and the noise and the air.
 // Both maps draw it. Rust is read beside the queue of edits and never while
 // drawing, so a slow answer only shows a little later.
 @MainActor
@@ -27,8 +28,10 @@ final class MapStudy: ObservableObject {
 
     // The map that shows this. It looks again when something changed.
     var changed: () -> Void = {}
-    // Goes up with each change of what the map draws.
+    // Goes up with each change that the signs layer draws.
     private(set) var version = 0
+    private(set) var rings: [LostTimeRing] = []
+    private(set) var notes: RoadNotes?
     private(set) var field: Field?
     // What the key says about the colours of the field.
     @Published private(set) var hint = ""
@@ -55,6 +58,8 @@ final class MapStudy: ObservableObject {
 
     private func clear() {
         stamp = nil
+        rings = []
+        notes = nil
         field = nil
         hasField = false
     }
@@ -64,11 +69,11 @@ final class MapStudy: ObservableObject {
         readAt = .now
         busy = true
         Task {
-            let next = await session.study { $0.generatedPlay() }
+            let next = await session.study { ($0.lostTimeRings(), $0.roadNotes(), $0.generatedPlay()) }
             busy = false
             guard let next, stamp?.map == now.map else { return changed() }
-            let differs = hasField != next
-            hasField = next
+            let differs = rings != next.0 || notes != next.1 || hasField != next.2
+            (rings, notes, hasField) = next
             if differs { version += 1 }
             // An edit may have come while this was read.
             if differs || session.map.map(ObjectIdentifier.init) != now.map { changed() }

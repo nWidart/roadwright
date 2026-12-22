@@ -46,6 +46,7 @@ final class MapView: UIView {
     private let traffic = TrafficView()
     private let labels = MapCanvas()
     private let letterPins = LetterPins()
+    private let bubbles = MapBubbles()
     private var displayedStudy = 0
     private weak var displayedMap: MapPaths?
     private var displayedSketch: SuggestedStreet?
@@ -123,6 +124,7 @@ final class MapView: UIView {
         addSubview(overlay)
         addSubview(traffic)
         addSubview(labels)
+        addSubview(bubbles)
         addSubview(letterPins)
     }
 
@@ -156,6 +158,7 @@ final class MapView: UIView {
         traffic.frame = bounds
         labels.frame = bounds
         letterPins.frame = bounds
+        bubbles.frame = bounds
         refresh()
     }
 
@@ -195,7 +198,7 @@ final class MapView: UIView {
         let site = planner == nil ? session.landSite : nil
         let moved = siteMark?.site != site
         if moved { siteMark = site.map(LandSiteMark.init) }
-        let labelled = buses != nil || site != nil || session.map.map {
+        let labelled = buses != nil || site != nil || (planner == nil && !study.rings.isEmpty) || session.map.map {
             !$0.townPins.isEmpty || JunctionMap.shows($0.snapshot.signs, zoom: viewCamera.zoom)
         } ?? false
         labels.isHidden = !playing || !labelled
@@ -240,6 +243,16 @@ final class MapView: UIView {
         study.changed = { [weak self] in self?.refresh() }
         let ground = camera.ground(center: midpoint)
         study.look(session, view: bounds.applying(ground.inverted()))
+        bubbles.show = { [weak self] in self?.look(at: $0) }
+        var room = bounds.inset(by: safeAreaInsets)
+        room = room.inset(by: UIEdgeInsets(top: 62 + session.legendHeight, left: 0, bottom: 116, right: 0))
+        bubbles.update(session, ground: ground, zoom: camera.zoom, room: room)
+    }
+
+    private func look(at point: CGPoint) {
+        session.stopFollowing()
+        session.camera = Camera(x: point.x, y: point.y, zoom: viewCamera.zoom)
+        session.saveCamera()
     }
 
     required init?(coder: NSCoder) { nil }
@@ -526,11 +539,15 @@ final class MapView: UIView {
             // With a tool the field follows the finger, so it joins the tools.
             if planner == nil && !session.drawing { session.mapStudy.drawField(in: ctx, decks: decks) }
             if let layer, !layer.coversLanes { layer.draw(in: ctx, zoom: c.zoom, decks: decks) }
-            drawOverTraffic(ctx, paths: paths, zoom: c.zoom)
+            drawOverTraffic(ctx, paths: paths, camera: c, center: center)
         }
     }
 
-    private func drawOverTraffic(_ ctx: CGContext, paths: MapPaths, zoom: CGFloat) {
+    private func drawOverTraffic(_ ctx: CGContext, paths: MapPaths, camera: Camera, center: CGPoint) {
+        let zoom = camera.zoom
+        if planner == nil {
+            session.mapStudy.drawRings(in: ctx, zoom: zoom, ground: camera.ground(center: center), decks: ground.scene?.decks ?? [])
+        }
         JunctionMap.controls(paths.snapshot.signs, in: ctx, zoom: zoom)
         if session.bar == .buses { session.transit.drawStops(in: ctx, zoom: zoom) }
     }
@@ -542,7 +559,7 @@ final class MapView: UIView {
         let camera = viewCamera
         ctx.saveGState()
         transform(ctx, camera: camera, center: midpoint)
-        drawOverTraffic(ctx, paths: paths, zoom: camera.zoom)
+        drawOverTraffic(ctx, paths: paths, camera: camera, center: midpoint)
         ctx.restoreGState()
         drawAreaPins(paths.townPins, in: ctx, bounds: bounds, camera: camera)
         drawSite(ctx, camera: camera, center: midpoint)

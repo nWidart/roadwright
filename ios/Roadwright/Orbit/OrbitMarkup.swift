@@ -64,6 +64,12 @@ final class OrbitMarkup: UIView {
         }
         // Over the signs and the tools, as on the flat map.
         defer { site?.draw(in: ctx, metre: camera.camera.zoom) { camera.project($0, center: center) } }
+        if !study.rings.isEmpty {
+            ctx.saveGState()
+            ctx.concatenate(ground)
+            study.drawRings(in: ctx, zoom: camera.camera.zoom, ground: ground, lift: inspection.levelOffset)
+            ctx.restoreGState()
+        }
         let projection = inspection.projection
         session.sketchedStreet?.draw(in: ctx, metre: camera.camera.zoom, point: 1) {
             projection.point($0, level: 0)

@@ -9,6 +9,9 @@ extension Camera {
     }
 }
 
+// Drawings of the study, in a context in map metres. `ground` goes from there
+// to points on the screen, for what stands up on a turned and tilted map.
+// `lift` moves one level up on such a map.
 extension MapStudy {
     // The field lies on the ground, so a bridge hides it.
     func drawField(in ctx: CGContext, decks: [FlatScene.Deck] = []) {
@@ -23,6 +26,61 @@ extension MapStudy {
             ctx.interpolationQuality = .medium
             ctx.draw(field.image, in: CGRect(x: 0, y: 0, width: side, height: side))
         }
+    }
+
+    func drawRings(in ctx: CGContext, zoom: CGFloat, ground: CGAffineTransform, lift: CGVector = .zero,
+                   decks: [FlatScene.Deck] = []) {
+        for (level, rings) in Dictionary(grouping: rings, by: { Int($0.level.rounded()) }).sorted(by: { $0.key < $1.key }) {
+            ctx.drawLevels([level], under: decks) { _ in
+                for ring in rings {
+                    let at = CGPoint(x: CGFloat(ring.x) + lift.dx * CGFloat(level), y: CGFloat(ring.y) + lift.dy * CGFloat(level))
+                    LostTimeMark.draw(ring, at: at, in: ctx, zoom: zoom, ground: ground)
+                }
+            }
+        }
+    }
+}
+
+enum LostTimeMark {
+    // Points on the screen, so that a ring reads at every zoom. Close up it
+    // goes round the junction.
+    static let least: CGFloat = 13
+    static let around: CGFloat = 13
+    private static let band: CGFloat = 5
+    private static let edge: CGFloat = 1.5
+    private static let badge: CGFloat = 8
+
+    static func radius(zoom: CGFloat) -> CGFloat { max(least / zoom, around) }
+
+    static func draw(_ ring: LostTimeRing, at point: CGPoint, in ctx: CGContext, zoom: CGFloat, ground: CGAffineTransform) {
+        let r = radius(zoom: zoom)
+        let reach = r + 12 / zoom
+        guard ctx.boundingBoxOfClipPath.insetBy(dx: -reach, dy: -reach).contains(point) else { return }
+        let ink = FlatArt.shared.ink, paper = FlatArt.shared.paper
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        ctx.setLineCap(.butt)
+        let circle = CGRect(origin: point, size: .zero).insetBy(dx: -r, dy: -r)
+        for (colour, width) in [(ink, band + 2 * edge), (paper, band)] {
+            ctx.setStrokeColor(colour)
+            ctx.setLineWidth(width / zoom)
+            ctx.strokeEllipse(in: circle)
+        }
+        // Clockwise from the top, as a clock fills. On the map y points down.
+        ctx.setStrokeColor(FlatArt.colour(Int(ring.colour)))
+        ctx.setLineWidth(band / zoom)
+        ctx.addArc(center: point, radius: r, startAngle: -.pi / 2, endAngle: -.pi / 2 + 2 * .pi * CGFloat(ring.share), clockwise: false)
+        ctx.strokePath()
+        // The number stands up on a turned map too.
+        let corner = CGPoint(x: point.x + r * 0.5.squareRoot(), y: point.y - r * 0.5.squareRoot()).applying(ground)
+        ctx.concatenate(ground.inverted())
+        ctx.translateBy(x: corner.x, y: corner.y)
+        ctx.setFillColor(ink)
+        ctx.setStrokeColor(paper)
+        ctx.setLineWidth(edge)
+        ctx.addEllipse(in: CGRect(x: -badge, y: -badge, width: 2 * badge, height: 2 * badge))
+        ctx.drawPath(using: .fillStroke)
+        MapWords(String(ring.rank), size: 11, colour: paper).draw(in: ctx, middle: .zero)
     }
 }
 
@@ -76,7 +134,24 @@ enum LinkNames {
     }
 }
 
+extension LinkNames {
+    // The same words once, for the ear.
+    static func spoken(_ names: [String]) -> [String] {
+        var order: [String] = [], count: [String: Int] = [:]
+        for name in names where !name.isEmpty {
+            if count[name] == nil { order.append(name) }
+            count[name, default: 0] += 1
+        }
+        return order.map { count[$0] == 1 ? $0 : "\($0), \(count[$0]!) links" }
+    }
+}
+
 extension TrafficOverlay {
+    var names: [String] {
+        guard let freight, freight.focused else { return [] }
+        return freight.links.indices.filter(visible).map { freight.links[$0].caption }
+    }
+
     // The context is in points. The names go over the middle of their links.
     func drawNames(in ctx: CGContext, view: CGRect, ground: CGAffineTransform) {
         guard let freight, freight.focused, freight.links.contains(where: { !$0.caption.isEmpty }) else { return }

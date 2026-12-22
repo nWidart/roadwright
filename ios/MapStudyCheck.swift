@@ -1,17 +1,34 @@
 import CoreGraphics
 import Foundation
 
-// The layers of the map, without a screen.
+// The layers and the marks of the map, without a screen.
 extension Check {
-    static func checkLinkNames() {
+    static func checkStudyPlaces() {
+        let room = CGRect(x: 8, y: 60, width: 374, height: 700)
+        // The newest label comes first, and one that covers a plot goes.
+        let box = NotePlaces.box(at: CGPoint(x: 100, y: 200), size: CGSize(width: 80, height: 20))
+        precondition(box == CGRect(x: 60, y: 171, width: 80, height: 20))
+        let boxes = [box, box.offsetBy(dx: 30, dy: 5), box.offsetBy(dx: 0, dy: 200), box.offsetBy(dx: -80, dy: 300)]
+        func shown(most: Int? = nil, taken: [CGRect] = [], plot: CGRect = .null) -> [Bool] {
+            NotePlaces.shown(boxes, room: room, taken: taken, most: most) { $0.intersects(plot) }
+        }
+        precondition(shown() == [false, true, true, true])
+        precondition(shown(plot: CGRect(x: 150, y: 180, width: 10, height: 10)) == [true, false, true, true])
+        precondition(shown(taken: [boxes[2]]) == [false, true, false, true])
+        // Far out only two, and none across the edge.
+        precondition(shown(most: 1) == [false, false, true, false])
+        precondition(shown(most: 0) == [false, false, false, false])
+
         // Names of links along a row of shops move apart. The last finds no room.
         let row = (0..<6).map { CGPoint(x: 100 + 20 * CGFloat($0), y: 300) as CGPoint? }
         precondition(LinkNames.places(row).map { $0?.y } == [300, 281, 338, 262, 357, nil])
         precondition(LinkNames.places([nil, row[0]]) == [nil, row[0]])
+        precondition(LinkNames.spoken(["Food in · late", "", "Steel out · just now", "Food in · late"])
+            == ["Food in · late, 2 links", "Steel out · just now"])
     }
 
     // In the largest town: seven kinds of links, the links of one building, the
-    // field over the ground.
+    // field over the ground and the rings.
     @MainActor
     static func checkMapStudy(store: TownStore) async throws {
         let file = try Data(contentsOf: URL(fileURLWithPath: "app/src/towns/playtests/level-100.json"))
@@ -31,6 +48,7 @@ extension Check {
             precondition(done())
         }
         try await look { study.hasField }
+        precondition(study.rings.count <= 3 && study.rings.map(\.rank) == Array([1, 2, 3].prefix(study.rings.count)))
         precondition(study.field == nil)
 
         // Freight.

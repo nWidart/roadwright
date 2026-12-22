@@ -29,6 +29,7 @@ final class OrbitView: MTKView {
     private var glide: (OrbitGlide, OrbitCamera)?
     private let markup: OrbitMarkup
     private let pins = LetterPins()
+    private let bubbles = MapBubbles()
     var siteMark: LandSiteMark? { markup.site }
     private var displayedSheet: CGRect?
     private weak var renderedMap: MapPaths?
@@ -57,6 +58,7 @@ final class OrbitView: MTKView {
         clearColor = MTLClearColor(red: 0.659, green: 0.839, blue: 0.447, alpha: 1)
         backgroundColor = MapArtwork.grass
         addSubview(markup)
+        addSubview(bubbles)
         addSubview(pins)
     }
 
@@ -199,6 +201,7 @@ final class OrbitView: MTKView {
         if markup.frame != bounds {
             markup.frame = bounds
             pins.frame = bounds
+            bubbles.frame = bounds
             // The card may have moved before the map did.
             displayedSheet = nil
             if edit != nil || planner?.draft?.cursor != nil { endEdit() }
@@ -375,6 +378,18 @@ final class OrbitView: MTKView {
         let ground = OrbitHighway.ground(camera: view, center: midpoint)
         // A very flat view reaches far away, where a field would be coarse.
         study.look(session, view: bounds.applying(ground.inverted()))
+        bubbles.show = { [weak self] point in
+            guard let self else { return }
+            var next = viewCamera(blend: session.trafficBlend())
+            next.camera.x = point.x
+            next.camera.y = point.y
+            session.stopFollowing()
+            live = bounded(next)
+            finishNavigation()
+        }
+        var room = bounds.inset(by: safeAreaInsets)
+        room = room.inset(by: UIEdgeInsets(top: 62 + session.legendHeight, left: 0, bottom: 116, right: 0))
+        bubbles.update(session, ground: ground, zoom: view.camera.zoom, lift: inspection.levelOffset, room: room)
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -495,7 +510,7 @@ final class OrbitView: MTKView {
             && (session.map?.snapshot.signs.isEmpty == false || session.status?.lamps.isEmpty == false)
         markup.isHidden = planner == nil && session.orbitTool == nil && session.map?.townPins.isEmpty != false
             && !controlsVisible && session.overlay == nil && session.inspector.detail == nil
-            && session.sketchedStreet == nil && siteMark == nil && session.mapStudy.field == nil
+            && session.sketchedStreet == nil && siteMark == nil && session.mapStudy.rings.isEmpty && session.mapStudy.field == nil
         showMarks(planner?.marks ?? session.mapMarks) { view.project($0, center: midpoint) }
         guard !markup.isHidden else { return }
         markup.display(view, blend: blend)
