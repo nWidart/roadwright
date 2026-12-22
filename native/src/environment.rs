@@ -112,7 +112,7 @@ impl Reading {
     }
 
     fn hint(&self, mode: FieldMode) -> &'static str {
-        let any = |at: usize| self.sources.chunks_exact(6).any(|s| s[at] > 0.);
+        let any = |at: usize| self.sources.as_chunks::<6>().0.iter().any(|s| s[at] > 0.);
         match mode {
             FieldMode::Air if any(2) => "Amber to red · air pollution up to 45%",
             FieldMode::Air => "No air pollution sources in town yet.",
