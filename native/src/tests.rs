@@ -575,6 +575,36 @@ fn junction_edits_use_current_arms_and_share_the_web_save_and_undo() {
 }
 
 #[test]
+fn an_edit_counts_only_if_it_starts_a_comparison() {
+    for generated in [false, true] {
+        let game = Game::with(Sim::new());
+        game.0.lock().unwrap().sim.set_generated_play(generated);
+        assert_eq!(game.generated_play(), generated);
+        for (from, to) in [([380., 500.], [560., 500.]), ([470., 420.], [470., 580.])] {
+            let road = game
+                .preview_street(from[0], from[1], to[0], to[1], 6., StreetShape::Straight)
+                .unwrap();
+            assert!(game.build_street(road.id), "{}", road.note);
+        }
+        let node = game
+            .map()
+            .junctions
+            .iter()
+            .find(|j| j.x == 470.)
+            .unwrap()
+            .node;
+        let built = game.road_edits();
+        let j = game.junction(node).unwrap();
+        assert!(game.change_junction(node, j.revision, JunctionEdit::Lights { on: true }));
+        let lit = game.road_edits();
+        assert!(lit > built);
+        // An older town goes on with the same comparison after this undo.
+        assert!(game.undo());
+        assert_eq!(game.road_edits() > lit, generated);
+    }
+}
+
+#[test]
 fn lights_and_lane_changes_are_scoped_to_the_picked_junction() {
     use JunctionEdit::*;
     let (game, node) = crossing();
