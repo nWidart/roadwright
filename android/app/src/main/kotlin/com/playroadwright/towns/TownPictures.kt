@@ -112,20 +112,35 @@ class TownPictures(
         }
     }
 
+    // Pictures on their way. The screenshot tests wait until there are none.
+    internal var pending = 0
+        private set
+
+    private suspend fun <T> counted(work: suspend () -> T): T {
+        pending += 1
+        return try {
+            work()
+        } finally {
+            pending -= 1
+        }
+    }
+
     // `work` answers the town that has a new picture, or null. A town
     // without a picture is no failure, so nothing here reports one.
     private fun change(work: () -> UUID?) {
         scope.launch {
-            val id = withContext(queue) { runCatching(work).getOrNull() } ?: return@launch
-            versions[id] = version(id) + 1
+            counted {
+                val id = withContext(queue) { runCatching(work).getOrNull() } ?: return@counted
+                versions[id] = version(id) + 1
+            }
         }
     }
 
     // Null for a town that no picture can be drawn of.
-    suspend fun read(slot: Slot): ImageBitmap? {
-        withContext(queue) { stored(slot.id) }?.let { return it }
-        val (paths, seen) = session.look(slot) ?: return null
-        return withContext(queue) {
+    suspend fun read(slot: Slot): ImageBitmap? = counted {
+        withContext(queue) { stored(slot.id) }?.let { return@counted it }
+        val (paths, seen) = session.look(slot) ?: return@counted null
+        withContext(queue) {
             // The town may have gone while its file was read. `follow` takes
             // away its picture, so do not write another one.
             if (session.slots.none { it.id == slot.id }) return@withContext null

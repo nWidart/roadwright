@@ -27,7 +27,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -110,14 +109,6 @@ abstract class Pictures {
         showTowns(model)
         waitFor("a town's people") { it.contains(" people · ") && it.endsWith("KB") }
         Picture.run("the pictures") { session.slots.all { model.pictures.version(it.id) > 0 } }
-    }
-
-    // A second town, which has never been open. The list would draw its
-    // picture from its file only after the screen is kept.
-    fun Picture.oldPlan() {
-        session.saveCopy("Old plan")
-        settle()
-        checkNotNull(runBlocking { model.pictures.read(session.slots[1]) }) { "Old plan has no picture" }
     }
 
     // What every picture needs, with what to do when it is missing.
@@ -263,7 +254,8 @@ class Picture(val activity: MainActivity) : AutoCloseable {
     internal val overview: OverviewView?
         get() = activity.window.decorView.all().filterIsInstance<OverviewView>().singleOrNull()
 
-    private fun ready() = !session.loading && overview?.settled(session.map) == true
+    private fun ready() =
+        !session.loading && overview?.settled(session.map) == true && model.pictures.pending == 0
 
     // Send one finger's path, in pixels on the screen, to the window on top
     // where it starts, a frame apart.

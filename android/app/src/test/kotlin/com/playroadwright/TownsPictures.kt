@@ -372,7 +372,7 @@ class TownsPictures : Pictures() {
     }
 
     @Test fun townsDelete() = picture("towns-delete") {
-        oldPlan()
+        session.saveCopy("Old plan")
         click("Menu")
         click("Saved games")
         click("Delete Old plan from this device")

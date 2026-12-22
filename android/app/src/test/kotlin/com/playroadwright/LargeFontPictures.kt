@@ -113,7 +113,7 @@ class LargeFontPictures : Pictures() {
     }
 
     @Test fun townsDelete() = picture("towns-delete-largest-font") {
-        oldPlan()
+        session.saveCopy("Old plan")
         showTowns(model)
         scrollTo("Delete Old plan from this device")
         click("Delete Old plan from this device")
