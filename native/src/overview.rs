@@ -1,10 +1,12 @@
 //! The numbers of the town overview, in the order and the words of the web
 //! game. See `app/src/progress/vitals.ts`, `card.ts` and `pay.ts`.
+use crate::Game;
 use crate::money::Finances;
 use crate::readings::ReadingLayer;
+use crate::reports::DaySums;
 use crate::statistics::TownReading;
 use crate::words::{count, dollars, round, signed, tenths, whole_percent};
-use crate::{DayReport, Game};
+use sim::town::Summary;
 use sim_wasm::Sim;
 
 /// From the oldest reading at 0 to the latest at 1, and from the highest at 0
@@ -98,9 +100,7 @@ fn trend(readings: Vec<Option<f64>>) -> Vec<Vec<TrendPoint>> {
     lines
 }
 
-fn vitals(sim: &Sim, samples: &[TownReading]) -> Vec<TownVital> {
-    let town = sim.town_summary();
-    let queued = sim.queued_vehicles() as u32;
+fn vitals(town: &Summary, cars: u32, queued: u32, samples: &[TownReading]) -> Vec<TownVital> {
     let line = |read: fn(&TownReading) -> Option<f64>| trend(samples.iter().map(read).collect());
     vec![
         TownVital {
@@ -131,7 +131,7 @@ fn vitals(sim: &Sim, samples: &[TownReading]) -> Vec<TownVital> {
         },
         TownVital {
             title: "On the road".into(),
-            value: format!("{} cars", sim.vehicle_count()),
+            value: format!("{cars} cars"),
             note: if queued > 0 {
                 format!("{queued} in queues")
             } else {
@@ -157,15 +157,10 @@ fn vitals(sim: &Sim, samples: &[TownReading]) -> Vec<TownVital> {
     ]
 }
 
-fn growth(sim: &Sim) -> Option<GrowthNotes> {
-    if sim.deck_enabled() {
-        return None;
-    }
-    let status = sim.town_status();
-    Some(GrowthNotes {
-        // The last thing the town says about itself is whether it grows.
-        title: status.rsplit(" · ").next().unwrap_or_default().into(),
-        pace: match sim.town_summary().commute {
+fn growth(sim: &Sim, town: &Summary) -> Option<GrowthNotes> {
+    (!sim.deck_enabled()).then(|| GrowthNotes {
+        title: town.growth.to_string(),
+        pace: match town.commute {
             None => "Waiting for commutes or deliveries.".into(),
             Some(_) => format!(
                 "Growth slows when trips take {}× as long as on empty roads, and stops at {}×.",
@@ -177,32 +172,35 @@ fn growth(sim: &Sim) -> Option<GrowthNotes> {
     })
 }
 
-fn last_day(day: Option<&DayReport>, paid: bool, free: bool, unfunded: u32) -> Option<LastDay> {
+fn last_day(sums: Option<DaySums>, free: bool, unfunded: u32) -> Option<LastDay> {
     let warning = if !free && unfunded > 0 {
         "Bus service paused for lack of funds. Resume it under Transport, in Lines.".into()
     } else {
         String::new()
     };
-    let Some(day) = day else {
+    let Some(sums) = sums else {
         return (!free).then(|| LastDay {
             note: "The first daily result arrives at midnight.".into(),
             warning,
             ..LastDay::default()
         });
     };
+    let day = sums.day;
     Some(LastDay {
         title: "Yesterday".into(),
         day: format!("Day {}", day.day),
-        result: signed(day.operating),
-        loss: day.operating < 0.,
+        result: signed(sums.operating),
+        loss: sums.operating < 0.,
         on_time: if day.workers > 0 {
             format!("{} of {}", day.on_time, day.workers)
         } else {
             String::new()
         },
         share: day.on_time as f32 / day.workers.max(1) as f32,
-        note: match day.missed {
-            _ if !paid => "Free build was on at midnight, so the day paid nothing.".into(),
+        note: match sums.missed {
+            _ if day.earned == 0 => {
+                "Free build was on at midnight, so the day paid nothing.".into()
+            }
             Some(missed) if missed > 0 => {
                 format!("Late arrivals cost the town {}.", dollars(missed.into()))
             }
@@ -219,19 +217,19 @@ impl Game {
     pub fn town_glance(&self) -> TownGlance {
         let state = self.0.lock().unwrap();
         let sim = &state.sim;
-        let paid = sim
-            .last_day_with_upkeep()
-            .is_some_and(|(day, _)| day.earned > 0);
+        // The phone holds the game while it waits, so read each part once.
+        let town = sim.town_summary();
+        let money = Finances::read(sim);
         TownGlance {
-            people: count(sim.town_summary().people, "person", "people"),
-            vitals: vitals(sim, state.history.samples()),
-            growth: growth(sim),
-            last_day: last_day(
-                DayReport::read(sim).as_ref(),
-                paid,
-                sim.free_build(),
-                Finances::read(sim).unfunded,
+            people: count(town.people, "person", "people"),
+            vitals: vitals(
+                &town,
+                sim.vehicle_count() as u32,
+                sim.queued_vehicles() as u32,
+                state.history.samples(),
             ),
+            growth: growth(sim, &town),
+            last_day: last_day(DaySums::read(sim, &money), money.free, money.unfunded),
         }
     }
 }
