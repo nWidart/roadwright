@@ -27,11 +27,11 @@ struct RoadChanges: View {
                         title
                         Spacer(minLength: 8)
                         Image(systemName: "chevron.right").font(.subheadline.bold())
-                            .rotationEffect(.degrees(expanded ? 90 : 0))
+                            .rotationEffect(.degrees(expanded ? 90 : 0)).accessibilityHidden(true)
                     }
                     .frame(minHeight: 44).contentShape(Rectangle())
                 }
-                .accessibilityLabel("Road report").accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                 .accessibilityFocused(heard, equals: .title)
                 if expanded { details(report) }
             }
