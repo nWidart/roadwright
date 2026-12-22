@@ -1671,7 +1671,8 @@ final class Session: ObservableObject {
     private func replay(redo: Bool, while current: @escaping () -> Bool = { true }) {
         guard redo ? canRedo : canUndo, !junction.busy, !clipboard.busy else { return }
         if bar == .clipboard { clipboard.reset(pasting: clipboard.pasting) }
-        playing = false
+        // The town runs on behind the panel of a junction, also after an Undo.
+        if junction.panel == nil { playing = false }
         dismissInspection()
         cancelTouch()
         selection = nil

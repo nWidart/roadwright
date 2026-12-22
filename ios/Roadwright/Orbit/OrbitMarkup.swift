@@ -64,12 +64,6 @@ final class OrbitMarkup: UIView {
         }
         // Over the signs and the tools, as on the flat map.
         defer { site?.draw(in: ctx, metre: camera.camera.zoom) { camera.project($0, center: center) } }
-        if !study.rings.isEmpty {
-            ctx.saveGState()
-            ctx.concatenate(ground)
-            study.drawRings(in: ctx, zoom: camera.camera.zoom, ground: ground, lift: inspection.levelOffset)
-            ctx.restoreGState()
-        }
         let projection = inspection.projection
         session.sketchedStreet?.draw(in: ctx, metre: camera.camera.zoom, point: 1) {
             projection.point($0, level: 0)
@@ -78,6 +72,13 @@ final class OrbitMarkup: UIView {
         if camera.camera.zoom >= 0.85 && (active == nil || active == .junction) {
             JunctionMap.controls(map.snapshot.signs, in: ctx, zoom: 1, project: projection.point)
             JunctionMap.controls(session.status?.lamps ?? [], in: ctx, zoom: 1, project: projection.point)
+        }
+        // Over the signs, which would hide the number of a ring.
+        if !study.rings.isEmpty {
+            ctx.saveGState()
+            ctx.concatenate(ground)
+            study.drawRings(in: ctx, zoom: camera.camera.zoom, ground: ground, lift: inspection.levelOffset)
+            ctx.restoreGState()
         }
         guard let tool = active else {
             if let detail = session.inspector.detail, let status = session.status {

@@ -48,6 +48,7 @@ final class MapView: UIView {
     private let letterPins = LetterPins()
     private let bubbles = MapBubbles()
     private var displayedStudy = 0
+    private var displayedJunction: UInt32?
     private var heldCamera: Camera?
     private weak var displayedMap: MapPaths?
     private var displayedSketch: SuggestedStreet?
@@ -182,6 +183,9 @@ final class MapView: UIView {
         }
     }
 
+    // The town also runs behind the panel of a junction.
+    private var pickedJunction: UInt32? { session.bar == .junction ? session.junction.panel?.node : nil }
+
     // The state of the buses to draw, if they show.
     private var buses: Int? { session.bar == .buses ? session.transitChanges : nil }
 
@@ -193,13 +197,13 @@ final class MapView: UIView {
             if openingFrame == nil { openingFrame = session.map?.openingFrame }
             revealSelection()
         }
-        let playing = session.playing && !session.drawing
+        let playing = session.playing
         let study = session.mapStudy
         updateStudy()
         let site = planner == nil ? session.landSite : nil
         let moved = siteMark?.site != site
         if moved { siteMark = site.map(LandSiteMark.init) }
-        let labelled = buses != nil || site != nil || (planner == nil && !study.rings.isEmpty) || session.map.map {
+        let labelled = buses != nil || site != nil || pickedJunction != nil || (planner == nil && !study.rings.isEmpty) || session.map.map {
             !$0.townPins.isEmpty || JunctionMap.shows($0.snapshot.signs, zoom: viewCamera.zoom)
         } ?? false
         labels.isHidden = !playing || !labelled
@@ -209,7 +213,7 @@ final class MapView: UIView {
         // tools and magnifier can draw on top of it.
         if !playing || traffic.isHidden || displayedMap !== session.map || displayedCamera != viewCamera
             || displayedSketch != session.sketchedStreet || displayedBuses != buses || displayedStudy != study.version
-            || moved {
+            || displayedJunction != pickedJunction || moved {
             redraw()
         }
         let camera = viewCamera
@@ -229,7 +233,7 @@ final class MapView: UIView {
     }
 
     private func updateOverlay() {
-        let playing = session.playing && !session.drawing
+        let playing = session.playing
         // Lanes take their colour under the vehicles. All else lies over them.
         if overlaysLanes != session.overlay?.coversLanes, let lanes = session.overlay?.coversLanes {
             overlaysLanes = lanes
@@ -442,6 +446,7 @@ final class MapView: UIView {
         displayedSketch = session.sketchedStreet
         displayedBuses = buses
         displayedStudy = session.mapStudy.version
+        displayedJunction = pickedJunction
         // The simulation pauses during a stroke. Reuse the full-size map
         // and draw only the changing draft and the small, sharp lens. A pan
         // of the planner has another map each time, so it needs no copy.
@@ -575,10 +580,11 @@ final class MapView: UIView {
 
     private func drawOverTraffic(_ ctx: CGContext, paths: MapPaths, camera: Camera, center: CGPoint) {
         let zoom = camera.zoom
+        JunctionMap.controls(paths.snapshot.signs, in: ctx, zoom: zoom)
+        // Over the signs, which would hide the number of a ring.
         if planner == nil {
             session.mapStudy.drawRings(in: ctx, zoom: zoom, ground: camera.ground(center: center), decks: ground.scene?.decks ?? [])
         }
-        JunctionMap.controls(paths.snapshot.signs, in: ctx, zoom: zoom)
         if session.bar == .buses { session.transit.drawStops(in: ctx, zoom: zoom) }
     }
 
@@ -590,9 +596,16 @@ final class MapView: UIView {
         ctx.saveGState()
         transform(ctx, camera: camera, center: midpoint)
         drawOverTraffic(ctx, paths: paths, camera: camera, center: midpoint)
+        drawJunctions(ctx, zoom: camera.zoom)
         ctx.restoreGState()
-        drawAreaPins(paths.townPins, in: ctx, bounds: bounds, camera: camera)
+        if !session.drawing { drawAreaPins(paths.townPins, in: ctx, bounds: bounds, camera: camera) }
         drawSite(ctx, camera: camera, center: midpoint)
+    }
+
+    private func drawJunctions(_ ctx: CGContext, zoom: CGFloat) {
+        guard session.bar == .junction else { return }
+        JunctionMap.targets(session.map?.snapshot.junctions ?? [],
+            selected: session.junction.panel?.node ?? session.junction.hover, in: ctx, zoom: zoom)
     }
 
     private func drawTraffic(_ ctx: CGContext, zoom: CGFloat, blend: CGFloat, alone: Bool) {
@@ -617,6 +630,8 @@ final class MapView: UIView {
         ctx.saveGState()
         defer { ctx.restoreGState() }
         transform(ctx, camera: c, center: center)
+        // While the town runs, the views over this one draw these.
+        guard traffic.isHidden else { return }
         session.mapStudy.drawField(in: ctx, decks: ground.scene?.decks ?? [])
         guard session.bar != .buses else { return }
         if session.bar == .removeRoad {
@@ -643,8 +658,7 @@ final class MapView: UIView {
             return
         }
         if session.bar == .junction {
-            JunctionMap.targets(session.map?.snapshot.junctions ?? [],
-                selected: session.junction.panel?.node ?? session.junction.hover, in: ctx, zoom: c.zoom)
+            drawJunctions(ctx, zoom: c.zoom)
             return
         }
         session.site?.drawSurroundings(in: ctx, zoom: c.zoom, overField: session.mapStudy.hasField, layer: session.overlay?.layer)
