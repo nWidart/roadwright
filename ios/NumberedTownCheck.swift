@@ -47,6 +47,15 @@ extension Check {
         // The save drops the rules, so look at the town before anything saves it.
         let made = try Town(start: .seed(3_733_755_443), name: "Made", sandbox: false)
         precondition(made.game.generatedPlay())
+        // This shows that a new town starts as the web's numbered map does. It
+        // does not show that the app makes a map up again when its land is
+        // poor, as the web does: no number is known for which that happens,
+        // so both ways to make a map give the same save. Only the rules above
+        // tell them apart.
+        for seed: UInt32 in [0, 42, 3_733_755_443, .max] {
+            let town = try Town(start: .seed(seed), name: "Land", sandbox: false)
+            precondition(town.game.save() == Game.generated(seed: seed).save())
+        }
         let relaunched = Session(store: store)
         relaunched.load(.resume)
         await relaunched.waitForInput()
