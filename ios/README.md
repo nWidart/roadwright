@@ -132,7 +132,8 @@ The overhead map is in [Map](Roadwright/Map):
   vehicle is a plain box in its own colour. Parked cars show from zoom 0.65.
   Where a deck passes over, it clears their place to show the deck below.
   Rust's `Parking` says which bay each car stands in. The signal lamps go over
-  the vehicles, then the signs, then the names of the towns.
+  the vehicles, then the signs, the stops of the bus map and the names of the
+  towns. The bus lines lie under the vehicles.
 - [TrafficOverlay](Roadwright/Overlays/TrafficOverlay.swift) draws the open
   map layer, one level of roads at a time. It lies over the lane directions
   and under the vehicles, and each deck hides what is below it.

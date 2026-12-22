@@ -26,7 +26,7 @@ func paint(_ rgb: Int) -> UIColor {
 
 // Touch handling stays on MapView. One transparent surface lies above the
 // cached ground and below the live traffic. While the game plays, another
-// lies over the traffic, with the signs and the names of the towns.
+// lies over the traffic, with the signs, the bus stops and the names of the towns.
 private final class MapCanvas: UIView {
     var render: ((CGContext) -> Void)?
 
@@ -49,6 +49,7 @@ final class MapView: UIView {
     private weak var displayedMap: MapPaths?
     private var displayedSketch: SuggestedStreet?
     private var displayedCamera: Camera?
+    private var displayedBuses: Int?
     private var finger: CGPoint?
     private var lensSide: Magnifier.Side?
     private var backdrop: (map: MapPaths, camera: Camera, size: CGSize, image: UIImage)?
@@ -169,6 +170,9 @@ final class MapView: UIView {
         }
     }
 
+    // The state of the buses to draw, if they show.
+    private var buses: Int? { session.bar == .buses ? session.transitChanges : nil }
+
     func refresh() {
         ground.covered = planner == nil && session.planningAreas
         if session.loading { openingFrame = nil }
@@ -178,7 +182,7 @@ final class MapView: UIView {
             revealSelection()
         }
         let playing = session.playing && !session.drawing
-        let labelled = session.map.map {
+        let labelled = buses != nil || session.map.map {
             !$0.townPins.isEmpty || JunctionMap.shows($0.snapshot.signs, zoom: viewCamera.zoom)
         } ?? false
         labels.isHidden = !playing || !labelled
@@ -187,7 +191,7 @@ final class MapView: UIView {
         // On pause, draw the exact pose in the map again so the editing
         // tools and magnifier can draw on top of it.
         if !playing || traffic.isHidden || displayedMap !== session.map || displayedCamera != viewCamera
-            || displayedSketch != session.sketchedStreet {
+            || displayedSketch != session.sketchedStreet || displayedBuses != buses {
             redraw()
         }
         ground.look()
@@ -360,6 +364,7 @@ final class MapView: UIView {
         displayedMap = paths
         displayedCamera = c
         displayedSketch = session.sketchedStreet
+        displayedBuses = buses
         // The simulation pauses during a stroke. Reuse the full-size map
         // and draw only the changing draft and the small, sharp lens. A pan
         // of the planner has another map each time, so it needs no copy.
@@ -474,21 +479,26 @@ final class MapView: UIView {
         if traffic.isHidden && planner == nil {
             session.overlay?.draw(in: ctx, zoom: c.zoom, decks: ground.scene?.decks ?? [])
         }
-        if session.bar == .buses { session.transit.draw(in: ctx, zoom: c.zoom) }
+        if session.bar == .buses { session.transit.drawRoutes(in: ctx, zoom: c.zoom) }
         if traffic.isHidden {
             drawTraffic(ctx, zoom: c.zoom, blend: 1, alone: false)
-            JunctionMap.controls(paths.snapshot.signs, in: ctx, zoom: c.zoom)
+            drawOverTraffic(ctx, paths: paths, zoom: c.zoom)
         }
     }
 
+    private func drawOverTraffic(_ ctx: CGContext, paths: MapPaths, zoom: CGFloat) {
+        JunctionMap.controls(paths.snapshot.signs, in: ctx, zoom: zoom)
+        if session.bar == .buses { session.transit.drawStops(in: ctx, zoom: zoom) }
+    }
+
     // What stays over the traffic while the game plays. It changes only with
-    // the camera and the map.
+    // the camera, the map and the buses.
     private func drawLabels(_ ctx: CGContext) {
         guard let paths = session.map else { return }
         let camera = viewCamera
         ctx.saveGState()
         transform(ctx, camera: camera, center: midpoint)
-        JunctionMap.controls(paths.snapshot.signs, in: ctx, zoom: camera.zoom)
+        drawOverTraffic(ctx, paths: paths, zoom: camera.zoom)
         ctx.restoreGState()
         drawAreaPins(paths.townPins, in: ctx, bounds: bounds, camera: camera)
     }

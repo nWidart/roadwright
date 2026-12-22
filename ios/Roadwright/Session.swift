@@ -428,8 +428,11 @@ final class Session: ObservableObject {
             if drawing && !loading { cue(.choose) }
         }
     }
+    // Goes up with each change of the buses. The map draws them again.
+    private(set) var transitChanges = 0
     @Published var transit = Transit() {
         didSet {
+            transitChanges += 1
             if oldValue.editing != transit.editing { updatePlayback() }
         }
     }
