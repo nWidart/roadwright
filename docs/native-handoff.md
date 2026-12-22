@@ -126,7 +126,7 @@ show. A client that never calls one of these pays nothing for it.
 | `Parking` | An object that lasts as long as its town. `set_lots(…)` takes the bays of each plot on the map, after each change of the buildings. `vehicles(street_life)` gives `positions` and `motion` as in `Status`, so the vehicle layer can draw them. While somebody still turns in, a map that draws many frames for each look can ask for the rest once with `standing(street_life)`, and per frame only for `arriving(time)`. | `map/parking.ts` | The town map, only while lots show |
 | `closed_buildings()` | Places in `TownMap.buildings`. Empty for now, as no building closes by itself any more. | `map/scene.ts` | The town map, in grey |
 | `street_life(left, top, right, bottom)` | `StreetLife`: `parked` (plot, paint), `arrivals` (plot, paint, class, x, y, heading, time), `queues` by `BusShelter.index`, `time` in s. `waiting_places()` gives the seats and coats of the tilted view. The flat map draws `people` of `art.json` instead. | `map/parking.ts`, `transit/shelters.ts` | The town map, only while lots or shelters show |
-| `Status.raised`, after `enable_raised_traffic()` | For each vehicle off the ground: its place in `positions`, then its previous and current height. Blend the two heights as you blend the positions, then draw the vehicle on that deck. | `map/scene.ts` | iOS vehicle layer, Android `TrafficView` |
+| `Status.raised`, after `enable_raised_traffic()` | For each vehicle off the ground: its place in `positions`, then its previous and current height. Blend the two heights as you blend the positions, then draw the vehicle on the deck that is the number of `deck_starts()` at or below its height. | `map/scene.ts` | iOS vehicle layer, Android `TrafficView` |
 | `open_lights(node)`, `lights_now(node)` | `LightsNow`: `current`, `stage`, `left` s, `cycle`, `sample`, `sample_seconds`; `phases` with `active`, `status`, `turns`, `queue`, `green`, `used` 0 to 100, `share`, `before`. Call the first when the panel opens, then the second while it is open. | `junctions/lights-dialog.ts`, `junctions/signal-readings.ts` | `SignalControls` |
 | `JunctionView.state` | A sentence: default, changed by the player, or `No automatic turn at 25°…` | `junctions/junction-panel.ts` | `JunctionPanel` |
 
@@ -164,7 +164,7 @@ Paint from the ground up, in the order of this table.
 | Rings and road plans on the ground | `lost_time_rings()`, `finished` of a preview | | `map/lost-time.ts`, `map/road-plans.ts` | The parts on the ground. |
 | Raised roads | `Game.raised_decks()` | Coats, surfaces and lines for each level | `map/decks.ts` | One level at a time from the lowest, in the order that `RaisedDeck` gives: `shadow` as one picture at `shadow_alpha`, `coats`, `surfaces`, `joins`, `lines`. Then what belongs to that level: its arrows and directions, its traffic layer, its vehicles from `Status.raised`, its rings and its road plans. |
 | Bus shelters | `shelters` in `map_details()` and in `art.json`, `queues` in `street_life()` | Coats of shapes | `transit/shelters.ts` | Put 0, 0 at `kerb_x`, `kerb_y`, and x along `along_x`, `along_y`. Draw from zoom `shownFrom`, at least `leastWidth` points wide. Then lay `people[i]` for each person who waits. |
-| Signs and lights, selection, marks of a preview | `signs` in `Game.map()`, `Status.lamps`, `finished` of a preview | | `junctions/signs.ts`, `tools/preview.ts` | Last, over everything. |
+| Signs and lights, selection, marks of a preview | `signs` in `Game.map()`, `giveWay` under `signs` in `art.json`, `Status.lamps`, `finished` of a preview | | `junctions/signs.ts`, `tools/preview.ts` | Last, over everything, also over the raised roads and all traffic. `giveWay` is a sign of size 1 with its middle at 0, 0, for traffic that goes along x. Turn it by the sign's angle, as `drawControl` does. Turn the priority and stop signs too, but not the bus lane sign. |
 
 Every other colour is in `colours` of `art.json`, by its name in `theme.ts`.
 
@@ -203,8 +203,9 @@ thread and leave the verges out when the camera is far away.
 and an `alpha`. A shape is a `box` of x, y, width and height with corners of
 radius `round`, an `oval` of x, y and two radii, or a `poly` of x, y pairs.
 Lines have a `cap` and a `join`. A `dash` gives the length drawn and the length
-left out, from `start` metres along the line. Ink on a road is `light` when
-`surfaces` gives the light `ink` for its speed.
+left out, from `start` metres along the line. A road has the surface in
+`surfaces` whose `colour` is `road_colour(speed)`, also at a speed that no road
+is sold with today. Its lines are `light` when that surface has the light `ink`.
 
 From far away the kerb is too thin to see. Under it, stroke an outline of
 `farKerb.width` on each side in INK, at an alpha that goes evenly from 0 at

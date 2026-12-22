@@ -2,14 +2,12 @@
 //! into it: a port of `app/src/map/parking.ts`.
 use super::StreetLife;
 use crate::PackedFloats;
-use sim::world::DT;
+use sim::{vehicle::VehicleClass, world::DT};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
 };
 
-/// Half the length of a car, a van and a truck, m.
-const HALF: [f64; 3] = [2.25, 3.25, 5.25];
 /// How long a vehicle takes to turn in at most, s.
 const LONGEST: f64 = 5.;
 
@@ -172,7 +170,7 @@ fn fill(lots: &mut [(u32, Lot)], life: &StreetLife) {
     for &[plot, paint, class, x, y, heading, start] in life.arrivals.as_chunks::<7>().0 {
         arrivals.entry(plot as u32).or_default().push(Arrival {
             paint: paint as u32,
-            class: (class as usize).min(HALF.len() - 1),
+            class: (class as usize).min(VehicleClass::ALL.len() - 1),
             at: [x.into(), y.into()],
             heading: heading.into(),
             start: start.into(),
@@ -215,7 +213,7 @@ fn pull_in(
     time: f64,
     from: Option<&Arrival>,
 ) -> [f64; 3] {
-    let half = HALF[class];
+    let half = f64::from(VehicleClass::ALL[class].length()) / 2.;
     if let Some(car) = from.filter(|car| time < car.start + LONGEST) {
         let way = [car.heading.cos(), car.heading.sin()];
         let end = [heading.cos(), heading.sin()];

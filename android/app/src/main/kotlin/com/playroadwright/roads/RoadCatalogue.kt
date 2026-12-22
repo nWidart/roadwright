@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.playroadwright.ToolButton
 import com.playroadwright.ToolEntry
+import com.playroadwright.buildings.LocalLots
 import com.playroadwright.caption
 import com.playroadwright.game.Session
 import com.playroadwright.game.accounts.budgetLabel
@@ -53,7 +54,7 @@ import com.playroadwright.ink
 import com.playroadwright.layouts.LayoutOptions
 import com.playroadwright.layouts.layoutCards
 import com.playroadwright.layouts.layoutsTab
-import com.playroadwright.map.MapArtwork
+import com.playroadwright.map.paint
 import com.playroadwright.paper
 import com.playroadwright.roads.advanced.RoadModePicker
 import com.playroadwright.roads.advanced.rememberRoadModeChoice
@@ -210,9 +211,13 @@ internal fun RoadCard(road: RoadChoice, paired: Boolean, locked: Boolean, select
 // ways has a green median between its carriageways.
 @Composable
 private fun RoadIllustration(road: RoadChoice, paired: Boolean, modifier: Modifier) {
-    val surface = Color(MapArtwork.surface(road.speed.toFloat() / 3.6f))
-    val marks = if (road.speed >= 120u) Color.White else ink
-    Canvas(modifier.background(Color(0xFFBAE08A))) {
+    val art = LocalLots.current.map
+    val paved = art.roads.surface(road.speed.toFloat() / 3.6f)
+    val surface = Color(paint(paved.colour))
+    val marks = Color(paint(paved.ink))
+    val grass = Color(LocalLots.current.grass)
+    val crowns = art.trees.first().coats.mapNotNull { it.fill }
+    Canvas(modifier.background(grass)) {
         val forward = road.forward.toInt()
         val backward = if (paired) forward else road.backward.toInt()
         val count = forward + backward
@@ -223,8 +228,9 @@ private fun RoadIllustration(road: RoadChoice, paired: Boolean, modifier: Modifi
         for (x in listOf(5.dp.toPx(), size.width - 5.dp.toPx())) {
             var y = if (x < 10.dp.toPx()) 12.dp.toPx() else 26.dp.toPx()
             while (y < size.height) {
-                drawCircle(Color(0x9900C000), crown, Offset(x + 1.dp.toPx(), y + 2.dp.toPx()))
-                drawCircle(Color(0xFF5CAD47), crown, Offset(x, y))
+                // The leaves of a tree, and the light on them.
+                drawCircle(Color(paint(crowns[2])), crown, Offset(x, y))
+                drawCircle(Color(paint(crowns[3])), crown * 0.6f, Offset(x - crown / 5, y - crown / 5))
                 y += 32.dp.toPx()
             }
         }

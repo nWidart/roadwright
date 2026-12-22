@@ -4,7 +4,10 @@
 use super::noise::{mottling, soft};
 use super::{Coat, CoatKind, PI, Point, along, area, between, lay, lines, wide};
 use crate::theme::{BRIDGE, INK, ROADSIDE_EARTH, ROADSIDE_GRASS, mix};
-use std::{collections::BTreeMap, thread};
+use std::{
+    collections::{BTreeMap, HashMap},
+    thread,
+};
 
 /// Width of the outline along each side of a road, m.
 pub const KERB: f64 = 0.55;
@@ -160,9 +163,23 @@ fn outline(corners: &[Point]) -> Vec<Vec<Edge>> {
     runs
 }
 
+/// The worn grass and the packed earth along each run of edge, from the last
+/// time: an edit leaves nearly all of them as they are. The key is the run,
+/// every number of it as its bits, and then the width of its shoulder.
+#[derive(Default)]
+pub struct Worn {
+    bands: HashMap<Vec<u64>, Bands>,
+    /// How many runs had to be worked out the last time.
+    #[cfg(test)]
+    pub fresh: usize,
+}
+
+type Bands = (Vec<f32>, Vec<f32>);
+
 /// The worn grass, then the packed earth over it, for the strips and
 /// patches of the ground roads less where `bridges` carry them over water.
-pub fn verges(strips: &[f32], junctions: &[f32], bridges: &[f32]) -> Vec<Coat> {
+/// `worn` is from the last call, for the edges that stay.
+pub fn verges(strips: &[f32], junctions: &[f32], bridges: &[f32], worn: &mut Worn) -> Vec<Coat> {
     let spans: Vec<_> = lines(bridges, 2)
         .map(|bridge| {
             let points: Vec<_> = bridge.points.iter().copied().map(wide).collect();
@@ -178,39 +195,68 @@ pub fn verges(strips: &[f32], junctions: &[f32], bridges: &[f32]) -> Vec<Coat> {
         })
     };
     let runs = joined(edges(strips, junctions, dry));
+    let keys: Vec<Vec<u64>> = runs.iter().map(key).collect();
+    let mut bands: HashMap<_, _> = HashMap::with_capacity(keys.len());
+    let mut fresh = Vec::new();
+    for (key, run) in keys.iter().zip(&runs) {
+        if let Some((key, band)) = worn.bands.remove_entry(key) {
+            bands.insert(key, band);
+        } else if !bands.contains_key(key) {
+            fresh.push((key, run));
+        }
+    }
     // The player waits for this after each edit, and a big town has a lot
     // of ragged edge. Share it out.
     let threads = thread::available_parallelism().map_or(1, |count| count.get().min(4));
-    let bands = |runs: &[(Vec<Edge>, f64)]| {
+    let band_of = |(edge, width): &(Vec<Edge>, f64)| {
         let (mut grass, mut earth) = (Vec::new(), Vec::new());
-        for (edge, width) in runs {
-            let ragged = in_steps(edge, *width);
-            band(&mut grass, edge, &ragged, |at| grass_reach(at, *width));
-            band(&mut earth, edge, &ragged, |at| earth_reach(at, *width));
-        }
+        let ragged = in_steps(edge, *width);
+        band(&mut grass, edge, &ragged, |at| grass_reach(at, *width));
+        band(&mut earth, edge, &ragged, |at| earth_reach(at, *width));
         (grass, earth)
     };
-    let parts: Vec<_> = thread::scope(|scope| {
-        let parts: Vec<_> = runs
-            .chunks(runs.len().div_ceil(threads).max(1))
-            .map(|runs| share(scope, move || bands(runs)))
+    thread::scope(|scope| {
+        let parts: Vec<_> = fresh
+            .chunks(fresh.len().div_ceil(threads).max(1))
+            .map(|part| {
+                share(scope, move || {
+                    let made = part.iter().map(|&(key, run)| (key.clone(), band_of(run)));
+                    made.collect::<Vec<_>>()
+                })
+            })
             .collect();
-        let done = parts.into_iter().map(|part| part());
-        done.collect()
+        for part in parts {
+            bands.extend(part());
+        }
     });
-    let (grass, earth): (Vec<_>, Vec<_>) = parts.into_iter().unzip();
-    let (grass, earth) = (grass.concat(), earth.concat());
+    *worn = Worn {
+        #[cfg(test)]
+        fresh: fresh.len(),
+        bands,
+    };
+    let (mut grass, mut earth) = (Vec::new(), Vec::new());
+    for key in &keys {
+        let (worn_grass, packed_earth) = &worn.bands[key];
+        grass.extend_from_slice(worn_grass);
+        earth.extend_from_slice(packed_earth);
+    }
     if grass.is_empty() {
         return Vec::new();
     }
     // Specks of gravel darken the browser's earth a little.
-    [
+    let coats = [
         (grass, ROADSIDE_GRASS),
         (earth, mix(ROADSIDE_EARTH, 0, 0.005)),
     ]
     .into_iter()
-    .map(|(shapes, colour)| Coat::new(CoatKind::Fill, shapes, colour).alpha(STRENGTH))
-    .collect()
+    .map(|(shapes, colour)| Coat::new(CoatKind::Fill, shapes, colour).alpha(STRENGTH));
+    coats.collect()
+}
+
+/// What the bands along a run are made from.
+fn key((edge, width): &(Vec<Edge>, f64)) -> Vec<u64> {
+    let numbers = edge.iter().flat_map(|&(at, out)| at.into_iter().chain(out));
+    numbers.chain([*width]).map(f64::to_bits).collect()
 }
 
 /// Runs that go on where the one before stops, as round a corner, as one.

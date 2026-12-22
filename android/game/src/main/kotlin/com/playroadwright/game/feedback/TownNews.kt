@@ -4,6 +4,7 @@ import com.playroadwright.game.MapPaths
 import com.playroadwright.game.Session
 import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.Point
+import com.playroadwright.game.map.sees
 import uniffi.roadwright_native.GrownHomes
 import uniffi.roadwright_native.ResidentMail
 import uniffi.roadwright_native.Status

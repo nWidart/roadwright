@@ -1,5 +1,6 @@
 package com.playroadwright
 
+import android.graphics.Canvas
 import android.os.Build
 import android.os.Looper
 import android.os.SystemClock
@@ -13,6 +14,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.AnnotatedString
+import androidx.core.graphics.createBitmap
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -163,11 +165,11 @@ class Picture(val activity: MainActivity) : AutoCloseable {
         // A town that plays steps by the real clock, which no two runs share.
         session.playing = false
         settle()
-        var left = steps
-        while (left > 0) {
-            val now = minOf(left, UShort.MAX_VALUE.toInt())
-            session.step(now)
-            left -= now
+        // A few at a time, so that a busy machine still ends each wait.
+        for (part in (1..steps).chunked(100)) {
+            session.step(part.size)
+            val queue = main.launch { session.waitForInput() }
+            run("the town to step") { queue.isCompleted }
         }
         settle()
     }
@@ -186,10 +188,28 @@ class Picture(val activity: MainActivity) : AutoCloseable {
             (fromX + (toX - fromX) * t) * density to (fromY + (toY - fromY) * t) * density
         })
 
+    // Hold a finger still on the map until the magnifier shows, run `body`
+    // and lift the finger.
+    fun hold(x: Float, y: Float, body: () -> Unit) {
+        settle()
+        val root = activity.window.decorView
+        val down = SystemClock.uptimeMillis()
+        fun send(action: Int) {
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x * density, y * density, 0)
+            root.dispatchTouchEvent(event)
+            event.recycle()
+            frames(Duration.ofMillis(250))
+        }
+        send(MotionEvent.ACTION_DOWN)
+        body()
+        send(MotionEvent.ACTION_CANCEL)
+        settle()
+    }
+
     // Tap the middle of what Compose shows with this text or description,
     // such as "Play" or "Playback speed".
     fun click(label: String) {
-        settle()
+        settle(playing = true)
         val (x, y) = middle(label)
         tap(x, y)
     }
@@ -221,6 +241,18 @@ class Picture(val activity: MainActivity) : AutoCloseable {
     // not wait for. Wait until the screen shows these words.
     fun waitFor(text: String, match: (String) -> Boolean = { it == text }) {
         run("\"$text\" to show") { activity.window.decorView.showsText(match) }
+        settle()
+    }
+
+    // Wait for a part of the screen that shows no text.
+    fun waitForTag(tag: String) {
+        run("the $tag") {
+            windows().flatMap { it.all() }.filterIsInstance<ViewRootForTest>().any { compose ->
+                compose.updateSemanticsForTest()
+                compose.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false)
+                    .any { it.config.getOrNull(SemanticsProperties.TestTag) == tag }
+            }
+        }
         settle()
     }
 
@@ -259,7 +291,12 @@ class Picture(val activity: MainActivity) : AutoCloseable {
     // nothing left in the session's queue, no sheet that still keeps taps
     // off the map, and the map drawn from the current camera with every
     // picture painted.
-    fun settle() {
+    fun settle() = settle(playing = false)
+
+    // A town that plays asks for its next step before the last one is done
+    // when the machine is busy, so it may never rest. With `playing`, it is
+    // enough that it showed everything once.
+    private fun settle(playing: Boolean) {
         repeat(20) {
             // The camera and the queue reach the map in the next frame.
             frames(Duration.ofMillis(16))
@@ -268,7 +305,8 @@ class Picture(val activity: MainActivity) : AutoCloseable {
             // A sharper picture is asked for a moment after the camera
             // stops, and Compose lays out what came with the town.
             frames(Duration.ofMillis(200))
-            if (main.launch { session.waitForScreen() }.isCompleted && ready()) {
+            val plays = playing && session.playing
+            if (plays || main.launch { session.waitForScreen() }.isCompleted && ready()) {
                 session.error?.let { error("The town showed an error: $it") }
                 return
             }
@@ -281,25 +319,54 @@ class Picture(val activity: MainActivity) : AutoCloseable {
     fun take(name: String) {
         require(Regex("[a-z0-9-]+").matches(name)) { "Name pictures with lower-case letters, digits and dashes: $name" }
         settle()
+        // The first draw asks for sprites in the size it needs. Wait for them.
+        val root = activity.window.decorView
+        root.draw(Canvas(createBitmap(root.width, root.height)))
+        settle()
         val file = File(property("roadwright.shots"), "$name.png")
         check(!file.exists()) { "Two pictures are named $name" }
         captureScreenRoboImage(file.path)
     }
 
-    // The view that draws the map. Compose makes it in its first frame.
-    internal val overview: OverviewView?
-        get() = activity.window.decorView.all().filterIsInstance<OverviewView>().singleOrNull()
+    // The colour the screen shows at this point, as 0xAARRGGBB.
+    fun colour(x: Double, y: Double): Int {
+        val root = activity.window.decorView
+        val picture = createBitmap(1, 1)
+        val canvas = Canvas(picture)
+        canvas.translate(-(x * density).toFloat(), -(y * density).toFloat())
+        root.draw(canvas)
+        return picture.getPixel(0, 0)
+    }
 
-    private fun ready() =
-        !session.loading && !model.sheets.leaving && overview?.settled(session.map) == true &&
-            model.pictures.pending == 0
+    // The map under the play screen, and the view in it that draws the tool
+    // and the magnifier.
+    val map: MapView get() = activity.window.decorView.all().filterIsInstance<MapView>().single()
+    val scene: SceneView get() = activity.window.decorView.all().filterIsInstance<SceneView>().single()
+
+    // The view that draws the map. Compose makes it in its first frame.
+    internal val overview: OverviewView get() = overviews.first()
+
+    // The same, and then the one of Towns & districts while that is open.
+    internal val overviews: List<OverviewView>
+        get() = activity.window.decorView.all().filterIsInstance<OverviewView>().toList()
+
+    // Compose lays out what is new when it draws, and nothing draws here
+    // between two pictures. A map without a size would never be painted.
+    private fun layOut() = activity.window.decorView.all().filterIsInstance<ViewRootForTest>()
+        .forEach { it.measureAndLayoutForTest() }
+
+    private fun ready(): Boolean {
+        if (overviews.any { it.width == 0 }) layOut()
+        return !session.loading && !model.sheets.leaving && model.pictures.pending == 0 &&
+            overviews.isNotEmpty() && overviews.all { it.settled(session.map) } && model.lots.sprites.all { it.idle }
+    }
 
     // Send one finger's path, in pixels on the screen, to the window on top
     // where it starts, a frame apart.
     private fun gesture(path: List<Pair<Float, Float>>) {
-        settle()
+        settle(playing = true)
         touch(path)
-        settle()
+        settle(playing = true)
     }
 
     // The same with no wait before or after it.

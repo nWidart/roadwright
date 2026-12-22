@@ -38,6 +38,13 @@ class OverlayPainter {
     private val box = RectF()
     private val path = Path()
 
+    // Forget the last shapes, and with them the map of their town.
+    fun clear() {
+        geometry = null
+        paths = emptyList()
+        parks.rewind()
+    }
+
     fun draw(canvas: Canvas, overlay: TrafficOverlay, zoom: Float) {
         if (geometry !== overlay.geometry) {
             geometry = overlay.geometry
@@ -57,11 +64,17 @@ class OverlayPainter {
         val survey = overlay.survey
         val freight = overlay.freight
         when {
-            survey != null -> return drawDemand(canvas, overlay, survey, zoom)
-            freight != null -> return drawFreight(canvas, overlay, freight, zoom)
+            survey != null -> drawDemand(canvas, overlay, survey, zoom)
+            freight != null -> drawFreight(canvas, overlay, freight, zoom)
             overlay.geometry.lines.isEmpty() -> drawPlots(canvas, overlay, zoom)
             else -> drawRoads(canvas, overlay, zoom)
         }
+    }
+
+    // The ring around the match that Find next shows. It goes over all the
+    // roads, also the raised ones.
+    fun drawSelected(canvas: Canvas, overlay: TrafficOverlay, zoom: Float) {
+        if (overlay.survey != null || overlay.freight != null) return
         val selected = overlay.selected ?: return
         val at = overlay.position(selected)
         val x = at.x.toFloat()
@@ -77,7 +90,16 @@ class OverlayPainter {
         stroke.strokeWidth = width
     }
 
-    private fun drawRoads(canvas: Canvas, overlay: TrafficOverlay, zoom: Float) {
+    // The roads of one level, over the raised roads that hide them.
+    fun drawDeck(canvas: Canvas, overlay: TrafficOverlay, level: Int, zoom: Float) {
+        if (geometry !== overlay.geometry || overlay.survey != null || overlay.freight != null) return
+        canvas.getClipBounds(clip)
+        drawRoads(canvas, overlay, zoom, level..level)
+    }
+
+    private fun drawRoads(
+        canvas: Canvas, overlay: TrafficOverlay, zoom: Float, levels: IntRange = overlay.geometry.decks.indices,
+    ) {
         val bands = overlay.layer.scale.bands
         val lines = overlay.geometry.lines
         val edge = maxOf(0.9, 1.0 / zoom)
@@ -90,7 +112,7 @@ class OverlayPainter {
             return bounds.maxX + reach >= clip.left && bounds.minX - reach <= clip.right &&
                 bounds.maxY + reach >= clip.top && bounds.minY - reach <= clip.bottom
         }
-        for (deck in overlay.geometry.decks) {
+        for (deck in levels.mapNotNull(overlay.geometry.decks::getOrNull)) {
             for (i in deck) {
                 if (!shows(i)) continue
                 line(OUTLINE, (lines[i].strokeWidth(zoom.toDouble()) + 2 * edge).toFloat())

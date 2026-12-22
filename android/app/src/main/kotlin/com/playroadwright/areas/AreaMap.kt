@@ -32,12 +32,19 @@ import com.playroadwright.game.map.world
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.junctions.JunctionMap
 import com.playroadwright.map.INK
-import com.playroadwright.map.MapArtwork
 import com.playroadwright.map.MapShapes
+import com.playroadwright.map.OverviewView
 import com.playroadwright.map.look
 import com.playroadwright.map.paint
 import kotlin.math.ceil
 import kotlin.math.hypot
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // The planner's own map: the town as it stands, the borders over it, and
 // fingers that paint, pan and pinch. Its camera is the planner's, so the
@@ -49,17 +56,25 @@ class AreaMapView(
     context: Context,
     private val session: Session,
     private val planner: AreaPlanner,
-    lots: LotArt,
+    private val lots: LotArt,
 ) : FrameLayout(context) {
     private val density = resources.displayMetrics.density
-    private val ground = AreaGround(context, lots)
+    // The same pictures of the town as on the play screen. That screen
+    // keeps its sharp ones meanwhile, so hold only one more here.
+    private val ground = OverviewView(context, lots, kept = 1)
+    private val roads = AreaRoads(context, ground, lots)
     private val plan = AreaPlan(context, planner)
     private val fingers = HashMap<Int, Point>()
     private var tap = IdleTap()
+    private var shapes: MapShapes? = null
+    // The map whose paths are on their way, and the work that lays them out.
+    private var building: MapPaths? = null
+    private var work: Job? = null
+    private var scope: CoroutineScope? = null
 
     init {
-        setBackgroundColor(MapArtwork.GRASS)
-        for (layer in listOf(ground, plan)) addView(layer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        ground.changed = roads::invalidate
+        for (layer in listOf(ground, roads, plan)) addView(layer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
     private val center: Point get() = Point(width / density / 2.0, height / density / 2.0)
@@ -77,9 +92,38 @@ class AreaMapView(
     // Show what the planner holds now. Compose runs this again whenever
     // any of it changes.
     fun refresh() {
+        build(session.map)
         val camera = viewCamera
-        ground.update(session.map, camera)
+        ground.update(shapes, camera)
+        roads.update(shapes, camera)
         plan.update(camera)
+    }
+
+    // The play screen under this one mostly has the paths of this map. When
+    // it is still busy with them, wait on another thread.
+    private fun build(map: MapPaths?) {
+        if (shapes?.paths === map || map != null && building === map) return
+        work?.cancel()
+        building = null
+        val ready = map?.let(lots.shapes::built)
+        if (map == null || ready != null) {
+            shapes = ready
+            return
+        }
+        building = map
+        work = scope?.launch {
+            val made = withContext(Dispatchers.Default) { lots.shapes.of(map) }
+            building = null
+            shapes = made
+            refresh()
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        building = null
+        if (width > 0) refresh()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -90,6 +134,8 @@ class AreaMapView(
     override fun onDetachedFromWindow() {
         fingers.clear()
         endStroke()
+        scope?.cancel()
+        scope = null
         super.onDetachedFromWindow()
     }
 
@@ -183,35 +229,29 @@ class AreaMapView(
     }
 }
 
-// The town under the borders. It draws only when the map or the camera
-// changes, not with every move of the brush.
+// The raised roads and the signs of the town, over the pictures of its
+// ground. No traffic passes under these roads here, so all levels go on at
+// once.
 @SuppressLint("ViewConstructor")
-private class AreaGround(context: Context, lots: LotArt) : View(context) {
+private class AreaRoads(context: Context, private val ground: OverviewView, lots: LotArt) : View(context) {
     private val density = resources.displayMetrics.density
-    private val art = MapArtwork(lots)
-    private val signs = JunctionMap()
+    private val signs = JunctionMap(lots)
     private var shapes: MapShapes? = null
     private var camera = Camera(0.0, 0.0, 1.0)
 
-    init {
-        setLayerType(LAYER_TYPE_HARDWARE, null)
-    }
-
-    fun update(map: MapPaths?, view: Camera) {
-        if (shapes?.paths === map && camera == view) return
-        if (shapes?.paths !== map) shapes = map?.let(::MapShapes)
+    fun update(map: MapShapes?, view: Camera) {
+        if (shapes === map && camera == view) return
+        shapes = map
         camera = view
         invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
         val shapes = shapes ?: return
-        val zoom = camera.zoom.toFloat()
         canvas.scale(density, density)
         canvas.look(camera, width / density, height / density)
-        art.draw(canvas, shapes, zoom, zoom * density)
-        art.landBoundary(canvas, shapes, zoom)
-        signs.controls(shapes.paths.signs, canvas, zoom)
+        for (level in shapes.levels) ground.drawDeck(canvas, level)
+        signs.controls(shapes.paths.signs, canvas, camera.zoom.toFloat())
     }
 }
 

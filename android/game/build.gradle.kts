@@ -71,7 +71,7 @@ tasks.test {
         .withPropertyName("hostLibrary").withPathSensitivity(PathSensitivity.NAME_ONLY)
     systemProperty("roadwright.assets", assets.path)
     // So must newly baked art.
-    inputs.file(assets.resolve("lots.json"))
+    inputs.dir(assets.resolve("MapArt"))
         .withPropertyName("lots").withPathSensitivity(PathSensitivity.NAME_ONLY)
 }
 

@@ -3,25 +3,16 @@
 //! who wait, and parked cars. None of it costs a client that does not ask.
 //! Follows map/lanes.ts, map/decks.ts, transit/shelters.ts and
 //! map/parking.ts.
-use crate::{Game, PackedFloats};
+use crate::{
+    Game, PackedFloats,
+    scenery::decks::{RAISED_FROM, level_of},
+};
 use serde::Deserialize;
 use sim::lanes::Arrows;
 use sim_wasm::{EXIT_LEFT, EXIT_RIGHT, MERGE_LEFT, MERGE_RIGHT, Sim};
 use std::collections::HashSet;
 
 mod parking;
-
-/// Lower than this, in levels, a road is drawn on the ground.
-const RAISED_FROM: f32 = 0.02;
-
-/// The deck that something at a height is drawn on: 0 for the ground.
-fn deck(height: f32) -> u32 {
-    if height < RAISED_FROM {
-        0
-    } else {
-        height.round().clamp(1., 2.) as u32
-    }
-}
 
 /// Drawing that changes only with the roads or the buildings. Homes grow
 /// without an edit, so two numbers tell when it is stale. Read it again when
@@ -202,7 +193,7 @@ fn trace(into: &mut Vec<f32>, row: &[f32; 10]) {
         into.extend([
             shape.len() as f32,
             f32::from(u8::from(light)),
-            deck(height) as f32,
+            level_of(height.into(), sim::elevation::HIGHEST as u32) as f32,
         ]);
         for (along, across) in shape {
             // With y down, the right-hand side is -dy, dx.
@@ -361,7 +352,7 @@ impl Game {
 pub(crate) fn raised(sim: &Sim) -> PackedFloats {
     sim.vehicle_levels()
         .enumerate()
-        .filter(|(_, [before, now])| before.max(*now) >= RAISED_FROM)
+        .filter(|(_, [before, now])| f64::from(before.max(*now)) >= RAISED_FROM)
         .flat_map(|(row, [before, now])| [row as f32, before, now])
         .collect::<Vec<_>>()
         .into()

@@ -1,6 +1,8 @@
 //! The colours of `app/src/theme.ts`, read from that file while compiling,
 //! so that the phones cannot keep an old one.
 
+use sim::catalogue::kmh;
+
 const THEME: &[u8] = include_bytes!("../../app/src/theme.ts");
 
 pub const INK: u32 = colour("INK", 0);
@@ -88,9 +90,11 @@ const fn colour(name: &str, skip: usize) -> u32 {
     value
 }
 
-/// The surface of a road with this speed limit in m/s.
+/// The surface of a road with this speed limit in m/s, as 0xRRGGBB. On the
+/// phones it is the `colour` of one of the `surfaces` in `art.json`.
+#[uniffi::export]
 pub fn road_colour(speed: f32) -> u32 {
-    match (speed * 3.6).round() as u32 {
+    match kmh(speed) {
         120 => const { colour("MOTORWAY", 0) },
         90 => const { colour("COUNTRY", 0) },
         70 => const { colour("BOULEVARD", 0) },

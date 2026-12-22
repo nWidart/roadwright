@@ -24,6 +24,7 @@ import com.playroadwright.game.towns.Camera
 import java.util.UUID
 import uniffi.roadwright_native.InspectionFrame
 import uniffi.roadwright_native.InspectionRequest
+import uniffi.roadwright_native.Plot
 import uniffi.roadwright_native.Status
 
 // What Rust says about the thing under inspection. Make it off the main
@@ -115,6 +116,11 @@ data class Inspector(
 // The inspector and the letters, beside the tools. Make one with the
 // session and use it from the session's thread.
 class Inspection(internal val session: Session) : Session.Watcher {
+    // The plot of a building on the map, which says how it looks.
+    fun plot(building: BuildingReport): Plot? = session.map?.lots?.firstOrNull {
+        it.plot.x.toDouble() == building.point.x && it.plot.y.toDouble() == building.point.y
+    }?.plot
+
     var inspector by mutableStateOf(Inspector())
     var letters by mutableStateOf(Letters())
         internal set

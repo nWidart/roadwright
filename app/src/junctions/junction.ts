@@ -8,7 +8,7 @@ import type { Graphics } from 'pixi.js';
 import type { Sim } from '../pkg/sim_wasm.js';
 import { shapeIcon as icon } from '../icons';
 import { capital } from '../dom';
-import { BUS, LAMP_KINDS, PERMITTED, PRIORITY, PRIORITY_YELLOW, STOP, STOP_RED, YIELD, mount, signFace } from './signs';
+import { BUS, LAMP_KINDS, PRIORITY_YELLOW, STOP, STOP_RED, YIELD, drawControl, mount, signFace } from './signs';
 import type { Bounds, View } from '../map/camera';
 import { polyline } from '../map/draw';
 import { JunctionPanel } from './junction-panel';
@@ -26,11 +26,6 @@ const SIGNS: Partial<Record<Control, number>> = { yield: 1, stop: 2 };
 const MOTORWAY_SIGNS = 'Motorway traffic has priority. Joining traffic yields.';
 const SIGN_NAMES = ['', 'yield sign', 'stop sign'];
 
-/** Sizes on the map, m, and the least they are drawn on screen, px. */
-const LAMP = 1;
-const LAMP_PX = 2.5;
-const SIGN = 1.5;
-const SIGN_PX = 4;
 /** Zoomed out further than this many metres to a pixel, lights and signs
  *  are not drawn. */
 const FARTHEST = 1;
@@ -111,42 +106,6 @@ function ring(layer: Graphics, x: number, y: number, radius: number, pixel: numb
   layer.stroke({ width: 6 * pixel, color: INK });
   layer.circle(x, y, radius);
   layer.stroke({ width: 3 * pixel, color });
-}
-
-/** One light or sign, as `junction_controls` lays it out. */
-function drawControl(layer: Graphics, kind: number, x: number, y: number, facing: number, pixel: number, alpha = 1) {
-  const outline = { width: Math.max(0.15, 1.2 * pixel), color: INK, alpha };
-  if (kind < YIELD) {
-    // A lamp just short of the stop line.
-    const size = Math.max(LAMP, LAMP_PX * pixel);
-    const [lampX, lampY] = [x - Math.cos(facing) * size * 1.6, y - Math.sin(facing) * size * 1.6];
-    layer.circle(lampX, lampY, size).fill({ color: LAMP_KINDS[kind], alpha }).stroke(outline);
-    if (kind === PERMITTED) layer.circle(lampX, lampY, size * 0.4).fill({ color: 0xffffff, alpha });
-    return;
-  }
-  const size = Math.max(SIGN, SIGN_PX * pixel);
-  if (kind === PRIORITY) {
-    // A yellow diamond with a white rim, a corner the way traffic goes.
-    const corners = (radius: number) =>
-      [0, 1, 2, 3].flatMap((at) => [x + radius * Math.cos(facing + (at * Math.PI) / 2), y + radius * Math.sin(facing + (at * Math.PI) / 2)]);
-    layer.poly(corners(size)).fill({ color: 0xffffff, alpha }).stroke(outline);
-    layer.poly(corners(size * 0.62)).fill({ color: PRIORITY_YELLOW, alpha });
-    return;
-  }
-  if (kind === STOP) {
-    const corners = Array.from({ length: 8 }, (_, at) => {
-      const angle = facing + Math.PI / 8 + (at * Math.PI) / 4;
-      return [x + size * Math.cos(angle), y + size * Math.sin(angle)];
-    }).flat();
-    layer.poly(corners).fill({ color: STOP_RED, alpha }).stroke(outline);
-  } else {
-    // A triangle with its point the way traffic goes.
-    const corners = [0, (2 * Math.PI) / 3, (4 * Math.PI) / 3].flatMap((turn) => [
-      x + size * Math.cos(facing + turn),
-      y + size * Math.sin(facing + turn),
-    ]);
-    layer.poly(corners).fill({ color: 0xffffff, alpha }).stroke({ ...outline, color: STOP_RED, width: outline.width * 2 });
-  }
 }
 
 export class JunctionTool {

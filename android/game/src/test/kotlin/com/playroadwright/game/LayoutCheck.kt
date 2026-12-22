@@ -172,7 +172,7 @@ class LayoutCheck {
         val guides = {
             val lights = session.status!!.lamps
             val spots = (lights.indices step JunctionControl.STRIDE).map { JunctionControl(lights, it).point }
-            session.map!!.markings.count { mark ->
+            session.map!!.snapshot.paint.count { mark ->
                 mark.kind == 0 && maxOf(mark.bounds.width, mark.bounds.height) < 50 &&
                     spots.any { mark.bounds.inset(-10.0, -10.0).contains(it) }
             }

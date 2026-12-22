@@ -13,7 +13,7 @@ class VehiclePictures : Pictures() {
     @Test fun vehiclesWhole() = picture("vehicles-whole") {
         evening()
         // The whole town fitted to the map, in points.
-        val map = overview!!
+        val map = overview
         val density = activity.resources.displayMetrics.density.toDouble()
         session.camera = Camera.fitting(session.map!!.openingFrame, Bounds.of(0.0, 0.0, map.width / density, map.height / density))
     }

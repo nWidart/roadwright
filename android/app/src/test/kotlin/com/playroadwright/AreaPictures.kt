@@ -60,6 +60,44 @@ class AreaPictures : Pictures() {
         assertFalse(session.playing)
     }
 
+    // Raised roads and signs, close by in the planner.
+    @Test fun junction() = picture("areas-junction") {
+        open(playtest("level-100"))
+        openPlanner()
+        planner.camera = Camera(-795.0, -1185.0, 1.2)
+    }
+
+    // The planner shows the pictures of the map, and paints only what it
+    // comes closer to. To lay out and draw the town again would hold up
+    // its first frame and every pan.
+    @Test fun sharesTheMap() = app {
+        open(playtest("level-100"))
+        session.camera = Camera(-795.0, -1185.0, 0.2)
+        settle()
+        openPlanner()
+        val (play, plan) = overviews
+        assertEquals(0, plan.painted)
+        assertEquals(play.pictureBytes().first, plan.pictureBytes().first)
+        planner.camera = Camera(-795.0, -1185.0, 1.2)
+        settle()
+        assertEquals(1, plan.painted)
+        repeat(10) {
+            planner.camera = planner.camera!!.copy(x = -795.0 + it)
+            settle()
+        }
+        assertEquals(1, plan.painted)
+        assertTrue(plan.showing().sharp)
+        // The play map keeps its own sharp pictures meanwhile, so one more
+        // is enough here. A picture takes up to 36 million bytes.
+        planner.camera = Camera(37.0, 109.0, 1.2)
+        settle()
+        assertEquals(2, plan.painted)
+        assertTrue(plan.pictureBytes().second in 1..<40_000_000)
+        // A closed one must not wait for the garbage collector.
+        click("Done")
+        assertEquals(0L, plan.pictureBytes().second)
+    }
+
     @Test fun draft() = picture("areas-draft") {
         openPlanner()
         paintTown()

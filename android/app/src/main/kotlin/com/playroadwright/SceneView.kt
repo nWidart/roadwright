@@ -14,26 +14,27 @@ import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.Magnifier
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.world
+import com.playroadwright.game.scenery.StreetScene
 import com.playroadwright.game.towns.Camera
-import com.playroadwright.junctions.JunctionMap
 import com.playroadwright.map.MapArtwork
 import com.playroadwright.map.MapShapes
 import com.playroadwright.map.look
 import uniffi.roadwright_native.Status
 
-// What the open tool's partner draws: previews and pins. Under the
-// finger, the magnifier. It sits on
-// top of the traffic, which stands still while a tool is open, so tools
-// always show above the cars. The map view makes it in code, so it needs
+// What the open tool's partner draws: previews and pins. Under the finger,
+// the magnifier. It sits on top of the traffic, which stands still while a
+// tool is open, so tools always show above the cars. The map view makes it in code, so it needs
 // none of the constructors that a layout file asks for.
 @SuppressLint("ViewConstructor")
-class SceneView(context: Context, private val session: Session, private val partners: Partners, lots: LotArt) : View(context) {
+class SceneView(context: Context, private val session: Session, private val partners: Partners, private val lots: LotArt) : View(context) {
     private val density = resources.displayMetrics.density
     // The lens draws the map itself, at its own scale, and the tool draws
     // its buildings and arrows with it.
     private val art = MapArtwork(lots)
-    private val signs = JunctionMap()
-    private val vehicles = VehicleLayer()
+    private val traffic = StreetTraffic(lots)
+
+    // The magnifier shows which way the lanes of highways go.
+    var lanes = false
     private var partner: ToolPartner? = null
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -43,6 +44,7 @@ class SceneView(context: Context, private val session: Session, private val part
     // The last status. Every reader shares its float arrays, so never
     // write to them.
     private var status: Status? = null
+    private var streets: StreetScene.Look? = null
     private var lensSide: Magnifier.Side? = null
     // The middle of the view, in points.
     private var center = Point(0.0, 0.0)
@@ -55,9 +57,10 @@ class SceneView(context: Context, private val session: Session, private val part
             invalidate()
         }
 
-    // The map layer, which the lens draws over the map, in metres at
-    // this zoom.
-    var layer: ((Canvas, Float) -> Unit)? = null
+    // The map layer on one level, which the lens draws over the roads of
+    // that level, in metres at a zoom. Then what goes over all of them.
+    var layer: ((Canvas, Int, Float) -> Unit)? = null
+    var selected: ((Canvas, Float) -> Unit)? = null
 
     // The view clear of the system bars and the cutout. The lens also
     // keeps clear of the tool bar, by as much as the tool asks.
@@ -65,13 +68,27 @@ class SceneView(context: Context, private val session: Session, private val part
 
     // Read what the tool shows. The map view calls this where Compose
     // watches what it reads, so a change in the tool draws again.
-    fun update(shapes: MapShapes?, camera: Camera, status: Status?) {
+    fun update(shapes: MapShapes?, camera: Camera, status: Status?, streets: StreetScene.Look?) {
         this.shapes = shapes
         this.camera = camera
         this.status = status
+        this.streets = streets
         partner = session.tool?.let(partners::of)
         partner?.read()
         invalidate()
+    }
+
+    // The magnifier has a sprite in its right size.
+    private val sharper: () -> Unit = { if (finger != null) postInvalidate() }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        traffic.watch(sharper)
+    }
+
+    override fun onDetachedFromWindow() {
+        traffic.unwatch(sharper)
+        super.onDetachedFromWindow()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -95,6 +112,8 @@ class SceneView(context: Context, private val session: Session, private val part
         val anchor = camera.world(finger, center)
         val scale = camera.zoom * Magnifier.SCALE
         val zoom = scale.toFloat()
+        // A canvas has a density of its own, so work this out before it draws.
+        val pixels = zoom * density
         val x = lens.center.x.toFloat()
         val y = lens.center.y.toFloat()
         val radius = (lens.frame.width / 2).toFloat()
@@ -102,19 +121,23 @@ class SceneView(context: Context, private val session: Session, private val part
             lensClip.rewind()
             lensClip.addCircle(x, y, radius, Path.Direction.CW)
             clipPath(lensClip)
-            drawColor(MapArtwork.GRASS)
             translate(x, y)
             scale(zoom, zoom)
             translate(-anchor.x.toFloat(), -anchor.y.toFloat())
-            art.draw(this, shapes, zoom, zoom * density)
+            art.grass(this, zoom, pixels)
+            art.ground(this, shapes, zoom, pixels)
             art.landBoundary(this, shapes, zoom)
-            layer?.invoke(this, zoom)
-            signs.controls(shapes.paths.signs, this, zoom)
-            // The clock stands still while a tool is open.
-            status?.let {
-                signs.controls(it.lamps, this, zoom)
-                vehicles.draw(this, it.positions, it.motion, scale, 1f)
+            fun show(level: Int) {
+                if (lanes) art.directions(this, shapes, level, pixels)
+                layer?.invoke(this, level, zoom)
             }
+            show(0)
+            // The clock stands still while a tool is open.
+            traffic.draw(this, shapes, streets, status, scale, 1f, this@SceneView.density) { level ->
+                art.deck(this, shapes, level, zoom, pixels)
+                show(level)
+            }
+            selected?.invoke(this, zoom)
             tool.draw(this, shapes, art, zoom)
         }
         ring.color = Color.WHITE
