@@ -28,8 +28,8 @@ fn a_day_adds_up_like_the_statement_of_the_town() {
         game.progression().pay_record,
         "Level up to earn more money and unlock map tiles."
     );
-    let mut nights = 0;
-    for _ in 0..4 {
+    let (mut nights, mut delivered) = (0, false);
+    for _ in 0..8 {
         let Some(night) = game.advance(2400).midnight else {
             continue;
         };
@@ -49,35 +49,17 @@ fn a_day_adds_up_like_the_statement_of_the_town() {
         assert_eq!(game.progression().day_report.unwrap().paid, report.paid);
         assert_eq!(game.progression().pay_record, report.record);
         assert_eq!(report.title, format!("Day {} is done", report.day));
-        assert!(report.missed.is_some());
+        let said = |words| report.paid.contains(words);
+        assert_eq!(said("Includes deliveries +$"), report.deliveries > 0.);
+        assert_eq!(said(" Missed shift income: $"), report.missed.unwrap() > 0);
+        delivered |= report.deliveries > 0.;
     }
     assert!(nights >= 3);
+    assert!(delivered, "no farm truck arrived");
     // The day report is worked out again after a reload.
     let paid = game.progression().day_report.unwrap().paid;
     let copy = crate::restore_town(game.save(), true).unwrap();
     assert_eq!(copy.progression().day_report.unwrap().paid, paid);
-}
-
-#[test]
-fn deliveries_buses_relief_and_missed_income_are_named_apart() {
-    // Farm trucks arrive in this scenario, so a day has deliveries.
-    let game = Game::generated(0);
-    settle(&game);
-    let mut seen = false;
-    for _ in 0..8 {
-        if let Some(report) = game.advance(2400).midnight.and_then(|n| n.report) {
-            assert_eq!(
-                report.paid.contains("Includes deliveries +$"),
-                report.deliveries > 0.
-            );
-            seen |= report.deliveries > 0.;
-            assert_eq!(
-                report.paid.contains(" Missed shift income: $"),
-                report.missed.is_some_and(|m| m > 0)
-            );
-        }
-    }
-    assert!(seen, "no farm truck arrived");
 }
 
 #[test]

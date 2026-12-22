@@ -1,6 +1,7 @@
 //! The numbers here come from running the TypeScript field and its painter
 //! on the same sources.
 use super::*;
+use crate::tests::one_street;
 
 /// x, y, air strength and radius, noise strength and radius.
 const SOURCES: [f32; 18] = [
@@ -33,20 +34,13 @@ fn picture(mode: FieldMode, proposal: Option<(f32, f32, usize)>) -> ([[u8; 4]; 1
     );
     let from = proposal.map(|_| FieldPlace { x: 100., y: 120. });
     let roads: &[f32] = if mode == FieldMode::Air { &[] } else { &ROADS };
-    let (mut air, mut noise) = field(SIZE, frame, &SOURCES, roads, from);
+    let (mut air, mut noise) = field(SIZE, frame, &SOURCES, roads, mode, from);
     if let Some((x, y, model)) = proposal {
         let at = frame.place(x, y);
-        let spec = potential(model).unwrap();
+        let spec = potential(model).unwrap().shown_in(mode);
         point((&mut air, &mut noise), SIZE, at, frame.step, &spec);
     }
-    let pixels: Vec<_> = (0..SIZE * SIZE)
-        .map(|i| {
-            colour(
-                if mode == FieldMode::Noise { 0. } else { air[i] },
-                if mode == FieldMode::Air { 0. } else { noise[i] },
-            )
-        })
-        .collect();
+    let pixels: Vec<_> = (0..SIZE * SIZE).map(|i| colour(air[i], noise[i])).collect();
     let painted = pixels.iter().filter(|p| p[3] > 0);
     let sum = painted
         .clone()
@@ -130,7 +124,7 @@ fn sources_add_up_but_a_bend_in_a_street_does_not() {
             top: -20.5,
             step: 1.,
         };
-        let (air, noise) = field(41, frame, sources, roads, from);
+        let (air, noise) = field(41, frame, sources, roads, FieldMode::Both, from);
         move |x: i32, y: i32| {
             let i = ((y + 20) * 41 + x + 20) as usize;
             (air[i], noise[i])
@@ -177,12 +171,7 @@ fn the_detail_reads_as_the_web_writes_it() {
 }
 
 fn town() -> Game {
-    let mut sim = Sim::new();
-    sim.set_free_build(true);
-    sim.set_deck_enabled(false);
-    sim.road_click(400., 500., 6., false, true, 50. / 3.6);
-    assert!(sim.road_click(650., 500., 6., false, true, 50. / 3.6));
-    Game::with(sim)
+    Game::with(one_street(650., 50.))
 }
 
 #[test]

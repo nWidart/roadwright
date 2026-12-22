@@ -40,9 +40,6 @@ fn a_quote_uses_spare_buses_before_it_buys() {
 
 #[test]
 fn times_waits_and_costs_follow_the_periods() {
-    assert_eq!(duration(5.), "30 min");
-    assert_eq!(duration(10.), "1 h");
-    assert_eq!(duration(12.5), "1 h 15 min");
     assert_eq!(gap(100., 2, 10), 50.);
     assert_eq!(gap(15., 3, 10), 10.);
     let day = [(6, 2), (12, 0), (20, 1)];

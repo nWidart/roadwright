@@ -28,6 +28,18 @@ pub(crate) fn ramp_traffic() -> Arc<Game> {
     restore(sim::save::save(&world, &sim::town::Town::new())).unwrap()
 }
 
+/// A town with free building and no deck, and a street from 400, 500 to
+/// `end`, 500 with a limit in km/h.
+pub(crate) fn one_street(end: f32, limit: f32) -> Sim {
+    let mut sim = Sim::new();
+    sim.set_free_build(true);
+    sim.set_deck_enabled(false);
+    sim.road_click(400., 500., 6., false, true, limit / 3.6);
+    assert!(sim.road_click(end, 500., 6., false, true, limit / 3.6));
+    sim.road_stop();
+    sim
+}
+
 #[test]
 fn orbit_map_adds_ground_and_raised_geometry_only_on_request() {
     let game = ramp_traffic();

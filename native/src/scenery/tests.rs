@@ -429,31 +429,6 @@ fn a_reading_says_which_roads_and_buildings_it_was_made_from() {
 }
 
 #[test]
-fn a_home_that_grows_by_itself_calls_for_a_new_reading_of_the_trees() {
-    let mut sim = sim_wasm::Sim::new();
-    sim.set_free_build(true);
-    sim.set_deck_enabled(false);
-    for x in [400., 650.] {
-        sim.road_click(x, 500., 6., false, true, 30. / 3.6);
-    }
-    let office = sim::catalogue::Model::MediumOffice.index();
-    assert!(sim.build_place(460., 525., office));
-    let game = Game::with(sim);
-    let (start, map) = (game.scenery_version(), game.map());
-    for _ in 0..200 {
-        game.advance(500);
-        if game.map().buildings.len() > map.buildings.len() {
-            break;
-        }
-    }
-    assert!(game.map().buildings.len() > map.buildings.len());
-    assert_eq!(game.map().revision, map.revision);
-    let grown = game.standing_trees().version;
-    assert_eq!(grown.roads, start.roads);
-    assert_ne!(grown.buildings, start.buildings);
-}
-
-#[test]
 fn a_design_picks_one_of_eight_looks() {
     let looks: Vec<_> = (0..64).map(|i| lot_look(i * 101, 0.).seed).collect();
     assert!((0..8).all(|seed| looks.contains(&seed)));

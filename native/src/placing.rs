@@ -1,7 +1,12 @@
 //! What the web says while a building is placed or moved, and a row of
 //! buildings put up in one drag. Follows tools/construction.ts and
 //! tools/influences.ts.
-use crate::{Game, environment::potential, words::round};
+use crate::{
+    Game,
+    environment::potential,
+    previews::pieces,
+    words::{count, round},
+};
 use sim_wasm::{Sim, model_count, model_facts, model_name, model_reach};
 
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
@@ -43,7 +48,8 @@ fn chip(text: impl Into<String>, tone: ChipTone) -> PlacingChip {
     }
 }
 
-fn loss(cost: f32) -> String {
+/// The points that a cost takes away, with a space before it.
+pub(crate) fn loss(cost: f32) -> String {
     if cost <= 0. {
         return String::new();
     }
@@ -89,7 +95,8 @@ fn outlook(site: &[f32], generated: bool) -> Vec<PlacingChip> {
 
 impl PlacingNotes {
     /// Call it right after `build_preview` or `move_preview` gave `site`.
-    pub(crate) fn read(sim: &Sim, site: &[f32], model: usize, moving: bool) -> Self {
+    /// `homes` is how many are in reach of it there.
+    pub(crate) fn read(sim: &Sim, site: &[f32], model: usize, homes: u32, moving: bool) -> Self {
         if site.len() < 14 || site[5] != 1. {
             return Self {
                 chips: vec![chip(sim.build_note(), ChipTone::Plain)],
@@ -104,10 +111,9 @@ impl PlacingNotes {
         )];
         let mut reach = Vec::new();
         if model_reach(model) > 0. {
-            match sim.homes_in_reach(site[0], site[1], model) {
-                0 => {}
-                1 => chips.push(chip("1 home in range", ChipTone::Noise)),
-                n => chips.push(chip(format!("{n} homes in range"), ChipTone::Noise)),
+            if homes > 0 {
+                let homes = count(homes, "home", "homes");
+                chips.push(chip(format!("{homes} in range"), ChipTone::Noise));
             }
             if let Some(spec) = potential(model).filter(|_| generated) {
                 for (word, tone, radius) in [
@@ -127,7 +133,7 @@ impl PlacingNotes {
             chips.push(chip("Free", ChipTone::Plain));
         } else if sim.deck_enabled() {
             let facts = model_facts(model);
-            let facts = facts.split(" · ").filter(|fact| !fact.is_empty());
+            let facts = pieces(&facts).into_iter();
             chips.extend(facts.map(|fact| chip(fact, ChipTone::Plain)));
         }
         Self { chips, reach }
@@ -210,7 +216,7 @@ impl crate::Session {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ClipboardTarget, RoadEdit, StreetShape};
+    use crate::{ClipboardTarget, RoadEdit, StreetShape, tests::one_street};
     use sim::catalogue::Model;
 
     fn words(chips: &[PlacingChip]) -> Vec<&str> {
@@ -241,13 +247,9 @@ mod tests {
     }
 
     fn street(generated: bool) -> Game {
-        let mut sim = Sim::new();
-        sim.set_free_build(true);
+        let mut sim = one_street(650., 30.);
         sim.set_deck_enabled(generated);
         sim.set_generated_play(generated);
-        sim.road_click(400., 500., 6., false, true, 30. / 3.6);
-        assert!(sim.road_click(650., 500., 6., false, true, 30. / 3.6));
-        sim.road_stop();
         Game::with(sim)
     }
 
@@ -267,7 +269,8 @@ mod tests {
         let site = {
             let mut state = game.0.lock().unwrap();
             let site = state.sim.build_preview(520., 525., mill as usize);
-            PlacingNotes::read(&state.sim, &site, mill as usize, false)
+            let homes = state.sim.homes_in_reach(site[0], site[1], mill as usize);
+            PlacingNotes::read(&state.sim, &site, mill as usize, homes, false)
         };
         let said = words(&site.chips);
         assert_eq!(

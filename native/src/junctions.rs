@@ -80,9 +80,8 @@ pub enum JunctionEdit {
     Reset,
 }
 
-fn state(sim: &Sim, node: u32) -> String {
-    if !sim.junction_is_default(node) {
-        let lit = sim.has_lights(node);
+fn state(sim: &Sim, node: u32, standard: bool, lit: bool) -> String {
+    if !standard {
         return format!(
             "Changed by you{}",
             if lit { ", with traffic lights." } else { "." }
@@ -164,6 +163,8 @@ fn view(sim: &Sim, node: u32) -> Option<JunctionView> {
             });
         }
     }
+    let standard = sim.junction_is_default(node);
+    let lit = plan.is_some();
     Some(JunctionView {
         node,
         revision: sim.edit_revision(),
@@ -174,12 +175,12 @@ fn view(sim: &Sim, node: u32) -> Option<JunctionView> {
             y,
             level: 0,
         }),
-        standard: sim.junction_is_default(node),
-        state: state(sim, node),
+        standard,
+        state: state(sim, node, standard, lit),
         motorway: sim.motorway_at(node),
         can_light: sim.can_have_lights(node),
         lanes,
-        lit: plan.is_some(),
+        lit,
         manual: plan.as_ref().is_some_and(|p| p.by_hand),
         cycle: plan.map_or(0, |p| p.cycle),
         phases,

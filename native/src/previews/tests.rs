@@ -231,13 +231,8 @@ fn aiming_says_what_the_start_joins() {
 
 /// A street with two homes along it.
 fn homes() -> Game {
-    let mut sim = Sim::new();
-    sim.set_free_build(true);
+    let mut sim = crate::tests::one_street(700., 50.);
     sim.unlock_everything();
-    sim.set_deck_enabled(false);
-    sim.road_click(400., 500., 6., false, true, 50. / 3.6);
-    assert!(sim.road_click(700., 500., 6., false, true, 50. / 3.6));
-    sim.road_stop();
     let game = Game::with(sim);
     assert!(game.building_site(520., 520., 0, None, true).allowed);
     assert!(game.building_site(580., 520., 0, None, true).allowed);
@@ -287,12 +282,17 @@ fn a_paste_tints_every_new_building_by_the_final_answer() {
     let paste = || {
         let target = ClipboardTarget::Paste { x: 550., y: 800. };
         let paste = game.preview_clipboard(target).unwrap();
-        (paste.allowed, paste.finished.unwrap())
+        let done = paste.finished.unwrap();
+        assert_eq!(done.buildings.len(), paste.plots.len());
+        (paste.allowed, done)
     };
     let looks = |done: &FinishedPlan| -> Vec<_> {
         let looks = done.buildings.iter().map(|b| (b.effect, b.colour));
         looks.collect()
     };
+    copy(false);
+    let (_, done) = paste();
+    assert!(done.roads.is_empty() && !done.buildings.is_empty());
     copy(true);
     let (allowed, done) = paste();
     assert!(allowed);
@@ -306,28 +306,6 @@ fn a_paste_tints_every_new_building_by_the_final_answer() {
     let (allowed, done) = paste();
     assert!(!allowed, "{:?}", done.chips);
     assert_eq!(looks(&done), [(BuildingEffect::Pasted, REFUSED); 2]);
-}
-
-#[test]
-fn a_paste_of_buildings_alone_is_shown_too() {
-    let game = homes();
-    let area = game
-        .preview_clipboard(ClipboardTarget::Box {
-            ax: 380.,
-            ay: 450.,
-            bx: 720.,
-            by: 560.,
-            roads: false,
-            buildings: true,
-        })
-        .unwrap();
-    assert!(game.take_area(area.id, false));
-    let target = ClipboardTarget::Paste { x: 550., y: 800. };
-    let paste = game.preview_clipboard(target).unwrap();
-    assert!(!paste.plots.is_empty());
-    let done = paste.finished.unwrap();
-    assert!(done.roads.is_empty());
-    assert_eq!(done.buildings.len(), paste.plots.len());
 }
 
 #[test]

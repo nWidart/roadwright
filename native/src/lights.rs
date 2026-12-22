@@ -145,8 +145,7 @@ fn turns(sim: &Sim, moves: &[(u32, u32, u8)]) -> String {
 fn read(state: &Session, node: u32) -> Option<LightsNow> {
     let sim = &state.sim;
     let plan = sim.light_program(node)?;
-    let layout = Layout::new(sim, node, &plan);
-    let kept = state.lights.as_ref().filter(|kept| kept.layout == layout);
+    let kept = (state.lights.as_ref()).filter(|kept| kept.layout == Layout::new(sim, node, &plan));
     let (stage, word) = match plan.stage {
         Stage::Green => (SignalStage::Green, "green"),
         Stage::Amber => (SignalStage::Amber, "amber"),

@@ -264,8 +264,11 @@ pub struct BusDraftNotes {
 
 fn draft_notes(sim: &Sim, draft: &BusProposal) -> BusDraftNotes {
     let f = Finances::read(sim);
-    let lines = Line::read(sim);
-    let line = lines.iter().find(|line| line.id == draft.id);
+    // Reading the lines counts every rider. A new line is not among them.
+    let line = (draft.id != 0)
+        .then(|| Line::read(sim).into_iter().find(|line| line.id == draft.id))
+        .flatten();
+    let line = line.as_ref();
     let plan = Plan::read(sim, &draft.stops, draft.id);
     let generated = sim.generated_play();
     let periods: Vec<(u32, u32)> = (draft.periods.as_chunks::<2>().0.iter())
@@ -371,15 +374,19 @@ fn draft_notes(sim: &Sim, draft: &BusProposal) -> BusDraftNotes {
             count(buses, "bus", "buses"),
             text(!f.free, format!(" · {}/day", dollars(daily)))
         ),
-        fleet: match () {
-            () if f.free => String::new(),
-            () if paused => "Buses assigned on resume".into(),
-            () => changes.clone(),
+        fleet: if f.free {
+            String::new()
+        } else if paused {
+            "Buses assigned on resume".into()
+        } else {
+            changes.clone()
         },
-        fleet_in_schedule: match () {
-            () if paused => "Fleet assigned on resume".into(),
-            () if f.free => String::new(),
-            () => changes,
+        fleet_in_schedule: if paused {
+            "Fleet assigned on resume".into()
+        } else if f.free {
+            String::new()
+        } else {
+            changes
         },
         payment: text(!f.free && !paused, quote.payment("now")),
         payment_on_save: text(!f.free && !paused, quote.payment("on save")),

@@ -1,7 +1,6 @@
 use super::*;
 use crate::{Game, classic_town, generated_tests::settle};
 use sim::town::{Challenge, PenaltyKind, SatisfactionPenalty, ShopOrder};
-use std::sync::Arc;
 
 fn journey(state: &'static str) -> Journey {
     Journey {
@@ -41,10 +40,6 @@ fn labels(items: &[GuideItem]) -> Vec<String> {
             GuideItem::Preview { label, .. } => vec![label.clone()],
         })
         .collect()
-}
-
-fn game_with(sim: &Sim) -> Arc<Game> {
-    crate::restore_town(sim.save(), true).unwrap()
 }
 
 #[test]
@@ -355,7 +350,8 @@ fn a_played_town_fills_its_own_guide() {
     let items = labels(&card.guide);
     assert!(items.contains(&format!("{} · {}", journey.name, journey.workplace)));
     assert!(items.contains(&format!("Place {} more", status.unplaced_count)));
-    assert_eq!(game_with(sim).progression().card.unwrap(), card);
+    let copy = crate::restore_town(sim.save(), true).unwrap();
+    assert_eq!(copy.progression().card.unwrap(), card);
 }
 
 #[test]

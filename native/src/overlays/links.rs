@@ -174,7 +174,6 @@ struct Line {
     from: usize,
     to: usize,
     good: u32,
-    incoming: Option<bool>,
     link: FreightLink,
 }
 
@@ -215,13 +214,12 @@ fn layer(sites: &[f32], pairs: &[f32], focus: &[f32], name: fn(u32) -> String) -
     let mut grouped = false;
     if let Some(picked) = picked {
         ends.extend((0..sites.len()).map(|i| Site::one(sites, i)));
-        let mut connect = |from: usize, to: usize, good: f32, incoming| {
+        let mut connect = |from: usize, to: usize, good: f32| {
             if let Some(link) = curve(&ends[from], &ends[to]) {
                 lines.push(Line {
                     from,
                     to,
                     good: good as u32,
-                    incoming: Some(incoming),
                     link,
                 });
             }
@@ -232,10 +230,10 @@ fn layer(sites: &[f32], pairs: &[f32], focus: &[f32], name: fn(u32) -> String) -
                 continue;
             }
             if output as u32 & wants as u32 != 0 {
-                connect(picked, i, output, false);
+                connect(picked, i, output);
             }
             if theirs as u32 & inputs as u32 != 0 {
-                connect(i, picked, theirs, true);
+                connect(i, picked, theirs);
             }
         }
     } else {
@@ -262,7 +260,6 @@ fn layer(sites: &[f32], pairs: &[f32], focus: &[f32], name: fn(u32) -> String) -
                             from,
                             to,
                             good,
-                            incoming: None,
                             link,
                         });
                     }
@@ -313,11 +310,7 @@ fn layer(sites: &[f32], pairs: &[f32], focus: &[f32], name: fn(u32) -> String) -
             counts[state] += 1;
             line.link.state = state as u32;
             if captions {
-                let way = if line.incoming == Some(true) {
-                    "in"
-                } else {
-                    "out"
-                };
+                let way = if picked == Some(line.to) { "in" } else { "out" };
                 line.link.caption = format!(
                     "{} {way} · {}",
                     name(line.good.trailing_zeros()),

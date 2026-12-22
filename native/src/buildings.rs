@@ -1,7 +1,6 @@
 //! Building previews and edits use the same site, deck and undo rules as the web game.
-use super::{Game, PlacingNotes};
+use super::{Game, PlacingNotes, placing::loss};
 use sim_wasm::{Sim, model_count, model_facts, model_kind, model_name, model_reach};
-use std::fmt::Write;
 
 #[derive(uniffi::Record)]
 pub struct BuildingChoice {
@@ -109,12 +108,7 @@ fn outlook(score: f32, costs: &[f32; 7], sources: &[BuildingInfluence], homes: u
             note += separator;
             note += name;
             separator = " · ";
-            if cost > 0. {
-                match points(cost) {
-                    0 => note += " −<1",
-                    loss => write!(note, " −{loss}").unwrap(),
-                }
-            }
+            note += &loss(cost);
         }
     };
     let air = sources.iter().any(|r| r.active && !r.noise);
@@ -241,8 +235,14 @@ impl Game {
             depth,
             model,
         };
-        let placing = (!commit).then(|| PlacingNotes::read(sim, &site, index, source.is_some()));
         let mut allowed = valid == 1.;
+        let homes = if allowed && !commit {
+            sim.homes_in_reach(cx, cy, index)
+        } else {
+            0
+        };
+        let placing =
+            (!commit).then(|| PlacingNotes::read(sim, &site, index, homes, source.is_some()));
         let mut note = sim.build_note();
         let mut sources = Vec::new();
         if allowed && commit {
@@ -260,7 +260,7 @@ impl Game {
                 return refuse("Choose another spot.");
             };
             sources = rings(cx, cy, nearby);
-            note = outlook(score, costs, &sources, sim.homes_in_reach(cx, cy, index));
+            note = outlook(score, costs, &sources, homes);
             // The placement button already names the model. Move does not.
             if source.is_some() {
                 note = format!("{} · {note}", model_name(index));
@@ -280,6 +280,7 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::one_street;
     use sim::catalogue::Model;
 
     #[test]
@@ -310,12 +311,7 @@ mod tests {
     }
 
     fn street(speed: f32) -> Game {
-        let mut sim = Sim::new();
-        sim.set_free_build(true);
-        sim.set_deck_enabled(false);
-        sim.road_click(400., 500., 6., false, true, speed / 3.6);
-        assert!(sim.road_click(650., 500., 6., false, true, speed / 3.6));
-        Game::with(sim)
+        Game::with(one_street(650., speed))
     }
 
     #[test]

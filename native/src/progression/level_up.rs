@@ -72,33 +72,13 @@ fn placement(model: usize) -> &'static str {
 static UNLOCKS: LazyLock<Vec<(u32, NewUnlock)>> = LazyLock::new(all_unlocks);
 
 fn all_unlocks() -> Vec<(u32, NewUnlock)> {
-    let roads = road_catalogue().into_iter().map(|road| {
-        let tool = NewTool::Road { index: road.index };
-        (
-            road.level,
-            NewUnlock {
-                name: road.name,
-                tool,
-            },
-        )
-    });
-    let layouts = layout_catalogue().into_iter().map(|layout| {
-        let tool = NewTool::Layout {
-            index: layout.index,
-        };
-        (
-            layout.level,
-            NewUnlock {
-                name: layout.name,
-                tool,
-            },
-        )
-    });
-    let raised = NewUnlock {
-        name: "Raised roads".into(),
-        tool: NewTool::RaisedRoads,
-    };
-    let raised = (progress::Unlock::Elevation.level(), raised);
+    let unlock = |level, name, tool| (level, NewUnlock { name, tool });
+    let roads = road_catalogue().into_iter();
+    let roads = roads.map(|r| unlock(r.level, r.name, NewTool::Road { index: r.index }));
+    let layouts = layout_catalogue().into_iter();
+    let layouts = layouts.map(|l| unlock(l.level, l.name, NewTool::Layout { index: l.index }));
+    let raised = progress::Unlock::Elevation.level();
+    let raised = unlock(raised, "Raised roads".into(), NewTool::RaisedRoads);
     roads.chain(layouts).chain([raised]).collect()
 }
 

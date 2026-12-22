@@ -85,6 +85,25 @@ pub(crate) fn potential(model: usize) -> Option<BuildingPotential> {
     })
 }
 
+impl BuildingPotential {
+    /// Only what this layer shows.
+    fn shown_in(self, mode: FieldMode) -> Self {
+        Self {
+            air: if mode == FieldMode::Noise {
+                0.
+            } else {
+                self.air
+            },
+            noise: if mode == FieldMode::Air {
+                0.
+            } else {
+                self.noise
+            },
+            ..self
+        }
+    }
+}
+
 /// Sources as `Sim::environment_sources` and `Sim::environment_roads` give
 /// them at one step of the town.
 struct Reading {
@@ -279,6 +298,7 @@ fn field(
     frame: Frame,
     sources: &[f32],
     roads: &[f32],
+    mode: FieldMode,
     from: Option<FieldPlace>,
 ) -> (Vec<f32>, Vec<f32>) {
     let mut air = vec![0.; size * size];
@@ -310,7 +330,8 @@ fn field(
             air_radius: radius,
             noise: loud,
             noise_radius: reach,
-        };
+        }
+        .shown_in(mode);
         point(
             (&mut air, &mut noise),
             size,
@@ -345,13 +366,10 @@ fn colour(air: f32, noise: f32) -> [u8; 4] {
     .map(|v| v.round_ties_even().clamp(0., 255.) as u8)
 }
 
-fn paint(air: &[f32], noise: &[f32], mode: FieldMode) -> Vec<u8> {
+fn paint(air: &[f32], noise: &[f32]) -> Vec<u8> {
     let mut rgba = Vec::with_capacity(4 * air.len());
     for (&air, &noise) in air.iter().zip(noise) {
-        let [r, g, b, a] = colour(
-            if mode == FieldMode::Noise { 0. } else { air },
-            if mode == FieldMode::Air { 0. } else { noise },
-        );
+        let [r, g, b, a] = colour(air, noise);
         let over = |c: u8| ((u32::from(c) * u32::from(a) + 127) / 255) as u8;
         rgba.extend([over(r), over(g), over(b), a]);
     }
@@ -410,7 +428,8 @@ impl Game {
         let revision = key.revision;
         let mut backdrop = backdrop.lock().unwrap();
         if backdrop.as_ref().is_none_or(|g| g.key != key) {
-            let (air, noise) = field(SIZE, frame, &reading.sources, reading.roads(mode), key.from);
+            let roads = reading.roads(mode);
+            let (air, noise) = field(SIZE, frame, &reading.sources, roads, mode, key.from);
             *backdrop = Some(Backdrop { key, air, noise });
         }
         let town = backdrop.as_ref()?;
@@ -421,10 +440,16 @@ impl Game {
             Some((spec, p)) => {
                 let (mut air, mut noise) = (town.air.clone(), town.noise.clone());
                 let at = frame.place(p.x, p.y);
-                point((&mut air, &mut noise), SIZE, at, frame.step, &spec);
-                paint(&air, &noise, mode)
+                point(
+                    (&mut air, &mut noise),
+                    SIZE,
+                    at,
+                    frame.step,
+                    &spec.shown_in(mode),
+                );
+                paint(&air, &noise)
             }
-            None => paint(&town.air, &town.noise, mode),
+            None => paint(&town.air, &town.noise),
         };
         Some(FieldPicture {
             ground: FieldGround {
