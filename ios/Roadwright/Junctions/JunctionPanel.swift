@@ -68,6 +68,7 @@ struct JunctionPanel: View {
             } message: {
                 Text("Restore automatic lanes and remove local lights and signs. Priority roads stay marked.")
             }
+            .onAppear { if session.junction.lanesFirst { tab = .lanes } }
             .onChange(of: session.error) { _, error in if error != nil { dismiss() } }
         }
     }

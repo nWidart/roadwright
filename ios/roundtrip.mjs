@@ -5,6 +5,8 @@ import { initSync, Sim, steps_per_day } from '../app/src/pkg/sim_wasm.js';
 import { generatedPlay, townFile, readFile } from '../app/src/towns/file.ts';
 import { departures } from '../app/src/transit/timetable.ts';
 import { letterTowns } from '../app/browser/letter-towns.mjs';
+import { builder } from '../tools/landscape/layout.mjs';
+import { openTown } from './open-town.mjs';
 import { survey } from '../app/src/map/demand-survey.ts';
 import { TownHistory } from '../app/src/progress/history.ts';
 import { classify, layers, liveModes, supplierBands } from '../app/src/map/overlay-bands.ts';
@@ -25,20 +27,88 @@ assert(flags.length <= 1 && flags.every((flag) => flag.startsWith('--only=')),
   'The only flag is --only=part,part and it comes once: ' + flags.join(' '));
 const only = flags[0]?.slice(7).split(',');
 const parts = ['letters', 'layers', 'survey', 'copy', 'town', 'ramps', 'grid', 'lane', 'buildings', 'areas',
-  'starts', 'shuttle', 'clipboard', 'parallel'];
+  'starts', 'shuttle', 'clipboard', 'parallel', 'goals'];
 for (const part of only ?? []) assert(parts.includes(part), 'No part is called ' + part);
 const has = (part) => !only || only.includes(part);
 const [input, output, bundle] = args.filter((arg) => !arg.startsWith('--'));
 
-// Android plays a numbered map by the rules of the web game. iOS plays it
-// by the classic ones for now.
-const byGenerated = (map) => Boolean(only) && generatedPlay(map, false);
+function walk(sim, steps) {
+  for (let i = 0; i < steps; i++) sim.step();
+}
 
-// Open a town as the phone does.
-function opened(town) {
-  const sim = Sim.load(town.game);
-  sim.set_generated_play(byGenerated(town.map));
-  return sim;
+// The town of that first morning an evening later, 60 steps before it
+// reaches its second level in the very step that ends the day. The level
+// waits for the first delivery to a shop, so where the shop stands along the
+// street sets the step.
+function levelAtMidnight(map, morning) {
+  const copy = (sim) => openTown({ map, game: sim.save() });
+  const day = (sim) => sim.last_day()[0];
+  walk(morning, 2300);
+  const night = copy(morning);
+  const before = day(night);
+  let midnight = 0;
+  for (; day(night) === before; midnight++) night.step();
+  night.free();
+  assert(morning.demolish_building(80, 17));
+  walk(morning, midnight - 420);
+  for (let x = -60; x <= 80; x += 2) {
+    const town = copy(morning);
+    if (town.build_place(x, -16, 3)) {
+      const evening = copy(town);
+      walk(town, 419);
+      const level = town.city_level();
+      town.step();
+      if (level === 1 && town.city_level() === 2) {
+        assert.equal(day(town), before + 1);
+        town.free();
+        walk(evening, 360);
+        return evening;
+      }
+      evening.free();
+    }
+    town.free();
+  }
+  assert.fail('No shop brings the level at midnight');
+}
+
+// A numbered map on its first morning with a job to go to, then on its
+// second level, once at midnight, then on its fifth, just before workers miss
+// the start of their shift again, then on day 12, with a queue to report at
+// midnight.
+function numberedTowns() {
+  const map = 3733755443;
+  const sim = Sim.generated(map);
+  sim.set_generated_play(true);
+  const layout = builder(sim, map, { roads: 0, buildings: 0, tiles: 0, refusedSites: 0 });
+  const towns = {};
+  const write = (part, town = sim) => {
+    towns[part] = townFile({
+      map, camera: null, people: town.glance()[0], game: town.save(),
+      designs: Array.from(town.building_designs()), boarding: Array.from(town.boarding_ids()),
+    }, 'Numbered');
+  };
+  let built = 0;
+  for (let day = 1; day <= 12; day++) {
+    if (day === 8) write('shift');
+    if (sim.city_level() > built) {
+      layout.develop(built = sim.city_level());
+      if (built === 1) {
+        // Step a copy, so the later towns grow as if nobody looked.
+        const morning = openTown({ map, game: sim.save() });
+        morning.step();
+        write('first', morning);
+        const evening = levelAtMidnight(map, morning);
+        write('midnight', evening);
+        evening.free();
+        morning.free();
+      }
+      if (built === 2) write('second');
+    }
+    if (day < 12) walk(sim, steps_per_day());
+  }
+  write('queue');
+  sim.free();
+  return towns;
 }
 if (!output) {
   writeFileSync(input, file);
@@ -57,6 +127,7 @@ if (!output) {
     writeFileSync(input + '.bus', townFile({ ...town, game: millbrook.save(),
       boarding: Array.from(millbrook.boarding_ids()) }, 'Millbrook'));
   }
+  if (has('goals')) writeFileSync(input + '.goals', JSON.stringify(numberedTowns()));
 } else {
   assert.equal(readFileSync(input, 'utf8'), file);
   // Only the bundled starter should fit the screen. Keep testing a saved camera above.
@@ -95,7 +166,7 @@ if (!output) {
   }
   if (has('survey')) {
     const native = JSON.parse(readFileSync(output + '.survey', 'utf8'));
-    const millbrook = opened(readFile(readFileSync(input + '.bus', 'utf8')).town);
+    const millbrook = openTown(readFile(readFileSync(input + '.bus', 'utf8')).town);
     const history = new TownHistory(millbrook, steps_per_day());
     for (let i = 0; i < 2000; i++) {
       millbrook.step();
@@ -202,7 +273,9 @@ if (!output) {
     for (const [i, start] of starts.entries()) {
       const { town, name } = readFile(readFileSync(output + '.' + i + '.json', 'utf8'));
       const seeded = typeof start === 'number';
-      const web = seeded ? byGenerated(start) ? Sim.generated(start) : Sim.made_up(start) : start === 'hamlet' ? new Sim() : Sim.scenario(start);
+      const web = seeded ? Sim.generated(start) : start === 'hamlet' ? new Sim() : Sim.scenario(start);
+      web.set_generated_play(generatedPlay(town.map, false));
+      assert.equal(web.generated_play(), seeded);
       assert.equal(name, 'École ' + i);
       assert.equal(town.map, seeded ? start : 'hamlet');
       assert.equal(town.camera, null);
@@ -258,6 +331,22 @@ if (output && has('clipboard')) {
   assert.deepEqual(town.designs, Array.from(web.building_designs()));
   assert.deepEqual(town.game, web.save());
   console.log('Two native pastes match web saves and building designs.');
+}
+
+if (output && has('goals')) {
+  // Swift opened each file and played on. The web game must do the same.
+  const towns = JSON.parse(readFileSync(input + '.goals', 'utf8'));
+  const played = JSON.parse(readFileSync(output + '.goals.json', 'utf8'));
+  for (const [part, file] of Object.entries(towns)) {
+    const web = openTown(readFile(file).town);
+    assert.equal(web.generated_play(), true);
+    for (let i = 0; i < 1000; i++) web.step();
+    const { town } = readFile(played[part]);
+    assert.equal(town.map, readFile(file).town.map);
+    assert.deepEqual(town.game, web.save(), part);
+    web.free();
+  }
+  console.log('Numbered towns keep their rules through Swift for 1000 steps.');
 }
 
 if (output && has('parallel')) {

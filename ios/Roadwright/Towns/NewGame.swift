@@ -45,8 +45,8 @@ struct NewGame: View {
                     option(.hamlet, "house.and.flag.fill", "Start small on the original map.")
                     Text("Scenarios").font(.headline).padding(.top, 8)
                     option(.river, "water.waves", "Get six residents to work on the opposite bank.")
-                    option(.freight, "truck.box.fill", "Deliver six farm loads to shops at least 250 m west.")
-                    option(.peak, "sunrise.fill", "Get eight office workers in on time in one day.")
+                    option(.freight, "truck.box.fill", "Deliver six farm loads to shops at least 250 m west of the farms.")
+                    option(.peak, "sunrise.fill", "Get eight office workers in on time in a single day.")
                 }
                 .padding(18)
             }

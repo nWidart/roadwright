@@ -1,24 +1,49 @@
 import SwiftUI
 
+enum OverviewPage: Identifiable {
+    case goals, town, traffic, roads
+    var id: Self { self }
+}
+
+// Each tap is a new request, also when it asks for the same step again.
+private struct GuideRequest: Identifiable {
+    enum Action { case step(GuideStep), sketch(String) }
+    let id = UUID()
+    let map: MapPaths
+    let action: Action
+}
+
 struct TownOverview: View {
     @ObservedObject var session: Session
-    var goalsOnly = false
-    var trafficFirst = false
+    let page: OverviewPage
     @AppStorage("showLevelHints") private var showHints = true
     @State private var town: TownProgress?
     @State private var queue: QueueAdvice?
     @State private var survey: MapPaths?
-    @State private var selection: (goal: MissionGoal, level: UInt32, map: MapPaths)?
+    @State private var roads: RoadReport?
+    @State private var next: [NewUnlock] = []
+    @State private var roadsOpen = false
+    // Count the taps on Review traffic, so that each one scrolls there.
+    @State private var reviews = 0
+    @State private var request: GuideRequest?
+    @State private var size = CGSize.zero
     @Environment(\.verticalSizeClass) private var height
     @Environment(\.dismiss) private var dismiss
+
+    private var goalsOnly: Bool { page == .goals }
+    private var trafficFirst: Bool { page == .traffic || page == .roads }
 
     var body: some View {
         VStack(spacing: 10) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(goalsOnly ? "Level \(session.status?.level ?? 1)" : "Town overview")
+                    Text(goalsOnly ? "City Level \(session.status?.level ?? 1)" : "Town overview")
                         .font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                    if let town { Text(town.clock).font(.caption) }
+                    if goalsOnly, let card = town?.card {
+                        Text(card.heading).font(.subheadline.bold())
+                    } else if let town {
+                        Text(town.clock).font(.caption)
+                    }
                 }
                 Spacer()
                 Button("Done") { dismiss() }
@@ -26,33 +51,21 @@ struct TownOverview: View {
                     .frame(minHeight: 44).background(sun, in: Capsule())
             }
             if let town {
-                ScrollView {
+                ScrollViewReader { scroll in ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        if trafficFirst { TrafficResults(town: town, guide: guide, queue: queue, review: review) }
+                        if trafficFirst || reviews > 0 { traffic(town).id("traffic") }
+                        if let card = town.card, !card.guide.isEmpty { nextStep(card) }
                         if let objective = town.objective {
                             ObjectiveCard(objective: objective, guide: guide)
                         }
                         if !goalsOnly {
                             summary(town)
-                            results(town.lastDay)
-                        }
-                        if !trafficFirst && (!goalsOnly || town.trafficBlocked) {
-                            TrafficResults(town: town, guide: guide, queue: queue, review: review)
-                        }
-                        if town.trafficBlocked && queue == nil {
-                            Button {
-                                if let survey, session.showCongestion(on: survey) { dismiss() }
-                            } label: {
-                                Label("Show congestion", systemImage: "road").bold()
-                                    .frame(maxWidth: .infinity, minHeight: 44).background(sun, in: Capsule())
-                            }
+                            results(town)
+                            if !trafficFirst && reviews == 0 { traffic(town) }
                         }
                         LandButton(session: session, missions: town.mission != nil)
-                        if let mission = town.mission {
-                            let crossing = town.level == 1 && town.scenario == "river" && mission.challenge?.done == false
-                            MissionCard(crossing: crossing, mission: mission, step: town.step) { goal in
-                                if let survey { selection = (goal, town.level, survey) }
-                            }
+                        if let mission = town.mission, let card = town.card {
+                            MissionCard(card: card, run: run)
                             rewards(mission.next)
                             Toggle("Show map hints", isOn: $showHints)
                                 .padding(.horizontal, 4)
@@ -63,6 +76,11 @@ struct TownOverview: View {
                     .padding(2).padding(.bottom, 16)
                 }
                 .scrollBounceBehavior(.basedOnSize)
+                .onChange(of: reviews) { scroll.scrollTo("traffic", anchor: .top) }
+                .task(id: roadsOpen && roads != nil) {
+                    if page == .roads && roadsOpen { scroll.scrollTo("roads", anchor: .top) }
+                }
+                }
             } else {
                 ProgressView().frame(maxHeight: .infinity)
             }
@@ -73,31 +91,63 @@ struct TownOverview: View {
         .task(id: session.map.map(ObjectIdentifier.init)) {
             let map = session.map
             await session.waitForInput()
-            // Sample once when a blocker appears, never on every clock refresh.
-            var sampled = false
+            if page == .roads { roadsOpen = true }
+            // Sample the queue once, never on every clock refresh.
+            let advice = goalsOnly ? nil : await session.queueAdvice()
+            guard !Task.isCancelled, session.map === map else { return }
+            queue = advice
             await session.refreshReport {
                 let progress = await session.townProgress()
+                let report = goalsOnly ? nil : await session.roadReport()
+                let unlocks = await session.nextUnlocks()
                 guard !Task.isCancelled, session.map === map else { return }
-                let needed = !goalsOnly || progress?.trafficBlocked == true
-                if needed != sampled {
-                    let advice = needed ? await session.queueAdvice() : nil
-                    guard !Task.isCancelled, session.map === map else { return }
-                    queue = advice
-                    sampled = needed
-                }
                 survey = map
                 town = progress
+                roads = report
+                next = unlocks
             }
         }
-        .task(id: selection?.goal) {
-            guard let selection else { return }
-            if await session.guide(selection.goal, level: selection.level, on: selection.map,
-                                   compactHeight: height == .compact) {
-                dismiss()
+        .task(id: request?.id) {
+            guard let request else { return }
+            switch request.action {
+            case .sketch(let joined):
+                if await session.sketchStreet(joined, on: request.map, in: size) { dismiss() }
+            case .step(let step):
+                if step == .reviewTraffic, let advice = await session.queueAdvice() {
+                    guard !Task.isCancelled else { return }
+                    queue = advice
+                    reviews += 1
+                    return
+                }
+                if await session.follow(step, on: request.map, compactHeight: height == .compact) { dismiss() }
             }
-            if !Task.isCancelled { self.selection = nil }
         }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .onChange(of: session.error) { _, error in if error != nil { dismiss() } }
+    }
+
+    private func run(_ step: GuideStep) {
+        if let survey { request = GuideRequest(map: survey, action: .step(step)) }
+    }
+
+    private func nextStep(_ card: GoalCard) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Next step").font(.headline).accessibilityAddTraits(.isHeader)
+            GoalGuide(items: card.guide, street: session.goalHelp.street(on: session.map), run: run) { joined in
+                if let survey { request = GuideRequest(map: survey, action: .sketch(joined)) }
+            } hide: {
+                session.hideStreet()
+            }
+        }
+        .padding(14).catalogueCard(false)
+    }
+
+    private func traffic(_ town: TownProgress) -> some View {
+        TrafficResults(town: town, guide: guide, queue: queue, review: review, roads: roads,
+                       roadsOpen: $roadsOpen) { queue in
+            guard let survey else { return }
+            Task { if await session.review(queue, on: survey) { dismiss() } }
+        }
     }
 
     private func review(_ report: QueueAdvice, lanes: Bool) {
@@ -157,25 +207,30 @@ struct TownOverview: View {
             Label("Level \(reward.level) · \(reward.theme)", systemImage: "star.fill")
                 .font(.headline).accessibilityAddTraits(.isHeader)
             Text(reward.summary).bold()
-            if !reward.unlocks.isEmpty {
-                Text("Unlocks \(reward.unlocks.formatted(.list(type: .and)))")
+            if !next.isEmpty {
+                Text("Unlocks \(next.map(\.name).formatted(.list(type: .and)))")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(14)
         .background(sun.opacity(0.28), in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private func results(_ day: DayResult?) -> some View {
+    private func results(_ town: TownProgress) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let day {
-                Text("Day \(day.day) results").font(.headline).accessibilityAddTraits(.isHeader)
-                Text(day.attendance)
-                Text(day.payment).bold()
-            } else {
-                Text("Day results").font(.headline).accessibilityAddTraits(.isHeader)
-                Text("The first results arrive at midnight.")
-            }
+            Text("Day results").font(.headline).accessibilityAddTraits(.isHeader)
+            Text(town.payRecord)
+            if !town.payRules.isEmpty { Text(town.payRules).font(.footnote) }
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(14).catalogueCard(false)
+    }
+}
+
+extension LevelReward {
+    var summary: String {
+        var items: [String] = []
+        if money > 0 { items.append("+$\(money.formatted())") }
+        items.append(buildings == 1 ? "1 building" : "\(buildings) buildings")
+        if tileTokens > 0 { items.append(tileTokens == 1 ? "1 tile token" : "\(tileTokens) tile tokens") }
+        return items.joined(separator: " · ")
     }
 }

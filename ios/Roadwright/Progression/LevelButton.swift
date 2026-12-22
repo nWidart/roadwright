@@ -8,7 +8,11 @@ struct LevelButton: View {
     @State private var progress: TownProgress?
 
     private var hint: String? {
-        guard sample != nil, let progress, progress.level == level, let hint = progress.mapHint else { return nil }
+        guard sample != nil, let progress, progress.level == level else { return nil }
+        if progress.numbered, let card = progress.card {
+            return card.crossing.isEmpty ? card.summary : card.crossing
+        }
+        guard let hint = progress.mapHint else { return nil }
         return !session.playing && progress.objective?.action == .run ? "Play · \(hint)" : hint
     }
 

@@ -13,16 +13,25 @@ from typing import NamedTuple
 IOS_NOTES_BASE = "375171b9e159e2c6c932896f1df36fe56e665af3"
 PLATFORMS = {"web", "ios", "android"}
 PLAYER_GROUPS = {"Features", "Fixes", "Performance"}
-# Keep these in sync with mobile_web in ci.yml.
+# The web files that shape what the phone apps ship: their sounds, their art
+# and their starter town. This is mobile_web in ci.yml without
+# - the test helpers: letter-towns.mjs, hamlet.mjs and layout.mjs,
+# - what only the round trip compares the phones with: demand-survey,
+#   overlay-bands, history, timetable and the playtests,
+# - the map modules that the exporters load but never run: land, picking,
+#   projection, solids, strips and vehicles.
 MOBILE_WEB = {
-    "app/package.json", "app/package-lock.json", "app/browser/letter-towns.mjs",
+    "app/package.json", "app/package-lock.json",
     "app/src/audio/effects.ts", "app/src/audio/environment-sounds.ts",
     "app/src/audio/score-pieces.ts", "app/src/audio/score-sound.ts",
-    "app/src/map/architecture.ts", "app/src/map/buildings.ts",
-    "app/src/map/demand-survey.ts", "app/src/map/draw.ts", "app/src/map/lots.ts",
-    "app/src/map/faces.ts", "app/src/map/overlay-bands.ts", "app/src/map/vehicle-body.ts",
-    "app/src/progress/history.ts", "app/src/theme.ts",
-    "app/src/towns/file.ts", "app/src/transit/timetable.ts",
+    "app/src/map/architecture.ts", "app/src/map/asphalt.ts",
+    "app/src/map/buildings.ts", "app/src/map/cars.ts",
+    "app/src/map/draw.ts", "app/src/map/faces.ts",
+    "app/src/map/fields.ts", "app/src/map/grass.ts", "app/src/map/lots.ts",
+    "app/src/map/noise.ts", "app/src/map/roads.ts",
+    "app/src/map/scenery.ts", "app/src/map/vehicle-body.ts", "app/src/map/water.ts",
+    "app/src/theme.ts", "app/src/towns/file.ts",
+    "app/src/transit/shelters.ts", "app/src/transit/stop-model.ts",
 }
 
 
@@ -31,16 +40,17 @@ def run(*args):
 
 
 def affects(path, platform):
-    if path.endswith(".md"):
+    if path.endswith((".md", ".test.mjs")):
         return False
     if path in {"Cargo.toml", "Cargo.lock"} or path.startswith(("sim/", "tuning/", "supabase/")):
         return True
-    if path in MOBILE_WEB or path.startswith(("app/public/sounds/", "app/src/towns/playtests/")):
+    if path in MOBILE_WEB or path.startswith("app/public/sounds/"):
         return True
     if platform == "web":
         return path.startswith(("app/", "wasm/")) and not path.startswith(("app/site/", "app/browser/", "app/test/"))
-    return path.startswith(("native/", platform + "/")) or path in {
-        "ios/audio.mjs", "ios/buildings.mjs", "ios/roundtrip.mjs",
+    # These exporters write the sounds, the art and the starter town of both apps.
+    return path.startswith(("native/", "ios/art/", platform + "/")) or path in {
+        "ios/audio.mjs", "ios/buildings.mjs", "ios/map-art.mjs", "ios/roundtrip.mjs",
     }
 
 

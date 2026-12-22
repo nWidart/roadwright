@@ -1,116 +1,86 @@
 import SwiftUI
 
+// The goals of a level. The rows, their words and what each one shows come
+// from the same rules as the card of the web game.
 struct MissionCard: View {
-    let crossing: Bool
-    let mission: MissionProgress
-    let step: (MissionGoal) -> NextStep?
-    let resolve: (MissionGoal) -> Void
+    let card: GoalCard
+    let run: (GuideStep) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Goals").font(.headline).accessibilityAddTraits(.isHeader)
-            if let challenge = mission.challenge {
-                if crossing && challenge.action != nil {
-                    Button { resolve(.challenge) } label: {
-                        HStack {
-                            Text("Follow worker").bold()
-                            Spacer()
-                            Text("\(challenge.tally) arrived").bold()
-                        }
-                        .padding(.horizontal, 14).frame(minHeight: 44).background(sun, in: Capsule())
-                    }
-                    .accessibilityHint("Show the worker and their job across the river")
-                } else {
-                    goal(.challenge, challenge.goal, challenge.tally, done: challenge.done)
+            list(card.rows)
+            if !card.otherRows.isEmpty {
+                DisclosureGroup {
+                    VStack(alignment: .leading, spacing: 10) { list(card.otherRows) }.padding(.top, 6)
+                } label: {
+                    Text("Other level goals").bold().multilineTextAlignment(.leading).frame(minHeight: 44)
                 }
             }
-            if crossing {
-                Text("Each worker counts once across all days, even if late. Daily results count only on-time shifts.")
-                DisclosureGroup("Other level goals") { requirements }
-            } else {
-                requirements
-            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14).catalogueCard(false)
     }
 
-    private var requirements: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            goal(.placement, "Buildings placed", "\(mission.total - mission.unplaced)/\(mission.total)",
-                 done: mission.unplaced == 0)
-            goal(.trips, "New buildings with a trip", "\(mission.completed)/\(mission.total)",
-                 done: mission.total > 0 && mission.completed == mission.total)
-            ForEach(mission.waiting, id: \.reason) { item in
-                detail(.waiting(item.reason), item.reason, item.count.formatted())
-            }
-            Divider()
-            measurement(.flow, "traffic flow", mission.flow, mission.targetFlow)
-            measurement(.satisfaction, "building satisfaction", mission.satisfaction, mission.targetSatisfaction)
-            ForEach(mission.penalties, id: \.reason) { loss in
-                detail(.penalty(loss.reason), loss.reason, "−" + percent(loss.impact))
-            }
-            if mission.flow == nil {
-                Text("Traffic and satisfaction count once trips are measured at this level.")
-                    .font(.footnote)
-            } else if mission.hold > 0 {
-                ProgressView(value: mission.hold) {
-                    Text("Level up · \(percent(mission.hold, digits: 0))").bold()
+    private func list(_ rows: [GoalRow]) -> some View {
+        ForEach(rows.indices, id: \.self) { index in
+            switch rows[index] {
+            case .goal(let done, let label, let value, let tone, let show):
+                action(show, hint: "Show \(label)") { goal(done, label, value, tone) }
+            case .part(let value, let label, let show, let showLabel):
+                action(show, hint: showLabel) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        if !value.isEmpty { Text(value).bold() }
+                        Text(label)
+                    }
+                    .padding(.leading, 24).font(.footnote).foregroundStyle(ink.opacity(0.78))
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
+            case .note(let text):
+                Text(text).font(.footnote).fixedSize(horizontal: false, vertical: true)
+            case .button(let button):
+                GuideButton(label: button.label, primary: button.primary) { run(button.step) }
             }
         }
     }
 
-    private func percent(_ value: Float, digits: Int = 1) -> String {
-        value.formatted(.percent.precision(.fractionLength(digits)))
-    }
-
-    private func measurement(_ row: MissionGoal, _ title: String, _ value: Float?, _ target: Float) -> some View {
-        goal(row, "\(percent(target, digits: 0)) \(title)", value.map { percent($0) } ?? "Pending",
-             done: mission.flow != nil && value.map { $0 >= target } == true)
-    }
-
-    private func goal(_ row: MissionGoal, _ title: String, _ value: String, done: Bool) -> some View {
-        action(row) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                    .accessibilityLabel(done ? "Complete" : "In progress")
-                LabeledContent(title) {
-                    if !value.isEmpty { Text(value).bold() }
-                }
+    private func goal(_ done: Bool, _ label: String, _ value: String, _ tone: GoalTone) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                .accessibilityLabel(done ? "Complete" : "In progress")
+            // VoiceOver skips the label of a row whose value is empty.
+            if value.isEmpty {
+                Text(label).frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                LabeledContent(label) { Text(value).bold().foregroundStyle(tone.color) }
             }
-            .accessibilityElement(children: .combine)
         }
-    }
-
-    private func detail(_ row: MissionGoal, _ title: String, _ value: String) -> some View {
-        action(row) {
-            LabeledContent(title, value: value)
-                .padding(.leading, 24).font(.footnote).foregroundStyle(ink.opacity(0.78))
-        }
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
-    private func action(_ row: MissionGoal, @ViewBuilder content: () -> some View) -> some View {
-        if let target = step(row) {
-            Button { resolve(row) } label: {
+    private func action(_ step: GuideStep?, hint: String, @ViewBuilder content: () -> some View) -> some View {
+        if let step {
+            Button { run(step) } label: {
                 HStack(spacing: 10) {
                     content()
                     Image(systemName: "scope").font(.body.bold()).accessibilityHidden(true)
                 }
                 .frame(minHeight: 44).contentShape(Rectangle())
             }
-            .accessibilityHint(hint(target, people: row.showPeople))
+            .accessibilityHint(hint)
         } else {
             content()
         }
     }
+}
 
-    private func hint(_ target: NextStep, people: Bool) -> String {
-        switch target {
-        case .place: "Select an unplaced building"
-        case .resident: "Inspect the commuter"
-        case .locate: "Show the worst junction on the map"
-        default: people ? "Show people at this building" : "Inspect the affected building"
+private extension GoalTone {
+    var color: Color {
+        switch self {
+        case .plain: ink
+        case .good: Color(red: 0.12, green: 0.42, blue: 0.2)
+        case .warning: Color(red: 0.6, green: 0.27, blue: 0.02)
         }
     }
 }

@@ -38,13 +38,7 @@ struct PlayView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var importing = false
     @State private var exporting = false
-    private enum OverviewPage: Identifiable {
-        case town, traffic
-        var id: Self { self }
-    }
-
     @State private var overview: OverviewPage?
-    @State private var goals = false
     @State private var land = false
     @State private var landAfterAreas = false
     @State private var layers = false
@@ -55,10 +49,11 @@ struct PlayView: View {
     @State private var bothWays = true
     @State private var category: UInt32 = 0
     @State private var afterLibrary: (() -> Void)?
+    @State private var levelUpChoice: LevelUpChoice?
     @State private var exportName = "Roadwright"
 
     private var sheetOpen: Bool {
-        land || session.planningAreas || roads || catalogue || overview != nil || goals || layers || menuSheet != nil
+        land || session.planningAreas || roads || catalogue || overview != nil || layers || menuSheet != nil
     }
 
     var body: some View {
@@ -71,26 +66,8 @@ struct PlayView: View {
             VStack(spacing: 6) {
                 if session.loading {
                     ProgressView().padding(8).background(paper, in: Circle())
-                } else if !sheetOpen, let reward = session.visibleReward {
-                    RewardBanner(session: session, reward: reward) {
-                        session.reward = nil
-                        land = true
-                    } goals: {
-                        session.reward = nil
-                        goals = true
-                    } roads: {
-                        session.reward = nil
-                        roadGroup = 0
-                        roads = true
-                    } buildings: {
-                        session.reward = nil
-                        category = 0
-                        catalogue = true
-                    } dismiss: {
-                        session.reward = nil
-                    }
                 } else if !sheetOpen, let notice = session.visibleDay {
-                    DailyBanner(session: session, notice: notice).id(notice.id)
+                    DailyBanner(session: session, notice: notice) { overview = .roads }.id(notice.id)
                 } else if !sheetOpen, let sample = session.visibleCommutes {
                     CommuteBanner(sample: sample) {
                         session.commutes = .dismissed
@@ -130,7 +107,7 @@ struct PlayView: View {
                 if let status = session.status, !session.loading {
                     HStack(spacing: 4) {
                         if let level = session.visibleLevel, let map = session.map {
-                            LevelButton(session: session, level: level) { goals = true }
+                            LevelButton(session: session, level: level) { overview = .goals }
                                 .id(ObjectIdentifier(map))
                         }
                         Spacer(minLength: 0)
@@ -144,6 +121,11 @@ struct PlayView: View {
                     .buttonStyle(.plain)
                     .compositingGroup()
                     .shadow(color: ink.opacity(0.20), radius: 4, y: 2)
+                }
+                if session.bar == .play, let level = session.visibleLevel, level <= 3, session.overlay == nil {
+                    MapGuide(session: session)
+                } else if session.bar == .street, let street = session.sketchedStreet {
+                    SketchBar(session: session, street: street)
                 }
                 if let overlay = session.overlay, !session.drawing {
                     LayerKey(session: session, overlay: overlay).id(overlay.layer)
@@ -205,10 +187,19 @@ struct PlayView: View {
             LandExpansion(session: session, missions: session.choices.first?.remaining != nil)
         }
         .sheet(item: $overview) { page in
-            TownOverview(session: session, trafficFirst: page == .traffic)
+            TownOverview(session: session, page: page)
         }
-        .sheet(isPresented: $goals) {
-            TownOverview(session: session, goalsOnly: true)
+        .sheet(item: Binding(
+            get: { sheetOpen ? nil : session.visibleReward },
+            set: { if $0 == nil { session.reward = nil } }
+        ), onDismiss: {
+            if let choice = levelUpChoice { open(choice) }
+            levelUpChoice = nil
+        }) { window in
+            LevelUpSheet(window: window) { choice in
+                levelUpChoice = choice
+                session.reward = nil
+            }
         }
         .onChange(of: sheetOpen) { _, open in
             if open { session.cue(.tool) }
@@ -256,6 +247,18 @@ struct PlayView: View {
             Button("OK") { session.error = nil }
         } message: {
             Text(session.error ?? "")
+        }
+    }
+
+    private func open(_ choice: LevelUpChoice) {
+        switch choice {
+        case .expand: land = true
+        case .secondTown:
+            if session.bar == .play { session.toggleMenu() }
+            session.planningAreas = true
+        case .goals: overview = .goals
+        case .place(let model): session.buildings(.place(model))
+        case .tool(let tool): session.use(tool)
         }
     }
 
@@ -563,8 +566,8 @@ struct PlayView: View {
         return "Remove \(choice.name.lowercased())? Free. \(consequence)"
     }
 
-    private func quote(_ note: String, _ cost: Int32, _ allowed: Bool) -> some View {
-        Text(allowed ? "\(note) · \(dollars(Int(cost), signed: false))" : note)
+    private func quote(_ note: String, _ cost: Int32, _ upkeep: Int32, _ allowed: Bool) -> some View {
+        Text(allowed ? "\(note) · \(dollars(Int(cost), signed: false))" + upkeepNote(upkeep) : note)
             .foregroundStyle(allowed ? ink : Color(red: 0.6, green: 0.12, blue: 0.1))
     }
 
@@ -582,10 +585,10 @@ struct PlayView: View {
                 if session.layoutChoice?.interchange == true {
                     HStack(spacing: 6) {
                         InterchangeOverview(draft: draft)
-                        quote(session.interchangeHint(draft), draft.cost, draft.allowed)
+                        quote(session.interchangeHint(draft), draft.cost, draft.upkeep, draft.allowed)
                     }
                 } else {
-                    quote(draft.note, draft.cost, draft.allowed)
+                    quote(draft.note, draft.cost, draft.upkeep, draft.allowed)
                 }
             } else {
                 Text(choice.hint)
@@ -602,7 +605,7 @@ struct PlayView: View {
                 .foregroundStyle(session.roadRefused ? Color(red: 0.6, green: 0.12, blue: 0.1) : ink)
         } else if let draft = session.preview {
             let roads = session.options.assisted ? session.map?.snapshot.roads ?? [] : []
-            quote(draft.feedback(roads: roads), draft.cost, draft.allowed)
+            quote(draft.feedback(roads: roads), draft.cost, draft.upkeep, draft.allowed)
         } else if let notice = session.notice {
             Text(notice)
         } else {

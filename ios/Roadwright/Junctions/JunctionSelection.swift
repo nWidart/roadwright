@@ -3,6 +3,8 @@ import Foundation
 struct JunctionSelection {
     var hover: UInt32?
     var panel: JunctionView?
+    // A report that names a lane opens the lanes instead of the signs.
+    var lanesFirst = false
     var busy = false
     var message: String?
 

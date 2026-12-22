@@ -54,6 +54,9 @@ final class OrbitMarkup: UIView {
             ctx.restoreGState()
         }
         let projection = inspection.projection
+        session.sketchedStreet?.draw(in: ctx, metre: camera.camera.zoom, point: 1) {
+            projection.point($0, level: 0)
+        }
         let active = session.orbitTool
         if camera.camera.zoom >= 0.85 && (active == nil || active == .junction) {
             JunctionMap.controls(map.snapshot.signs, in: ctx, zoom: 1, project: projection.point)

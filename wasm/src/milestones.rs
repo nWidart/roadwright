@@ -14,8 +14,6 @@ impl Sim {
         self.town.comparison()
     }
 
-    /// Goes up with every road edit of this visit that commutes are compared
-    /// across, and with nothing else.
     pub fn road_edits(&self) -> u32 {
         self.town.road_edits()
     }

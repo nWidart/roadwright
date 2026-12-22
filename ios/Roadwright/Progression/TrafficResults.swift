@@ -6,6 +6,9 @@ struct TrafficResults: View {
 
     let queue: QueueAdvice?
     let review: (QueueAdvice, Bool) -> Void
+    let roads: RoadReport?
+    @Binding var roadsOpen: Bool
+    let openQueue: (QueuePeak) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -27,6 +30,10 @@ struct TrafficResults: View {
             if !town.comparison.isEmpty {
                 Divider()
                 Text(town.comparison).bold()
+            }
+            if let roads {
+                Divider()
+                RoadChanges(report: roads, expanded: $roadsOpen, open: openQueue).id("roads")
             }
             if let queue {
                 Divider()
@@ -62,7 +69,7 @@ struct TrafficResults: View {
 
     @ViewBuilder private func actions(_ report: QueueAdvice) -> some View {
         Button { review(report, true) } label: {
-            Text("Open junction").bold().padding(.horizontal, 12)
+            Text("Junction lanes").bold().padding(.horizontal, 12)
                 .frame(minHeight: 44).background(sun, in: Capsule())
         }
         Button { review(report, false) } label: {

@@ -3,29 +3,33 @@ import SwiftUI
 struct DailyBanner: View {
     @ObservedObject var session: Session
     let notice: DailyNotice
+    let openReport: () -> Void
 
     var body: some View {
-        let day = notice.result
-        HStack(spacing: 0) {
+        let day = notice.report
+        HStack(alignment: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 Button { session.daily = nil } label: {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Day \(day.day) · \(day.attendance)").bold()
-                        Text(day.payment)
-                        if !notice.extra.isEmpty { Text(notice.extra) }
+                        Text(day.title).bold()
+                        Text(day.attendance)
+                        Text(day.paid)
                     }
+                    .padding(.vertical, 6)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .accessibilityHint("Dismiss day results")
-                if let worst = notice.worst, notice.revision == session.map?.snapshot.revision {
-                    Button { session.locateWorst(notice) } label: {
-                        Label("Worst junction · \(worst.words)", systemImage: "scope")
-                            .bold().frame(minHeight: 44)
+                if let note = notice.note(at: session.map?.snapshot.revision) {
+                    Button { if session.followDay(notice) { openReport() } } label: {
+                        Label(note.text, systemImage: note.link == .roadReport ? "list.bullet.rectangle" : "scope")
+                            .bold().frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
                     }
-                    .accessibilityHint("Show on the map")
+                    .accessibilityHint(note.hint)
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
             Button { session.daily = nil } label: {
                 Image(systemName: "xmark").bold().frame(width: 44, height: 44)
                     .contentShape(Rectangle())
@@ -36,9 +40,7 @@ struct DailyBanner: View {
         .onAppear {
             guard session.daily?.id == notice.id, !notice.announced else { return }
             session.daily?.announced = true
-            AccessibilityNotification.Announcement(
-                "Day \(day.day). \(day.attendance). \(day.payment). \(notice.extra)"
-            ).post()
+            AccessibilityNotification.Announcement("\(day.title). \(day.attendance) \(day.paid)").post()
         }
         .task(id: session.playing) {
             guard session.playing else { return }

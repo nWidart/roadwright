@@ -39,7 +39,7 @@ private actor Worker {
         switch source {
         case .sandbox:
             guard let town, original == nil else { throw TownError.changed }
-            next = try Town(start: town.startMap, name: "Sandbox")
+            next = try Town(start: town.startMap, name: "Sandbox", sandbox: true)
             next.game.unlockTools()
             next.game.setFreeBuild(on: true)
             original = town
@@ -220,18 +220,26 @@ private actor Worker {
         return TrafficOverlay(game: game, layer: layer, map: map, previous: previous, filter: filter, size: size)
     }
 
-    func commuteSample() -> CommuteSample? { town?.game.commuteSample() }
+    func commutes() -> (sample: CommuteSample?, edits: UInt32) {
+        guard let game = town?.game else { return (nil, 0) }
+        return (game.generatedPlay() ? game.roadReport()?.repair?.sample : game.commuteSample(), game.roadEdits())
+    }
+
+    func roadReport() -> RoadReport? { town?.game.roadReport() }
+
+    func suggestStreet() -> SuggestedStreet? { town?.game.suggestStreet() }
+
+    func nextUnlocks() -> [NewUnlock] { town?.game.nextUnlocks() ?? [] }
 
     func queueAdvice() -> QueueAdvice? { town?.game.queueAdvice() }
 
     func progress() -> TownProgress? { town?.game.progression() }
 
-    func dayNotice(_ report: Midnight) -> DailyNotice? {
-        guard let game = town?.game else { return nil }
-        return DailyNotice(report, finances: game.busFinances())
+    // Read the window before the clock runs on: it shows the level just reached.
+    func takeReward() -> LevelUpWindow? {
+        guard let game = town?.game, let reward = game.takeReward() else { return nil }
+        return game.levelUpWindow(reward: reward)
     }
-
-    func takeReward() -> LevelReward? { town?.game.takeReward() }
 
     func pick(_ point: CGPoint) -> BuildingTarget? {
         town?.game.buildingTarget(x: Float(point.x), y: Float(point.y))
@@ -304,11 +312,19 @@ final class Session: ObservableObject {
     @Published var status: Status?
     @Published private(set) var overlay: TrafficOverlay?
     @Published var legendHeight: CGFloat = 0
-    @Published var reward: LevelReward? {
-        didSet { if reward != nil { daily = nil } }
+    @Published var reward: LevelUpWindow? {
+        didSet {
+            if reward != nil { daily = nil }
+            updatePlayback()
+        }
     }
     @Published var commutes = CommuteFeedback.waiting
+    // The road edits up to the last sample. Rust counts them.
+    private var roadEdits: UInt32 = 0
+    // Both, as the player left them for the sandbox. The same town comes back.
+    private var aside: (commutes: CommuteFeedback, roadEdits: UInt32)?
     @Published var daily: DailyNotice?
+    @Published var goalHelp = GoalHelp()
     @Published var camera: Camera? {
         didSet { if drawing { saved = false } }
     }
@@ -363,7 +379,8 @@ final class Session: ObservableObject {
     @Published private var clockRunning = false
 
     private func updatePlayback() {
-        let run = wantsPlay && !drawing && !planningAreas
+        // The level up window holds the clock, as in the web game.
+        let run = wantsPlay && !drawing && !planningAreas && visibleReward == nil
         guard clockRunning != run else { return }
         clockRunning = run
         if run {
@@ -453,13 +470,32 @@ final class Session: ObservableObject {
 
     func queueAdvice() async -> QueueAdvice? { await worker.queueAdvice() }
 
+    func roadReport() async -> RoadReport? { await worker.roadReport() }
+
+    func suggestStreet() async -> SuggestedStreet? { await worker.suggestStreet() }
+
+    func nextUnlocks() async -> [NewUnlock] { await worker.nextUnlocks() }
+
     func reviewQueue(_ report: QueueAdvice, on survey: MapPaths, lanes: Bool) async -> Bool {
         let panel = lanes ? await worker.junction(report.node) : nil
-        guard !Task.isCancelled, !lanes || panel != nil,
-              guide(.locate(x: report.x, y: report.y), on: survey) else { return false }
+        guard !lanes || panel != nil else { return false }
+        return showQueue(panel, x: report.x, y: report.y, on: survey)
+    }
+
+    // The junction can be gone by now. Ask for the queue again, then open its
+    // lanes, or the place where it was.
+    func review(_ queue: QueuePeak, on survey: MapPaths) async -> Bool {
+        let latest = await roadReport()?.queues.first { $0.kind == queue.kind }
+        guard !Task.isCancelled, let latest else { return false }
+        let panel = if let node = latest.node { await worker.junction(node) } else { JunctionView?.none }
+        return showQueue(panel, x: latest.x, y: latest.y, on: survey)
+    }
+
+    private func showQueue(_ panel: JunctionView?, x: Float, y: Float, on survey: MapPaths) -> Bool {
+        guard !Task.isCancelled, guide(.locate(x: x, y: y), on: survey) else { return false }
         if let panel {
             junctions()
-            junction = JunctionSelection(panel: panel)
+            junction = JunctionSelection(panel: panel, lanesFirst: true)
         } else {
             showLayer(.flow)
         }
@@ -546,7 +582,11 @@ final class Session: ObservableObject {
         if loading {
             commutes = .waiting
         } else if let previous = status?.tick, commutes.needsSample(from: previous, to: frame.tick) {
-            let sample = await worker.commuteSample()
+            let (sample, edits) = await worker.commutes()
+            if edits != roadEdits {
+                roadEdits = edits
+                commutes = .waiting
+            }
             commutes.receive(sample)
         }
         if let changed { map = changed }
@@ -569,6 +609,7 @@ final class Session: ObservableObject {
             // Enter only after saving the current view and every edit. Leaving needs no disk access.
             if case .sandbox = source {
                 try await persist()
+                aside = (commutes, roadEdits)
             } else if !sandbox {
                 slots = try await worker.slots()
                 if map != nil && !saved { try await persist() }
@@ -583,6 +624,7 @@ final class Session: ObservableObject {
             await display((newMap, newStatus))
             reward = nil
             daily = nil
+            goalHelp = GoalHelp()
             camera = view
             cameraAtSave = view
             if case .unlimited = source, let first = choices.first {
@@ -590,7 +632,10 @@ final class Session: ObservableObject {
             }
             switch source {
             case .sandbox: sandbox = true
-            case .exitSandbox: sandbox = false
+            case .exitSandbox:
+                sandbox = false
+                if let aside { (commutes, roadEdits) = aside }
+                aside = nil
             default: slots = try await worker.slots()
             }
             saved = !sandbox
@@ -741,8 +786,10 @@ final class Session: ObservableObject {
                 } else if let changed, let map, changed.snapshot.buildings.count > map.snapshot.buildings.count {
                     cue(.grow)
                 }
-                if let report = frame.midnight, reward == nil {
-                    daily = await worker.dayNotice(report)
+                // A new level puts away an older day. One that ended with it
+                // waits for its window to close.
+                if let report = frame.midnight {
+                    daily = DailyNotice(report)
                 }
                 if current.people != frame.people || current.level != frame.level {
                     choices = await worker.catalogue()

@@ -24,6 +24,13 @@ private enum MapName: Codable {
     case hamlet
     case seed(UInt32)
 
+    // The save does not say which rules it plays by. The map does, as in
+    // generatedPlay in the web game's towns/file.ts. Rust turns them off again
+    // for a scenario or a town with all tools.
+    var generated: Bool {
+        if case .seed = self { true } else { false }
+    }
+
     init(from decoder: Decoder) throws {
         let value = try decoder.singleValueContainer()
         if (try? value.decode(String.self)) == "hamlet" {
@@ -93,14 +100,15 @@ struct Town {
         }
     }
 
-    init(start: StartMap, name: String) throws {
+    // The sandbox starts on the older layout of a seed, as on the web.
+    init(start: StartMap, name: String, sandbox: Bool = false) throws {
         guard name.utf16.count <= Town.nameLimit else { throw TownError.invalidName }
         id = UUID()
         self.name = name
         switch start {
         case .seed(let seed):
             map = .seed(seed)
-            game = Game(seed: seed)
+            game = sandbox ? Game(seed: seed) : Game.generated(seed: seed)
         case .classic(let choice):
             map = .hamlet
             guard let classic = classicTown(scenario: choice == .hamlet ? nil : choice.rawValue)
@@ -123,7 +131,8 @@ struct Town {
         guard
             let restored = openTown(
                 bytes: bytes, people: file.people,
-                designs: file.designs ?? [], boarding: file.boarding ?? [])
+                designs: file.designs ?? [], boarding: file.boarding ?? [],
+                generated: file.map.generated)
         else { throw TownError.damaged }
         self.id = id
         game = restored
