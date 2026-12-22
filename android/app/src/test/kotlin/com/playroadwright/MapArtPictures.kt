@@ -1,6 +1,9 @@
 package com.playroadwright
 
 import android.content.ComponentCallbacks2
+import android.graphics.Canvas
+import android.graphics.Color
+import androidx.core.graphics.createBitmap
 import com.playroadwright.game.Source
 import com.playroadwright.game.junctions.JunctionControl
 import com.playroadwright.game.map.Point
@@ -8,8 +11,13 @@ import com.playroadwright.game.map.Stroke
 import com.playroadwright.game.overlays.MapLayer
 import com.playroadwright.game.roads.street
 import com.playroadwright.game.towns.Camera
+import com.playroadwright.map.OverviewView
+import com.playroadwright.map.paint
 import java.time.Duration
+import java.util.concurrent.ConcurrentLinkedQueue
+import kotlin.coroutines.CoroutineContext
 import kotlin.math.hypot
+import kotlinx.coroutines.CoroutineDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -77,7 +85,7 @@ class MapArtPictures : Pictures() {
             settle()
             // The middle of the sign is white, on a screen that has only
             // whole pixels.
-            assertEquals("the sign at $x, $y", 0xfffffef7.toInt(), colour(center.x, center.y))
+            assertEquals("the sign at $x, $y", Color.WHITE, colour(center.x, center.y))
         }
     }
 
@@ -228,18 +236,127 @@ class MapArtPictures : Pictures() {
         assertTrue(model.streets.look!!.queues.any { it > 0u })
     }
 
+    // Paints a picture only when the frame comes for it, so that the speed
+    // of this machine does not matter.
+    private class SlowPainter : CoroutineDispatcher() {
+        private val tasks = ConcurrentLinkedQueue<Runnable>()
+        private var waited = 0
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            tasks += block
+        }
+
+        // A slow phone paints one picture for about six frames.
+        fun frame(map: OverviewView) {
+            if (tasks.isEmpty() || ++waited < 6) return
+            waited = 0
+            val before = map.painted
+            while (map.painted == before) (tasks.poll() ?: break).run()
+        }
+    }
+
+    // Move the map by `step` metres in each of so many frames, and count the
+    // frames that show it sharply.
+    private fun Picture.pan(painter: SlowPainter, step: Double, frames: Int = 300): Int {
+        val from = session.camera!!
+        overview!!.workers = painter
+        return (1..frames).count {
+            session.camera = from.copy(x = from.x + step * it)
+            Picture.frames(Duration.ofMillis(16))
+            painter.frame(overview!!)
+            overview!!.showing().sharp
+        }
+    }
+
     // A map that follows a car never rests, and must not wait for that.
     @Test fun staysSharpWhileItMoves() = app {
         look("level-100", -765.0, -1700.0, 0.3)
         settle()
-        var sharp = 0
-        repeat(300) {
-            session.camera = session.camera!!.copy(x = -765.0 + 8 * it)
-            Picture.frames(Duration.ofMillis(16))
-            Thread.sleep(5)
-            if (overview!!.showing().sharp) sharp++
-        }
+        val sharp = pan(SlowPainter(), 8.0)
         assertTrue("$sharp of 300 frames were sharp", sharp > 150)
+    }
+
+    // Lay a road on open land, up to where the map begins to paint it.
+    private fun Picture.buildRoad(painter: CoroutineDispatcher? = null) {
+        val camera = session.camera!!
+        session.street()
+        settle()
+        painter?.let { overview!!.workers = it }
+        val before = session.map
+        for (x in listOf(-40.0, 40.0)) {
+            session.touch(Stroke(Point(camera.x + x, camera.y), camera.zoom), ended = true)
+        }
+        Picture.run("the new road") { session.map !== before && overview!!.busy }
+        session.stopDrawing()
+    }
+
+    // The same right after an edit. The picture of what is on screen comes
+    // first, but it must not come again for every step of the camera.
+    @Test
+    @Config(qualifiers = "w412dp-h892dp-560dpi")
+    fun staysSharpWhileItMovesAfterAnEdit() = app {
+        look("level-100", -765.0, -1800.0, 2.0)
+        settle()
+        val painter = SlowPainter()
+        buildRoad(painter)
+        val first = overview!!.painted
+        pan(painter, 0.5, frames = 30)
+        assertTrue("no picture of the town after ${overview!!.painted - first} others", overview!!.showsTown(session.map))
+        val sharp = pan(painter, 0.5)
+        assertTrue("$sharp of 300 frames were sharp", sharp > 280)
+    }
+
+    // At rest the map paints some room around the screen, also after an
+    // edit, so that the next pan starts sharp.
+    @Test fun paintsRoomToPanAfterAnEdit() = app {
+        look("level-100", -765.0, -1800.0, 2.0)
+        fun pan() {
+            settle()
+            session.camera = session.camera!!.copy(x = session.camera!!.x + 2)
+            Picture.frames(Duration.ofMillis(16))
+            assertTrue(overview!!.showing().sharp)
+        }
+        pan()
+        buildRoad()
+        pan()
+    }
+
+    // The magnifier shows what stands on the streets too.
+    @Test fun lensShowsParkedCarsAndShelters() = app {
+        open(playtest("level-25"))
+        session.camera = Camera(736.0, 1300.0, 3.0)
+        settle()
+        val look = model.streets.look!!
+        val shelter = look.shelters.minBy { hypot(it.kerbX - 736.0, it.kerbY - 1300.0) }
+        val (x, y) = look.parked.positions
+        val kind = model.lots.map.vehicles.kinds[look.parked.positions[4].toInt()]
+        val body = kind.looks[look.parked.positions[3].toInt() % kind.looks.size].coats.map { it.fill }
+        for ((at, colours) in listOf(
+            Point(shelter.kerbX.toDouble(), shelter.kerbY.toDouble()) to model.lots.map.shelters.coats.map { it.fill },
+            Point(x.toDouble(), y.toDouble()) to body,
+        )) {
+            session.camera = Camera(at.x, at.y, 6.0)
+            session.street()
+            val center = middle()
+            hold(center.x.toFloat(), center.y.toFloat()) {
+                // The first draw asks for the sprites.
+                seen()
+                settle()
+                val seen = seen()
+                val most = colours.filterNotNull().maxOf { colour -> seen.count { it == paint(colour) } }
+                assertTrue("$most pixels of $colours", most > 200)
+            }
+            session.stopDrawing()
+        }
+    }
+
+    // The colours of the magnifier, without the map under it.
+    private fun Picture.seen(): IntArray {
+        val picture = createBitmap(scene.width, scene.height)
+        scene.draw(Canvas(picture))
+        return IntArray(picture.width * picture.height).also {
+            picture.getPixels(it, 0, picture.width, 0, 0, picture.width, picture.height)
+        }
     }
 
     private fun Picture.look(town: String, x: Double, y: Double, zoom: Double) {

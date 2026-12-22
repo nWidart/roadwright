@@ -9,12 +9,8 @@ import android.view.Choreographer
 import android.view.View
 import com.playroadwright.buildings.LotArt
 import com.playroadwright.game.TrafficRefresh
-import com.playroadwright.game.VehicleLevels
-import com.playroadwright.game.VehiclePose
 import com.playroadwright.game.scenery.StreetScene
 import com.playroadwright.game.towns.Camera
-import com.playroadwright.junctions.JunctionMap
-import com.playroadwright.map.MapArtwork
 import com.playroadwright.map.MapShapes
 import com.playroadwright.map.look
 import kotlin.math.roundToInt
@@ -29,20 +25,11 @@ import uniffi.roadwright_native.Status
 @SuppressLint("ViewConstructor")
 class TrafficView(context: Context, private val lots: LotArt, private val blend: () -> Float) : View(context), Choreographer.FrameCallback {
     private val density = resources.displayMetrics.density
-    private val signs = JunctionMap(lots)
-    private val vehicles by lazy(LazyThreadSafetyMode.NONE) { VehicleLayer(lots.vehicles) }
-    private val shelters by lazy(LazyThreadSafetyMode.NONE) { ShelterLayer(lots.map.shelters, lots.shelters) }
-    private val art = MapArtwork(lots)
-    private val levels = VehicleLevels()
+    private val traffic = StreetTraffic(lots)
     private var shapes: MapShapes? = null
     private var streets: StreetScene.Look? = null
+    // Every reader shares its float arrays, so never write to them.
     private var status: Status? = null
-    // The float arrays of the status, or empty ones before the first step.
-    // Every reader shares them, so never write to them.
-    private var positions = FloatArray(0)
-    private var motion = FloatArray(0)
-    private var lights = FloatArray(0)
-    private var raised = FloatArray(0)
     private var camera = Camera(0.0, 0.0, 1.0)
     private var animating = false
     private var waiting = false
@@ -76,10 +63,6 @@ class TrafficView(context: Context, private val lots: LotArt, private val blend:
         camera = view
         if (status !== next) {
             status = next
-            positions = next?.positions ?: FloatArray(0)
-            motion = next?.motion ?: FloatArray(0)
-            lights = next?.lamps ?: FloatArray(0)
-            raised = next?.raised ?: FloatArray(0)
             stepped = true
         }
         val stopped = animating && !moving
@@ -146,19 +129,7 @@ class TrafficView(context: Context, private val lots: LotArt, private val blend:
         canvas.look(camera, width / density, height / density)
         val zoom = camera.zoom.toFloat()
         val blend = blend()
-        val decks = levels.place(raised, positions.size / VehiclePose.STRIDE, blend)
-        vehicles.draw(canvas, positions, motion, camera.zoom, blend, decks)
-        streets?.let { vehicles.draw(canvas, it.parked.positions, it.parked.motion, camera.zoom, blend, brakes = false) }
-        shapes?.let { map ->
-            for (place in map.paths.scenery.closed) map.paths.lots.getOrNull(place)?.let { art.closed(canvas, it.plot) }
-            for (level in map.levels) {
-                below?.invoke(canvas, level, zoom)
-                vehicles.draw(canvas, positions, motion, camera.zoom, blend, decks, level)
-            }
-            shelters.draw(canvas, streets?.shelters ?: map.shelters, streets?.queues.orEmpty(), zoom, density)
-            signs.controls(map.paths.signs, canvas, zoom)
-        }
-        signs.controls(lights, canvas, zoom)
+        traffic.draw(canvas, shapes, streets, status, camera.zoom, blend, density) { level -> below?.invoke(canvas, level, zoom) }
         status?.let { above?.invoke(canvas, it, camera.zoom, blend) }
     }
 }

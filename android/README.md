@@ -653,15 +653,19 @@ the same on both phones.
   Android drops the sharp ones when it is short of memory or the app
   leaves the screen. When a picture does not fit in memory, the view does
   so itself and tries again after two seconds.
-- [TrafficView](app/src/main/kotlin/com/playroadwright/TrafficView.kt) draws vehicles,
-  parked cars, bus shelters, signs and signal lamps over it. The raised
+- [TrafficView](app/src/main/kotlin/com/playroadwright/TrafficView.kt) draws
+  what stands and drives on the streets over it, with
+  [StreetTraffic](app/src/main/kotlin/com/playroadwright/StreetTraffic.kt):
+  vehicles, parked cars, closed buildings, bus shelters, signs and signal
+  lamps. The magnifier draws the same with one of its own. The raised
   roads are in pictures of their own, small squares for each level, only
-  where there is such a road. This view draws them
-  between the vehicles of the level below and those on top, so traffic
-  passes under a bridge. The lane directions and the map layer of a level
-  follow its deck, and the signs come after the last level. While traffic moves it draws every frame and
-  blends each vehicle between two steps. It draws 60 frames a second at
-  most when the phone saves power or runs hot.
+  where there is such a road. They come between the vehicles of the level
+  below and those on top, so traffic passes under a bridge. The lane
+  directions and the map layer of a level follow its deck, and the signs
+  come after the last level, turned the way their traffic goes. While
+  traffic moves the view draws every frame and blends each vehicle between
+  two steps. It draws 60 frames a second at most when the phone saves
+  power or runs hot.
 
 ### The map's art
 

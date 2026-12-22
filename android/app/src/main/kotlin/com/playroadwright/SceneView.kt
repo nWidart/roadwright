@@ -10,14 +10,12 @@ import android.view.View
 import androidx.core.graphics.withSave
 import com.playroadwright.buildings.LotArt
 import com.playroadwright.game.Session
-import com.playroadwright.game.VehicleLevels
-import com.playroadwright.game.VehiclePose
 import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.Magnifier
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.world
+import com.playroadwright.game.scenery.StreetScene
 import com.playroadwright.game.towns.Camera
-import com.playroadwright.junctions.JunctionMap
 import com.playroadwright.map.MapArtwork
 import com.playroadwright.map.MapShapes
 import com.playroadwright.map.look
@@ -34,9 +32,7 @@ class SceneView(context: Context, private val session: Session, private val part
     // The lens draws the map itself, at its own scale, and the tool draws
     // its buildings and arrows with it.
     private val art = MapArtwork(lots)
-    private val signs = JunctionMap(lots)
-    private val vehicles by lazy(LazyThreadSafetyMode.NONE) { VehicleLayer(lots.vehicles) }
-    private val levels = VehicleLevels()
+    private val traffic = StreetTraffic(lots)
 
     // The magnifier shows which way the lanes of highways go.
     var lanes = false
@@ -49,6 +45,7 @@ class SceneView(context: Context, private val session: Session, private val part
     // The last status. Every reader shares its float arrays, so never
     // write to them.
     private var status: Status? = null
+    private var streets: StreetScene.Look? = null
     private var lensSide: Magnifier.Side? = null
     // The middle of the view, in points.
     private var center = Point(0.0, 0.0)
@@ -72,10 +69,11 @@ class SceneView(context: Context, private val session: Session, private val part
 
     // Read what the tool shows. The map view calls this where Compose
     // watches what it reads, so a change in the tool draws again.
-    fun update(shapes: MapShapes?, camera: Camera, status: Status?) {
+    fun update(shapes: MapShapes?, camera: Camera, status: Status?, streets: StreetScene.Look?) {
         this.shapes = shapes
         this.camera = camera
         this.status = status
+        this.streets = streets
         partner = session.tool?.let(partners::of)
         partner?.read()
         invalidate()
@@ -86,11 +84,11 @@ class SceneView(context: Context, private val session: Session, private val part
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        lots.vehicles.painted.watchers += sharper
+        for (sprites in listOf(lots.vehicles.painted, lots.shelters.painted)) sprites.watchers += sharper
     }
 
     override fun onDetachedFromWindow() {
-        lots.vehicles.painted.watchers -= sharper
+        for (sprites in listOf(lots.vehicles.painted, lots.shelters.painted)) sprites.watchers -= sharper
         super.onDetachedFromWindow()
     }
 
@@ -115,6 +113,8 @@ class SceneView(context: Context, private val session: Session, private val part
         val anchor = camera.world(finger, center)
         val scale = camera.zoom * Magnifier.SCALE
         val zoom = scale.toFloat()
+        // A canvas has a density of its own, so work this out before it draws.
+        val pixels = zoom * density
         val x = lens.center.x.toFloat()
         val y = lens.center.y.toFloat()
         val radius = (lens.frame.width / 2).toFloat()
@@ -125,20 +125,20 @@ class SceneView(context: Context, private val session: Session, private val part
             translate(x, y)
             scale(zoom, zoom)
             translate(-anchor.x.toFloat(), -anchor.y.toFloat())
-            art.grass(this, zoom, zoom * density)
-            art.ground(this, shapes, zoom, zoom * density)
-            // The clock stands still while a tool is open.
-            val decks = status?.let { levels.place(it.raised, it.positions.size / VehiclePose.STRIDE, 1f) }
-            for (level in listOf(0) + shapes.levels) {
-                if (level > 0) art.deck(this, shapes, level, zoom, zoom * density)
-                if (lanes) art.directions(this, shapes, level, zoom * density)
-                layer?.invoke(this, level, zoom)
-                status?.let { vehicles.draw(this, it.positions, it.motion, scale, 1f, decks, level) }
-            }
+            art.grass(this, zoom, pixels)
+            art.ground(this, shapes, zoom, pixels)
             art.landBoundary(this, shapes, zoom)
+            fun show(level: Int) {
+                if (lanes) art.directions(this, shapes, level, pixels)
+                layer?.invoke(this, level, zoom)
+            }
+            show(0)
+            // The clock stands still while a tool is open.
+            traffic.draw(this, shapes, streets, status, scale, 1f, this@SceneView.density) { level ->
+                art.deck(this, shapes, level, zoom, pixels)
+                show(level)
+            }
             selected?.invoke(this, zoom)
-            signs.controls(shapes.paths.signs, this, zoom)
-            status?.let { signs.controls(it.lamps, this, zoom) }
             tool.draw(this, shapes, art, zoom)
         }
         ring.color = Color.WHITE
