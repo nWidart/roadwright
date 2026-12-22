@@ -143,6 +143,7 @@ class MapView(
     private var showsLanes = false
     // The card the camera last made room for.
     private var shownSheet: Bounds? = null
+    private var shownCard: Bounds? = null
     private var shownRoute = false
     // The town the map is named for, for a screen reader.
     private var namedFor: String? = null
@@ -326,6 +327,7 @@ class MapView(
         pins.isVisible = session.tool == null && !session.loading
         if (pins.isVisible) pins.update(camera, center)
         if (!session.loading) revealSelection(camera)
+        revealSite()
         guardEdges(session.drawing)
         // Name it again only when the town changes, not at every step.
         val town = session.slots.firstOrNull()?.title?.takeIf { paths != null && !session.loading }
@@ -409,8 +411,7 @@ class MapView(
         shownSheet = sheet
         shownRoute = routeOnly
         if (sheet == null) return
-        val origin = IntArray(2).also(::getLocationInWindow)
-        val next = inspection.revealing(camera, center, sheet.offset(-origin[0] / density.toDouble(), -origin[1] / density.toDouble()))
+        val next = inspection.revealing(camera, center, inView(sheet))
         if (next == camera) return
         val request = inspection.inspector.request
         post {
@@ -418,6 +419,20 @@ class MapView(
                 session.camera = next
             }
         }
+    }
+
+    // Keep the site that the land view shows clear of its card.
+    private fun revealSite() {
+        val card = session.land.card
+        if (shownCard == card) return
+        shownCard = card
+        if (card != null) post { if (shownCard == card && fingers.isEmpty()) session.land.fit(inView(card), center) }
+    }
+
+    // A box of the window in points, from the corner of this view.
+    private fun inView(box: Bounds): Bounds {
+        val origin = IntArray(2).also(::getLocationInWindow)
+        return box.offset(-origin[0] / density.toDouble(), -origin[1] / density.toDouble())
     }
 
     // A stroke that starts at the left or right edge would go back instead
