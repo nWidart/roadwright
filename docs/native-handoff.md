@@ -402,6 +402,7 @@ names what a phone should stop reading in a numbered town.
 | `bus_schedule(draft)` | `BusSchedule`: periods, hours, legend, no_demand. Each period has its label and what plus, minus and a longer gap change it to. The draft is a `BusProposal` | `transit/schedule.ts` | Periods and demand chart of the schedule |
 | `new_bus_line(copy)`, `save_bus_line(draft, name, colour)`, `bus_move(id)` | `NewBusLine`: name, colour. Pass the number of a line to copy it, or 0. `BusMove`: bus, targets, wait | `transit/buses.ts`, `manager.ts` | New line, copy line, saving a draft, moving a bus |
 | `street_voice(left, top, right, bottom)` | `StreetVoice`: sound (Door, Steps, Mill), pan | `audio/street.ts` | Street sounds |
+| `town_file_notes(people, bytes)` | `TownFileNotes`: people, size. Pass no people for a file that nobody can read | `towns/library.ts` | Saved games: "12 people · 34 KB" |
 | `grown_homes()` | `GrownHomes`: count, x, y | `map/scene.ts` | The sound of a home that grew by itself |
 | `help_topics(numbered, tilt, query)` | `HelpTopic`: title, entries. `HelpEntry`: name, detail. The words are for a finger, and fit the names on the phones | `help.ts` | Help |
 

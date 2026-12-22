@@ -85,6 +85,7 @@ pub use transit::{
     BusStopBoard, BusStopNotes, BusTarget, CoverageChange, IdleLine, NewBusLine, PeriodNotes,
     StopPressure,
 };
+pub use words::{TownFileNotes, town_file_notes};
 
 #[derive(uniffi::Object)]
 pub struct Game(Mutex<Session>);
