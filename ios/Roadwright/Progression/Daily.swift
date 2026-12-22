@@ -74,8 +74,9 @@ enum CommuteFeedback {
     }
 
     mutating func receive(_ sample: CommuteSample?) {
-        // A fresh comparison has no matches until someone repeats a trip.
-        guard let sample else { self = .waiting; return }
+        // A fresh comparison has no matches until someone repeats a trip. An
+        // older town then gives no sample, a numbered town one that counts 0.
+        guard let sample, sample.count > 0 else { self = .waiting; return }
         if case .dismissed = self { return }
         self = sample.count >= 3 ? .showing(sample) : .waiting
     }

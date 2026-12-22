@@ -82,6 +82,7 @@ extension Check {
 
         try await checkGuideRefresh(session, ends: street.ends)
         try await checkShiftHint(session, town: towns.shift)
+        try await checkRepairBanner(session, town: towns.second)
 
         // At midnight the card names the queue and leads to the road report.
         session.load(.restore(Data(towns.queue.utf8)))
@@ -158,6 +159,48 @@ extension Check {
         await session.waitForInput()
         precondition(shown && session.inspector.people && session.inspector.detail?.building != nil)
         session.dismissInspection()
+    }
+
+    // Compare trips after a road edit, close the banner, and edit again.
+    @MainActor
+    private static func checkRepairBanner(_ session: Session, town: String) async throws {
+        session.load(.restore(Data(town.utf8)))
+        await session.waitForInput()
+        session.playing = false
+        func play(_ ticks: UInt64, until done: () -> Bool = { false }) async {
+            let start = session.status!.tick
+            // A level-up window holds the clock.
+            session.reward = nil
+            session.play(at: .fastest)
+            await session.play { deadline in
+                session.reward = nil
+                session.daily = nil
+                if done() || session.status!.tick > start + ticks { session.playing = false }
+                return deadline + .milliseconds(100)
+            }
+        }
+        func edit(_ y: CGFloat) async {
+            let before = session.map
+            session.street()
+            for x in [-400, -320] { session.touch(Stroke(CGPoint(x: CGFloat(x), y: y), zoom: 1), ended: true) }
+            await session.waitForInput()
+            session.stopDrawing()
+            precondition(session.canUndo && session.map !== before)
+        }
+        // A save does not hold past trips. Let people make them first.
+        await play(2400)
+        await edit(-400)
+        precondition(session.visibleCommutes == nil)
+        await play(4800) { session.visibleCommutes != nil }
+        precondition(session.visibleCommutes != nil)
+        session.commutes = .dismissed
+        await play(120)
+        precondition(session.visibleCommutes == nil)
+        await edit(-300)
+        precondition(session.visibleCommutes == nil)
+        await play(4800) { session.visibleCommutes != nil }
+        session.reward = nil
+        precondition(session.visibleCommutes != nil, "A closed banner never comes back")
     }
 
     private static func checkSketchDrawing(_ street: SuggestedStreet) {
