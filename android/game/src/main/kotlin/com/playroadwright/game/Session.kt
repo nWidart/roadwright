@@ -1,6 +1,7 @@
 package com.playroadwright.game
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
@@ -93,6 +94,10 @@ class Session(
             changes += 1
         }
     private var savedState by mutableStateOf(true)
+    // Counts the saves that reached the disk. While the town plays, `saved`
+    // may stay false through all of them.
+    var saves by mutableIntStateOf(0)
+        private set
     // Counts every change of `saved`, so an autosave that lands late can
     // tell whether the town moved on since it was read.
     private var changes = 0
@@ -223,6 +228,8 @@ class Session(
 
     private val queue = Channel<Queued>(Channel.UNLIMITED) { it.done.complete() }
     private var last: Job? = null
+    // The last action that only fills in what the screen shows.
+    private var lastAside: Job? = null
     private var cameraAtSave: Camera? = null
     // The last autosave, until its file is written and the session has
     // taken note.
@@ -280,6 +287,17 @@ class Session(
         }
     }
 
+    // Also waits for what `enqueueAside` queued, until the screen shows all it
+    // is going to. The tests wait for this.
+    suspend fun waitForScreen() {
+        waitForInput()
+        while (true) {
+            val job = lastAside ?: return
+            job.join()
+            if (lastAside === job) return
+        }
+    }
+
     // Run what is queued and save the town. Await this before cancelling the
     // scope, from the session's thread and without blocking it. Stop play
     // first, or a later step leaves the town ahead of its file. The answer
@@ -295,18 +313,34 @@ class Session(
     // The job ends when the action has run. In a closed session it ends at
     // once and the action never runs.
     internal fun enqueue(action: suspend () -> Unit): Job {
-        val item = Queued {
-            try {
-                action()
-            } catch (failure: Exception) {
-                // A session that is closing has nobody left to tell.
-                currentCoroutineContext().ensureActive()
-                playing = false
-                cue(Cue.REFUSED)
-                error = failure.message ?: failure.toString()
-            }
-        }
+        val item = queued(action)
         last = item.done
+        return send(item)
+    }
+
+    // The same, for slow work that only fills in what the screen shows, such
+    // as the path of a bus line. It takes its turn in the queue, but neither
+    // the play loop nor `flush` waits for it, so it may queue more of its
+    // kind from inside. Keep each one short: a step waits while one runs.
+    internal fun enqueueAside(action: suspend () -> Unit): Job {
+        val item = queued(action)
+        lastAside = item.done
+        return send(item)
+    }
+
+    private fun queued(action: suspend () -> Unit) = Queued {
+        try {
+            action()
+        } catch (failure: Exception) {
+            // A session that is closing has nobody left to tell.
+            currentCoroutineContext().ensureActive()
+            playing = false
+            cue(Cue.REFUSED)
+            error = failure.message ?: failure.toString()
+        }
+    }
+
+    private fun send(item: Queued): Job {
         if (queue.trySend(item).isFailure) item.done.complete()
         return item.done
     }
@@ -492,6 +526,7 @@ class Session(
 
     internal suspend fun persist() {
         begin { view, number -> worker.save(view, number) } ?: return
+        saves += 1
         // A gesture may have ended while the worker was writing.
         saved = cameraSave == null
         revised()
@@ -525,6 +560,7 @@ class Session(
                     if (cameraAtSave == begun.taken) cameraAtSave = begun.previous
                     throw failure
                 }
+                saves += 1
                 if (changes == begun.mark) saved = cameraSave == null
                 revised()
             }.join()

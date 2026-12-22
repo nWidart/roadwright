@@ -236,12 +236,12 @@ class Picture(val activity: MainActivity) : AutoCloseable {
         repeat(20) {
             // The camera and the queue reach the map in the next frame.
             frames(Duration.ofMillis(16))
-            val queue = main.launch { session.waitForInput() }
+            val queue = main.launch { session.waitForScreen() }
             run("the town and the map") { queue.isCompleted && ready() }
             // A sharper picture is asked for a moment after the camera
             // stops, and Compose lays out what came with the town.
             frames(Duration.ofMillis(200))
-            if (main.launch { session.waitForInput() }.isCompleted && ready()) {
+            if (main.launch { session.waitForScreen() }.isCompleted && ready()) {
                 session.error?.let { error("The town showed an error: $it") }
                 return
             }
