@@ -7,10 +7,12 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -184,6 +186,16 @@ class Picture(val activity: MainActivity) : AutoCloseable {
         // tap there would miss without a word.
         check(!bounds.isEmpty) { "\"$label\" is scrolled out of sight" }
         gesture(listOf(at[0] + bounds.center.x to at[1] + bounds.center.y))
+    }
+
+    // Put these words in the one text field on screen, as a keyboard does.
+    fun type(text: String) {
+        settle()
+        val fields = windows().flatMap { it.all() }.filterIsInstance<ViewRootForTest>()
+            .flatMap { it.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false) }
+            .mapNotNull { it.config.getOrNull(SemanticsActions.SetText) }
+        fields.single().action!!(AnnotatedString(text))
+        settle()
     }
 
     // The sheets read the town on the worker's thread, which settle() does

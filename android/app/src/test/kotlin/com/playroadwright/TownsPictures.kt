@@ -2,6 +2,8 @@ package com.playroadwright
 
 import androidx.compose.ui.semantics.SemanticsProperties
 import com.playroadwright.game.Source
+import com.playroadwright.help.showHelp
+import com.playroadwright.progression.LevelHints
 import com.playroadwright.towns.showTowns
 import java.time.Duration
 import org.junit.Assert.assertEquals
@@ -46,6 +48,39 @@ class TownsPictures : Pictures() {
         click("Menu")
         click("Fit town")
         assertNull(session.camera)
+        assertFalse(model.menu)
+    }
+
+    // Every topic of Help, and what a search leaves of them.
+    @Test fun help() = picture("help") {
+        click("Menu")
+        click("Help")
+        find("Lane usage")
+    }
+
+    @Test
+    @Config(qualifiers = "+land")
+    fun helpLandscape() = picture("help-landscape") { showHelp(model) }
+
+    @Test fun helpSearch() = picture("help-search") {
+        click("Menu")
+        click("Help")
+        type("bridge radius")
+        find("No results")
+        type("radius")
+        find("1 result")
+        find("Hold radius")
+    }
+
+    // The hints come back beside the level, and the map with them.
+    @Test fun helpHints() = app {
+        val hints = LevelHints.of(activity)
+        hints.show(false)
+        click("Menu")
+        click("Help")
+        click("Show hints again")
+        assertTrue(hints.shown)
+        assertNull(model.sheets.shown)
         assertFalse(model.menu)
     }
 
