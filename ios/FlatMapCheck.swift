@@ -215,14 +215,25 @@ private func checkPavement(_ source: TownMap, _ reading: FlatReading, _ art: Fla
     // Two full roads: the faster one is on top, in any order.
     town.surfaces = [2, fast, wide, fast, 20, 0, 20, 40, 2, slow, wide, slow, 0, 20, 40, 20]
     precondition(near(draw()[20, 20], art.surface(fast).colour))
-    // Two square ends that only touch: the join of two points hides the line
-    // between them. At a dead end there is nothing to hide.
-    town.surfaces = [2, slow, wide, slow, 0, 20, 19.9, 20, 2, slow, wide, slow, 20.1, 20, 40, 20]
-    precondition(!near(draw()[20, 20], art.surface(slow).colour, by: 4))
-    town.patches = [2, 0, slow, 20, 20, 20, 20 - wide / 2, 20, 20 + wide / 2]
-    town.patchLevels = Data([0])
+    // Two square ends that only touch would show a line between them. The
+    // join there can have some corners, but no width.
+    town.surfaces = [2, slow, wide, slow, 0, 20, 20.03, 20, 2, slow, wide, slow, 20.03, 20, 40, 20]
     town.roads = []
-    precondition(near(draw()[20, 20], art.surface(slow).colour, by: 4))
+    let half = wide / 2
+    for corners in [[20.03, 20 - half, 20.03, 20 + half],
+                    [20.03, 20 - half, 20.031, 20 - half, 20.031, 20 + half, 20.03, 20 + half]] as [[Float]] {
+        town.patches = [Float(corners.count / 2), 0, slow, 20.03, 20] + corners
+        town.patchLevels = Data([0])
+        precondition(near(draw()[20.03, 20], art.surface(slow).colour, by: 2), "A line shows where two roads touch")
+    }
+    // A dead end stops where it should, with its kerb behind it.
+    town.surfaces = [2, slow, wide, slow, 0, 20, 20, 20]
+    town.roads = [2, wide, slow, 0, 20, 20, 20]
+    town.levels = Data([0, 0])
+    town.oneWay = [false]
+    town.patches = [2, 0, slow, 20, 20, 20, 20 - half, 20, 20 + half]
+    precondition(MapPaths(town).ends.contains { $0.x == 20 })
+    precondition(near(draw()[20.2, 20], art.ink), "A dead end has no kerb")
 }
 
 // Two decks that cross above a road along x = 30.
@@ -247,6 +258,17 @@ private func checkDecks(_ map: MapPaths, _ reading: FlatReading, _ art: FlatArt)
     let line = (0..<10).filter { canvas[40 + CGFloat($0), 20] != [255, 255, 255, 255] }
     let under = (0..<14).filter { $0 != 6 && $0 != 7 && canvas[26.5 + CGFloat($0) / 2, 20] != [255, 255, 255, 255] }
     precondition(!line.isEmpty && under.isEmpty, "A line is under its own deck, or over the next: \(line) \(under)")
+
+    // The edge line of a ramp is cut where its pieces meet. No gap shows.
+    let whole: [Float] = [2, 1, 8, 10, 23, 50, 23], cut: [Float] = [2, 1, 8, 10, 23, 40.03, 23, 2, 1, 8, 40.03, 23, 50, 23]
+    let lined = [whole, cut].map { lines in
+        var one = raised
+        one.decks[0].lines = lines
+        let canvas = Canvas(area, scale: 8)
+        FlatPainter(canvas.ctx, zoom: 4, scale: 8, art: art).paint(FlatScene(map, one, art: art), in: area)
+        return canvas[40.03, 23]
+    }
+    precondition(lined[0] == lined[1] && lined[0] != [255, 255, 255, 255], "An edge line has a gap: \(lined)")
 
     // The directions of a road on the ground, and of the lower deck.
     func arrow(_ level: Float, _ x: Float, _ y: Float) -> [Float] {

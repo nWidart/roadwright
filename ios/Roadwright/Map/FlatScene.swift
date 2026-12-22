@@ -65,8 +65,7 @@ final class FlatScene: @unchecked Sendable {
         let middle: CGPoint
         let radius: CGFloat
         let colour: CGColor
-        // A straight join has no area, only the hairline between two ends.
-        let seam: CGPath?
+        // A straight join has no area.
         let empty: Bool
     }
 
@@ -248,43 +247,45 @@ final class FlatScene: @unchecked Sendable {
             1 + (art.surfaces.lastIndex { $0.kmh <= Int((speed * 3.6).rounded()) } ?? 0)
         }
         let twoLanes = 2 * CGFloat(map.laneWidth)
+        let deadEnds = Set(ends.map { SIMD2($0.x, $0.y) })
         // A wider outline shows when the camera is far away.
         let edge = art.farKerb.width
         map.surfaces.eachLine(3) { head, points in
             let width = CGFloat(head[1])
-            let path = points.linePath
+            let line = Array(points)
+            // Only a dead end stops where it says.
+            let closed = (deadEnds.contains(SIMD2(line[0], line[1])), deadEnds.contains(SIMD2(line[line.count - 2], line[line.count - 1])))
+            let path = line.lapped(0..<line.count, start: closed.0 ? 0 : 0.2, end: closed.1 ? 0 : 0.2)
             let strip = Strip(path: path, width: width, start: art.surface(head[0]).colour,
                               end: art.surface(head[2]).colour, from: points.first2, to: points.last2)
             let r = width / 2 + edge
             layers[strip.blended || width < twoLanes ? 0 : layer(head[0])].strips
-                .add(strip, path.boundingBoxOfPath.insetBy(dx: -r, dy: -r), mark: mark(head) &* 31 &+ mark(points))
+                .add(strip, path.boundingBoxOfPath.insetBy(dx: -r, dy: -r),
+                     mark: (mark(head) &* 31 &+ mark(points)) &* 4 &+ (closed.0 ? 1 : 0) &+ (closed.1 ? 2 : 0))
         }
-        var row = 0
         map.patches.eachLine(4) { head, points in
-            let level = map.patchLevels.indices.contains(row) ? map.patchLevels[row] : 0
-            row += 1
             let middle = CGPoint(x: CGFloat(head[2]), y: CGFloat(head[3]))
             let radius = CGFloat(head[0])
             let line = points.linePath
             let two = points.count == 4
-            let deadEnd = ends.contains(MapPaths.End(x: head[2], y: head[3], level: level))
-            let seam = two && !deadEnd ? line.copy(strokingWithWidth: 1, lineCap: .butt, lineJoin: .round, miterLimit: 1) : nil
             let path = CGMutablePath()
             path.addPath(line)
             path.closeSubpath()
-            let patch = Patch(path: path, middle: middle, radius: radius, colour: art.surface(head[1]).colour,
-                              seam: seam, empty: two)
+            let patch = Patch(path: path, middle: middle, radius: radius, colour: art.surface(head[1]).colour, empty: two)
             let r = radius + edge
             let box = path.boundingBoxOfPath.union(CGRect(origin: middle, size: .zero)).insetBy(dx: -r, dy: -r)
-            layers[layer(head[1])].patches.add(patch, box, mark: mark(head) &* 31 &+ mark(points) &+ (deadEnd ? 1 : 0))
+            layers[layer(head[1])].patches.add(patch, box, mark: mark(head) &* 31 &+ mark(points))
         }
         return layers
     }
 
-    static func lines(_ rows: [Float], art: FlatArt) -> Pile<Line> {
+    // The lines of a ramp are cut in `pieces` where it changes colour. Longer
+    // ones hide that, but would move the dashes of a broken line.
+    static func lines(_ rows: [Float], art: FlatArt, pieces: Bool = false) -> Pile<Line> {
+        let solid = pieces ? Set(art.markings.filter { $0.dash.isEmpty && $0.cap == .butt }.map(\.kind)) : []
         var lines = Pile<Line>()
         rows.eachLine(2) { head, points in
-            let path = points.linePath
+            let path = solid.contains(Int(head[0])) ? Array(points).lapped(0..<points.count) : points.linePath
             // The shade of a hard shoulder is as wide as a lane.
             let r: CGFloat = head[0] == 5 ? 2 : 0.5
             lines.add(Line(kind: Int(head[0]), light: art.surface(head[1]).light, path: path),
@@ -335,7 +336,7 @@ private extension FlatScene.Deck {
         // The only coats of a deck with round ends.
         pillars = coats.filter(\.coat.roundEnds)
         joins = deck.joins.map(FlatScene.Coat.init)
-        lines = FlatScene.lines(deck.lines, art: art)
+        lines = FlatScene.lines(deck.lines, art: art, pieces: true)
         self.arrows = arrows
         var surfaces = FlatScene.Pile<FlatScene.Strip>()
         var cover = FlatScene.Pile<FlatScene.Cover>()
@@ -471,18 +472,20 @@ extension Array where Element == Float {
 
     // Two square ends that only touch show a hairline of what is below. Take
     // such a line a little past its ends.
-    func lapped(_ range: Range<Int>, by lap: CGFloat = 0.2) -> CGPath {
+    func lapped(_ range: Range<Int>, by lap: CGFloat = 0.2) -> CGPath { lapped(range, start: lap, end: lap) }
+
+    func lapped(_ range: Range<Int>, start: CGFloat, end: CGFloat) -> CGPath {
         let path = CGMutablePath()
-        func beyond(_ i: Int, _ next: Int) -> CGPoint {
+        func beyond(_ i: Int, _ next: Int, _ lap: CGFloat) -> CGPoint {
             let p = point(i), q = point(next)
             let length = Swift.max(0.001, hypot(p.x - q.x, p.y - q.y))
             return CGPoint(x: p.x + lap * (p.x - q.x) / length, y: p.y + lap * (p.y - q.y) / length)
         }
         let first = range.lowerBound, last = range.upperBound - 2
         guard last > first else { return path }
-        path.move(to: beyond(first, first + 2))
+        path.move(to: beyond(first, first + 2, start))
         for i in stride(from: first + 2, to: last, by: 2) { path.addLine(to: point(i)) }
-        path.addLine(to: beyond(last, last - 2))
+        path.addLine(to: beyond(last, last - 2, end))
         return path
     }
 

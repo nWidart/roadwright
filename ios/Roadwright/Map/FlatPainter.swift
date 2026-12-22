@@ -218,7 +218,6 @@ struct FlatPainter {
 
     private func paint(_ patch: FlatScene.Patch) {
         ctx.setFillColor(patch.colour)
-        if let seam = patch.seam { ctx.addPath(seam); ctx.fillPath() }
         if !patch.empty { ctx.addPath(patch.path); ctx.fillPath() }
         if patch.radius > 0 {
             let r = patch.radius
@@ -277,9 +276,11 @@ struct FlatPainter {
             ctx.setLineDash(phase: marking.phase, lengths: marking.dash)
             for line in group {
                 ctx.addPath(line.path)
-                // A dash starts again with each line.
-                ctx.strokePath()
+                // A dash starts again with each line. Whole lines go down as
+                // one, no darker where two of them meet.
+                if !marking.dash.isEmpty { ctx.strokePath() }
             }
+            ctx.strokePath()
         }
         ctx.restoreGState()
     }
