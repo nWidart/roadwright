@@ -88,7 +88,7 @@ private struct TownAccounts: View {
     private func today(_ report: Accounts) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Today so far").font(.headline).accessibilityAddTraits(.isHeader)
-            AccountBreakdown(entries: report.today.entries, net: report.todayNet)
+            AccountBreakdown(entries: report.todayEntries, net: report.todayNet)
             if !report.free {
                 Text("Taxes, commuter income and upkeep settle at midnight.")
                     .font(.footnote).foregroundStyle(ink.opacity(0.78)).fixedSize(horizontal: false, vertical: true)

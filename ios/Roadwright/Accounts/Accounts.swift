@@ -79,6 +79,25 @@ extension Accounts.Activity {
     }
 }
 
+extension Accounts {
+    var todayEntries: [AccountEntry] { days.isEmpty ? today.firstDay : today.entries }
+}
+
+extension Accounts.Activity {
+    // Until the first day has ended the web adds up fares and funding, and
+    // level grants and letters.
+    var firstDay: [AccountEntry] {
+        [
+            .init(title: "Deliveries", amount: deliveries),
+            .init(title: "Fares and transit funding", amount: fares + funding),
+            .init(title: "Bus service", amount: -costs),
+            .init(title: "Levels and letters", amount: grants + letters),
+            .init(title: "Roads after refunds", amount: -roads),
+            .init(title: "Bus purchases", amount: -purchases),
+        ]
+    }
+}
+
 extension Accounts.Statement {
     var entries: [AccountEntry] {
         var rows = activity.entries

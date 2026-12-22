@@ -12,6 +12,21 @@ extension Check {
                                        funding: 9, costs: 60, purchases: 800, roads: -20)
         let entries = refund.entries
         precondition(entries.income == 288 && entries.expenses == 860)
+        // Until a day has ended the web gives each of these pairs one row.
+        let pairs = ["Fares and transit funding": 15, "Levels and letters": 250]
+        let opened = refund.firstDay
+        precondition(opened.map(\.title) == ["Deliveries", "Fares and transit funding", "Bus service",
+                                             "Levels and letters", "Roads after refunds", "Bus purchases"])
+        precondition(opened.allSatisfy { pairs[$0.title] == nil || pairs[$0.title] == $0.amount })
+        precondition(opened.income == entries.income && opened.expenses == entries.expenses)
+        for start in [StartMap.classic(.hamlet), .seed(3_733_755_443)] {
+            let new = try Town(start: start, name: "New", sandbox: false)
+            let first = try Accounts(game: new.game)
+            precondition(first.todayEntries.map(\.title) == opened.map(\.title))
+            _ = new.game.advance(steps: 1801)
+            let second = try Accounts(game: new.game)
+            precondition(second.todayEntries.map(\.title) == entries.map(\.title))
+        }
         precondition(dollars(-2.5) == "−$" + 2.5.formatted())
         precondition(dollars(0) == "$0" && dollars(5) == "+$5")
         let town = try store.add(river)
