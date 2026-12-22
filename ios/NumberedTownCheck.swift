@@ -2,7 +2,7 @@ import Foundation
 
 // The towns that ios/roundtrip.mjs made on a numbered map.
 struct NumberedTowns: Decodable {
-    let first, second, shift, queue: String
+    let first, midnight, second, shift, queue: String
 
     init(input: String) throws {
         let data = try Data(contentsOf: URL(fileURLWithPath: input + ".goals"))
@@ -119,7 +119,9 @@ extension Check {
 
         // Play each town on, so the web game can compare what the rules did.
         var played: [String: String] = [:]
-        for (part, text) in [("first", towns.first), ("second", towns.second), ("shift", towns.shift), ("queue", towns.queue)] {
+        let parts = [("first", towns.first), ("midnight", towns.midnight), ("second", towns.second),
+                     ("shift", towns.shift), ("queue", towns.queue)]
+        for (part, text) in parts {
             let town = try Town(id: UUID(), data: Data(text.utf8))
             precondition(town.game.generatedPlay())
             _ = town.game.advance(steps: 1000)

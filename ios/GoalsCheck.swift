@@ -83,6 +83,7 @@ extension Check {
         try await checkGuideRefresh(session, ends: street.ends)
         try await checkShiftHint(session, town: towns.shift)
         try await checkRepairBanner(session, town: towns.second)
+        try await checkLevelAtMidnight(session, town: towns.midnight)
 
         // The advice on the longest queue leads to the lanes of its junction.
         session.load(.restore(Data(towns.queue.utf8)))
@@ -175,6 +176,27 @@ extension Check {
         await session.waitForInput()
         precondition(shown && session.inspector.people && session.inspector.detail?.building != nil)
         session.dismissInspection()
+    }
+
+    // One step ends the day and brings a level. The day waits for the player
+    // to close the window.
+    @MainActor
+    private static func checkLevelAtMidnight(_ session: Session, town: String) async throws {
+        session.load(.restore(Data(town.utf8)))
+        await session.waitForInput()
+        precondition(session.status!.level == 1)
+        let start = session.status!.tick
+        session.play(at: .fastest)
+        await session.play { deadline in
+            if session.status!.tick > start + 100 { session.playing = false }
+            return deadline
+        }
+        precondition(session.status!.tick == start + 60 && session.visibleReward?.title == "City Level 2")
+        precondition(session.visibleDay == nil && !session.playing)
+        session.reward = nil
+        precondition(session.visibleDay?.report.day == 2, "A new level loses the day that ended with it")
+        precondition(session.playing)
+        session.playing = false
     }
 
     // Compare trips after a road edit, close the banner, and edit again.

@@ -124,30 +124,23 @@ extension Check {
     private static func checkLevelWindow(store: TownStore, river: Data) async throws {
         let town = try store.add(river)
         let window = town.game.levelUpWindow(reward: town.game.progression().mission!.next)
-        _ = town.game.advance(steps: 1798)
-        try store.save(town)
         let session = Session(store: store)
         session.load(.resume)
         await session.waitForInput()
 
-        // The window waits behind the menu while the clock passes midnight.
+        // The window waits behind the menu.
         session.toggleMenu()
         session.reward = window
         session.play(at: .fastest)
-        await session.play { deadline in
-            if session.status!.tick > 1804 { session.playing = false }
-            return deadline + .milliseconds(100)
-        }
-        session.playing = true
+        precondition(session.visibleReward == nil && session.playing)
         session.toggleMenu()
-        precondition(session.visibleReward == window && session.visibleDay == nil && !session.playing)
+        precondition(session.visibleReward == window && !session.playing)
         // No step runs behind it, so no other level can take its place.
         let tick = session.status!.tick
         await session.play { $0 }
         precondition(session.status!.tick == tick && session.reward == window)
         session.reward = nil
         precondition(session.playing)
-        precondition(session.visibleDay?.report.day == 1, "A new level loses the day that ended with it")
 
         // A building from the window stills the map only until the player is
         // done with it. So does planning a second town.

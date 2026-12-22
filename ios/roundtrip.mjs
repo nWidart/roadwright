@@ -38,8 +38,44 @@ function opened(town) {
   return sim;
 }
 
+// The town of that first morning an evening later, 60 steps before it
+// reaches its second level in the very step that ends the day. The level
+// waits for the first delivery to a shop, so where the shop stands along the
+// street sets the step.
+function levelAtMidnight(map, morning) {
+  const copy = (sim) => opened({ map, game: sim.save() });
+  const walk = (sim, steps) => { for (let i = 0; i < steps; i++) sim.step(); };
+  const day = (sim) => sim.last_day()[0];
+  walk(morning, 2300);
+  const night = copy(morning);
+  const before = day(night);
+  let midnight = 0;
+  for (; day(night) === before; midnight++) night.step();
+  night.free();
+  assert(morning.demolish_building(80, 17));
+  walk(morning, midnight - 420);
+  for (let x = -60; x <= 80; x += 2) {
+    const town = copy(morning);
+    if (town.build_place(x, -16, 3)) {
+      const evening = copy(town);
+      walk(town, 419);
+      const level = town.city_level();
+      town.step();
+      if (level === 1 && town.city_level() === 2) {
+        assert.equal(day(town), before + 1);
+        town.free();
+        walk(evening, 360);
+        return evening;
+      }
+      evening.free();
+    }
+    town.free();
+  }
+  assert.fail('No shop brings the level at midnight');
+}
+
 // A numbered map on its first morning with a job to go to, then on its
-// second level, then on its fifth, just before workers miss the start of
+// second level, once at midnight, then on its fifth, just before workers miss the start of
 // their shift again, then on day 12, with a queue to report at midnight.
 function numberedTowns() {
   const map = 3733755443;
@@ -63,6 +99,9 @@ function numberedTowns() {
         const morning = opened({ map, game: sim.save() });
         morning.step();
         write('first', morning);
+        const evening = levelAtMidnight(map, morning);
+        write('midnight', evening);
+        evening.free();
         morning.free();
       }
       if (built === 2) write('second');
