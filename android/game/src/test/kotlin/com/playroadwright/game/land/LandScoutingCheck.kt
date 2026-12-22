@@ -19,6 +19,8 @@ import kotlin.test.assertTrue
 class LandScoutingCheck {
     private val far = LandTile(-1, 1)
     private val mine = LandTile(-1, -1)
+    // An empty tile that the town of level 4 owns.
+    private val spare = LandTile(0, 1)
 
     private suspend fun Checking.town(name: String = "last-token"): Session {
         val session = session(store("towns"))
@@ -33,6 +35,12 @@ class LandScoutingCheck {
         land.select(tile)
         settle()
         assertEquals(tile, land.scout?.tile)
+    }
+
+    // Give back `tile` for the scouted one.
+    private fun Session.swap(tile: LandTile) {
+        val card = land.scout!!
+        land.exchange(card, card.swaps.first { it.x == tile.x && it.y == tile.y })
     }
 
     private val Session.owned: Set<LandTile> get() = LandTile.tiles(map!!.snapshot.unlocked)
@@ -61,7 +69,7 @@ class LandScoutingCheck {
         val session = town()
         val land = session.land
         session.scout(far)
-        land.buy()
+        land.buy(land.scout!!)
         assertTrue(land.busy)
         session.settle()
         assertTrue(!land.busy && far in session.owned && session.saved)
@@ -69,13 +77,15 @@ class LandScoutingCheck {
         assertFalse(land.opened!!.swapped)
         val relief = land.scout!!.relief!!
         assertEquals(mine, land.scout!!.tile)
-        assertFalse(session.canUndo && session.notes.isEmpty())
+        // Undo cannot take a purchase back.
+        assertFalse(session.canUndo)
+        assertTrue(session.notes.isEmpty())
         // The card of another tile leaves the way out open.
         session.scout(LandTile(1, 1))
         assertNull(land.scout!!.relief)
         session.scout(mine)
         assertEquals(relief, land.scout!!.relief)
-        land.advance()
+        land.advance(land.scout!!)
         session.settle()
         assertTrue(mine in session.owned && land.scout == null)
         assertEquals(relief.site, land.site)
@@ -95,12 +105,11 @@ class LandScoutingCheck {
         val session = town()
         val land = session.land
         session.scout(far)
-        land.buy()
+        land.buy(land.scout!!)
         session.settle()
         val before = session.owned
-        val swap = land.scout!!.swaps.first { it.x == far.x && it.y == far.y }
         val site = land.scout!!.relief!!.site
-        land.exchange(swap)
+        session.swap(far)
         session.settle()
         assertTrue(mine in session.owned && far !in session.owned)
         assertTrue(session.canUndo && land.opened!!.swapped && land.opened!!.tile == mine)
@@ -114,20 +123,93 @@ class LandScoutingCheck {
         assertTrue(mine in session.owned && session.error == null)
     }
 
+    // The button stays on screen until the town without the swap shows, and
+    // an older edit waits behind the swap.
+    @Test
+    fun `two taps on undo take back the exchange alone`() = checking {
+        val session = town("level-4")
+        val land = session.land
+        val before = session.owned
+        fun plan(areas: String) =
+            session.enqueue { session.commit { it.setAreas(areas, session.map!!.snapshot.revision).isEmpty() } }
+        plan("""[{"id":1,"name":"West","parent":0,"market":0,"cells":[[0,0]]}]""")
+        session.settle()
+        session.scout(LandTile(0, -1))
+        session.swap(spare)
+        session.settle()
+        repeat(2) { land.undoExchange() }
+        session.settle()
+        assertEquals(before, session.owned)
+        assertTrue("West" in session.map!!.snapshot.townPins && session.canUndo && !land.busy)
+
+        // An edit already in the queue goes on top of the swap. Both stay.
+        session.scout(LandTile(0, -1))
+        session.swap(spare)
+        session.settle()
+        plan("[]")
+        land.undoExchange()
+        session.settle()
+        assertEquals(before - spare + LandTile(0, -1), session.owned)
+        assertFalse("West" in session.map!!.snapshot.townPins)
+    }
+
+    @Test
+    fun `quick taps act once and on the tile that is shown`() = checking {
+        val session = town()
+        val land = session.land
+        val before = session.owned
+        session.scout(far)
+        val shown = land.scout!!
+        // The card of another tile is on its way.
+        land.select(LandTile(1, 1))
+        land.buy(shown)
+        session.settle()
+        assertEquals(LandTile(1, 1), land.scout?.tile)
+        assertTrue(session.owned == before && session.map!!.tileTokens == 1 && !land.busy)
+
+        session.scout(far)
+        repeat(2) { land.scout?.let(land::buy) }
+        session.settle()
+        assertEquals(before + far, session.owned)
+        assertTrue(land.refusal.isEmpty() && land.opened?.tile == far)
+        // A tap for a card that has gone does nothing.
+        land.advance(shown)
+        session.settle()
+        assertEquals(before + far, session.owned)
+
+        repeat(2) { land.scout?.let(land::advance) }
+        session.settle()
+        assertEquals(before + far + mine, session.owned)
+        session.scout(LandTile(1, 1))
+        assertEquals(1u, land.scout!!.owed)
+    }
+
+    @Test
+    fun `two taps on a swap make one`() = checking {
+        val session = town()
+        val land = session.land
+        session.scout(far)
+        land.scout?.let(land::buy)
+        session.settle()
+        val before = session.owned
+        repeat(2) { session.swap(far) }
+        session.settle()
+        assertEquals(before - far + mine, session.owned)
+        assertTrue(session.notes.size == 1 && land.refusal.isEmpty())
+    }
+
     // Buying land beyond the swapped tile cannot be undone, and then the
     // swap cannot either. The player reads why.
     @Test
     fun `a refused undo says why`() = checking {
         val session = town("level-4")
         val land = session.land
-        // The town owns the middle tile and an empty one below it.
-        val spare = LandTile(0, 1)
         val taken = LandTile(0, -1)
         session.scout(taken)
-        land.exchange(land.scout!!.swaps.first { it.x == spare.x && it.y == spare.y })
+        session.swap(spare)
         session.settle()
         session.scout(LandTile(0, -2))
-        land.buy()
+        land.buy(land.scout!!)
         session.settle()
         assertTrue(session.canUndo)
         val owned = session.owned
@@ -146,14 +228,14 @@ class LandScoutingCheck {
         // The town changes with the purchase already in the queue.
         val revision = land.scout!!.revision
         session.enqueue { session.commit { it.setAreas("[]", revision).isEmpty() } }
-        land.buy()
+        land.buy(land.scout!!)
         session.settle()
         assertEquals("The town changed. Scout the tile again.", land.refusal)
         assertTrue(land.scout!!.tile == far && land.scout!!.revision > revision)
         assertNull(land.opened)
         assertFalse(far in session.owned)
         // The next try works, and clears the reason.
-        land.buy()
+        land.buy(land.scout!!)
         session.settle()
         assertTrue(far in session.owned && land.refusal.isEmpty())
     }

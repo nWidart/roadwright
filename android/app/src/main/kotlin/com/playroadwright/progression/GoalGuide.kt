@@ -160,11 +160,13 @@ private fun GuideButton(action: GuideAction, take: (GuideStep) -> Unit) =
 
 // A button that wraps its words when they do not fit on a line.
 @Composable
-internal fun Pill(label: String, primary: Boolean, modifier: Modifier = Modifier, action: () -> Unit) {
+internal fun Pill(
+    label: String, primary: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, action: () -> Unit,
+) {
     BasicText(
         label,
         modifier.defaultMinSize(minHeight = 44.dp)
             .background(if (primary) sun else ink.copy(alpha = 0.08f), RoundedCornerShape(22.dp))
-            .clickable(role = Role.Button, onClick = action).padding(horizontal = 14.dp, vertical = 12.dp),
+            .clickable(enabled, role = Role.Button, onClick = action).padding(horizontal = 14.dp, vertical = 12.dp),
         style = heading.copy(fontWeight = if (primary) FontWeight.Bold else FontWeight.Medium))
 }

@@ -96,28 +96,42 @@ class LandScouting internal constructor(private val session: Session) : Session.
     }
 
     // Spend a token on the scouted tile. A purchase that Rust warned about
-    // may leave a building without a site, so ask for the way out.
-    fun buy() = act(
-        write = { game, card -> game.buyTile(card.x, card.y, card.revision, card.level) },
-        then = { card ->
+    // may leave a building without a site, so ask for the way out. Each of
+    // these takes the card that was on screen, so a late tap never acts on
+    // another tile.
+    fun buy(card: LandScout) = act(
+        card,
+        write = { it.buyTile(card.x, card.y, card.revision, card.level) },
+        then = {
             last = Opened(card.tile, swapped = false, revision)
             if (card.warning != null) read(null) else scout = null
         })
 
     // Give back an empty outer tile for the scouted one.
-    fun exchange(swap: LandSwap) = act(
-        undoable = true,
-        write = { game, card -> game.exchangeTile(swap.x, swap.y, card.x, card.y, card.revision, card.level) },
-        then = { card ->
+    fun exchange(card: LandScout, swap: LandSwap) = act(
+        card, undoable = true,
+        write = { it.exchangeTile(swap.x, swap.y, card.x, card.y, card.revision, card.level) },
+        then = {
             last = Opened(card.tile, swapped = true, revision)
             scout = null
             card.relief?.let { locate(it.site) }
         })
 
+    // Undo the exchange that `opened` tells of, but no older edit: a second
+    // tap may come before the town without the exchange shows.
+    fun undoExchange() {
+        val exchange = opened?.takeIf { it.swapped } ?: return
+        if (busy || !session.canUndo) return
+        busy = true
+        session.undo { opened === exchange }
+        session.enqueue { busy = false }
+    }
+
     // Take what Rust offers a town whose tokens cannot reach a site.
-    fun advance() = act(
-        write = { game, card -> game.advanceLand(card.x, card.y, card.revision, card.level) },
-        then = { card ->
+    fun advance(card: LandScout) = act(
+        card,
+        write = { it.advanceLand(card.x, card.y, card.revision, card.level) },
+        then = {
             scout = null
             card.relief?.let { locate(it.site) }
         })
@@ -136,30 +150,30 @@ class LandScouting internal constructor(private val session: Session) : Session.
 
     private class Refused(reason: String) : Exception(reason)
 
-    // Do one thing with the scouted tile. `write` answers why Rust refused
-    // it, or an empty text. A refusal shows on the card, not as an alert:
-    // the card that shows it is a fresh one.
+    // Do one thing with the scouted tile of `card`. `write` answers why Rust
+    // refused it, or an empty text. A refusal shows on the card, not as an
+    // alert: the card that shows it is a fresh one.
     private fun act(
-        undoable: Boolean = false, write: (Game, LandScout) -> String, then: suspend (LandScout) -> Unit,
+        card: LandScout, undoable: Boolean = false, write: (Game) -> String, then: suspend () -> Unit,
     ) {
-        val card = scout ?: return
-        if (busy || session.loading || session.tool != null) return
+        if (busy || scout?.tile != card.tile || session.loading || session.tool != null) return
         busy = true
         refusal = ""
         last = null
         session.enqueue {
             var took = false
             try {
-                // Another town opened since. It has no card.
-                if (scout == null) return@enqueue
+                // Another tile was on its way, or another town, which has
+                // no card.
+                if (scout?.tile != card.tile) return@enqueue
                 val change = { game: Game ->
-                    val reason = write(game, card)
+                    val reason = write(game)
                     if (reason.isNotEmpty()) throw Refused(reason)
                     true
                 }
                 if (undoable) session.commit(change = change) else session.change(change)
                 took = true
-                then(card)
+                then()
             } catch (refused: Refused) {
                 refusal = refused.message.orEmpty()
                 session.cue(Cue.REFUSED)

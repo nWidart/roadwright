@@ -763,9 +763,13 @@ class Session(
 
     fun undo() = replay(redo = false)
 
+    // The same, but only if `wanted` still holds when the edits before it
+    // are done.
+    internal fun undo(wanted: () -> Boolean) = replay(redo = false, wanted)
+
     fun redo() = replay(redo = true)
 
-    private fun replay(redo: Boolean) {
+    private fun replay(redo: Boolean, wanted: () -> Boolean = { true }) {
         if (!(if (redo) canRedo else canUndo)) return
         playing = false
         watchers.forEach { it.interrupted() }
@@ -773,7 +777,7 @@ class Session(
         val open = tool
         enqueue {
             val current = status ?: return@enqueue
-            if (!(if (redo) current.canRedo else current.canUndo)) return@enqueue
+            if (!(if (redo) current.canRedo else current.canUndo) || !wanted()) return@enqueue
             val (changed, frame) = worker.replay(redo)
             show(changed, frame)
             cue(Cue.UNDO)

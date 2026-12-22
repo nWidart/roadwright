@@ -75,7 +75,9 @@ internal fun LandSurvey(session: Session, map: MapPaths, missions: Boolean, seco
                 GlyphImage(ProgressGlyphs.DONE, size = 18.dp)
                 ReportHeader("Tile ${opened.tile.coordinates} unlocked")
             }
-            if (opened.swapped && session.canUndo) Pill("Undo the exchange", primary = false) { session.undo() }
+            if (opened.swapped && session.canUndo) {
+                Pill("Undo the exchange", primary = false, enabled = !land.busy, action = land::undoExchange)
+            }
             if (secondTown && scout == null) BasicText(SECOND_TOWN, style = reportBody)
         }
         if (scout != null) {
@@ -117,7 +119,7 @@ private fun ScoutCard(session: Session, scout: LandScout) {
                 style = reportBody.copy(color = danger))
         }
         scout.relief?.let { relief ->
-            Notice(relief.title, relief.text) { Pill(relief.button, primary = true) { land.advance() } }
+            Notice(relief.title, relief.text) { Pill(relief.button, primary = true, enabled = !land.busy) { land.advance(scout) } }
         }
         // An older map may offer one mine and no survey.
         if (scout.balance.isNotEmpty()) {
@@ -133,11 +135,13 @@ private fun ScoutCard(session: Session, scout: LandScout) {
             }
             if (scout.swaps.isNotEmpty()) {
                 ReportDisclosure({ BasicText("Exchange an empty outer tile", this, style = heading) }) {
-                    for (swap in scout.swaps) Pill(swap.label, primary = false) { land.exchange(swap) }
+                    for (swap in scout.swaps) {
+                        Pill(swap.label, primary = false, enabled = !land.busy) { land.exchange(scout, swap) }
+                    }
                 }
             }
             BasicText(scout.balance, style = reportBody)
-            if (scout.unlock.isNotEmpty()) UnlockButton(scout.unlock, risky = scout.warning != null, !land.busy) { land.buy() }
+            if (scout.unlock.isNotEmpty()) UnlockButton(scout.unlock, risky = scout.warning != null, !land.busy) { land.buy(scout) }
         }
     }
 }
