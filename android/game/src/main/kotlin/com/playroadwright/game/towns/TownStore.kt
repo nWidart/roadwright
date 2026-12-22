@@ -293,16 +293,27 @@ class TownStore(val directory: File) {
         return path(slot.file).readBytes()
     }
 
-    // What the file of a town says about itself, or null when it is gone. A
-    // save puts a whole new file in place, so this can run beside one.
+    // What the file of a town says about itself, or null when it is gone or
+    // too large to read. A save puts a whole new file in place, so this can
+    // run beside one.
     fun facts(slot: Slot): TownFacts? {
-        val data = try {
-            path(slot.file).readBytes()
+        val file = path(slot.file)
+        if (file.length() > IMPORT_LIMIT) return null
+        return try {
+            val data = file.readBytes()
+            TownFacts(people(data.decodeToString()), data.size.toLong())
         } catch (_: IOException) {
-            return null
+            null
+        } catch (_: OutOfMemoryError) {
+            // The open town may leave too little room for another one.
+            null
         }
-        val people = runCatching { json.decodeFromString<TownFacts.People>(data.decodeToString()).people }.getOrNull()
-        return TownFacts(people, data.size.toLong())
+    }
+
+    private fun people(town: String): UInt? = try {
+        json.decodeFromString<TownFacts.People>(town).people
+    } catch (_: IllegalArgumentException) {
+        null
     }
 
     fun open(id: UUID): Town {

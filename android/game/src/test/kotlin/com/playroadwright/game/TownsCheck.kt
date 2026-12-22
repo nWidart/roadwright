@@ -8,6 +8,7 @@ import com.playroadwright.game.towns.TownFacts
 import com.playroadwright.game.towns.TownStore
 import com.playroadwright.game.towns.suggestedName
 import com.playroadwright.game.towns.text
+import java.io.RandomAccessFile
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -37,6 +38,11 @@ class TownsCheck {
         assertEquals(TownFacts(session.status!!.people, file.length()), session.facts(slot))
         file.writeText("{}")
         assertEquals(TownFacts(null, 2), session.facts(slot))
+        // No town is this large, and the second would not fit in memory.
+        for (size in listOf(TownStore.IMPORT_LIMIT + 1L, 3L shl 30)) {
+            RandomAccessFile(file, "rw").use { it.setLength(size) }
+            assertNull(session.facts(slot))
+        }
         file.delete()
         assertNull(session.facts(slot))
     }
