@@ -184,7 +184,8 @@ struct TownLibrary: View {
                 Text("Unlimited buildings · Missions off").font(.subheadline)
             }
             let size = session.store.bytes(slot)
-            Text((size.map { savedTownSummary(people: Int(status.people), bytes: $0) } ?? "\(status.people) people")
+            let notes = townFileNotes(people: status.people, bytes: UInt64(size ?? 0))
+            Text(notes.people + (size == nil ? "" : " · " + notes.size)
                  + " · \(status.clock) · \(status.budgetLabel)")
                 .font(.subheadline).monospacedDigit()
             ViewThatFits(in: .horizontal) {

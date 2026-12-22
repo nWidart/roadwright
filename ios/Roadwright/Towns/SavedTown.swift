@@ -3,9 +3,8 @@ import ImageIO
 
 // "312 people · 48 KB", as in the list of the web.
 func savedTownSummary(people: Int?, bytes: Int) -> String {
-    let size = bytes < 1 << 20 ? "\((bytes + 1023) / 1024) KB" : String(format: "%.1f MB", Double(bytes) / Double(1 << 20))
-    guard let people else { return "Unreadable save · " + size }
-    return "\(people) \(people == 1 ? "person" : "people") · " + size
+    let notes = townFileNotes(people: people.map { UInt32(clamping: $0) }, bytes: UInt64(bytes))
+    return "\(notes.people) · \(notes.size)"
 }
 
 // A picture of a save stays in the Caches folder of this device. Its name
