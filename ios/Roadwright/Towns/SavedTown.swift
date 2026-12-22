@@ -75,8 +75,8 @@ actor SavedTowns {
            let data = try? Data(contentsOf: folder.appendingPathComponent(picture.name)) {
             return SavedTown(summary: savedTownSummary(people: picture.people, bytes: bytes), picture: data)
         }
-        kept.forEach(remove)
         guard let data = try? Data(contentsOf: store.file(slot)), let town = try? Town(id: slot.id, data: data) else {
+            kept.forEach(remove)
             return SavedTown(summary: savedTownSummary(people: nil, bytes: bytes), picture: nil)
         }
         let people = Int(town.game.advance(steps: 0).people)
@@ -84,7 +84,10 @@ actor SavedTowns {
         if let picture {
             let name = SavedPicture(file: slot.file, modified: modified, people: people).name
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try? picture.write(to: folder.appendingPathComponent(name), options: .atomic)
+            // The old picture goes only once the new one is whole.
+            if (try? picture.write(to: folder.appendingPathComponent(name), options: .atomic)) != nil {
+                kept.forEach(remove)
+            }
         }
         return SavedTown(summary: savedTownSummary(people: people, bytes: bytes), picture: picture)
     }

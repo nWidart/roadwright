@@ -140,6 +140,15 @@ private func checkSavedTowns(root: URL, input: Data) async throws {
     try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 9)], ofItemAtPath: store.file(slot).path)
     _ = await towns.read(slot)
     precondition(count.value == 2 && names().count == 1)
+    // The old picture stays when a new one cannot be written.
+    let old = names()
+    try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 10)], ofItemAtPath: store.file(slot).path)
+    try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+    let unwritten = await towns.read(slot)!
+    precondition(unwritten.picture != nil && names() == old)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+    _ = await towns.read(slot)
+    precondition(names().count == 1 && names() != old)
     // Nothing new goes into the save or beside it, so nothing new is uploaded.
     let kept = try FileManager.default.contentsOfDirectory(atPath: store.directory.path)
     let size = try Data(contentsOf: store.file(slot)).count
