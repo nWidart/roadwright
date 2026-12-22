@@ -19,15 +19,11 @@ import kotlin.math.sin
 // y, angle, elevation and lane for every sign or lamp. Use one of these
 // from one thread only.
 class JunctionMap(lots: LotArt) {
-    // The web's own give-way sign, a red triangle with a white middle.
-    private val giveWay by lazy(LazyThreadSafetyMode.NONE) {
-        lots.map.signs.giveWay.map { it.shapes.path() to paint(it.fill!!, it.alpha) }
-    }
+    // The web's own give-way sign.
+    private val giveWay by lazy(LazyThreadSafetyMode.NONE) { lots.map.signs.giveWay.map { it to it.shapes.path() } }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeJoin = Paint.Join.ROUND
-    }
+    // Its corners are sharp, as on the web.
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val clip = Rect()
 
     fun controls(values: FloatArray, canvas: Canvas, zoom: Float) {
@@ -43,11 +39,15 @@ class JunctionMap(lots: LotArt) {
                 scale(size, size)
                 line.strokeWidth = 0.26f
                 line.color = MapArtwork.OUTLINE
+                // These turn with their traffic, and the bus lane sign does not.
+                if (kind in 4..6) rotate(Math.toDegrees(values[i + 3].toDouble()).toFloat())
                 when {
                     kind == 7 -> busLane(this)
-                    kind == 4 -> for ((path, colour) in giveWay) {
-                        fill.color = colour
-                        drawPath(path, fill)
+                    kind == 4 -> for ((coat, path) in giveWay) {
+                        val brush = if (coat.stroke == null) fill else line
+                        brush.color = paint(coat.fill ?: coat.stroke!!, coat.alpha)
+                        line.strokeWidth = coat.width
+                        drawPath(path, brush)
                     }
                     kind < 4 -> {
                         fill.color = if (kind == 0) RED else if (kind == 1) ORANGE else GREEN

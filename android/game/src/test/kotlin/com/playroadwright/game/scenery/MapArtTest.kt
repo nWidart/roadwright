@@ -72,11 +72,11 @@ class MapArtTest {
 
     @Test
     fun `the give-way sign comes from the web's own drawing`() {
-        // Its dark back, its white rim, the red and the white middle.
-        val coats = map.signs.giveWay
-        assertEquals(4, coats.size)
-        assertEquals(map.colours.ink, coats[0].fill)
-        assertTrue(coats.all { coat -> coat.shapes.all { it.poly!!.size == 6 } })
+        // Its white face and its red edge.
+        val (face, edge) = map.signs.giveWay
+        assertEquals(0xffffff, face.fill)
+        assertTrue(edge.stroke != null && edge.width > 0)
+        for (coat in listOf(face, edge)) assertEquals(6, coat.shapes.single().poly!!.size)
     }
 
     @Test

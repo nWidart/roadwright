@@ -99,7 +99,8 @@ class ShelterArt(
     val shownFrom: Float, val leastWidth: Float, val coats: List<ShapeCoat>, val people: List<List<ShapeCoat>>,
 )
 
-// The give-way sign, with its middle at 0, 0 and of size 1.
+// The give-way sign for traffic that goes along x, with its middle at 0, 0
+// and of size 1.
 @Serializable
 class SignArt(val giveWay: List<ShapeCoat>)
 
