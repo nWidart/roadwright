@@ -248,6 +248,9 @@ pub struct TownMap {
     pub buildings: Vec<f32>,
     pub trees: Vec<f32>,
     pub tiles: Vec<f32>,
+    /// Why the next city level gives no token, in a town that owes some after
+    /// a land advance. Empty if it owes none.
+    pub land_debt: String,
     pub unlocked: Vec<i32>,
     pub unlockable: Vec<i32>,
     /// The `edits` of the `SceneryVersion` it was made from.
@@ -456,6 +459,7 @@ impl Game {
             buildings: sim.buildings(),
             trees: sim.trees(),
             tiles: sim.tile_info(),
+            land_debt: land::debt(sim),
             unlocked: sim.unlocked_tiles(),
             unlockable: sim.unlockable_tiles(),
             revision: sim.edit_revision(),

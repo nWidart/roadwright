@@ -77,6 +77,11 @@ impl Town {
             self.deck_enabled && self.scenario.is_none() && graph.terrain().tiles.enabled;
     }
 
+    /// The tile tokens to repay before the next one is for the player.
+    pub fn land_debt(&self) -> u32 {
+        self.land.debt
+    }
+
     /// Help the player find borrowed land or a permitted plot again after
     /// reloading. Check the frontage again in case a road has moved.
     pub fn land_guide(&self, graph: &Graph) -> Option<Guide> {

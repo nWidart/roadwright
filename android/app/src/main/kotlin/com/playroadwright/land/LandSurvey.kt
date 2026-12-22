@@ -95,7 +95,8 @@ internal fun LandSurvey(session: Session, map: MapPaths, missions: Boolean, seco
             }
         }
         if (map.snapshot.tiles[5] < 1f && map.snapshot.unlockable.isNotEmpty()) {
-            BasicText(if (missions) NEXT_TOKEN else NO_TOKENS, style = reportBody)
+            BasicText(
+                if (missions) map.snapshot.landDebt.ifEmpty { NEXT_TOKEN } else NO_TOKENS, style = reportBody)
         }
     }
 }

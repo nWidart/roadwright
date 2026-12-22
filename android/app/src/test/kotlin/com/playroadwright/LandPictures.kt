@@ -78,6 +78,16 @@ class LandPictures : Pictures() {
         find("Build a two-way street along the line, then connect it to town.")
     }
 
+    // The next level repays the advance before it gives a token.
+    @Test fun owed() = picture("land-owed") {
+        stranded()
+        click("Take land advance")
+        settle()
+        click("Map tiles")
+        waitForStart("Tap a +")
+        find("The next city level repays the token your town owes.")
+    }
+
     @Test fun exchange() = app {
         stranded()
         scrollTo("Exchange an empty outer tile")

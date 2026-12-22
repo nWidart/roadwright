@@ -419,6 +419,10 @@ impl Sim {
         serde_json::to_string(&self.town.scout(self.world.graph(), (x, y))).unwrap()
     }
 
+    pub fn land_debt(&self) -> u32 {
+        self.town.land_debt()
+    }
+
     pub fn land_guide(&self) -> String {
         serde_json::to_string(&self.town.land_guide(self.world.graph())).unwrap()
     }
