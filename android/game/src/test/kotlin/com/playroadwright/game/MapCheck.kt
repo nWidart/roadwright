@@ -58,8 +58,6 @@ class MapCheck {
         assertEquals(1, map.roads.count { it.bounds.intersects(horizontal) })
         assertTrue(map.roads[1].bounds.intersects(vertical))
         assertFalse(map.roads[0].bounds.intersects(vertical))
-        assertTrue(map.markings[0].bounds.intersects(Bounds.of(0.8, 10.0, 1.0, 1.0)))
-        assertFalse(map.markings[0].bounds.intersects(vertical))
         // The overview includes outlying art, the far bank and unlocked
         // ground even when the roads are all near the origin.
         town = town.copy(
@@ -156,7 +154,6 @@ class MapCheck {
         assertTrue(map.ends.isEmpty())
         val origin = Bounds.around(0.0, 0.0, 1.0)
         assertFalse(map.roads[0].bounds.intersects(origin))
-        assertFalse(map.markings[0].bounds.intersects(origin))
         assertFalse(map.terrain[0].bounds.intersects(origin))
         // Only the building counts, far from the origin.
         assertFalse(map.openingFrame.contains(Point(0.0, 0.0)))

@@ -27,14 +27,11 @@ class MapPaths(val snapshot: TownMap, val scenery: Scenery = Scenery.NONE) {
         val speed: Float, val width: Float, val line: FloatArray, val bounds: Bounds, val from: Int, val to: Int,
     )
 
-    class Marking(val kind: Int, val speed: Float, val line: FloatArray, val bounds: Bounds)
-
     data class End(val x: Float, val y: Float, val level: Int)
 
     val lots: List<Lot>
     val terrain: List<Terrain>
     val roads: List<Road>
-    val markings: List<Marking>
     // Where a road stops without meeting another.
     val ends: List<End>
     // The edge of the land the player owns: x and y of both ends of each piece.
@@ -108,18 +105,6 @@ class MapPaths(val snapshot: TownMap, val scenery: Scenery = Scenery.NONE) {
                 tiles[1] + size * snapshot.unlocked[tile], tiles[2] + size * snapshot.unlocked[tile + 1], size / 2)
         }
         boundary = outerEdges(unlocked)
-
-        val paint = snapshot.markings
-        val lines = mutableListOf<Marking>()
-        i = 0
-        while (i < paint.size) {
-            val count = paint[i].toInt()
-            val line = paint.line(i + 3, count)
-            // Even the widest bus stripe is under two metres at zoom 0.65.
-            lines += Marking(paint[i + 1].toInt(), paint[i + 2], line, line.bounds().inset(-1.0, -1.0))
-            i += 3 + count * 2
-        }
-        markings = lines
     }
 
     // What a new town shows when it opens: its roads and buildings, with

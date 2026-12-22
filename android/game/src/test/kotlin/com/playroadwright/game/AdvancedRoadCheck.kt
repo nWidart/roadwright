@@ -214,7 +214,7 @@ class AdvancedRoadCheck {
         session.settle()
         assertTrue(session.roadPin == null && session.saved)
         val paint = session.map!!.snapshot.markings
-        assertTrue(session.map!!.markings.any { it.kind == 7 })
+        assertTrue(session.map!!.snapshot.paint.any { it.kind == 7 })
         session.export(session.slots[0].id)
         session.settle()
         output(".lane.json").writeBytes(session.document!!)
@@ -237,7 +237,7 @@ class AdvancedRoadCheck {
         assertTrue(session.pendingRoad != null && session.map!!.snapshot.roads == intact)
         session.confirmRoad()
         session.settle()
-        assertTrue(session.saved && !session.canRedo && session.map!!.markings.none { it.kind == 7 })
+        assertTrue(session.saved && !session.canRedo && session.map!!.snapshot.paint.none { it.kind == 7 })
         val wide = session.map!!.snapshot.roads
         session.editRoads(RoadEditMode.REMOVE_LANE)
         tap(600.0, 677.0)
