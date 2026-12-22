@@ -8,6 +8,9 @@ export function outlineAlpha(zoom: number): number {
   return Math.min(1, Math.max(0, (0.9 - zoom) / 0.6));
 }
 
+/** Width of that wider outline along each side of a road, m. */
+export const FAR_KERB = 3 * KERB;
+
 /** How far the deck of a bridge reaches beyond each side of its road, m. */
 const DECK = 1.8;
 

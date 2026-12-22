@@ -99,7 +99,7 @@ const vertex = `
 // Broad, soft patches of lighter, darker and drier grass, then finer grain
 // that fades in only once it is large enough on screen not to shimmer.
 // All of it is fixed to the ground, so it keeps still as the camera moves.
-const fragment = `
+export const fragment = `
   precision highp float;
   in highp vec2 world;
   in float zoom;
