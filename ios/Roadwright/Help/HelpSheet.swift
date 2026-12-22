@@ -18,6 +18,7 @@ struct HelpSheet: View {
                     Section {
                         Button {
                             showHints = true
+                            session.foldGuide(false)
                             dismiss()
                             if session.bar == .menu { session.toggleMenu() }
                         } label: {
