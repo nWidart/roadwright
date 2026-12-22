@@ -34,6 +34,8 @@ import uniffi.roadwright_native.Game
 import uniffi.roadwright_native.classicTown
 import uniffi.roadwright_native.openTown
 import uniffi.roadwright_native.saveVersion
+import uniffi.roadwright_native.TownFileNotes
+import uniffi.roadwright_native.townFileNotes
 
 data class Camera(val x: Double, val y: Double, val zoom: Double) {
     // What a town file can hold: a real place and a zoom above zero.
@@ -274,6 +276,11 @@ data class Slot(
 data class TownFacts(val people: UInt?, val bytes: Long, val read: Boolean = true) {
     @Serializable
     internal class People(val people: UInt)
+
+    // The words of the list of towns. They leave out the people of a file
+    // that was not read.
+    val notes: TownFileNotes
+        get() = townFileNotes(people, bytes.toULong()).let { if (read) it else it.copy(people = "") }
 }
 
 private val unsafeInFilename = Regex("""[^\p{L}\p{N} _-]""")
@@ -311,6 +318,9 @@ class TownStore(val directory: File) {
             large
         }
     }
+
+    // The size of the file of a town, or null when it is gone.
+    fun size(slot: Slot): Long? = path(slot.file).length().takeIf { it > 0 }
 
     private fun people(town: String): UInt? = try {
         json.decodeFromString<TownFacts.People>(town).people
