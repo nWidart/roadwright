@@ -287,6 +287,10 @@ test('Daily earnings, phone layout and kept towns', { tag: '@town' }, async ({ p
   await expect.soft(page.locator('#budget'), 'the numbers keep the last day').toContainText(`Operating result +$${earned}`);
   await shot('pay-6-numbers-after-a-day');
   await page.locator('#stats-button').dispatchEvent('click');
+  await page.locator('#settings-button').click();
+  await page.locator('#free-build').scrollIntoViewIfNeeded();
+  await shot('pay-6-free-build-setting');
+  await page.locator('#settings-close').click();
   // On a phone: the budget, the card and the cost all inside the window.
   await size(PHONE);
   await shot('pay-7-phone-day-card');
