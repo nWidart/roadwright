@@ -125,6 +125,8 @@ The overhead map is in [Map](Roadwright/Map):
 - [FlatSheets](Roadwright/Map/FlatSheets.swift) says which squares to paint
   and to keep: the view and one square around it, and the whole town at one
   modest sharpness. A square takes a megabyte, so the rest goes at once.
+  After a memory warning it keeps only the view for two seconds, and longer
+  each time that memory is short again soon after.
 - [FlatTraffic](Roadwright/Map/FlatTraffic.swift) draws vehicles, parked cars
   and people who wait at a stop over the ground on each frame. Below zoom 2 a
   vehicle is a plain box in its own colour. Parked cars show from zoom 0.65.

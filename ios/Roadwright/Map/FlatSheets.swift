@@ -75,6 +75,12 @@ final class FlatSheets {
     private var zooms = 0
     // True for a moment after painting failed.
     private var resting = false
+    // How many squares to keep around the view: none for a moment after a
+    // memory warning. That moment, in seconds, gets longer when memory is
+    // short again soon after they are back.
+    private var margin = 1
+    private var spareRest = 1.0
+    private var warnings = 0
 
     init(root: CALayer, work: @escaping (@escaping @Sendable () -> Void, @escaping Then) -> Void,
          later: @escaping (Double, @escaping Then) -> Void) {
@@ -151,9 +157,27 @@ final class FlatSheets {
     func dropSpare() {
         previous?.layer.removeFromSuperlayer()
         previous = nil
-        if let detail { trim(detail, margin: 0) }
-        // Once memory is free again, paint what is just out of view.
-        later(2) { [weak self] in self?.next() }
+        if margin > 0 { spareRest = min(2 * spareRest, 32) }
+        margin = 0
+        warnings += 1
+        later(spareRest) { [weak self, warnings] in
+            guard let self, self.warnings == warnings else { return }
+            margin = 1
+            next()
+            later(60) { [weak self] in
+                guard let self, self.warnings == warnings else { return }
+                spareRest = 1
+            }
+        }
+        if let detail {
+            trim(detail, margin: 0)
+            // What is on its way may be out of view as well.
+            if batch?.sheet === detail {
+                batch?.stop.call()
+                batch = nil
+            }
+        }
+        next()
     }
 
     private func trim(_ sheet: Sheet, margin: Int) {
@@ -195,7 +219,7 @@ final class FlatSheets {
         guard let scene, awake, !resting, !view.isEmpty else { return }
         // Now, not once a batch is done: a camera that keeps moving always
         // has another one to paint.
-        if let detail { trim(detail, margin: 1) }
+        if let detail { trim(detail, margin: margin) }
         let wanted = FlatGrid(zoom: zoom, scale: zoom * screenScale)
         if let batch {
             // After a long pinch or jump, a batch may show none of the view.
@@ -218,8 +242,8 @@ final class FlatSheets {
             let sheet = base.flatMap { $0.grid == grid ? $0 : nil } ?? Sheet(grid, screenScale: screenScale)
             if start(sheet, grid.tiles(covering: area), scene, isBase: true) { return }
         }
-        guard settled, let detail else { return }
-        _ = start(detail, detail.grid.tiles(covering: view, margin: 1), scene)
+        guard settled, margin > 0, let detail else { return }
+        _ = start(detail, detail.grid.tiles(covering: view, margin: margin), scene)
     }
 
     // False if every one of these tiles is up to date.

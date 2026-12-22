@@ -232,6 +232,47 @@ private func checkMemoryWarning() {
         precondition(phone.sheets.held.detail == phone.ring(), "After a warning at \(name) \(phone.sheets.held.detail.count) of \(phone.ring().count) tiles are back")
     }
     precondition(town.painted > 0)
+    checkRest()
+}
+
+// After a warning the squares just out of view stay away for a moment,
+// whatever the camera does, and the view stays sharp. That moment gets longer
+// if the memory is short again each time they are back.
+@MainActor
+private func checkRest() {
+    let phone = Phone()
+    phone.sheets.show(Squares())
+    phone.look(at: 0, zoom: 2)
+    phone.paint()
+    // The ring is on its way.
+    phone.timers.removeLast().then()
+    precondition(phone.jobs.count == 1 && phone.sheets.held.detail == phone.ring(0))
+    var metre = 0
+    // How long the ring stays away, in tenths of a second.
+    func away() -> Int {
+        phone.paint()
+        for tenth in 0...600 {
+            let held = phone.sheets.held.detail
+            if held == phone.ring() { return tenth }
+            precondition(held == phone.ring(0), "\(held.count) tiles after \(tenth) tenths, for \(phone.ring(0).count) in view")
+            metre += 5
+            phone.look(at: CGFloat(metre), zoom: 2)
+            phone.paint()
+            phone.wait(0.1)
+        }
+        fatalError("What is just out of view never comes back")
+    }
+    for wait in [20, 40, 80, 160, 320, 320] {
+        phone.sheets.dropSpare()
+        let found = away()
+        precondition(abs(found - wait) <= 1, "The ring is back after \(found) tenths, not \(wait)")
+    }
+    // Warnings that come together are one.
+    phone.wait(61)
+    phone.sheets.dropSpare()
+    phone.wait(1)
+    phone.sheets.dropSpare()
+    precondition(abs(away() - 20) <= 1)
 }
 
 // The largest iPad, either way up: sharp at every zoom, and a camera that
