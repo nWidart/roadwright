@@ -161,14 +161,10 @@ struct FlatTraffic {
 struct FlatLife {
     // Smaller than this, a parked car is a speck.
     static let shownFrom: CGFloat = 0.65
-    // The longest that a vehicle takes to turn in, in seconds.
-    private static let turning = 5.0
 
     // Knows who stands in which bay.
     private let parking = Parking()
     private var standing: [FlatTraffic.Car] = []
-    // Until then one of them still turns in.
-    private var busy = -Double.infinity
     // How many wait, by the id of the stop: its place in a look changes with
     // the stops of the town.
     private var queues: [UInt32: Int] = [:]
@@ -190,8 +186,7 @@ struct FlatLife {
         for stop in scene.shelters where life.queues.indices.contains(Int(stop.index)) {
             queues[stop.id] = Int(life.queues[Int(stop.index)])
         }
-        standing = vehicles(life, at: .infinity)
-        busy = stride(from: 6, to: life.arrivals.count, by: 7).map { Double(life.arrivals[$0]) + Self.turning }.max() ?? -.infinity
+        standing = Self.cars(parking.standing(life: life))
         return true
     }
 
@@ -203,15 +198,14 @@ struct FlatLife {
     }
 
     func cars(at now: Double, in view: CGRect) -> [FlatTraffic.Car] {
-        let cars = look.map { now < busy ? vehicles($0.life, at: now) : standing } ?? []
-        return cars.filter { view.contains($0.point) }
+        // Those who stand stay there until the next look. The few who have
+        // just turned in move on every frame.
+        let arriving = look?.life.arrivals.isEmpty == false ? Self.cars(parking.arriving(time: Float(now))) : []
+        return (standing + arriving).filter { view.contains($0.point) }
     }
 
-    private func vehicles(_ life: StreetLife, at now: Double) -> [FlatTraffic.Car] {
-        var life = life
-        life.time = Float(now)
-        let rows = parking.vehicles(life: life)
-        return stride(from: 0, to: rows.motion.count, by: VehiclePose.stride).map { i in
+    private static func cars(_ rows: ParkedVehicles) -> [FlatTraffic.Car] {
+        stride(from: 0, to: rows.motion.count, by: VehiclePose.stride).map { i in
             FlatTraffic.Car(point: rows.motion.point(i), heading: CGFloat(rows.motion[i + 2]),
                             kind: Int(rows.positions[i + 4]), paint: Int(rows.positions[i + 3]))
         }
