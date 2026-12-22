@@ -2,12 +2,8 @@ package com.playroadwright.game.progression
 
 import com.playroadwright.game.accounts.dollars
 import uniffi.roadwright_native.LevelReward
-import uniffi.roadwright_native.LevelUpWindow
 import uniffi.roadwright_native.NextStep
 import uniffi.roadwright_native.TownProgress
-
-// A level just reached, with what its window says.
-data class LevelUp(val reward: LevelReward, val window: LevelUpWindow)
 
 // The short line beside the level button. A made-up town has its next
 // step in a card of its own, so it says how many goals are met.

@@ -96,8 +96,8 @@ class ProgressionCheck {
             deadline + 250.milliseconds
         }
         val upgraded = progress.townProgress()!!
-        assertTrue(upgraded.level == 2u && progress.levelUp?.reward == mission.next)
-        assertTrue(progress.visibleLevelUp?.reward == mission.next && progress.daily == null)
+        assertTrue(upgraded.level == 2u && progress.levelUp?.title == "City Level 2")
+        assertEquals(progress.levelUp, progress.visibleLevelUp)
         assertEquals(mission.next.buildings, session.deck.choices.mapNotNull { it.remaining }.sum())
         assertEquals(mission.next.buildings, upgraded.mission?.unplaced)
         assertEquals(listOf("Country road", "Expressway"), upgraded.mission?.next?.unlocks)
@@ -108,9 +108,9 @@ class ProgressionCheck {
         assertEquals("3/3 yesterday", shifts.tally)
         assertNull(progress.visibleLevel)
         // The words are those of the moment the level was reached.
-        val window = progress.levelUp!!.window
+        val window = progress.levelUp!!
         assertTrue(window.title.isNotEmpty() && window.buildings.isNotEmpty() && window.unlocks.isNotEmpty())
-        progress.levelUp = null
+        progress.closeLevelUp()
         assertEquals(2u, progress.visibleLevel)
         assertTrue(upgraded.mapHint?.endsWith("0/${mission.next.buildings} placed") == true)
         val later = upgraded.copy(level = 3u)
@@ -142,7 +142,7 @@ class ProgressionCheck {
         assertEquals(listOf(0, 0, -1, 1), expanded.game.map().unlocked)
         // A load drops the reward, the day report and the commutes of the
         // town before.
-        progress.levelUp = session.ask { it.nextLevelUp() }
+        progress.reached(session.ask { it.nextLevelUp() }!!)
         progress.commutes = CommuteFeedback.Showing(CommuteSample(count = 3u, before = 30f, after = 20f, faster = 2u))
         session.load(Source.Resume)
         session.waitForInput()
@@ -320,7 +320,7 @@ class ProgressionCheck {
         val game = town.game
         assertTrue(game.buildBridge())
         game.advance(1801u)
-        val next = game.progression().mission!!.next
+        val next = game.progression().mission!!.next.buildings
         store.save(town)
         val session = session(store)
         val progress = Progress(session, Inspection(session))
@@ -337,7 +337,35 @@ class ProgressionCheck {
         session.waitForInput()
         // The step still showed, as the session promises.
         assertEquals(2u, session.status?.level)
-        assertTrue(progress.levelUp?.reward == next && Cue.UNLOCK in cues)
+        assertEquals(next, progress.levelUp?.buildings?.sumOf { it.count })
+        assertTrue(Cue.UNLOCK in cues)
+    }
+
+    // A tool can hide the window of a level while the town plays on.
+    @Test
+    fun `no level and no day is lost behind a window`() = checking {
+        val store = store("reward-waits")
+        val town = store.add(river)
+        assertTrue(town.game.buildBridge())
+        town.game.advance(1801u)
+        store.save(town)
+        val session = session(store)
+        val progress = Progress(session, Inspection(session))
+        session.load(Source.Resume)
+        session.waitForInput()
+        val first = town.game.nextLevelUp().copy(title = "First")
+        progress.reached(first)
+        // The day ends and the town reaches its level in the same steps.
+        session.step(4300)
+        session.waitForInput()
+        assertEquals(2u, session.status?.level)
+        assertEquals(first, progress.visibleLevelUp)
+        progress.closeLevelUp()
+        assertEquals("City Level 2", progress.visibleLevelUp?.title)
+        assertNull(progress.visibleDay)
+        progress.closeLevelUp()
+        assertNull(progress.visibleLevelUp)
+        assertEquals("Day 2 is done", progress.visibleDay?.report?.title)
     }
 
     // Not in the Swift checks: a step that was under way when a load began
@@ -349,7 +377,7 @@ class ProgressionCheck {
         val town = store.add(river)
         assertTrue(town.game.buildBridge())
         town.game.advance(1801u)
-        val next = town.game.progression().mission!!.next
+        val next = town.game.progression().mission!!.next.buildings
         store.save(town)
         val session = session(store)
         val progress = Progress(session, Inspection(session))
@@ -371,6 +399,6 @@ class ProgressionCheck {
         session.waitForInput()
         assertNotNull(session.error)
         assertEquals(2u, session.status?.level)
-        assertEquals(next, progress.levelUp?.reward)
+        assertEquals(next, progress.levelUp?.buildings?.sumOf { it.count })
     }
 }

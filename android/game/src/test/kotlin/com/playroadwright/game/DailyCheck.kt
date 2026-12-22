@@ -65,10 +65,13 @@ class DailyCheck {
         progress.daily = notice
         progress.commutes = progress.commutes.receive(slower)
         assertNull(progress.visibleCommutes)
-        progress.levelUp = town.game.nextLevelUp()
-        assertNull(progress.daily)
+        progress.reached(town.game.nextLevelUp())
+        assertNull(progress.visibleDay)
         assertNull(progress.visibleCommutes)
-        progress.levelUp = null
+        // The day waits under the window of the level.
+        progress.closeLevelUp()
+        assertEquals(notice, progress.visibleDay)
+        progress.daily = null
         assertEquals(slower, progress.visibleCommutes)
         assertTrue(slower.averages.startsWith("Average 31") && slower.averages.contains("before · 42"))
         progress.commutes = CommuteFeedback.Dismissed
@@ -134,18 +137,18 @@ class DailyCheck {
         // The button and the banners hide while a tool is open.
         progress.commutes = CommuteFeedback.Showing(quicker)
         assertEquals(quicker, progress.visibleCommutes)
-        progress.levelUp = town.game.nextLevelUp()
+        progress.reached(town.game.nextLevelUp())
         assertNotNull(progress.visibleLevelUp)
-        progress.levelUp = null
+        progress.closeLevelUp()
         progress.daily = card
         assertTrue(progress.visibleLevel != null && progress.visibleDay != null)
         session.street()
         assertTrue(progress.visibleLevel == null && progress.visibleDay == null)
         progress.daily = null
         assertNull(progress.visibleCommutes)
-        progress.levelUp = town.game.nextLevelUp()
+        progress.reached(town.game.nextLevelUp())
         assertNull(progress.visibleLevelUp)
-        progress.levelUp = null
+        progress.closeLevelUp()
         progress.daily = card
         session.touch(Stroke(Point(400.0, 500.0), 1.0), ended = true)
         session.touch(Stroke(Point(560.0, 500.0), 1.0), ended = true)

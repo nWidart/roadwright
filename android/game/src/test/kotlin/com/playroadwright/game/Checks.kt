@@ -2,7 +2,6 @@ package com.playroadwright.game
 
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.playback.Playback
-import com.playroadwright.game.progression.LevelUp
 import com.playroadwright.game.roads.StreetTool
 import com.playroadwright.game.towns.Town
 import com.playroadwright.game.towns.TownStore
@@ -15,6 +14,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import uniffi.roadwright_native.Game
+import uniffi.roadwright_native.LevelUpWindow
 import uniffi.roadwright_native.StreetPreview
 import uniffi.roadwright_native.StreetShape
 
@@ -79,7 +79,7 @@ internal fun Game.buildBridge(): Boolean {
 }
 
 // The window of the level after this one, as it opens when it is reached.
-internal fun Game.nextLevelUp(): LevelUp = progression().mission!!.next.let { LevelUp(it, levelUpWindow(it)) }
+internal fun Game.nextLevelUp(): LevelUpWindow = levelUpWindow(progression().mission!!.next)
 
 // What the Swift checks read from their session, which holds every tool.
 // Here the street tool holds its own.

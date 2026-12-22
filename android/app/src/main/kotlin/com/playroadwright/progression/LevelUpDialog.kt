@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,7 +39,6 @@ import com.playroadwright.buildings.FULL_ART
 import com.playroadwright.buildings.LocalLots
 import com.playroadwright.caption
 import com.playroadwright.game.areas.planAreas
-import com.playroadwright.game.progression.LevelUp
 import com.playroadwright.game.progression.Progress
 import com.playroadwright.heading
 import com.playroadwright.ink
@@ -48,22 +48,27 @@ import com.playroadwright.shared.FoldDialog
 import com.playroadwright.shared.Sheets
 import com.playroadwright.shared.windowHeight
 import com.playroadwright.sun
+import uniffi.roadwright_native.LevelUpWindow
 import uniffi.roadwright_native.NewBuilding
 import uniffi.roadwright_native.NextStep
 
 // The window of a level just reached: what it paid, the ways on, the new
 // buildings to place at once and everything it opened, as on the web.
-// Leaving it by Back or a tap beside it is the same as Continue.
+// The clock waits while it shows. Back is the same as Continue. It shows only
+// once, so a tap beside it does nothing.
 @Composable
-internal fun LevelUpDialog(progress: Progress, levelUp: LevelUp, sheets: Sheets) {
+internal fun LevelUpDialog(progress: Progress, window: LevelUpWindow, sheets: Sheets) {
     val session = progress.session
-    val window = levelUp.window
+    DisposableEffect(session) {
+        session.covered = true
+        onDispose { session.covered = false }
+    }
     // Close the window, then go where a button leads.
     fun leave(then: () -> Unit = {}) {
-        progress.levelUp = null
+        progress.closeLevelUp()
         then()
     }
-    FoldDialog({ leave() }) {
+    FoldDialog({ leave() }, outsideCloses = false) {
         Column(
             Modifier.widthIn(max = 420.dp).heightIn(max = windowHeight() * 0.88f)
                 .background(paper, RoundedCornerShape(24.dp))

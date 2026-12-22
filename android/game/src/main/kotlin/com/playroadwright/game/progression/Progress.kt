@@ -33,6 +33,7 @@ import uniffi.roadwright_native.DayLink
 import uniffi.roadwright_native.Game
 import uniffi.roadwright_native.GuideStep
 import uniffi.roadwright_native.InspectionRequest
+import uniffi.roadwright_native.LevelUpWindow
 import uniffi.roadwright_native.NewTool
 import uniffi.roadwright_native.NewUnlock
 import uniffi.roadwright_native.NextStep
@@ -51,16 +52,21 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
     // under. Made first, so they read a step before the banners do.
     val layers = MapLayers(session)
 
-    private var shownLevelUp by mutableStateOf<LevelUp?>(null)
+    // The windows of the levels reached and not closed yet, in order. A tool
+    // or a sheet can hide a window while the town plays on to the next level.
+    private var levelUps by mutableStateOf(emptyList<LevelUpWindow>())
 
-    // The level just reached, until the player closes its window. It takes
-    // the place of the day report.
-    var levelUp: LevelUp?
-        get() = shownLevelUp
-        set(value) {
-            shownLevelUp = value
-            if (value != null) daily = null
-        }
+    // The level just reached, until the player closes its window. The day
+    // report waits under it.
+    val levelUp: LevelUpWindow? get() = levelUps.firstOrNull()
+
+    fun closeLevelUp() {
+        levelUps = levelUps.drop(1)
+    }
+
+    internal fun reached(level: LevelUpWindow) {
+        levelUps += level
+    }
 
     // The player folded the guide of a made-up town. The street sketch
     // goes with it, as on the web.
@@ -90,7 +96,7 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
 
     // What the steps under way bring, read in the queue before they show.
     // It shows with their status, as on iOS, where the play tick reads it.
-    private class Stepped(val leveled: Boolean, val levelUp: LevelUp?, val daily: DailyNotice? = null)
+    private class Stepped(val leveled: Boolean, val levelUp: LevelUpWindow?, val daily: DailyNotice?)
 
     private var stepped: Stepped? = null
 
@@ -103,9 +109,9 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
         val leveled = to.level > from.level
         // Rust hands a reward over once. The words of its window are those
         // of this moment, so read both at once.
-        val next = if (leveled) session.ask { game -> game.takeReward()?.let { LevelUp(it, game.levelUpWindow(it)) } } else levelUp
+        val next = if (leveled) session.ask { game -> game.takeReward()?.let(game::levelUpWindow) } else null
         val midnight = to.midnight
-        val daily = midnight?.report?.takeIf { next == null }?.let { DailyNotice(it, midnight.revision) }
+        val daily = midnight?.report?.let { DailyNotice(it, midnight.revision) }
         stepped = Stepped(leveled, next, daily)
     }
 
@@ -114,7 +120,7 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
         stepped = null
         if (previous == null) {
             opened += 1
-            levelUp = null
+            levelUps = emptyList()
             guideFolded = false
             daily = null
             commutes = CommuteFeedback.Waiting
@@ -122,7 +128,7 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
         }
         if (step != null) {
             if (step.leveled) {
-                levelUp = step.levelUp
+                step.levelUp?.let(::reached)
                 session.cue(Cue.UNLOCK)
             }
             step.daily?.let { daily = it }
@@ -155,7 +161,7 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
     val visibleLevel: UInt?
         get() = if (playBar && !session.sandbox && missions && !covered && levelUp == null) session.status?.level else null
 
-    val visibleLevelUp: LevelUp? get() = if (playBar) levelUp else null
+    val visibleLevelUp: LevelUpWindow? get() = if (playBar) levelUp else null
 
     val visibleDay: DailyNotice? get() = if (playBar && levelUp == null && !inspecting) daily else null
 

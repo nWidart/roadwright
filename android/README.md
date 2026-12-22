@@ -970,8 +970,9 @@ it. **Show map hints** in the town overview hides it. In a new town,
 price.
 
 A new level opens a window with its money, the map tokens and the goals.
-Tap a new building to place it. From level 5, tap a new road or layout to
-use it.
+The clock waits until you close it with **Continue**, Back or one of its
+buttons. Tap a new building to place it. At level 2, tap a new road or
+layout to use it. Later levels only name them.
 
 A banner above the tools shows the day that ended at midnight, and the
 comparison of commutes after a road edit. Close the comparison and it stays

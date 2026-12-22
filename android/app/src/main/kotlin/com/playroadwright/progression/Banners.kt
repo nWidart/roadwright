@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -53,7 +54,7 @@ fun ProgressBanner(progress: Progress, sheets: Sheets, modifier: Modifier = Modi
     val day = progress.visibleDay
     val sample = progress.visibleCommutes
     when {
-        levelUp != null -> LevelUpDialog(progress, levelUp, sheets)
+        levelUp != null -> key(levelUp) { LevelUpDialog(progress, levelUp, sheets) }
         day != null -> DailyBanner(progress, day, sheets, modifier)
         sample != null -> CommuteBanner(
             sample, modifier,

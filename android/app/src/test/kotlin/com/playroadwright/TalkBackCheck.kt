@@ -73,7 +73,7 @@ class TalkBackCheck : Pictures() {
         screen("guided card", {}, {})
         screen("guided goals", { showGoals(model.progress, model.sheets); waitFor("Goals") })
         play("level-4")
-        screen("new level", { step(600); find("Continue") }, { model.progress.levelUp = null })
+        screen("new level", { step(600); find("Continue") }, { model.progress.closeLevelUp() })
         play("day-12")
         screen("day card", { step(1801) }, { model.progress.daily = null })
         screen("road report", {

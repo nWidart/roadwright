@@ -178,7 +178,7 @@ class GoalPictures : Pictures() {
 
     @Test fun level() = picture("goal-level-up") { levelUp() }
 
-    // Before level 5 the new roads are named, not offered.
+    // Level 2 offers its new roads. Later levels only name them.
     @Test fun levelTwo() = picture("goal-level-up-two") { levelUp("level-1", 2400) }
 
     @Test
@@ -271,7 +271,7 @@ class GoalPictures : Pictures() {
     private fun Picture.accounts() {
         play("day-12")
         step(2 * 2400)
-        model.progress.levelUp = null
+        model.progress.closeLevelUp()
         model.progress.daily = null
         showOverview(model.progress, model.sheets)
         waitFor("Town accounts")
