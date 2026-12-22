@@ -43,6 +43,11 @@ class OverlayView(context: Context) : View(context) {
         overlay?.let { painter.draw(canvas, it, zoom) }
     }
 
+    // The part of the reading that lies on one level of the raised roads.
+    fun drawDeck(canvas: Canvas, level: Int, zoom: Float) {
+        overlay?.let { painter.drawDeck(canvas, it, level, zoom) }
+    }
+
     override fun onDraw(canvas: Canvas) {
         val overlay = overlay ?: return
         val camera = camera ?: return

@@ -58,7 +58,6 @@ class AreaMapView(
     private var tap = IdleTap()
 
     init {
-        setBackgroundColor(MapArtwork.GRASS)
         for (layer in listOf(ground, plan)) addView(layer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
@@ -186,7 +185,7 @@ class AreaMapView(
 // The town under the borders. It draws only when the map or the camera
 // changes, not with every move of the brush.
 @SuppressLint("ViewConstructor")
-private class AreaGround(context: Context, lots: LotArt) : View(context) {
+private class AreaGround(context: Context, private val lots: LotArt) : View(context) {
     private val density = resources.displayMetrics.density
     private val art = MapArtwork(lots)
     private val signs = JunctionMap()
@@ -199,7 +198,7 @@ private class AreaGround(context: Context, lots: LotArt) : View(context) {
 
     fun update(map: MapPaths?, view: Camera) {
         if (shapes?.paths === map && camera == view) return
-        if (shapes?.paths !== map) shapes = map?.let(::MapShapes)
+        if (shapes?.paths !== map) shapes = map?.let { MapShapes(it, lots, shapes) }
         camera = view
         invalidate()
     }

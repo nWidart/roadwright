@@ -8,67 +8,103 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.os.Process
 import android.view.View
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withSave
 import com.playroadwright.buildings.LotArt
 import com.playroadwright.game.MapPaths
 import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.MapImageRegion
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.junctions.JunctionMap
+import java.util.concurrent.Executors
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
-// The map that stands still: land, water, roads and buildings. Zoomed
-// out, it shows a picture made in advance. One picture covers the whole
-// town. Two sharper ones cover recent camera positions without making a
-// town-sized bitmap at each zoom. Zoomed in, it draws the map fresh, with
-// its lane markings. The map view makes it in code, so it needs none of
-// the constructors that a layout file asks for.
+// The map that stands still: land, water, roads and buildings. It has far
+// more detail than a phone can draw in one frame, so it shows pictures
+// painted off the main thread. One covers the whole town. Sharper ones
+// cover the last few places the camera looked at. Only the grass, the edge
+// of the land and the signs are drawn afresh. The map view makes it in
+// code, so it needs none of the constructors that a layout file asks for.
 @SuppressLint("ViewConstructor")
-class OverviewView(context: Context, lots: LotArt) : View(context), ComponentCallbacks2 {
-    private class Layer(val region: MapImageRegion, val image: Bitmap)
+class OverviewView(context: Context, private val lots: LotArt) : View(context), ComponentCallbacks2 {
+    // Part of the map, clear where the grass shows. The raised roads are in
+    // pictures of their own, as the traffic on the ground passes under them.
+    // Those are small squares, only where there is such a road. A phone with
+    // little memory for graphics can hold them beside the rest.
+    private class Layer(val shapes: MapShapes, val region: MapImageRegion, val image: Bitmap, val decks: List<Deck>) {
+        val bytes = image.allocationByteCount.toLong() + decks.sumOf { it.image.allocationByteCount.toLong() }
+    }
+
+    private class Deck(val level: Int, val world: Bounds, val image: Bitmap)
 
     private val density = resources.displayMetrics.density
     private val art = MapArtwork(lots)
-    // Only the worker draws with this one.
-    private val painter = MapArtwork(lots)
     private val signs = JunctionMap()
     private val image = Paint(Paint.FILTER_BITMAP_FLAG)
     private val frame = RectF()
     private var scope: CoroutineScope? = null
     private var source: MapShapes? = null
     private var camera = Camera(0.0, 0.0, 1.0)
+    // The region of the whole town, and its picture. After an edit the
+    // pictures from before it stay until there are new ones.
+    private var town: MapImageRegion? = null
     private var base: Layer? = null
-    private var baseWork: Job? = null
+    // The sharper pictures, the latest first.
     private var details = emptyList<Layer>()
+    // The picture being painted, or about to be, and whether it has begun.
     private var pending: MapImageRegion? = null
+    private var painting = false
     private var work: Job? = null
-    // The picture on screen. Null while the map is drawn fresh.
-    private var shown: Layer? = null
+    // The camera of the last request, so that a still map asks only once
+    // for room to pan.
+    private var asked: Camera? = null
+
+    // Called when other pictures show, for the view that draws the decks.
+    var changed: () -> Unit = {}
+
+    // While the map rests, a layer of its own saves drawing this view again
+    // for every frame of traffic above it. While the map moves, every frame
+    // is different and the layer would only cost more.
+    private val rest = Runnable { setLayerType(LAYER_TYPE_HARDWARE, null) }
 
     init {
-        // Without a layer of its own, this view would draw the whole map
-        // again for every frame of traffic above it.
-        setLayerType(LAYER_TYPE_HARDWARE, null)
+        rest.run()
     }
 
     // Show this map from this camera. Call it on every change of either.
     fun update(shapes: MapShapes?, view: Camera) {
         if (source === shapes && camera == view) return
+        if (camera != view) {
+            setLayerType(LAYER_TYPE_NONE, null)
+            removeCallbacks(rest)
+            postDelayed(rest, SETTLED)
+        }
         camera = view
         if (source !== shapes) {
+            // Pictures of another town must not show, not even for a moment.
+            if (shapes == null || source?.paths?.scenery?.country !== shapes.paths.scenery.country) {
+                base = null
+                details = emptyList()
+            }
             source = shapes
-            base = null
-            discardDetails()
-            prepare()
+            town = shapes?.paths?.overview
+            asked = null
+            cancelRequest()
         }
         choose()
         invalidate()
@@ -77,143 +113,185 @@ class OverviewView(context: Context, lots: LotArt) : View(context), ComponentCal
     // True once this view shows `paths` and has no picture left to paint.
     // The screenshot tests wait for it.
     internal fun settled(paths: MapPaths?): Boolean =
-        paths != null && source?.paths === paths && base != null && pending == null
+        paths != null && source?.paths === paths && base?.shapes === source && pending == null
 
     // What this view shows now, for the map benchmark. Reading it changes
     // nothing.
-    internal fun showing() = OverviewShowing(source?.paths, camera, shown != null, pending != null)
+    internal fun showing() = OverviewShowing(
+        layers().firstOrNull()?.shapes?.paths, camera, source != null && sharp(visible(), source))
 
     // The bytes of the picture of the whole town and of the sharper ones,
     // for the map benchmark's memory samples. Reading them changes nothing.
-    internal fun pictureBytes(): Pair<Long, Long> =
-        (base?.image?.allocationByteCount?.toLong() ?: 0) to details.sumOf { it.image.allocationByteCount.toLong() }
-
-    // Paint the whole town, off the main thread.
-    private fun prepare() {
-        baseWork?.cancel()
-        val shapes = source ?: return
-        baseWork = scope?.launch {
-            val layer = withContext(queue) {
-                val region = shapes.paths.overview
-                Layer(region, render(region, shapes))
-            }
-            if (source === shapes) {
-                base = layer
-                choose()
-            }
-        }
-    }
-
-    private fun discardDetails() {
-        cancelRequest()
-        details = emptyList()
-    }
+    internal fun pictureBytes(): Pair<Long, Long> = (base?.bytes ?: 0) to details.sumOf { it.bytes }
 
     private fun cancelRequest() {
         work?.cancel()
         work = null
         pending = null
+        painting = false
     }
 
-    private fun request(region: MapImageRegion, shapes: MapShapes) {
+    // The part of the map on screen.
+    private fun visible(): Bounds {
+        val wide = width / density / camera.zoom
+        val high = height / density / camera.zoom
+        return Bounds.of(camera.x - wide / 2, camera.y - high / 2, wide, high)
+    }
+
+    // A picture of `shapes` shows this part of the town as sharply as the
+    // screen can.
+    private fun sharp(visible: Bounds, shapes: MapShapes?): Boolean {
+        val inside = visible.intersection(town?.world ?: return false) ?: return true
+        val scale = camera.zoom * density
+        return (details + listOfNotNull(base)).any { it.shapes === shapes && it.region.covers(inside, scale) }
+    }
+
+    // Ask for the picture the map needs most, if any: first what is on
+    // screen, then the whole town.
+    private fun choose() {
+        val shapes = source ?: return
+        val town = town ?: return
+        if (width == 0 || height == 0 || painting) return
+        val visible = visible()
+        val scale = camera.zoom * density
+        val here = visible.intersection(town.world)
+        val next = when {
+            here != null && !sharp(visible, shapes) -> {
+                if (town.covers(here, scale)) town else MapImageRegion.detail(town.world, visible, scale) ?: town
+            }
+            base?.shapes !== shapes -> town
+            // Paint the next stretch of a pan before the map runs out.
+            asked != camera && !sharp(visible.inset(-visible.width * AHEAD, -visible.height * AHEAD), shapes) ->
+                MapImageRegion.detail(town.world, visible, scale)
+            else -> null
+        }
+        if (next == null || next === town && base?.shapes === shapes) return cancelRequest()
+        if (pending == next) return
+        // During a pinch, reuse the best picture there is. Paint once it
+        // settles instead of for every touch. A pan waits too, unless the
+        // picture of the whole town is far too coarse to show meanwhile.
+        val shown = base?.takeIf { it.shapes === shapes }
+        val waits = shown != null && (asked?.zoom != camera.zoom || shown.region.scale * COARSEST > scale)
         cancelRequest()
-        pending = region
+        pending = next
+        asked = camera
         work = scope?.launch {
-            // During a pinch, reuse the best available layer. Refine the view
-            // once it settles instead of queuing a render for every touch.
-            delay(65.milliseconds)
-            val layer = withContext(queue) { Layer(region, render(region, shapes)) }
-            if (source !== shapes || pending != region) return@launch
+            if (waits) delay(65.milliseconds)
+            // Paint this one to its end, even when the camera moves on.
+            painting = true
+            val layer = paint(next, shapes, camera.zoom.toFloat().takeIf { next !== town } ?: (next.scale / density))
+            if (source !== shapes) return@launch
+            painting = false
             pending = null
             work = null
-            details = (listOf(layer) + details).take(2)
-            choose()
-        }
-    }
-
-    private fun render(region: MapImageRegion, shapes: MapShapes): Bitmap {
-        val world = region.world
-        val picture = createBitmap(maxOf(1, region.width), maxOf(1, region.height))
-        picture.setHasAlpha(false)
-        val canvas = Canvas(picture)
-        canvas.drawColor(MapArtwork.GRASS)
-        val scale = (region.width / world.width).toFloat()
-        canvas.scale(scale, (region.height / world.height).toFloat())
-        canvas.translate(-world.minX.toFloat(), -world.minY.toFloat())
-        painter.draw(canvas, shapes, 0f, scale)
-        // Send it to the graphics card now, not during the first frame.
-        picture.prepareToDraw()
-        return picture
-    }
-
-    // Pick the picture for this camera, and ask for a sharper one if the
-    // best is too coarse.
-    private fun choose() {
-        val shapes = source
-        val base = base
-        val zoom = camera.zoom
-        if (shapes == null || base == null || width == 0 || height == 0 || zoom >= MapArtwork.MARKING_ZOOM) {
-            cancelRequest()
-            show(null)
-            return
-        }
-        val world = base.region.world
-        val scale = zoom * density
-        val wide = width / density / zoom
-        val high = height / density / zoom
-        val visible = Bounds.of(camera.x - wide / 2, camera.y - high / 2, wide, high).intersection(world)
-        if (visible == null || base.region.covers(visible, scale)) {
-            cancelRequest()
-            show(base)
-            return
-        }
-        val sharp = details.firstOrNull { it.region.covers(visible, scale) }
-        if (sharp != null) {
-            cancelRequest()
-            show(sharp)
-            return
-        }
-        if (pending?.covers(visible, scale) != true) {
-            val crop = MapImageRegion.detail(world, visible, scale)
-            if (crop == null) {
-                cancelRequest()
-                show(null)
-                return
+            if (next === town) {
+                base = layer
+                details = details.filter { it.shapes === shapes }
+            } else {
+                details = (listOf(layer) + details).take(KEPT)
             }
-            request(crop, shapes)
+            choose()
+            changed()
+            invalidate()
         }
-        show(details.firstOrNull { it.region.world.contains(visible) } ?: base)
     }
 
-    private fun show(layer: Layer?) {
-        if (shown === layer) return
-        // A picture is cheap to draw again. Fresh drawing is not.
-        if ((shown == null) != (layer == null)) {
-            setLayerType(if (layer == null) LAYER_TYPE_HARDWARE else LAYER_TYPE_NONE, null)
+    private val MapImageRegion.scale: Float get() = (width / world.width).toFloat()
+
+    private suspend fun paint(region: MapImageRegion, shapes: MapShapes, zoom: Float): Layer = one.withLock {
+        val scale = region.scale
+        val image = createBitmap(maxOf(1, region.width), maxOf(1, region.height))
+        // Each painter has a band of the ground.
+        together { painter, i, all ->
+            paint(image, region.world, image.height * i / all, image.height * (i + 1) / all) { painter.ground(this, shapes, zoom, scale) }
         }
-        shown = layer
-        invalidate()
+        val squares = shapes.decks.flatMap { deck -> squares(region).filter(deck::touches).map { deck.level to it } }
+        val decks = together { painter, i, all ->
+            squares.filterIndexed { place, _ -> place % all == i }.map { (level, world) ->
+                val square = createBitmap(SQUARE, SQUARE)
+                paint(square, world, 0, SQUARE) { painter.deck(this, shapes, level, zoom, scale) }
+                Deck(level, world, square)
+            }
+        }.flatten()
+        // Send them to the graphics card now, not during the first frame.
+        image.prepareToDraw()
+        for (deck in decks) deck.image.prepareToDraw()
+        Layer(shapes, region, image, decks)
     }
+
+    // The squares over a picture, each `SQUARE` of its pixels on a side.
+    private fun squares(region: MapImageRegion): List<Bounds> {
+        val wide = SQUARE * region.world.width / region.width
+        val high = SQUARE * region.world.height / region.height
+        return (0..(region.height - 1) / SQUARE).flatMap { row ->
+            (0..(region.width - 1) / SQUARE).map { column ->
+                Bounds.of(region.world.minX + column * wide, region.world.minY + row * high, wide, high)
+            }
+        }
+    }
+
+    // Let every painter do its share at the same time.
+    private suspend fun <T> together(share: (painter: MapArtwork, i: Int, all: Int) -> T): List<T> = coroutineScope {
+        painters.mapIndexed { i, painter -> async(threads) { share(painter, i, painters.size) } }.awaitAll()
+    }
+
+    // Draw on the rows of a picture of `world` from `top` to `bottom`.
+    private inline fun paint(picture: Bitmap, world: Bounds, top: Int, bottom: Int, draw: Canvas.() -> Unit) {
+        val canvas = Canvas(picture)
+        canvas.clipRect(0, top, picture.width, bottom)
+        canvas.scale((picture.width / world.width).toFloat(), (picture.height / world.height).toFloat())
+        canvas.translate(-world.minX.toFloat(), -world.minY.toFloat())
+        canvas.draw()
+    }
+
+    private val painters = List(PAINTERS) { MapArtwork(lots) }
+
+    // The pictures to show, the best first, up to one that fills the screen.
+    private fun layers(): List<Layer> {
+        val base = base
+        val whole = base?.region?.world ?: town?.world ?: return emptyList()
+        val visible = visible().intersection(whole) ?: return listOfNotNull(base)
+        val scale = camera.zoom * density
+        // A picture of the map as it is now goes before one from before an
+        // edit, and a picture that is sharp before one that is not.
+        val order = compareBy<Layer> { it.shapes !== source }.thenBy { !it.region.covers(it.region.world.intersection(visible) ?: visible, scale) }
+        val best = details.filter { it.region.world.intersects(visible) }.sortedWith(order) + listOfNotNull(base)
+        val full = best.indexOfFirst { it.region.world.contains(visible) }
+        return if (full < 0) best else best.take(full + 1)
+    }
+
+    // Draw one level of the raised roads. The canvas counts in metres.
+    fun drawDeck(canvas: Canvas, level: Int) = canvas.withSave {
+        val visible = visible()
+        for (layer in layers()) {
+            for (deck in layer.decks) {
+                if (deck.level == level && deck.world.intersects(visible)) drawPicture(this, deck.image, deck.world)
+            }
+            clipOut(this, layer.region.world)
+        }
+    }
+
+    private fun drawPicture(canvas: Canvas, picture: Bitmap, world: Bounds) {
+        frame.set(world.minX.toFloat(), world.minY.toFloat(), world.maxX.toFloat(), world.maxY.toFloat())
+        canvas.drawBitmap(picture, null, frame, image)
+    }
+
+    // What lies under a picture must not show through its clear parts.
+    private fun clipOut(canvas: Canvas, world: Bounds) =
+        canvas.clipOutRect(world.minX.toFloat(), world.minY.toFloat(), world.maxX.toFloat(), world.maxY.toFloat())
 
     override fun onDraw(canvas: Canvas) {
-        val shapes = source ?: return
         val zoom = camera.zoom.toFloat()
-        val midX = width / density / 2
-        val midY = height / density / 2
         canvas.scale(density, density)
-        val layer = shown
-        if (layer != null) {
-            // Beyond the picture there is only grass, shaded if the town
-            // has locked land.
-            if (shapes.paths.locked) canvas.drawColor(MapArtwork.LOCKED)
-            val world = layer.region.world
-            frame.set(
-                midX + ((world.minX - camera.x) * zoom).toFloat(), midY + ((world.minY - camera.y) * zoom).toFloat(),
-                midX + ((world.maxX - camera.x) * zoom).toFloat(), midY + ((world.maxY - camera.y) * zoom).toFloat())
-            canvas.drawBitmap(layer.image, null, frame, image)
-        }
         canvas.look(camera, width / density, height / density)
-        if (layer == null) art.draw(canvas, shapes, zoom, zoom * density)
+        art.grass(canvas, zoom, zoom * density)
+        val shapes = source ?: return
+        canvas.withSave {
+            for (layer in layers()) {
+                drawPicture(this, layer.image, layer.region.world)
+                clipOut(this, layer.region.world)
+            }
+        }
         art.landBoundary(canvas, shapes, zoom)
         signs.controls(shapes.paths.signs, canvas, zoom)
     }
@@ -227,14 +305,13 @@ class OverviewView(context: Context, lots: LotArt) : View(context), ComponentCal
         super.onAttachedToWindow()
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         context.registerComponentCallbacks(this)
-        if (base == null) prepare()
+        choose()
     }
 
     override fun onDetachedFromWindow() {
         context.unregisterComponentCallbacks(this)
         scope?.cancel()
         scope = null
-        baseWork = null
         cancelRequest()
         super.onDetachedFromWindow()
     }
@@ -248,8 +325,10 @@ class OverviewView(context: Context, lots: LotArt) : View(context), ComponentCal
     // Android is short of memory, or the app left the screen. Let go of the
     // sharp pictures and keep the one of the whole town.
     override fun onTrimMemory(level: Int) {
-        discardDetails()
-        if (shown != null) show(base)
+        cancelRequest()
+        details = emptyList()
+        invalidate()
+        changed()
     }
 
     @Deprecated("Android calls onTrimMemory in its place")
@@ -259,11 +338,30 @@ class OverviewView(context: Context, lots: LotArt) : View(context), ComponentCal
 
     private companion object {
         // One picture is painted at a time, in the order they were asked for.
-        val queue = Dispatchers.Default.limitedParallelism(1)
+        val one = Mutex()
+        val PAINTERS = Runtime.getRuntime().availableProcessors().coerceIn(1, 3)
+        // They give way to the threads that draw the frames.
+        val threads = Executors.newFixedThreadPool(PAINTERS) { work ->
+            Thread {
+                Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 5 * Process.THREAD_PRIORITY_LESS_FAVORABLE)
+                work.run()
+            }.apply { isDaemon = true }
+        }.asCoroutineDispatcher()
+        const val SQUARE = 128
+        // How long the camera is still, in milliseconds, before the map rests.
+        const val SETTLED = 100L
+        // How many times sharper than its picture the screen may be while
+        // the map moves.
+        const val COARSEST = 2
+        // How many sharp pictures to keep.
+        const val KEPT = 2
+        // The share of the screen that a pan may come near the edge of a
+        // picture before the next one is painted.
+        const val AHEAD = 0.05
     }
 }
 
-// What the map view shows, as `OverviewView.showing` reads it: the map it
-// draws, its camera, whether it shows a picture rather than drawing fresh,
-// and whether a sharper picture is on its way.
-internal class OverviewShowing(val paths: MapPaths?, val camera: Camera, val picture: Boolean, val pending: Boolean)
+// What the map view shows, as `OverviewView.showing` reads it: the map of
+// the picture on screen, its camera, and whether that picture is as sharp
+// as the screen.
+internal class OverviewShowing(val paths: MapPaths?, val camera: Camera, val sharp: Boolean)

@@ -1,82 +1,98 @@
 package com.playroadwright.buildings
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.Paint
 import android.graphics.Path
 import android.util.LruCache
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.core.graphics.createBitmap
-import com.playroadwright.game.MapPaths
-import com.playroadwright.game.buildings.Lot
-import com.playroadwright.game.buildings.readLots
+import com.playroadwright.game.scenery.MapArt
+import com.playroadwright.game.scenery.PlotLook
+import com.playroadwright.game.scenery.PlotModel
+import com.playroadwright.game.scenery.readMapArt
+import com.playroadwright.game.scenery.readPlotArt
+import com.playroadwright.map.MapArtwork
 import com.playroadwright.map.paint
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.ceil
+import uniffi.roadwright_native.Plot
 
-// The top-down picture of each building model, painted once from the
-// shapes in lots.json and kept as a bitmap. The map and the overview
-// worker both ask for pictures, each from its own thread.
-class LotArt(private val read: () -> String) {
-    private val lots: List<Lot> by lazy { readLots(read()) }
+// The art of the flat map: its colours, textures and buildings, as
+// scripts/android.sh writes them to the MapArt folder. `read` gives a file
+// of that folder. Everything is read once, when first asked for. The map
+// view and the threads that paint its pictures share one of these.
+class LotArt(private val read: (String) -> ByteArray) {
+    val map: MapArt by lazy { readMapArt(read("art.json").decodeToString()) }
+    val plots: List<PlotModel> by lazy { readPlotArt(read("lots.json").decodeToString()) }
 
-    // A zoomed-out lot may be just a few pixels wide. Keep a small picture
-    // for those, so that nobody shrinks the full one for every single roof.
-    private val roofs = object : LruCache<Int, Bitmap>(24 * 1024 * 1024) {
-        override fun sizeOf(key: Int, value: Bitmap) = value.byteCount
+    // The colour of the bare ground.
+    val grass: Int by lazy { paint(map.ground.grass.colour!!) }
+
+    private val textures = ConcurrentHashMap<String, Bitmap>()
+    private val looks = ConcurrentHashMap<PlotLook, List<Path>>()
+    // The pictures of the building cards.
+    private val roofs = object : LruCache<Pair<Int, Int>, Bitmap>(6 * 1024 * 1024) {
+        override fun sizeOf(key: Pair<Int, Int>, value: Bitmap) = value.byteCount
     }
 
-    // Read the file now, away from the main thread.
+    // Read the files now, away from the main thread.
     fun warm() {
-        lots
-    }
-
-    // The picture of a model for a map that shows this many pixels for a
-    // metre. It covers the lot and one metre on each side. Null for a
-    // model that has no art.
-    fun roof(model: Int, pixelsPerMetre: Float): Bitmap? {
-        val lot = lots.getOrNull(model) ?: return null
-        val level = MapPaths.lotScale(pixelsPerMetre.toDouble()) ?: FULL
-        val key = model * 16 + level
-        roofs.get(key)?.let { return it }
-        return render(lot, level).also { roofs.put(key, it) }
-    }
-
-    private fun render(lot: Lot, level: Int): Bitmap {
-        // The shapes reach past the lot. The edge of the bitmap cuts off
-        // what lies more than a metre outside it, as iOS does.
-        val width = lot.width + 2
-        val depth = lot.depth + 2
-        val image = createBitmap(ceil(width * level).toInt(), ceil(depth * level).toInt())
-        val canvas = Canvas(image)
-        canvas.scale(level.toFloat(), level.toFloat())
-        canvas.translate(width / 2, depth / 2)
-        val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-        val shape = Path()
-        // Paint each polygon on its own, as the web game and iOS do. Two
-        // see-through shapes of one colour that overlap get darker there,
-        // and two that wind opposite ways leave no hole.
-        for (part in lot.fills) {
-            fill.color = paint(part.color, part.alpha)
-            for (points in part.polygons) {
-                shape.rewind()
-                shape.moveTo(points[0], points[1])
-                for (i in 2 until points.size - 1 step 2) shape.lineTo(points[i], points[i + 1])
-                shape.close()
-                canvas.drawPath(shape, fill)
-            }
+        plots
+        val ground = map.ground
+        for (layer in listOf(ground.grass, ground.field, ground.water, ground.asphalt).flatMap { it.layers }) {
+            texture(layer.file)
+            layer.far?.let(::texture)
         }
+    }
+
+    // A square picture of the ground that repeats.
+    fun texture(file: String): Bitmap = textures.getOrPut(file) {
+        val bytes = read(file)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size).also { it.setHasMipMap(true) }
+    }
+
+    // One path for each fill of a building.
+    fun paths(look: PlotLook): List<Path> = looks.getOrPut(look) {
+        look.fills.map { fill ->
+            val path = Path()
+            for (shape in fill.polygons) {
+                if (shape.size == 3) {
+                    path.addCircle(shape[0], shape[1], shape[2], Path.Direction.CW)
+                    continue
+                }
+                path.moveTo(shape[0], shape[1])
+                for (i in 2 until shape.size - 1 step 2) path.lineTo(shape[i], shape[i + 1])
+                path.close()
+            }
+            path
+        }
+    }
+
+    // The picture of a model for a card, with its entrance at the bottom
+    // and one metre around the lot. Null for a model that has no art.
+    fun roof(model: Int, pixelsPerMetre: Float): Bitmap? {
+        val size = plots.getOrNull(model)?.plots?.first() ?: return null
+        val scale = minOf(ceil(pixelsPerMetre), FULL).toInt()
+        val key = model to scale
+        roofs.get(key)?.let { return it }
+        val image = createBitmap(((size.width + 2) * scale).toInt(), ((size.depth + 2) * scale).toInt())
+        val canvas = Canvas(image)
+        canvas.scale(scale.toFloat(), scale.toFloat())
+        canvas.translate(size.width / 2 + 1, size.depth / 2 + 1)
+        val plot = Plot(0, 0f, 0f, (Math.PI / 2).toFloat(), size.width, size.depth, model.toUInt())
+        MapArtwork(this).building(canvas, plot, FULL_ART)
+        roofs.put(key, image)
         return image
     }
 
     private companion object {
-        // The full-size art, in pixels for each metre. iOS bakes four
-        // points for a metre and shows them on a screen of three pixels
-        // for a point.
-        const val FULL = 12
+        // The most pixels for each metre of a card.
+        const val FULL = 12f
     }
 }
 
-// Ask `roof` for this to get the full-size art at any zoom, for the few
+// Ask for this to get the art with every detail at any zoom, for the few
 // buildings that a catalogue or a preview shows.
 const val FULL_ART = Float.MAX_VALUE
 

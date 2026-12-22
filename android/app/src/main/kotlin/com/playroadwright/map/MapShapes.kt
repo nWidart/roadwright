@@ -1,13 +1,18 @@
 package com.playroadwright.map
 
 import android.graphics.Canvas
-import android.graphics.LinearGradient
 import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Shader
+import com.playroadwright.buildings.LotArt
 import com.playroadwright.game.MapPaths
+import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.Point
+import com.playroadwright.game.scenery.PlottedArt
+import com.playroadwright.game.scenery.art
 import com.playroadwright.game.towns.Camera
+import uniffi.roadwright_native.BusShelter
+import uniffi.roadwright_native.CoatKind
+import uniffi.roadwright_native.RaisedDeck
 
 // An opaque colour from 0xRRGGBB, as the web game and iOS write them.
 fun paint(rgb: Int): Int = rgb or (0xFF shl 24)
@@ -32,22 +37,182 @@ fun Canvas.look(camera: Camera, center: Point) {
 
 // The drawing half of MapPaths: the decoded lines as paths, built once
 // per map change. Nothing here changes afterwards, so the overview worker
-// may draw the same paths from its own thread.
-class MapShapes(val paths: MapPaths) {
-    val terrain: List<Path> = paths.terrain.map { it.line.path() }
+// may draw the same paths from its own thread. `earlier` is the last map
+// of the same view, to keep what both have.
+class MapShapes(val paths: MapPaths, private val lots: LotArt, earlier: MapShapes? = null) {
+    // One path down the middle of each road.
     val roads: List<Path> = paths.roads.map { it.line.path() }
-    val bridges: List<Path> = paths.bridges.map { it.line.path() }
-    val markings: List<Path> = paths.markings.map { it.line.path() }
 
-    // The colour of a ramp runs from one level to the other along the
-    // road. Null for a road that stays on one level.
-    val ramps: List<Shader?> = paths.roads.map { road ->
-        val line = road.line
-        if (road.from == road.to || line.size < 4) return@map null
-        val ground = MapArtwork.surface(road.speed)
-        LinearGradient(
-            line[0], line[1], line[line.size - 2], line[line.size - 1],
-            MapArtwork.deck(road.from, ground), MapArtwork.deck(road.to, ground), Shader.TileMode.CLAMP)
+    // The outline of every road, near and from far away, its surface and
+    // its lines. They follow each other in this order.
+    internal val kerbs: List<MapCoat>
+    internal val farKerbs: List<MapCoat>
+    internal val surfaces: List<MapCoat>
+    internal val markings: List<MapCoat>
+
+    // The art of each building, or null for one that has none. A map with
+    // only homes of one design has the same one many times.
+    internal val buildings: List<PlottedArt?> = paths.lots.map { lots.plots.art(it.plot) }
+
+    init {
+        val art = lots.map
+        val road = art.roads
+        val town = paths.snapshot
+        // Lanes that split off, and those that change colour, go under the
+        // roads they touch. Faster roads cover slower ones.
+        class Surface(val order: Int, val width: Float, val colour: Int) {
+            val paths = CellPaths()
+        }
+        val outlines = LinkedHashMap<Float, CellPaths>()
+        val plain = HashMap<Triple<Int, Float, Int>, Surface>()
+        val blends = mutableListOf<MapCoat>()
+        val strips = town.surfaces.toFloatArray()
+        var at = 0
+        while (at < strips.size) {
+            val count = strips[at].toInt()
+            val width = strips[at + 2]
+            val from = at + 4
+            val start = road.surface(strips[at + 1])
+            val end = road.surface(strips[at + 3])
+            outlines.getOrPut(width) { CellPaths() }.line(strips, from, count)
+            if (start === end) {
+                val order = if (width < 2 * town.laneWidth) 0 else 1 + road.surfaces.indexOf(start)
+                plain.getOrPut(Triple(order, width, start.colour)) { Surface(order, width, start.colour) }
+                    .paths.line(strips, from, count)
+            } else {
+                val last = from + 2 * (count - 1)
+                val shader = blend(
+                    strips[from], strips[from + 1], strips[last], strips[last + 1], paint(start.colour), paint(end.colour))
+                blends += MapCoat(CellPaths().apply { line(strips, from, count) }, start.colour, width = width, blend = shader)
+            }
+            at = from + 2 * count
+        }
+        // Where roads meet: the ground between their ends, and a disc that
+        // rounds off the outside of a corner. A dead end stops square.
+        val patches = town.patches.toFloatArray()
+        val meets = road.surfaces.map { CellPaths() }
+        val round = CellPaths()
+        val near = CellPaths()
+        val far = CellPaths()
+        at = 0
+        while (at < patches.size) {
+            val count = patches[at].toInt()
+            val radius = patches[at + 1]
+            val x = patches[at + 3]
+            val y = patches[at + 4]
+            val surface = meets[road.surfaces.indexOf(road.surface(patches[at + 2]))]
+            round.line(patches, at + 5, count, closed = true)
+            near.disc(x, y, radius + road.kerb)
+            far.disc(x, y, radius + road.farKerb.width)
+            if (count > 2) surface.line(patches, at + 5, count, closed = true)
+            if (radius > 0) surface.disc(x, y, radius)
+            at += 5 + 2 * count
+        }
+        val ink = art.colours.ink
+        fun kerb(reach: Float, discs: CellPaths) = outlines.map { (width, lines) -> MapCoat(lines, ink, width = width + 2 * reach) } +
+            MapCoat(round, ink) + MapCoat(round, ink, width = 2 * reach) + MapCoat(discs, ink)
+        kerbs = kerb(road.kerb, near)
+        farKerbs = kerb(road.farKerb.width, far)
+        surfaces = blends + (0..road.surfaces.size).flatMap { order ->
+            plain.values.filter { it.order == order }.map { MapCoat(it.paths, it.colour, width = it.width) } +
+                listOfNotNull(meets.getOrNull(order - 1)?.takeUnless { it.isEmpty }?.let { MapCoat(it, road.surfaces[order - 1].colour) })
+        }
+        markings = markingCoats(town.markings.toFloatArray(), road.markings, ::dark)
+    }
+
+    // From here on, all comes from the scenery, which may still be on its way.
+    // What Rust gave for the last coats, and those coats.
+    private class Laid<T>(val from: Any, val coats: T)
+
+    private fun <T> laid(from: Any, last: Laid<T>?, make: () -> T) = if (last?.from === from) last else Laid(from, make())
+
+    private val scenery = paths.scenery
+    private val countryLaid: Laid<List<MapCoat>> =
+        laid(scenery.country, earlier?.countryLaid) { scenery.country.coats() }
+    // Worn ground beside a road is a metre or two wide. Far away it only
+    // costs time. The posts of a bridge are smaller still.
+    private val roadsideLaid: Laid<List<MapCoat>> = laid(scenery.roadside, earlier?.roadsideLaid) {
+        scenery.roadside.coats { if (it.kind == CoatKind.DOTS) 1.5f else if (it.alpha > 0.5f && it.alpha < 1) 1f else 0f }
+    }
+    private val decksLaid: Laid<List<DeckShapes>> = laid(scenery.decks, earlier?.decksLaid) { scenery.decks.map(::deck) }
+
+    // The fields, water and mountains, then the verges and bridges.
+    internal val country: List<MapCoat> get() = countryLaid.coats
+    internal val roadside: List<MapCoat> get() = roadsideLaid.coats
+
+    // The roads above the ground, from the lowest level up.
+    internal val decks: List<DeckShapes> get() = decksLaid.coats
+
+    // The levels that have a road, from the lowest up.
+    val levels: List<Int> = decks.map { it.level }
+
+    // The arrows on the lanes, light and dark, for each level. Those of
+    // highways show only with a road tool.
+    internal val arrows: List<List<MapCoat>> = arrowCoats(listOfNotNull(scenery.details?.arrows))
+    internal val directions: List<List<MapCoat>> = arrowCoats(scenery.details?.directions.orEmpty().map { it.arrows })
+
+    // For each tree x, y, its radius, its kind and its turn.
+    val trees: FloatArray = scenery.trees
+
+    // Stands at a bus stop, for those who wait there.
+    val shelters: List<BusShelter> = scenery.details?.shelters.orEmpty()
+
+    // The surface is so dark that its lines are light.
+    private fun dark(speed: Float) = lots.map.roads.surface(speed).ink == lots.map.colours.paper
+
+    private fun deck(deck: RaisedDeck): DeckShapes {
+        val coats = deck.coats.coats()
+        val shadow = deck.shadow.coats()
+        val bounds = (coats + shadow).mapNotNull { coat ->
+            coat.paths.bounds?.inset(-coat.width / 2.0, -coat.width / 2.0)
+        }.reduceOrNull { all, next -> next.union(all) ?: all }
+        return DeckShapes(
+            deck.level.toInt(), shadow, deck.shadowAlpha, coats, markingCoats(deck.markings, lots.map.roads.markings, ::dark),
+            bounds ?: Bounds(0.0, 0.0, 0.0, 0.0))
+    }
+
+    // Each list has, for each shape, its count of points, 1 for light paint,
+    // its deck, and then x, y and a height for each point.
+    private fun arrowCoats(lists: List<List<Float>>): List<List<MapCoat>> {
+        val colours = lots.map.colours
+        val paths = List(3) { List(2) { CellPaths() } }
+        for (list in lists) {
+            val values = list.toFloatArray()
+            var at = 0
+            while (at < values.size) {
+                val count = values[at].toInt()
+                val line = FloatArray(2 * count) { values[at + 3 + it / 2 * 3 + it % 2] }
+                // The shapes of an arrow overlap. They must all turn the
+                // same way, or they would cut holes in each other.
+                if (area(line) < 0) line.reversePoints()
+                paths[values[at + 2].toInt()][values[at + 1].toInt()].line(line, 0, count, closed = true)
+                at += 3 + 3 * count
+            }
+        }
+        // As much paint as the web lays.
+        return paths.map { (dark, light) ->
+            listOf(MapCoat(dark, colours.ink, 0.57f, from = 0.8f), MapCoat(light, colours.paper, 0.94f, from = 0.8f))
+                .filterNot { it.paths.isEmpty }
+        }
+    }
+
+    // Twice the area inside a line of x and y pairs, below zero when it
+    // turns to the left on the map.
+    private fun area(line: FloatArray): Float {
+        var sum = 0f
+        for (i in line.indices step 2) {
+            val next = (i + 2) % line.size
+            sum += line[i] * line[next + 1] - line[next] * line[i + 1]
+        }
+        return sum
+    }
+
+    private fun FloatArray.reversePoints() {
+        val points = copyOf()
+        for (i in indices step 2) {
+            this[i] = points[size - 2 - i]
+            this[i + 1] = points[size - 1 - i]
+        }
     }
 
     val unlocked: List<RectF> = paths.unlocked.map {
@@ -63,6 +228,16 @@ class MapShapes(val paths: MapPaths) {
             }
         }
     }
+}
+
+// One level of raised roads. The shadow goes on as one layer.
+internal class DeckShapes(
+    val level: Int, val shadow: List<MapCoat>, val shadowAlpha: Float, val coats: List<MapCoat>, val markings: List<MapCoat>,
+    val bounds: Bounds,
+) {
+    // This part of the map has some of the roads or their shadow in it.
+    // Their lines stay inside them.
+    fun touches(part: Bounds) = (coats + shadow).any { it.paths.touches(part, it.width) }
 }
 
 // A path through a line of x and y pairs.
