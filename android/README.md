@@ -392,21 +392,22 @@ work the app gives a phone.
 On 22 December 2026, on that emulator, Alderhaven at 22:00 gave a
 render-thread command time of about 0.7 ms a frame with the map still,
 1.3 ms during a pan at 0.3× and 2.0 ms during one at 4×. Zoom settled in
-about 100 to 150 ms, with no blank or stale frame. Towns & districts
+about 100 to 135 ms, with no blank or stale frame. Towns & districts
 opened without a frame over 20 ms, and its map panned at 60 frames a
-second. Memory peaked at 253 MiB, with 170 to 215 MiB in Towns & districts,
-and came back to about 140 MiB after a trim and a collection. The Mac had
-other work, with a load of 15 to 35, and single frames were late now and
-then. With more load than that every time above can double or worse.
+second. Memory peaked at 253 MiB, and came back to about 140 MiB after a
+trim and a collection. Towns & districts takes about 135 MiB. Straight
+after some edits that is up to 220 MiB, until Android collects the old
+pictures of the whole town. The Mac had a load of 4 to 10. With more than
+about 20 every time above can double or worse.
 
-After an edit in this town the map is sharp again in about 150 to 220 ms.
-A new road does not wait for that: it shows after about 65 ms, once the
-edit itself is done. Most of the rest goes to working out in Rust what lies
-around the roads: about 45 ms for the worn verges and the bridges, 20 ms
-for the trees and 13 ms for the marks on the lanes. An edit can change
-any of these, and the picture needs them all. Painting what the screen
-shows takes about 25 ms. All of this runs off the main thread. The longest
-frame during an edit was 34 ms, and most took 17. On 20 and 21
+After an edit in this town the map is sharp again in about 140 to 210 ms.
+A new road does not wait for that: it shows after about 60 ms, or 110 ms
+the first time, once the edit itself is done. Most of the rest goes to
+working out in Rust what lies around the roads: about 45 ms for the worn
+verges and the bridges, 20 ms for the trees and 13 ms for the marks on the
+lanes. An edit can change any of these, and the picture needs them all.
+Painting what the screen shows takes about 25 ms. All of this runs off the
+main thread, and no frame during an edit took longer than 19 ms. On 20 and 21
 December the Java memory in use did not keep growing over an hour. The
 evening step at Fastest
 takes about 5 ms against its 12.5 ms budget, and a step with an
