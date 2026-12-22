@@ -787,7 +787,7 @@ class Session(
 
     private fun replay(redo: Boolean, wanted: () -> Boolean = { true }) {
         if (!(if (redo) canRedo else canUndo)) return
-        playing = false
+        if (tool?.replayStopsClock != false) playing = false
         watchers.forEach { it.interrupted() }
         cancelTouch()
         val open = tool
