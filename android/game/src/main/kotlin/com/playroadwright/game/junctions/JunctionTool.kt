@@ -28,6 +28,9 @@ class JunctionTool(private val session: Session) : Tool {
     // The junction the panel shows. Null while the player picks one.
     var panel by mutableStateOf<JunctionView?>(null)
         private set
+    // The panel opens on its lanes, for a queue that names one.
+    var showsLanes = false
+        internal set
     // Why the last lane link was refused, under the Lanes tab.
     var message by mutableStateOf<String?>(null)
 
@@ -61,6 +64,7 @@ class JunctionTool(private val session: Session) : Tool {
     internal fun select(view: JunctionView?) {
         hover = null
         message = null
+        showsLanes = false
         panel = view
     }
 

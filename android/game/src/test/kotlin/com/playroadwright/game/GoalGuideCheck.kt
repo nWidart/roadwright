@@ -158,7 +158,12 @@ class GoalGuideCheck {
         assertNull(session.tool)
         assertTrue(progress.openQueue(rush, map))
         session.settle()
-        assertEquals(rush.node, (session.tool as JunctionTool).panel?.node)
+        val junctions = session.tool as JunctionTool
+        assertEquals(rush.node, junctions.panel?.node)
+        assertTrue(junctions.showsLanes)
+        // A junction the player picks next opens on its signs, as always.
+        junctions.select(junctions.panel)
+        assertFalse(junctions.showsLanes)
         session.stopDrawing()
         // The day's note leads to the report, not to the map.
         val notice = DailyNotice(session.ask { it.progression().dayReport }!!, map.snapshot.revision)

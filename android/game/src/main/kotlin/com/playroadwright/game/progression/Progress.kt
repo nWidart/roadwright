@@ -11,6 +11,7 @@ import com.playroadwright.game.buildings.available
 import com.playroadwright.game.buildings.buildings
 import com.playroadwright.game.feedback.Cue
 import com.playroadwright.game.inspection.Inspection
+import com.playroadwright.game.junctions.JunctionTool
 import com.playroadwright.game.junctions.junctions
 import com.playroadwright.game.layouts.LayoutTool
 import com.playroadwright.game.layouts.chooseLayout
@@ -304,7 +305,12 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
         val peak = roadReport()?.queues?.firstOrNull { it.name() == queue.name() } ?: return false
         val panel = peak.node?.let { node -> attempt { read { it.junction(node) } }.getOrNull() }
         if (!guide(NextStep.Locate(peak.x, peak.y), survey)) return false
-        if (panel != null) session.junctions(panel) else layers.showLayer(MapLayer.FLOW)
+        if (panel == null) {
+            layers.showLayer(MapLayer.FLOW)
+        } else {
+            session.junctions(panel)
+            (session.tool as? JunctionTool)?.showsLanes = true
+        }
         return true
     }
 

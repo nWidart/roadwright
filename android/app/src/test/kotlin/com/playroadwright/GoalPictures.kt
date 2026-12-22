@@ -204,6 +204,7 @@ class GoalPictures : Pictures() {
         Picture.run("the lanes to open") { words { it.startsWith("Last rush · ") } == null }
         settle()
         assertTrue(session.tool is JunctionTool)
+        waitForStart("Choose a lane by where traffic comes from")
     }
 
     @Test fun overview() = picture("goal-overview") {
