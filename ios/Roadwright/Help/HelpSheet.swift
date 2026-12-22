@@ -2,7 +2,8 @@ import SwiftUI
 
 // The reference of the web, written for touch. The words come from Rust.
 struct HelpSheet: View {
-    @ObservedObject var session: Session
+    // Nothing here follows the clock, so a step does not ask for the words again.
+    let session: Session
     @State private var numbered = false
     @State private var search = ""
     @AppStorage("showLevelHints") private var showHints = true
