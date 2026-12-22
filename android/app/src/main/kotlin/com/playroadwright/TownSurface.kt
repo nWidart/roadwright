@@ -152,7 +152,8 @@ class MapView(
             marks.draw(canvas, status, zoom, blend)
         }
         overview.changed = {
-            if (overview.showing().paths === shapes?.paths) added = emptyList()
+            // While a newer map is being built, these are its roads.
+            if (building == null && overview.showing().paths === shapes?.paths) added = emptyList()
             overlay.invalidate()
             traffic.invalidate()
         }
@@ -189,6 +190,9 @@ class MapView(
         drawLanes(canvas, level, zoom)
         overlay.drawLevel(canvas, level, zoom)
     }
+
+    // New roads that the pictures do not have yet show, for the checks.
+    internal val showsNewRoads: Boolean get() = added.isNotEmpty()
 
     private val showsTown: Boolean get() = session.map != null && !session.loading
 
