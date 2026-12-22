@@ -14,7 +14,7 @@ use std::{
 };
 
 mod clearing;
-mod decks;
+pub(crate) mod decks;
 mod noise;
 mod peaks;
 pub(crate) mod verge;
@@ -180,13 +180,13 @@ impl Game {
     pub fn roadside(&self) -> Roadside {
         let mut state = self.0.lock().unwrap();
         // Another reading at the same time only has more to work out.
-        let worn = mem::take(&mut state.verges);
+        let mut worn = mem::take(&mut state.verges);
         let sim = &state.sim;
         let SceneryVersion { roads, .. } = version(sim);
         let (strips, junctions) = (sim.pavement(true), sim.junctions_for_view(true));
         let (ground, all) = (sim.bridges_for_view(true), sim.bridges());
         drop(state);
-        let (mut coats, worn) = verge::verges(&strips, &junctions, &ground, worn);
+        let mut coats = verge::verges(&strips, &junctions, &ground, &mut worn);
         self.0.lock().unwrap().verges = worn;
         coats.extend(verge::bridges(&all));
         Roadside { roads, coats }

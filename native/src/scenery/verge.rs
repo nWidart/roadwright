@@ -178,14 +178,8 @@ type Bands = (Vec<f32>, Vec<f32>);
 
 /// The worn grass, then the packed earth over it, for the strips and
 /// patches of the ground roads less where `bridges` carry them over water.
-/// `worn` is from the last call, and the next call wants the one that comes
-/// back.
-pub fn verges(
-    strips: &[f32],
-    junctions: &[f32],
-    bridges: &[f32],
-    mut worn: Worn,
-) -> (Vec<Coat>, Worn) {
+/// `worn` is from the last call, for the edges that stay.
+pub fn verges(strips: &[f32], junctions: &[f32], bridges: &[f32], worn: &mut Worn) -> Vec<Coat> {
     let spans: Vec<_> = lines(bridges, 2)
         .map(|bridge| {
             let points: Vec<_> = bridge.points.iter().copied().map(wide).collect();
@@ -235,7 +229,7 @@ pub fn verges(
             bands.extend(part());
         }
     });
-    worn = Worn {
+    *worn = Worn {
         #[cfg(test)]
         fresh: fresh.len(),
         bands,
@@ -247,7 +241,7 @@ pub fn verges(
         earth.extend_from_slice(packed_earth);
     }
     if grass.is_empty() {
-        return (Vec::new(), worn);
+        return Vec::new();
     }
     // Specks of gravel darken the browser's earth a little.
     let coats = [
@@ -256,7 +250,7 @@ pub fn verges(
     ]
     .into_iter()
     .map(|(shapes, colour)| Coat::new(CoatKind::Fill, shapes, colour).alpha(STRENGTH));
-    (coats.collect(), worn)
+    coats.collect()
 }
 
 /// What the bands along a run are made from.
