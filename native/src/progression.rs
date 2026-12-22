@@ -2,11 +2,13 @@
 mod daily;
 mod guidance;
 mod guide;
+mod level_up;
 mod street;
 use crate::{DayReport, Game, money, reports};
 pub use daily::{DayResult, JunctionDelay, Midnight};
 pub use guidance::{NextStep, Objective};
 pub use guide::{GoalCard, GoalRow, GoalTone, GuideAction, GuideItem, GuideStep};
+pub use level_up::{LevelUpWindow, NewBuilding, NewTool, NewUnlock};
 use sim::{progress, town};
 use sim_wasm::Sim;
 pub use street::SuggestedStreet;

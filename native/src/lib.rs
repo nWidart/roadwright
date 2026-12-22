@@ -38,8 +38,9 @@ pub use overlays::{FreightMap, TrafficLanes, TrafficLayer, park_radius};
 pub use packed::PackedFloats;
 pub use progression::{
     CommuteSample, DayResult, GoalCard, GoalRow, GoalTone, GuideAction, GuideItem, GuideStep,
-    JunctionDelay, LevelReward, Midnight, MissionChallenge, MissionProgress, NextStep, Objective,
-    SatisfactionLoss, SuggestedStreet, TownProgress, TripWait,
+    JunctionDelay, LevelReward, LevelUpWindow, Midnight, MissionChallenge, MissionProgress,
+    NewBuilding, NewTool, NewUnlock, NextStep, Objective, SatisfactionLoss, SuggestedStreet,
+    TownProgress, TripWait,
 };
 pub use reports::{DayLink, DayNote, DayReport, QueuePeak, RoadRepair, RoadReport};
 pub use road_edits::{ChangedRoad, ProjectedTool, RoadEdit, RoadPin, RoadPlan};
