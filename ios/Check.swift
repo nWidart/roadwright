@@ -414,6 +414,8 @@ struct Check {
         try await checkRoadRemoval(store: TownStore(directory: root.appendingPathComponent("Remove")), input: input)
         try await checkSandbox(root: root.appendingPathComponent("Sandbox"), input: input, output: CommandLine.arguments[2])
         try await checkCopySync(root: root.appendingPathComponent("CopySync"))
+        try await checkNumberedTowns(root: root.appendingPathComponent("Numbered"),
+            input: CommandLine.arguments[1], output: CommandLine.arguments[2])
         try await checkTowns(root: root.appendingPathComponent("Library"), input: input, output: CommandLine.arguments[2])
     }
 }

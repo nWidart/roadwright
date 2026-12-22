@@ -39,7 +39,7 @@ private actor Worker {
         switch source {
         case .sandbox:
             guard let town, original == nil else { throw TownError.changed }
-            next = try Town(start: town.startMap, name: "Sandbox")
+            next = try Town(start: town.startMap, name: "Sandbox", sandbox: true)
             next.game.unlockTools()
             next.game.setFreeBuild(on: true)
             original = town
