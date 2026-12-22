@@ -24,6 +24,7 @@ import com.playroadwright.game.towns.TownError
 import com.playroadwright.game.towns.TownStore
 import com.playroadwright.game.towns.readTownFile
 import com.playroadwright.shared.Sheets
+import com.playroadwright.towns.TownPictures
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -56,6 +57,8 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
     // Town files sent to the app open one at a time.
     private val opening = Mutex()
     val lots = LotArt { app.assets.open("lots.json").use { it.readBytes().decodeToString() } }
+    // The small pictures in the list of towns.
+    val pictures = TownPictures(app, session, lots, scope)
     val partners = Partners()
     // Sound and touch for what the player does. See Feedback.
     val feedback = GameFeedback(PhoneSpeaker(app), PhoneDefaults(app))
@@ -122,6 +125,7 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
     // and save. Coming back leaves the town paused.
     fun stop() {
         session.playing = false
+        pictures.take()
         scope.launch { session.flush() }
     }
 
