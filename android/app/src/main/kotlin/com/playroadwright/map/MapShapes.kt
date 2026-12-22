@@ -144,6 +144,11 @@ class MapShapes(val paths: MapPaths, private val lots: LotArt, earlier: MapShape
     // The roads above the ground, from the lowest level up.
     internal val decks: List<DeckShapes> get() = decksLaid.coats
 
+    // Every coat that a picture with this many pixels for each metre lays,
+    // of those that fill their paths only when needed.
+    internal fun coats(pixelsPerMetre: Float): List<MapCoat> =
+        (country + roadside + decks.flatMap { it.shadow + it.coats }).filter { it.from <= pixelsPerMetre }
+
     // The levels that have a road, from the lowest up.
     val levels: List<Int> = decks.map { it.level }
 
@@ -164,12 +169,8 @@ class MapShapes(val paths: MapPaths, private val lots: LotArt, earlier: MapShape
     private fun deck(deck: RaisedDeck): DeckShapes {
         val coats = deck.coats.coats(pieces = true) + raisedCoats(deck.surfaces) + deck.joins.coats()
         val shadow = deck.shadow.coats(pieces = true)
-        val bounds = (coats + shadow).mapNotNull { coat ->
-            coat.paths.bounds?.inset(-coat.width / 2.0, -coat.width / 2.0)
-        }.reduceOrNull { all, next -> next.union(all) ?: all }
         return DeckShapes(
-            deck.level.toInt(), deck.shadow + deck.coats + deck.joins, shadow, deck.shadowAlpha, coats, markingCoats(deck.lines, lots.map.roads.markings, pieces = true, ::dark),
-            bounds ?: Bounds(0.0, 0.0, 0.0, 0.0))
+            deck.level.toInt(), deck.shadow + deck.coats + deck.joins, shadow, deck.shadowAlpha, coats, markingCoats(deck.lines, lots.map.roads.markings, pieces = true, ::dark))
     }
 
     // Each list has, for each shape, its count of points, 1 for light paint,
@@ -235,8 +236,13 @@ class MapShapes(val paths: MapPaths, private val lots: LotArt, earlier: MapShape
 // what Rust gave for it.
 internal class DeckShapes(
     val level: Int, val from: List<Coat>, val shadow: List<MapCoat>, val shadowAlpha: Float, val coats: List<MapCoat>, val markings: List<MapCoat>,
-    val bounds: Bounds,
-)
+) {
+    // The part of the map that has these roads and their shadow.
+    val bounds: Bounds by lazy {
+        (coats + shadow).mapNotNull { coat -> coat.paths.bounds?.inset(-coat.width / 2.0, -coat.width / 2.0) }
+            .reduceOrNull { all, next -> next.union(all) ?: all } ?: Bounds(0.0, 0.0, 0.0, 0.0)
+    }
+}
 
 // A path through a line of x and y pairs.
 fun FloatArray.path(): Path {

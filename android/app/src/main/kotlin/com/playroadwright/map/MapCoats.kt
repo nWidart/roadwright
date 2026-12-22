@@ -30,24 +30,27 @@ internal class MapCoat(
     val from: Float = 0f,
 )
 
-// The coats that Rust gives, in the order to lay them. `pieces`: the lines
+// The coats that Rust gives, in the order to lay them. Each fills its paths
+// when a picture first needs it. `pieces`: the lines
 // with square ends go on in one another.
 internal fun List<Coat>.coats(pieces: Boolean = false, from: (Coat) -> Float = { 0f }): List<MapCoat> = map { coat ->
     val shapes = coat.shapes
-    val paths = CellPaths()
-    when (coat.kind) {
-        CoatKind.DOTS -> for (i in 0..shapes.size - 3 step 3) paths.disc(shapes[i], shapes[i + 1], shapes[i + 2])
-        CoatKind.TRIANGLES -> {}
-        else -> {
-            var at = 0
-            while (at < shapes.size) {
-                val count = shapes[at].toInt()
-                if (pieces && coat.kind == CoatKind.LINE && !coat.roundEnds) {
-                    paths.line(overlapping(shapes, at + 1, count, OVERLAP), 0, count)
-                } else {
-                    paths.line(shapes, at + 1, count, closed = coat.kind == CoatKind.FILL)
+    // A town has very many of these. Most pictures leave some coats out.
+    val paths = CellPaths {
+        when (coat.kind) {
+            CoatKind.DOTS -> for (i in 0..shapes.size - 3 step 3) disc(shapes[i], shapes[i + 1], shapes[i + 2])
+            CoatKind.TRIANGLES -> {}
+            else -> {
+                var at = 0
+                while (at < shapes.size) {
+                    val count = shapes[at].toInt()
+                    if (pieces && coat.kind == CoatKind.LINE && !coat.roundEnds) {
+                        line(overlapping(shapes, at + 1, count, OVERLAP), 0, count)
+                    } else {
+                        line(shapes, at + 1, count, closed = coat.kind == CoatKind.FILL)
+                    }
+                    at += 1 + 2 * count
                 }
-                at += 1 + 2 * count
             }
         }
     }

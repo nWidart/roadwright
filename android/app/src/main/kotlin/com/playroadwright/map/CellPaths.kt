@@ -8,8 +8,9 @@ import kotlin.math.floor
 
 // Many shapes of one paint, in squares of the map, so that a picture of
 // one street need not walk through the whole town. A shape stays whole in
-// the square where it starts. Fill it before another thread draws it.
-internal class CellPaths {
+// the square where it starts. Fill it before another thread draws it, or
+// give `fill`, which fills it when something first needs it.
+internal class CellPaths(fill: (CellPaths.() -> Unit)? = null) {
     private class Cell {
         val path = Path()
         var left = Float.MAX_VALUE
@@ -26,13 +27,22 @@ internal class CellPaths {
     }
 
     private val cells = HashMap<Long, Cell>()
-    val isEmpty: Boolean get() = cells.isEmpty()
+    private val filled = lazy { fill?.invoke(this) }
+    val isEmpty: Boolean get() = laid().isEmpty()
+
+    // Fill it now, on this thread.
+    fun lay() = filled.value
+
+    private fun laid(): HashMap<Long, Cell> {
+        lay()
+        return cells
+    }
 
     // Everything in here, without the width of a line. Null when empty.
     val bounds: Bounds?
         get() {
             if (isEmpty) return null
-            val all = cells.values
+            val all = laid().values
             return Bounds(
                 all.minOf { it.left }.toDouble(), all.minOf { it.top }.toDouble(), all.maxOf { it.right }.toDouble(),
                 all.maxOf { it.bottom }.toDouble())
@@ -70,7 +80,7 @@ internal class CellPaths {
     fun draw(canvas: Canvas, visible: Bounds, reach: Float, paint: Paint, joined: Path) {
         val once = paint.alpha < 255
         if (once) joined.rewind()
-        for (cell in cells.values) {
+        for (cell in laid().values) {
             if (cell.right + reach < visible.minX || cell.left - reach > visible.maxX) continue
             if (cell.bottom + reach < visible.minY || cell.top - reach > visible.maxY) continue
             if (once) joined.addPath(cell.path) else canvas.drawPath(cell.path, paint)

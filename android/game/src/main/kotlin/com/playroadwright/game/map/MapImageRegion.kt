@@ -32,6 +32,14 @@ data class MapImageRegion(val world: Bounds, val width: Int, val height: Int) {
                 crop, ceil(crop.width * scale * room.zoom).toInt(), ceil(crop.height * scale * room.zoom).toInt())
         }
 
+        // The image of just this part of the map, or null when no phone could
+        // hold it.
+        fun exact(area: Bounds, scale: Double): MapImageRegion? {
+            val width = area.width * scale
+            val height = area.height * scale
+            return if (width * height > LARGEST) null else MapImageRegion(area, ceil(width).toInt(), ceil(height).toInt())
+        }
+
         // What is on screen and a little more, or null where there is no
         // town. Once an image no longer covers this, a pan is about to run
         // out of it. An image from `detail` always covers more than this.

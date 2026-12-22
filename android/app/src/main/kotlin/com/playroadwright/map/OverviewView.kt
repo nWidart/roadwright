@@ -18,6 +18,7 @@ import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.MapImageRegion
 import com.playroadwright.game.scenery.deckSquares
 import com.playroadwright.game.towns.Camera
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
@@ -49,6 +50,10 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
     // little memory for graphics can hold them beside the rest.
     private class Layer(val shapes: MapShapes, val region: MapImageRegion, val image: Bitmap, val decks: List<Deck>) {
         val bytes = image.allocationByteCount.toLong() + decks.sumOf { it.image.allocationByteCount.toLong() }
+
+        // It shows all that `other` does, and as sharply.
+        fun replaces(other: Layer) =
+            other.shapes === shapes && region.covers(other.region.world, other.region.width / other.region.world.width)
     }
 
     private class Deck(val level: Int, val world: Bounds, val image: Bitmap)
@@ -189,8 +194,12 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
         val here = visible.intersection(town.world)
         val next = when {
             memory == Memory.TOWN -> town
-            here != null && !sharp(visible, shapes) -> {
-                if (town.covers(here, scale)) town else MapImageRegion.detail(town.world, visible, scale) ?: town
+            here != null && !sharp(visible, shapes) -> when {
+                town.covers(here, scale) -> town
+                // After an edit the player waits for this. Paint no more than
+                // shows now, and the room around it at the end.
+                base != null && base?.shapes !== shapes -> MapImageRegion.exact(here, scale) ?: town
+                else -> MapImageRegion.detail(town.world, visible, scale) ?: town
             }
             base?.shapes !== shapes -> town
             // Paint the next stretch of a pan before the map runs out.
@@ -238,7 +247,9 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
                 base = layer
                 details = details.filter { it.shapes === shapes }
             } else {
-                details = (listOf(layer) + details).take(KEPT)
+                // A picture inside this one is of no more use.
+                details = (listOf(layer) + details.filterNot { layer.replaces(it) }).take(KEPT)
+                if (base?.shapes !== shapes) asked = null
             }
             choose()
             changed()
@@ -277,6 +288,9 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
         one.withLock {
             val scale = region.scale
             val image = createBitmap(maxOf(1, region.width), maxOf(1, region.height))
+            // First fill the paths, each painter the next that is left.
+            val coats = ConcurrentLinkedQueue(shapes.coats(scale))
+            together { _, _, _ -> while (true) (coats.poll() ?: break).paths.lay() }
             // Each painter has a band of the ground.
             together { painter, i, all ->
                 paint(image, region.world, image.height * i / all, image.height * (i + 1) / all) { painter.ground(this, shapes, zoom, scale) }
