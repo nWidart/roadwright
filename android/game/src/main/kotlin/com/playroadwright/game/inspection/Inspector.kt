@@ -9,10 +9,10 @@ import com.playroadwright.game.buildings.BuildingTool
 import com.playroadwright.game.buildings.buildings
 import com.playroadwright.game.feedback.Cue
 import com.playroadwright.game.letters.Letters
+import com.playroadwright.game.letters.pickedLetter
 import com.playroadwright.game.letters.pin
 import com.playroadwright.game.letters.readMark
 import com.playroadwright.game.letters.receiveLetters
-import com.playroadwright.game.letters.selectedLetter
 import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.Stroke
@@ -250,8 +250,7 @@ class Inspection(internal val session: Session) : Session.Watcher {
         if (inspector.routeOnly) return showing(detail.frame.noiseRoute, camera, center, sheet)
         val status = session.status ?: return camera
         // A letter is about its pin, wherever its writer is now.
-        val pin = selectedLetter?.takeIf { it.writer == inspector.letterWriter }?.pin
-        val point = pin ?: detail.building?.point ?: detail.position(status, 1f) ?: inspector.pickedPoint ?: return camera
+        val point = pickedLetter?.pin ?: detail.building?.point ?: detail.position(status, 1f) ?: inspector.pickedPoint ?: return camera
         return camera.revealing(point, sheet, center)
     }
 

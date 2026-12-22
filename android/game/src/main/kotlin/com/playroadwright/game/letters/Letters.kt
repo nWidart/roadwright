@@ -92,6 +92,10 @@ val Inspection.selectedLetter: ResidentLetter?
         return letters.open.firstOrNull { it.writer == writer }
     }
 
+// That letter, if the card opened from its pin. The card is about the letter
+// then, and not about its writer.
+val Inspection.pickedLetter: ResidentLetter? get() = selectedLetter?.takeIf { it.writer == inspector.letterWriter }
+
 fun Inspection.nextLetter() {
     letters.next?.let { readMark(LetterMark.Envelope(it)) }
 }

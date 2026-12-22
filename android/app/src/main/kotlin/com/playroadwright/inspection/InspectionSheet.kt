@@ -48,6 +48,7 @@ import com.playroadwright.caption
 import com.playroadwright.fontAboveNormal
 import com.playroadwright.game.inspection.Inspection
 import com.playroadwright.game.inspection.InspectionDetail
+import com.playroadwright.game.letters.pickedLetter
 import com.playroadwright.game.letters.selectedLetter
 import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.overlays.MapLayers
@@ -121,6 +122,7 @@ private fun InspectionSheet(
     val density = LocalDensity.current.density.toDouble()
     val road = detail.frame.road
     val large = largeFont()
+    val letterOnly = inspection.pickedLetter != null
     // The card scrolls only when the bars leave it too little room, so
     // otherwise a drag on it behaves as before.
     val scroll = rememberScrollState()
@@ -154,14 +156,14 @@ private fun InspectionSheet(
                         lots.roof(building.model, 6f)?.let { Image(it.asImageBitmap(), null, Modifier.size(34.dp)) }
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Line(road?.name ?: detail.title, heading)
+                        Line(road?.name ?: detail.title, heading, whole = letterOnly)
                         if (road != null) {
                             Line(
                                 // A no-break space keeps the unit with its number.
                                 "${road.forward} forward · ${road.backward} reverse · ${road.speed}\u00A0km/h",
                                 caption.copy(fontWeight = FontWeight.Bold))
                         }
-                        detail.summary?.let { Line(it, caption) }
+                        detail.summary?.let { Line(it, caption, whole = letterOnly) }
                     }
                 }
                 if (detail.canFollow && !large) FollowButton(inspection)
@@ -212,8 +214,11 @@ private fun InspectionSheet(
                         CardWords(detail.frame.note)
                     }
                     else -> {
-                        // The title has already said what the writer is doing.
-                        inspection.selectedLetter?.let { LetterDetails(inspection, it) } ?: CardWords(detail.frame.note)
+                        // From its pin the card is about the letter, and the
+                        // title says what the writer is doing. A resident
+                        // tells their day first.
+                        if (!letterOnly) CardWords(detail.frame.note)
+                        inspection.selectedLetter?.let { LetterDetails(inspection, it) }
                         if (detail.canFollow) {
                             CardWords("White ring · current location")
                             if (detail.frame.marks.isNotEmpty()) CardWords("Green · home   Blue · work   Gold · destination")
@@ -266,10 +271,10 @@ private fun RowScope.CardAction(title: String, colour: Color, name: String, acti
 
 // One line of the card's title that ends in dots when it is too long, as
 // on iOS. Past the normal font it wraps instead, so larger fonts still
-// read whole.
+// read whole, and so it does when the details do not say it again.
 @Composable
-private fun Line(text: String, style: TextStyle) = BasicText(
-    text, style = style, maxLines = if (fontAboveNormal()) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
+private fun Line(text: String, style: TextStyle, whole: Boolean = false) = BasicText(
+    text, style = style, maxLines = if (whole || fontAboveNormal()) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
 
 // A paragraph of the card's details.
 @Composable

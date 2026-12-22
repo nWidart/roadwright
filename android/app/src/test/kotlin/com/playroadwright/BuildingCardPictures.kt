@@ -96,6 +96,17 @@ class BuildingCardPictures : Pictures() {
     @Config(fontScale = 2f)
     fun driveLetterLargestFont() = picture("letter-reliable-trips-largest-font") { letter("drive") }
 
+    // A resident with a letter, opened from the list of a home and not from
+    // the pin of the letter, also tells their day.
+    @Test fun writer() = picture("inspect-numbered-writer") {
+        play("day-12")
+        val letter = inspection.letters.open.first { "drive" in it.said }
+        inspection.inspect(InspectionRequest.Entity(letter.writer))
+        settle()
+        find(letter.quote)
+        find(inspection.inspector.detail!!.frame.note)
+    }
+
     @Test fun noiseLetter() = picture("letter-noise") { letter("noise") }
 
     // The freight that the letter is about, alone on the map.
