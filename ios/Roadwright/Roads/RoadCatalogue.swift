@@ -67,8 +67,8 @@ struct RoadCatalogue: View {
             }
         } footer: {
             Divider()
-            HStack(spacing: 4) {
-                HistoryButtons(session: session)
+            CatalogueActions {
+                HStack(spacing: 4) { HistoryButtons(session: session) }
                 Spacer(minLength: 0)
                 Button {
                     session.removeRoads()
@@ -93,7 +93,6 @@ struct RoadCatalogue: View {
                     .accessibilityLabel("All-tools copy")
                 }
             }
-            .font(.subheadline.bold()).padding(.horizontal, 6)
         }
         .onAppear {
             category = Session.openRoadGroup(category, level: level)
