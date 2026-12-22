@@ -1,7 +1,7 @@
 //! How a road being planned will look and what the web says about it. Every
 //! road preview carries the same record. Follows tools/preview.ts,
 //! tools/layouts.ts and map/road-plans.ts.
-use crate::roads::preview_paths;
+use crate::{roads::preview_paths, words::count};
 use sim::graph::LANE_WIDTH;
 use sim_wasm::Sim;
 
@@ -81,8 +81,24 @@ pub struct PlannedBusLane {
     pub colour: u32,
 }
 
+/// A bar as wide as the road, with a tick at each kerb.
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
+pub struct WidthBar {
+    /// The bar starts here and runs `width` metres along `out_x`, `out_y`.
+    pub x: f32,
+    pub y: f32,
+    pub out_x: f32,
+    pub out_y: f32,
+    pub width: f32,
+    /// Levels above the ground.
+    pub height: f32,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
 pub enum BuildingEffect {
+    /// A paste puts it up.
+    Pasted,
+    /// It makes room for the road.
     MovedBack,
     Removed,
     MadeNoisy,
@@ -119,8 +135,12 @@ pub struct FinishedPlan {
     pub ruler: Vec<f32>,
     /// x, y, a kind and a height for each. The kinds are: 0 an open end, 1
     /// an end on a junction, 2 an end on a road, 3 a crossing, 4 a problem
-    /// and 5 a pass over or under, which needs no mark.
+    /// and 5 a pass over or under, which needs no mark. An end with a bar,
+    /// here or in `slips`, has no mark.
     pub marks: Vec<f32>,
+    /// Where the end of a street moves over open ground. Draw it in the
+    /// outline colour of the road.
+    pub width_bar: Option<WidthBar>,
     pub buildings: Vec<AffectedBuilding>,
     /// `Overpass`, `Underpass`, both, or empty.
     pub pass: String,
@@ -147,6 +167,8 @@ pub(crate) enum Said {
     },
     /// Bus paint, put down or taken away.
     Paint { reserve: Option<bool> },
+    /// A paste, and its label before the price.
+    Paste(String),
     /// Labels worked out by the caller, before the price.
     Exact(Vec<String>),
 }
@@ -207,7 +229,23 @@ fn correction(note: String) -> String {
 }
 
 pub(crate) fn pieces(note: &str) -> Vec<String> {
-    note.split(" · ").map(Into::into).collect()
+    note.split(" · ")
+        .filter(|piece| !piece.is_empty())
+        .map(Into::into)
+        .collect()
+}
+
+/// `2 buildings moved back`, `1 building made noisy`, from the buildings of
+/// a preview.
+pub(crate) fn moved_and_noisy(buildings: &[f32]) -> Vec<String> {
+    let buildings = buildings.as_chunks::<6>().0;
+    [(0., "moved back"), (2., "made noisy")]
+        .into_iter()
+        .filter_map(|(kind, label)| {
+            let n = buildings.iter().filter(|b| b[5] == kind).count() as u32;
+            (n > 0).then(|| format!("{} {label}", count(n, "building", "buildings")))
+        })
+        .collect()
 }
 
 fn level_name(level: f32) -> &'static str {
@@ -356,7 +394,13 @@ fn affected(sim: &Sim) -> Vec<AffectedBuilding> {
         .collect()
 }
 
-fn slips(sim: &Sim, marks: &[f32], heights: &[f32], outline: u32) -> Vec<PlannedSlip> {
+/// The slip roads, and which marks they stand on.
+fn slips(
+    sim: &Sim,
+    marks: &[f32],
+    heights: &[f32],
+    outline: u32,
+) -> (Vec<PlannedSlip>, Vec<usize>) {
     let data = sim.preview_slips();
     let speeds = sim.preview_slip_speeds();
     lines(&data, 3)
@@ -370,7 +414,7 @@ fn slips(sim: &Sim, marks: &[f32], heights: &[f32], outline: u32) -> Vec<Planned
             } else {
                 heights.last()
             };
-            Some(PlannedSlip {
+            let slip = PlannedSlip {
                 x: mark[0],
                 y: mark[1],
                 out_x: values[1],
@@ -383,9 +427,10 @@ fn slips(sim: &Sim, marks: &[f32], heights: &[f32], outline: u32) -> Vec<Planned
                 height: height.copied().unwrap_or_default(),
                 speed: speeds.get(i).copied().unwrap_or_default(),
                 outline,
-            })
+            };
+            Some((slip, end))
         })
-        .collect()
+        .unzip()
 }
 
 fn bus_lanes(sim: &Sim, colour: u32) -> Vec<PlannedBusLane> {
@@ -407,23 +452,57 @@ fn bus_lanes(sim: &Sim, colour: u32) -> Vec<PlannedBusLane> {
     found
 }
 
-/// Give each mark its height. Only the two ends of a street leave the ground.
-fn marks(marks: &[f32], ends: [f32; 2]) -> Vec<f32> {
+/// The bar across a road whose end moves over open ground.
+fn width_bar(line: &[f32], width: f32, height: f32, first: bool) -> Option<WidthBar> {
+    let points = line.as_chunks::<2>().0;
+    let ([x, y], [u, v]) = match points {
+        [end, next, ..] if first => (*end, *next),
+        [.., next, end] if !first => (*end, *next),
+        _ => return None,
+    };
+    let length = (u - x).hypot(v - y);
+    (length > 0.).then(|| {
+        let (out_x, out_y) = ((y - v) / length, (u - x) / length);
+        WidthBar {
+            x: x - out_x * width / 2.,
+            y: y - out_y * width / 2.,
+            out_x,
+            out_y,
+            width,
+            height,
+        }
+    })
+}
+
+/// Give each mark its height. Only the two ends of a street leave the
+/// ground. An end in `barred` has a bar in place of its mark.
+fn marks(marks: &[f32], ends: [f32; 2], barred: &[usize]) -> Vec<f32> {
     marks
         .as_chunks::<3>()
         .0
         .iter()
         .enumerate()
+        .filter(|(i, _)| !barred.contains(i))
         .flat_map(|(i, &[x, y, kind])| [x, y, kind, ends.get(i).copied().unwrap_or_default()])
         .collect()
 }
 
 impl FinishedPlan {
     /// Read the plan last previewed, before anything clears it. Nothing when
-    /// it has no road to draw.
-    pub(crate) fn read(sim: &mut Sim, said: Said) -> Option<Self> {
+    /// it has nothing to draw. `blocked` is what the phones say when the plan
+    /// would remove a building. The web names a tool that they do not have.
+    pub(crate) fn read(sim: &mut Sim, said: Said, blocked: Option<&str>) -> Option<Self> {
         let allowed = sim.preview_buildable();
-        let note = sim.preview_note();
+        let note = match blocked {
+            Some(why) => why.into(),
+            None => sim.preview_note(),
+        };
+        // Lifting the finger reshapes a road. There is nothing to click.
+        let note = if note == "Click to reshape" {
+            String::new()
+        } else {
+            note
+        };
         let cost = sim.preview_cost();
         let many = sim.preview_lines();
         let heights = sim.preview_heights();
@@ -438,6 +517,12 @@ impl FinishedPlan {
             pass: sim.preview_pass_label(),
             ..Self::default()
         };
+        if matches!(said, Said::Paste(_)) {
+            for building in &mut plan.buildings {
+                building.effect = BuildingEffect::Pasted;
+                building.colour = if allowed { BUILDABLE } else { REFUSED };
+            }
+        }
         plan.bus_lanes = bus_lanes(
             sim,
             match said {
@@ -480,6 +565,10 @@ impl FinishedPlan {
                 road.outline = outline;
                 plan.roads.push(road);
                 plan.ruler = ruler(&line, &heights, width, flipped);
+                let end = usize::from(!flipped);
+                if shown.get(3 * end + 2) == Some(&0.) {
+                    plan.width_bar = width_bar(&line, width, ends[end], flipped);
+                }
             }
             if !strip {
                 plan.turns = lines(&sim.preview_links(), 1)
@@ -491,8 +580,12 @@ impl FinishedPlan {
                     })
                     .collect();
             }
-            plan.slips = slips(sim, &shown, &heights, outline);
-            plan.marks = marks(&shown, ends);
+            let mut barred;
+            (plan.slips, barred) = slips(sim, &shown, &heights, outline);
+            if plan.width_bar.is_some() {
+                barred.push(usize::from(!flipped));
+            }
+            plan.marks = marks(&shown, ends, &barred);
         } else {
             let kinds = sim.preview_line_kinds();
             let sidewalks = sim.preview_sidewalks();
@@ -526,10 +619,11 @@ impl FinishedPlan {
                 };
                 plan.roads.push(road);
             }
+            let mut barred = Vec::new();
             if matches!(said, Said::RoadsWithSlips) {
-                plan.slips = slips(sim, &shown, &[], outline);
+                (plan.slips, barred) = slips(sim, &shown, &[], outline);
             }
-            plan.marks = marks(&shown, [0.; 2]);
+            plan.marks = marks(&shown, [0.; 2], &barred);
         }
         if let Said::Lane { bus, data, started } = &said
             && let [_, _, x, y, out_x, out_y, _, strip @ ..] = data.as_slice()
@@ -626,7 +720,12 @@ impl FinishedPlan {
                     false => note,
                 };
                 if allowed {
-                    priced(sim, pieces(&note), cost)
+                    let mut chips = priced(sim, pieces(&note), cost);
+                    // The note of a bus lane names them already.
+                    if !bus {
+                        chips.extend(moved_and_noisy(&sim.preview_buildings()));
+                    }
+                    chips
                 } else {
                     vec![note]
                 }
@@ -641,6 +740,8 @@ impl FinishedPlan {
                 }
                 chips
             }
+            Said::Paste(label) if allowed => priced(sim, vec![label], cost),
+            Said::Paste(label) => vec![label],
             Said::Exact(chips) => {
                 if allowed {
                     priced(sim, chips, cost)
@@ -649,7 +750,10 @@ impl FinishedPlan {
                 }
             }
         };
-        let empty = plan.roads.is_empty() && plan.bus_lanes.is_empty() && plan.slips.is_empty();
+        let empty = plan.roads.is_empty()
+            && plan.bus_lanes.is_empty()
+            && plan.slips.is_empty()
+            && plan.buildings.is_empty();
         (!empty).then_some(plan)
     }
 
@@ -684,9 +788,10 @@ impl FinishedPlan {
                 .into()
             });
         }
+        let (slips, barred) = slips(sim, &shown, &[level], if wet { REFUSED } else { PLAN });
         Some(Self {
-            slips: slips(sim, &shown, &[level], if wet { REFUSED } else { PLAN }),
-            marks: marks(&shown, [level; 2]),
+            slips,
+            marks: marks(&shown, [level; 2], &barred),
             sidewalk_width: sim_wasm::pavement(),
             level: level as u32,
             chips,

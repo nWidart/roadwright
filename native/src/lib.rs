@@ -55,7 +55,7 @@ pub use packed::PackedFloats;
 pub use placing::{BuildingRow, ChipTone, PlacingChip, PlacingNotes, PlacingReach};
 pub use previews::{
     AffectedBuilding, BuildingEffect, FinishedPlan, PlannedBusLane, PlannedRoad, PlannedSlip,
-    PlannedTurn,
+    PlannedTurn, WidthBar,
 };
 pub use progression::{
     CommuteSample, DayResult, GoalCard, GoalRow, GoalTone, GuideAction, GuideItem, GuideStep,
@@ -128,8 +128,15 @@ impl Session {
         };
     }
 
+    /// Before an edit. An open row of buildings ends first, so that undo
+    /// takes the two back in order.
     fn cancel(&mut self) {
         self.end_row();
+        self.clear_preview();
+    }
+
+    /// Before a preview. It leaves an open row of buildings alone.
+    fn clear_preview(&mut self) {
         self.draft = None;
         self.layout = None;
         self.clipboard_preview = None;
@@ -334,7 +341,8 @@ impl Game {
                 || state.layout.is_some()
                 || state.clipboard_preview.is_some())
         {
-            state.cancel();
+            // The town runs on under a drag, as on the web: the row stays open.
+            state.clear_preview();
         }
         let orbit_enabled = state.orbit_enabled;
         let raised_traffic = state.raised_traffic;
@@ -496,6 +504,7 @@ impl Game {
         let Some(speed) = state.speed() else {
             return false;
         };
+        state.end_row();
         let built = state.sim.road_click(x, y, reach, assisted, straight, speed);
         state.cancel();
         built

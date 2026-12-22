@@ -116,7 +116,8 @@ fn a_street_through_a_home_is_refused_and_shows_the_home() {
         standing[..5],
         [home.x, home.y, home.facing, home.width, home.depth]
     );
-    assert_eq!(done.chips, [web.preview_note()]);
+    assert_eq!(done.chips, [plan.note]);
+    assert!(!done.chips[0].contains("Look"));
     assert!(web.preview_note().starts_with("Buildings in the way."));
     assert_eq!(done.roads[0].outline, REFUSED);
     assert!(!web.road_click(130., 305., 6., true, true, speed));
@@ -174,6 +175,8 @@ fn edits_and_pastes_carry_the_same_record() {
     })
     .unwrap();
     assert!(!bend.roads.is_empty());
+    // The road costs nothing here, and there is nothing to click.
+    assert_eq!(bend.chips, Vec::<String>::new());
     let lane = |x, bus| {
         change(RoadEdit::Lane {
             a: 480.,
@@ -225,4 +228,150 @@ fn aiming_says_what_the_start_joins() {
     };
     assert_eq!(aim(130.), ["Snaps to road"]);
     assert_eq!(aim(250.), ["Choose dry land"]);
+}
+
+/// A street with two homes along it.
+fn homes() -> Game {
+    let mut sim = Sim::new();
+    sim.set_free_build(true);
+    sim.unlock_everything();
+    sim.set_deck_enabled(false);
+    sim.road_click(400., 500., 6., false, true, 50. / 3.6);
+    assert!(sim.road_click(700., 500., 6., false, true, 50. / 3.6));
+    sim.road_stop();
+    let game = Game::with(sim);
+    assert!(game.building_site(520., 520., 0, None, true).allowed);
+    assert!(game.building_site(580., 520., 0, None, true).allowed);
+    game
+}
+
+#[test]
+fn an_added_lane_says_which_buildings_it_moves() {
+    let game = homes();
+    let plan = |bus| {
+        let edit = RoadEdit::Lane {
+            a: 440.,
+            b: 503.,
+            x: 660.,
+            y: 503.,
+            bus,
+        };
+        game.change_road(edit, 6., false).unwrap()
+    };
+    let lane = plan(false);
+    assert!(lane.allowed, "{}", lane.note);
+    let chips = lane.finished.unwrap().chips;
+    let effects = ["2 buildings moved back", "2 buildings made noisy"];
+    assert!(lane.note.ends_with(&effects.join(" · ")), "{}", lane.note);
+    assert_eq!(chips[chips.len() - 2..], effects);
+    // The note of a bus lane names them already.
+    let said = plan(true).finished.unwrap().chips.concat();
+    assert!(said.matches("moved back").count() < 2, "{said}");
+}
+
+#[test]
+fn a_paste_tints_every_new_building_by_the_final_answer() {
+    let game = homes();
+    let copy = |roads| {
+        let area = game
+            .preview_clipboard(ClipboardTarget::Box {
+                ax: 380.,
+                ay: 450.,
+                bx: 720.,
+                by: 560.,
+                roads,
+                buildings: true,
+            })
+            .unwrap();
+        assert!(game.take_area(area.id, false));
+    };
+    let paste = || {
+        let target = ClipboardTarget::Paste { x: 550., y: 800. };
+        let paste = game.preview_clipboard(target).unwrap();
+        (paste.allowed, paste.finished.unwrap())
+    };
+    let looks = |done: &FinishedPlan| -> Vec<_> {
+        let looks = done.buildings.iter().map(|b| (b.effect, b.colour));
+        looks.collect()
+    };
+    copy(true);
+    let (allowed, done) = paste();
+    assert!(allowed);
+    assert_eq!(looks(&done), [(BuildingEffect::Pasted, BUILDABLE); 2]);
+    {
+        let sim = &mut game.0.lock().unwrap().sim;
+        sim.set_free_build(false);
+        let money = sim.budget();
+        sim.add_budget(-money);
+    }
+    let (allowed, done) = paste();
+    assert!(!allowed, "{:?}", done.chips);
+    assert_eq!(looks(&done), [(BuildingEffect::Pasted, REFUSED); 2]);
+}
+
+#[test]
+fn a_paste_of_buildings_alone_is_shown_too() {
+    let game = homes();
+    let area = game
+        .preview_clipboard(ClipboardTarget::Box {
+            ax: 380.,
+            ay: 450.,
+            bx: 720.,
+            by: 560.,
+            roads: false,
+            buildings: true,
+        })
+        .unwrap();
+    assert!(game.take_area(area.id, false));
+    let target = ClipboardTarget::Paste { x: 550., y: 800. };
+    let paste = game.preview_clipboard(target).unwrap();
+    assert!(!paste.plots.is_empty());
+    let done = paste.finished.unwrap();
+    assert!(done.roads.is_empty());
+    assert_eq!(done.buildings.len(), paste.plots.len());
+}
+
+#[test]
+fn the_moving_end_has_a_bar_as_wide_as_the_road_and_no_mark() {
+    let game = classic_town(None).unwrap();
+    let done = street(&game, (400., 500.), (520., 500.)).finished.unwrap();
+    // The start keeps its ring.
+    assert_eq!(done.marks, [400., 500., 0., 0.]);
+    let bar = done.width_bar.unwrap();
+    assert_eq!((bar.x, bar.y, bar.width), (520., 503.5, 7.));
+    assert_eq!((bar.out_x, bar.out_y, bar.height), (0., -1., 0.));
+    // With traffic the other way the line starts at the finger.
+    let bar = width_bar(&[520., 500., 400., 500.], 7., 1., true).unwrap();
+    assert_eq!((bar.x, bar.y, bar.out_y), (520., 503.5, -1.));
+    assert_eq!(width_bar(&[1., 1., 1., 1.], 7., 0., false), None);
+    // An end on a road keeps its dot and needs no bar.
+    let (game, _) = town("river");
+    let done = street(&game, (200., 400.), (130., 400.)).finished.unwrap();
+    assert_eq!(done.width_bar, None);
+    assert!(done.marks.as_chunks::<4>().0.iter().any(|m| m[2] == 2.));
+}
+
+#[test]
+fn an_end_on_a_slip_road_has_only_the_bar_of_the_lane() {
+    let game = homes();
+    assert!(game.select_road(3, false));
+    let plan = game
+        .plan_street(
+            StreetStart {
+                x: 500.,
+                y: 504.,
+                level: 0,
+            },
+            620.,
+            590.,
+            6.,
+            StreetShape::Follow,
+            StreetOptions::default(),
+        )
+        .unwrap();
+    let starts = (plan.marks[0], plan.marks[1]);
+    let done = plan.finished.unwrap();
+    assert_eq!((done.slips[0].x, done.slips[0].y), starts);
+    let marks = done.marks.as_chunks::<4>().0;
+    assert!(marks.iter().all(|m| (m[0], m[1]) != starts), "{marks:?}");
 }

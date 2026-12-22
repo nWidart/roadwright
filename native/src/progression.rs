@@ -262,7 +262,11 @@ impl Game {
     /// Buy a tile without its scouting card. With a card, use `buy_tile`.
     pub fn unlock_tile(&self, x: i32, y: i32, revision: u32) -> bool {
         let mut state = self.0.lock().unwrap();
-        if state.sim.edit_revision() != revision || !state.sim.unlock_tile(x, y) {
+        if state.sim.edit_revision() != revision {
+            return false;
+        }
+        state.end_row();
+        if !state.sim.unlock_tile(x, y) {
             return false;
         }
         state.cancel();

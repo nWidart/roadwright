@@ -1,7 +1,11 @@
 //! Change existing roads with the web editor's picks, prices and validation.
 mod advanced;
 use super::{
-    FinishedPlan, Game, previews::Said, removes_building, roads::preview_paths, valid_point,
+    FinishedPlan, Game,
+    previews::{Said, moved_and_noisy},
+    removes_building,
+    roads::preview_paths,
+    valid_point,
 };
 
 #[derive(uniffi::Enum)]
@@ -124,7 +128,11 @@ impl Game {
     /// between the demolition check and the build.
     pub fn change_road(&self, edit: RoadEdit, reach: f32, commit: bool) -> Option<RoadPlan> {
         let mut state = self.0.lock().unwrap();
-        state.cancel();
+        if commit {
+            state.cancel();
+        } else {
+            state.clear_preview();
+        }
         let speed = state.speed()?;
         if state.paired {
             return None;
@@ -288,7 +296,7 @@ impl Game {
                     strip.heights = heights.into_iter().skip(1).collect();
                 }
                 if !started && plan.anchor.is_some() {
-                    plan.finished = FinishedPlan::read(sim, said);
+                    plan.finished = FinishedPlan::read(sim, said, None);
                     plan.allowed = true;
                     plan.note = "Start lane here".into();
                     return Some(plan);
@@ -363,9 +371,10 @@ impl Game {
             plan.upkeep = sim.upkeep_change(plan.cost);
         }
         plan.buildings = sim.preview_buildings();
-        plan.finished = FinishedPlan::read(sim, said);
-        if removes_building(sim) {
-            plan.note = "This change would demolish a building.".into();
+        let blocked = removes_building(sim).then_some("This change would demolish a building.");
+        plan.finished = FinishedPlan::read(sim, said, blocked);
+        if let Some(why) = blocked {
+            plan.note = why.into();
         } else if plan.roads.is_empty() && matches!(edit, RoadEdit::Reshape { .. }) {
             plan.note = "Move farther to change the road.".into();
         } else {
@@ -383,12 +392,8 @@ impl Game {
             }
         }
         if plan.allowed && matches!(edit, RoadEdit::Lane { bus: false, .. }) {
-            let effects = plan.buildings.as_chunks::<6>().0;
-            for (kind, label) in [(0., "moved back"), (2., "made noisy")] {
-                let count = effects.iter().filter(|b| b[5] == kind).count();
-                if count > 0 {
-                    plan.note += &format!(" · {} {label}", sim::town::count(count, "building"));
-                }
+            for effect in moved_and_noisy(&plan.buildings) {
+                plan.note += &format!(" · {effect}");
             }
         }
         if commit && plan.allowed {

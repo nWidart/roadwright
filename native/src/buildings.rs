@@ -202,7 +202,11 @@ impl Game {
         commit: bool,
     ) -> BuildingSite {
         let mut state = self.0.lock().unwrap();
-        state.cancel();
+        if commit {
+            state.cancel();
+        } else {
+            state.clear_preview();
+        }
         let sim = &mut state.sim;
         let refuse = |note: &str| BuildingSite {
             note: note.into(),

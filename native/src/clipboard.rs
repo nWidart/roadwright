@@ -61,7 +61,7 @@ impl Session {
 impl Game {
     pub fn preview_clipboard(&self, target: ClipboardTarget) -> Option<ClipboardPreview> {
         let mut state = self.0.lock().unwrap();
-        state.cancel();
+        state.clear_preview();
         state.next_id += 1;
         let id = state.next_id;
         let sim = &mut state.sim;
@@ -123,7 +123,7 @@ impl Game {
                     } else {
                         sim.preview_note()
                     };
-                    FinishedPlan::read(sim, Said::Exact(vec![said]))
+                    FinishedPlan::read(sim, Said::Paste(said), None)
                 }
                 ClipboardTarget::Box { .. } => None,
             },
@@ -151,6 +151,7 @@ impl Game {
         else {
             return false;
         };
+        state.end_row();
         state.sim.copy_area(ax, ay, bx, by, roads, buildings, cut)
     }
 
@@ -159,6 +160,7 @@ impl Game {
         let Some(ClipboardTarget::Paste { x, y }) = state.confirmed(id) else {
             return false;
         };
+        state.end_row();
         state.sim.paste_area(x, y)
     }
 }

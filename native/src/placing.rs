@@ -167,6 +167,7 @@ impl Game {
     /// drag. Call it where the finger comes down and at each move. Places
     /// with no room are skipped. End the drag with `end_building_row`. All
     /// that went up is then one step of undo. Any other edit ends it too.
+    /// A preview does not, nor does the town running on.
     pub fn place_in_row(&self, x: f32, y: f32, model: u32) -> Option<BuildingRow> {
         let model = model as usize;
         if !x.is_finite() || !y.is_finite() || model >= model_count() {
@@ -175,6 +176,8 @@ impl Game {
         let mut state = self.0.lock().unwrap();
         if state.row.as_ref().is_none_or(|row| row.model != model) {
             state.cancel();
+        } else {
+            state.clear_preview();
         }
         let state = &mut *state;
         let sim = &mut state.sim;
@@ -207,6 +210,7 @@ impl crate::Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{ClipboardTarget, RoadEdit, StreetShape};
     use sim::catalogue::Model;
 
     fn words(chips: &[PlacingChip]) -> Vec<&str> {
@@ -315,6 +319,106 @@ mod tests {
         assert_eq!(game.end_building_row(), None);
         assert!(game.place_in_row(f32::NAN, 485., 0).is_none());
         assert!(game.place_in_row(460., 485., u32::MAX).is_none());
+    }
+
+    #[test]
+    fn a_preview_or_a_running_town_leaves_the_row_open() {
+        let game = street(false);
+        let count = || game.map().buildings.len() / 6;
+        let mut placed = 0;
+        let previews: [&dyn Fn(); 8] = [
+            &|| assert!(game.building_site(600., 515., 0, None, false).allowed),
+            &|| assert!(game.street_target(420., 700., 6.).is_some()),
+            &|| {
+                let shape = StreetShape::Straight;
+                let plan = game.preview_street(420., 700., 560., 700., 6., shape);
+                assert!(plan.unwrap().allowed);
+            },
+            &|| {
+                let area = game.preview_clipboard(ClipboardTarget::Box {
+                    ax: 380.,
+                    ay: 450.,
+                    bx: 700.,
+                    by: 550.,
+                    roads: true,
+                    buildings: true,
+                });
+                assert!(area.unwrap().allowed);
+            },
+            &|| {
+                let path = vec![420., 500., 640., 500.];
+                let plan = game.change_road(RoadEdit::Upgrade { path }, 6., false);
+                assert!(plan.is_some());
+            },
+            &|| assert!(game.preview_layout(0, 520., 800., 6., 0.).is_some()),
+            &|| assert!(game.preview_parallel(500., 560., 60.).is_some()),
+            // A running town goes on under the finger, as on the web.
+            &|| assert!(game.advance(1).tick > 0),
+        ];
+        for (i, preview) in previews.iter().enumerate() {
+            let row = game.place_in_row(415. + 26. * i as f32, 485., 0).unwrap();
+            placed += u32::from(row.built);
+            assert_eq!(row.placed, placed, "before preview {i}");
+            preview();
+        }
+        assert!(placed > 3);
+        assert_eq!(count(), placed as usize);
+        let said = game.end_building_row();
+        assert_eq!(said, Some(format!("{placed} buildings built")));
+        assert!(game.undo());
+        assert_eq!(count(), 0);
+        assert!(!game.map().roads.is_empty());
+    }
+
+    #[test]
+    fn an_edit_is_undone_before_the_row_that_it_ended() {
+        let edits: [&dyn Fn(&Game); 5] = [
+            &|game| {
+                let shape = StreetShape::Straight;
+                let plan = game.preview_street(420., 700., 560., 700., 6., shape);
+                assert!(game.build_street(plan.unwrap().id));
+            },
+            &|game| {
+                let plan = game.preview_layout(0, 520., 800., 6., 0.).unwrap();
+                assert!(plan.allowed && game.build_layout(plan.id), "{}", plan.note);
+            },
+            &|game| {
+                let area = game.preview_clipboard(ClipboardTarget::Box {
+                    ax: 380.,
+                    ay: 450.,
+                    bx: 700.,
+                    by: 550.,
+                    roads: true,
+                    buildings: false,
+                });
+                assert!(game.take_area(area.unwrap().id, false));
+                let paste = game.preview_clipboard(ClipboardTarget::Paste { x: 550., y: 800. });
+                assert!(game.place_area(paste.unwrap().id));
+            },
+            &|game| {
+                let path = vec![420., 500., 640., 500.];
+                let plan = game.change_road(RoadEdit::Upgrade { path }, 6., true);
+                assert!(plan.unwrap().allowed);
+            },
+            &|game| {
+                assert!(game.building_site(600., 515., 0, None, true).allowed);
+            },
+        ];
+        for (i, edit) in edits.iter().enumerate() {
+            let game = street(false);
+            game.unlock_tools();
+            assert!(game.select_road(1, false));
+            assert!(game.place_in_row(460., 485., 0).unwrap().built);
+            let before = game.map();
+            edit(&game);
+            assert_eq!(game.end_building_row(), None, "edit {i}");
+            assert!(game.undo());
+            let after = game.map();
+            assert_eq!(after.roads, before.roads, "edit {i}");
+            assert_eq!(after.buildings.len(), before.buildings.len(), "edit {i}");
+            assert!(game.undo());
+            assert!(game.map().buildings.is_empty(), "edit {i}");
+        }
     }
 
     #[test]

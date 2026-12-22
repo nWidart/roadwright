@@ -202,6 +202,8 @@ impl Game {
             return false;
         };
         state.cancel();
+        // The end of a row of buildings counts as an edit of its own.
+        let revision = state.sim.edit_revision();
         let before = matches!(change, Green { .. })
             .then(|| lights::before(&state.sim, node))
             .flatten();

@@ -82,7 +82,7 @@ impl Game {
         options: StreetOptions,
     ) -> Option<StreetTarget> {
         let mut state = self.0.lock().unwrap();
-        state.cancel();
+        state.clear_preview();
         if !valid_point(x, y, reach) {
             return None;
         }
@@ -97,7 +97,7 @@ impl Game {
         let guides = sim.preview_guides();
         let paired_note = sim.preview_note();
         let finished = FinishedPlan::aim(sim);
-        state.cancel();
+        state.clear_preview();
         let (x, y, kind) = match *marks.as_slice() {
             [x, y, kind] => (x, y, kind),
             [a, b, _, c, d, _] if paired => ((a + c) / 2., (b + d) / 2., 1.),
@@ -136,7 +136,7 @@ impl Game {
         options: StreetOptions,
     ) -> Option<StreetPreview> {
         let mut state = self.0.lock().unwrap();
-        state.cancel();
+        state.clear_preview();
         if !valid_point(start.x, start.y, reach)
             || !valid_point(x, y, reach)
             || options.radius.is_some_and(|r| !r.is_finite())
@@ -178,7 +178,8 @@ impl Game {
             straight
         };
         sim.road_preview(x, y, reach, assisted, straight, speed);
-        let removes = removes_building(sim);
+        let blocked =
+            removes_building(sim).then_some("Move the street to avoid demolishing a building.");
         let marks = sim.preview_marks();
         let mut line = sim.preview_line();
         let mut paths = Vec::new();
@@ -218,15 +219,11 @@ impl Game {
             snapped,
             line,
             paths,
-            allowed: sim.road_drawing() && sim.preview_buildable() && !removes,
-            note: if removes {
-                "Move the street to avoid demolishing a building.".into()
-            } else {
-                sim.preview_note()
-            },
+            allowed: sim.road_drawing() && sim.preview_buildable() && blocked.is_none(),
+            note: blocked.map_or_else(|| sim.preview_note(), Into::into),
             cost: sim.preview_cost(),
             upkeep: sim.upkeep_change(sim.preview_cost()),
-            finished: FinishedPlan::read(sim, Said::Street { flipped, bending }),
+            finished: FinishedPlan::read(sim, Said::Street { flipped, bending }, blocked),
         };
         if preview.allowed {
             state.draft = Some(Draft {
@@ -238,7 +235,7 @@ impl Game {
                 assisted,
             });
         } else {
-            state.cancel();
+            state.clear_preview();
         }
         Some(preview)
     }

@@ -187,7 +187,7 @@ impl Game {
         angle: f32,
     ) -> Option<LayoutPreview> {
         let mut state = self.0.lock().unwrap();
-        state.cancel();
+        state.clear_preview();
         let index = index as usize;
         if index >= TURN_START + TURNS.len() || !valid_point(x, y, reach) || !angle.is_finite() {
             return None;
@@ -206,7 +206,8 @@ impl Game {
                 angle,
             };
             sim.interchange_preview(x, y, reach, shape, angle);
-            let finished = FinishedPlan::read(sim, Said::Exact(interchange(sim, shape, angle)));
+            let finished =
+                FinishedPlan::read(sim, Said::Exact(interchange(sim, shape, angle)), None);
             LayoutPreview {
                 id,
                 conflicts: sim.interchange_conflicts(),
@@ -257,6 +258,7 @@ impl Game {
             return false;
         }
         let Placement { x, y, build, .. } = state.layout.take().unwrap();
+        state.end_row();
         let sim = &mut state.sim;
         match build {
             Build::Parallel { spacing, speed } => sim.parallel_build(x, y, spacing, speed),

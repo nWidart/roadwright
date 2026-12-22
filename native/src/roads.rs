@@ -80,6 +80,8 @@ impl Game {
             return false;
         }
         state.cancel();
+        // The end of a row of buildings counts as an edit of its own.
+        let revision = state.sim.edit_revision();
         // Demolish checks that the segment is live. A zero refund is valid in free build.
         state.sim.demolish(road);
         state.sim.edit_revision() != revision
