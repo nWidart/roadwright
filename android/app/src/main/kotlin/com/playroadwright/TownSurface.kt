@@ -140,7 +140,7 @@ class MapView(
 
     init {
         // Traffic stands still under the tools while a tool is open.
-        for (layer in listOf(overview, overlay, traffic, names, scene, pins)) {
+        for (layer in listOf(overview, overlay, names, traffic, scene, pins)) {
             addView(layer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
         traffic.above = { canvas, status, zoom, blend ->
