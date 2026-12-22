@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 
 // "312 people · 48 KB", as in the list of the web.
 func savedTownSummary(people: Int?, bytes: Int) -> String {
@@ -10,24 +11,29 @@ func savedTownSummary(people: Int?, bytes: Int) -> String {
 // A picture of a save stays in the Caches folder of this device. Its name
 // has all that a row shows, so a town opens again only after it changed.
 struct SavedPicture: Equatable {
+    // Add one when the look of the map changes, to draw every picture again.
+    static let art = 1
+
     let file: UUID
     let modified: Int
     let people: Int
+    let art: Int
 
-    var name: String { "\(file.uuidString)_\(modified)_\(people).png" }
+    var name: String { "\(file.uuidString)_\(modified)_\(people)_\(art).png" }
 
-    init(file: UUID, modified: Int, people: Int) {
+    init(file: UUID, modified: Int, people: Int, art: Int = SavedPicture.art) {
         self.file = file
         self.modified = modified
         self.people = people
+        self.art = art
     }
 
     init?(name: String) {
         let parts = name.split(separator: ".")
         let fields = parts.first?.split(separator: "_") ?? []
-        guard parts.count == 2, parts[1] == "png", fields.count == 3, let file = UUID(uuidString: String(fields[0])),
-              let modified = Int(fields[1]), let people = Int(fields[2]) else { return nil }
-        self.init(file: file, modified: modified, people: people)
+        guard parts.count == 2, parts[1] == "png", fields.count == 4, let file = UUID(uuidString: String(fields[0])),
+              let modified = Int(fields[1]), let people = Int(fields[2]), let art = Int(fields[3]) else { return nil }
+        self.init(file: file, modified: modified, people: people, art: art)
     }
 }
 
@@ -61,6 +67,16 @@ actor SavedTowns {
         ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).compactMap(SavedPicture.init(name:))
     }
 
+    // Nil for a file that is no picture. A half picture would still open, so
+    // look for the mark at the end of a whole one.
+    private func open(_ picture: SavedPicture) -> Data? {
+        guard let data = try? Data(contentsOf: folder.appendingPathComponent(picture.name)),
+              data.suffix(8) == Data("IEND".utf8) + [0xae, 0x42, 0x60, 0x82],
+              let image = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceCreateImageAtIndex(image, 0, nil) != nil else { return nil }
+        return data
+    }
+
     private func remove(_ picture: SavedPicture) {
         try? FileManager.default.removeItem(at: folder.appendingPathComponent(picture.name))
     }
@@ -71,8 +87,8 @@ actor SavedTowns {
               let bytes = values.fileSize, let date = values.contentModificationDate else { return nil }
         let modified = Int(date.timeIntervalSince1970 * 1000)
         let kept = pictures.filter { $0.file == slot.file }
-        if let picture = kept.first(where: { $0.modified == modified }),
-           let data = try? Data(contentsOf: folder.appendingPathComponent(picture.name)) {
+        if let picture = kept.first(where: { $0.modified == modified && $0.art == SavedPicture.art }),
+           let data = open(picture) {
             return SavedTown(summary: savedTownSummary(people: picture.people, bytes: bytes), picture: data)
         }
         guard let data = try? Data(contentsOf: store.file(slot)), let town = try? Town(id: slot.id, data: data) else {
@@ -86,7 +102,7 @@ actor SavedTowns {
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             // The old picture goes only once the new one is whole.
             if (try? picture.write(to: folder.appendingPathComponent(name), options: .atomic)) != nil {
-                kept.forEach(remove)
+                kept.filter { $0.name != name }.forEach(remove)
             }
         }
         return SavedTown(summary: savedTownSummary(people: people, bytes: bytes), picture: picture)

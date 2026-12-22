@@ -225,7 +225,7 @@ struct TownLibrary: View {
                 .accessibilityHint("Open this town")
                 share(slot)
                 if slot.id != session.slots.first?.id {
-                    DeleteLocalButton(slot: slot, session: session).padding(.trailing, 8)
+                    DeleteLocalButton(slot: slot, session: session, towns: towns).padding(.trailing, 8)
                 }
             }
             if let owner = cloud.user?.id {

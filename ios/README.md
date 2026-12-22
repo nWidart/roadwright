@@ -722,7 +722,9 @@ Each row has a picture of the town, its people and the size of its file. A file
 that does not open says **Unreadable save**. A picture is drawn when its row
 first appears after a save, one town at a time. It stays in the Caches
 folder of the device, is never part of a save or a backup, and goes when the
-town does.
+town does. Add one to `SavedPicture.art` in
+[SavedTown.swift](Roadwright/Towns/SavedTown.swift) when the look of the map
+changes, so every picture is drawn again.
 
 **Save a copy** takes a snapshot under a new name. Autosave stays with
 the original. While signed in, the copy has its own cloud history. If

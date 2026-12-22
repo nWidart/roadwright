@@ -725,9 +725,12 @@ final class Session: ObservableObject {
         }
     }
 
-    func deleteLocal(_ slot: Slot) {
+    func deleteLocal(_ slot: Slot, pictures: SavedTowns? = nil) {
         guard !loading, !sandbox else { return }
-        enqueue { [self] in slots = try await worker.deleteLocal(slot) }
+        enqueue { [self] in
+            slots = try await worker.deleteLocal(slot)
+            await pictures?.clean(slots)
+        }
     }
 
     func rename(_ name: String) {

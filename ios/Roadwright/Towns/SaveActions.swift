@@ -165,6 +165,7 @@ private struct SaveCopyButton: View {
 struct DeleteLocalButton: View {
     let slot: Slot
     let session: Session
+    let towns: SavedTowns
     @State private var confirming = false
 
     var body: some View {
@@ -174,7 +175,7 @@ struct DeleteLocalButton: View {
         }
         .accessibilityLabel("Delete \(slot.title) from this device")
         .alert("Delete “\(slot.title)” from this device?", isPresented: $confirming) {
-            Button("Delete local save", role: .destructive) { session.deleteLocal(slot) }
+            Button("Delete local save", role: .destructive) { session.deleteLocal(slot, pictures: towns) }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This cannot be undone. Changes that haven’t backed up will be lost. Cloud versions stay available. Export first to keep a copy.")
