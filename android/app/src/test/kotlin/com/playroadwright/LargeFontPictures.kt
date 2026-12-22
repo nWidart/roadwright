@@ -43,6 +43,7 @@ import java.io.File
 import java.nio.file.Files
 import java.util.UUID
 import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -427,11 +428,14 @@ class LargeFontPictures : Pictures() {
         settle()
     }
 
+    // The charts draw bars from the second day.
     @Test fun busCharts() = picture("transport-charts-largest-font") {
         runLine()
+        step(2400)
         session.buses(Request.Inspect(Page.Performance(1u)))
         settle()
-        scrollTo("At the destination door")
+        assertEquals(2, bus.transit.report?.days?.size)
+        scrollTo("Est. car trips avoided")
     }
 
     @Test fun busStop() = picture("transport-stop-largest-font") {
