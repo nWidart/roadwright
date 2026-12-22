@@ -44,35 +44,11 @@ impl Town {
     /// the available terrain if the full footprint does not fit.
     /// The site may still not be free: see `problem`.
     pub fn site_near(&self, graph: &Graph, point: Vec2, model: Model) -> Option<Site> {
-        let base = model.size();
-        let full = site_with_size(graph, point, model, base)?;
+        let full = site_with_size(graph, point, model, model.size())?;
         if !model.is_flexible() || self.problem(graph, &full).is_none() {
             return Some(full);
         }
-        // Try progressively smaller width/depth shapes sorted roughly by area
-        // so extractors hug tight coastlines, meadows, and mountain edges.
-        const SCALES: [(f32, f32); 18] = [
-            (1.0, 0.88),
-            (0.88, 1.0),
-            (0.88, 0.88),
-            (1.0, 0.76),
-            (0.76, 1.0),
-            (0.88, 0.76),
-            (0.76, 0.88),
-            (1.0, 0.64),
-            (0.64, 1.0),
-            (0.76, 0.76),
-            (0.88, 0.64),
-            (0.64, 0.88),
-            (1.0, 0.52),
-            (0.52, 1.0),
-            (0.76, 0.60),
-            (0.60, 0.76),
-            (0.62, 0.62),
-            (0.50, 0.50),
-        ];
-        for (sw, sd) in SCALES {
-            let adapted = Vec2::new((base.x * sw).round(), (base.y * sd).round());
+        for adapted in model.smaller_sizes() {
             if let Some(site) = site_with_size(graph, point, model, adapted)
                 && self.problem(graph, &site).is_none()
             {
