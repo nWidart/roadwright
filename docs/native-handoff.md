@@ -391,6 +391,7 @@ names what a phone should stop reading in a numbered town.
 | `finance_notes()` | `FinanceNotes`: week_title, week, warning, days, forecast, rules | `progress/finances.ts`, `card.ts` | "City finances", beside `accounts` |
 | `upkeep` | Daily upkeep in dollars on `StreetPreview`, `RoadPlan`, `LayoutPreview`, `ClipboardPreview` and `RoadRemoval`. `FinishedPlan.chips` says "+$N/day upkeep" after the price already. Write it from this field only where there are no such chips: `RoadRemoval`, and the brush and lane removal of `RoadPlan` | `pay.ts` | Every priced preview |
 | `scout_tile(x, y)`, `land_offer()` | `LandScout`: revision, level, title, relief, terrain, sites_note, sites, warning, swaps, tokens, owed, balance, unlock. `LandOffer`: Relief or Site | `progress/land.ts`, `tiles.ts` | Land expansion. Old: "Unlocking land is permanent." |
+| `TownMap.land_debt` | Why the next city level gives no token, in a town that owes some after a land advance. Say it in place of "Reach the next city level to earn a tile token." Empty if it owes none | Phones only. The card of a tile has the count, from `progress/land.ts` | Land expansion |
 | `buy_tile(…)`, `advance_land(…)`, `exchange_tile(…)` | Pass back revision and level from the card. They return an empty text, or the reason for a refusal | `progress/land.ts` | Land expansion. Old: `unlock_tile`, which does not see a level up |
 | `refusal()` | Why the last `undo` or `redo` returned false. Empty when there was nothing to take back | `tools/editor.ts` | Undo and redo buttons |
 | `level_up_window(reward)`, `next_unlocks()` | `LevelUpWindow`: kicker, title, money, expand, second_town, goals, buildings, unlocks, pick_tools | `progress/deck.ts`, `unlocks.ts` | Level-up window, "next level" text. Old: `LevelReward.unlocks` and `buildings` |
@@ -399,6 +400,8 @@ names what a phone should stop reading in a numbered town.
 | `inspect(…).noise_route` | Points of the observed freight route. Offer "Show freight route" and "Show letter" when it is not empty | `inspection/inspector.ts` | Letter details, inspection map |
 | `ResidentLetter` | New: quote, pin_note, progress | `inspection/letters.ts` | Letter details. Old: "N of M quick drives" |
 | `area_report()` | The JSON already has arrivals, busVisits and focus. They are null without the rules of numbered maps | `progress/areas.ts` | Area details: an Arrivals column, shop visits by bus, "Show blue ring" |
+| `noted_areas()` | `NotedAreas`: report, the text of `area_report()`, and notes, an `AreaNotes` for each saved area: id, borders, no_borders, bus_visits, note. Each border is an `AreaBorderNotes`: name, and counts, a row for each count, "3 in · 2 out". Use it in place of `area_report()` | `progress/areas.ts` | Area details, "Across the border". Old: counts and texts built from the raw report |
+| `area_markets()` | `AreaMarketNotes`: name, supply, in the order of the market numbers in `area_report()` | `progress/region.ts`, `areas.ts` | Speciality menu and area details. Old: the market texts on the phones |
 | `default_bus_fleet()`, `bus_draft_notes(draft)` | `BusDraftNotes`: stops, reach, transfer, coverage, coverage_change, periods, limit, schedule, no_service, service, wait, advice, break_even, fare, peak, fleet, fleet_in_schedule, payment, payment_on_save, short, can_save, can_use_schedule. The draft is a `BusProposal` | `transit/finance.ts`, `timetable.ts`, `buses.ts`, `schedule.ts` | Bus planner and schedule |
 | `bus_line_notes(id)` | `BusLineNotes`: status, problem, unfunded, service, town_fleet, money, tip, buses, off_duty, times, round_trip, direct_reach, transfer_reach, resume, short, pause_question, delete_question, resume_question | `transit/manager.ts` | Line manager |
 | `bus_line_page(id)` | `BusLinePage`: lines, notes, step. The same as `bus_lines()`, `bus_line_notes(id)` and `bus_move(id)`, from one look at the lines. Use it for a line page that stays open, and no more than once a second: it plans the route again | `transit/buses.ts` | Line manager |
@@ -412,10 +415,8 @@ names what a phone should stop reading in a numbered town.
 | `grown_homes()` | `GrownHomes`: count, x, y | `map/scene.ts` | The sound of a home that grew by itself |
 | `help_topics(numbered, tilt, query)` | `HelpTopic`: title, entries. `HelpEntry`: name, detail. The words are for a finger, and fit the names on the phones | `help.ts` | Help |
 
-The phones still write the four market texts of the area report. Copy them from
-`supply` in `progress/areas.ts`. For letter sounds, compare the writers in
-`ResidentMail.open` and the texts in `thanks` with the last look. The first look
-after a load is not news.
+For letter sounds, compare the writers in `ResidentMail.open` and the texts in
+`thanks` with the last look. The first look after a load is not news.
 
 ## Delivery and acceptance
 

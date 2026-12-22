@@ -175,6 +175,9 @@ class Picture(val activity: MainActivity) : AutoCloseable {
     // Touch the screen and lift the finger at once.
     fun tap(x: Float, y: Float) = gesture(listOf(x * density to y * density))
 
+    // The same at once, as the second of two quick taps.
+    fun tapAtOnce(x: Float, y: Float) = touch(listOf(x * density to y * density))
+
     // Put a finger down, move it in a straight line and lift it, over about
     // a sixth of a second.
     fun drag(fromX: Float, fromY: Float, toX: Float, toY: Float, steps: Int = 10) =
@@ -187,6 +190,12 @@ class Picture(val activity: MainActivity) : AutoCloseable {
     // such as "Play" or "Playback speed".
     fun click(label: String) {
         settle()
+        val (x, y) = middle(label)
+        tap(x, y)
+    }
+
+    // The middle of what shows this label.
+    fun middle(label: String): Pair<Float, Float> {
         val (view, node) = find(label)
         // Each node as it is, not merged into its button, so that the
         // middle is that of what shows the label.
@@ -195,7 +204,7 @@ class Picture(val activity: MainActivity) : AutoCloseable {
         // What a list has scrolled out of sight has no bounds left, and a
         // tap there would miss without a word.
         check(!bounds.isEmpty) { "\"$label\" is scrolled out of sight" }
-        gesture(listOf(at[0] + bounds.center.x to at[1] + bounds.center.y))
+        return (at[0] + bounds.center.x) / density to (at[1] + bounds.center.y) / density
     }
 
     // Put these words in the one text field on screen, as a keyboard does.
@@ -247,8 +256,9 @@ class Picture(val activity: MainActivity) : AutoCloseable {
     }
 
     // Run the app until it shows all that was asked of it: no town loading,
-    // nothing left in the session's queue, and the map drawn from the
-    // current camera with every picture painted.
+    // nothing left in the session's queue, no sheet that still keeps taps
+    // off the map, and the map drawn from the current camera with every
+    // picture painted.
     fun settle() {
         repeat(20) {
             // The camera and the queue reach the map in the next frame.
@@ -281,12 +291,19 @@ class Picture(val activity: MainActivity) : AutoCloseable {
         get() = activity.window.decorView.all().filterIsInstance<OverviewView>().singleOrNull()
 
     private fun ready() =
-        !session.loading && overview?.settled(session.map) == true && model.pictures.pending == 0
+        !session.loading && !model.sheets.leaving && overview?.settled(session.map) == true &&
+            model.pictures.pending == 0
 
     // Send one finger's path, in pixels on the screen, to the window on top
     // where it starts, a frame apart.
     private fun gesture(path: List<Pair<Float, Float>>) {
         settle()
+        touch(path)
+        settle()
+    }
+
+    // The same with no wait before or after it.
+    private fun touch(path: List<Pair<Float, Float>>) {
         val (x, y) = path.first()
         val root = windows().lastOrNull { it.isShown && it.covers(x, y) }
             ?: error("Nothing on screen at $x, $y pixels")
@@ -302,7 +319,6 @@ class Picture(val activity: MainActivity) : AutoCloseable {
         send(MotionEvent.ACTION_DOWN, path.first())
         for (point in path.drop(1)) send(MotionEvent.ACTION_MOVE, point)
         send(MotionEvent.ACTION_UP, path.last())
-        settle()
     }
 
     internal companion object {

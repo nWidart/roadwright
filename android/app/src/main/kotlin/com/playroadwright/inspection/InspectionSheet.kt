@@ -1,5 +1,6 @@
 package com.playroadwright.inspection
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
@@ -46,14 +48,17 @@ import com.playroadwright.caption
 import com.playroadwright.fontAboveNormal
 import com.playroadwright.game.inspection.Inspection
 import com.playroadwright.game.inspection.InspectionDetail
+import com.playroadwright.game.letters.pickedLetter
 import com.playroadwright.game.letters.selectedLetter
 import com.playroadwright.game.map.Bounds
+import com.playroadwright.game.overlays.MapLayers
 import com.playroadwright.heading
 import com.playroadwright.ink
 import com.playroadwright.largeFont
 import com.playroadwright.letters.LetterDetails
 import com.playroadwright.letters.ThanksCard
 import com.playroadwright.paper
+import com.playroadwright.progression.Pill
 import com.playroadwright.roads.advanced.RoadActions
 import com.playroadwright.roads.highways.InspectedRampActions
 import com.playroadwright.roads.removalRed
@@ -86,7 +91,7 @@ fun Modifier.card(): Modifier = shadow(5.dp, RoundedCornerShape(22.dp), ambientC
 // of a resident. It stays on the map so the clock, Undo and the next tap
 // all keep working. `modifier` marks it as floating over the map.
 @Composable
-fun InspectionCards(inspection: Inspection, modifier: Modifier) {
+fun InspectionCards(inspection: Inspection, modifier: Modifier, layers: MapLayers) {
     val lots = LocalLots.current
     val detail = inspection.inspector.detail
     val heart = inspection.letters.reading
@@ -96,7 +101,7 @@ fun InspectionCards(inspection: Inspection, modifier: Modifier) {
     val width = if (short) minOf(370.dp, windowWidth() * 0.46f) else 370.dp
     Box(Modifier.fillMaxWidth(), contentAlignment = if (short) Alignment.CenterEnd else Alignment.Center) {
         if (detail != null) {
-            key(inspection.inspector.request) { InspectionSheet(inspection, detail, lots, short, modifier.width(width)) }
+            key(inspection.inspector.request) { InspectionSheet(inspection, detail, layers, lots, short, modifier.width(width)) }
         } else if (heart != null) {
             ThanksCard(inspection, heart, modifier.width(width))
         }
@@ -107,6 +112,7 @@ fun InspectionCards(inspection: Inspection, modifier: Modifier) {
 private fun InspectionSheet(
     inspection: Inspection,
     detail: InspectionDetail,
+    layers: MapLayers,
     lots: LotArt,
     short: Boolean,
     modifier: Modifier,
@@ -116,6 +122,7 @@ private fun InspectionSheet(
     val density = LocalDensity.current.density.toDouble()
     val road = detail.frame.road
     val large = largeFont()
+    val letterOnly = inspection.pickedLetter != null
     // The card scrolls only when the bars leave it too little room, so
     // otherwise a drag on it behaves as before.
     val scroll = rememberScrollState()
@@ -139,21 +146,24 @@ private fun InspectionSheet(
                 Row(
                     Modifier.weight(1f).defaultMinSize(minHeight = 44.dp)
                         .clickable(role = Role.Button, onClickLabel = if (expanded) "Collapse details" else "Expand details") {
-                            inspection.inspector = inspection.inspector.copy(expanded = !expanded)
+                            inspection.inspector = inspection.inspector.opened(!expanded)
                         }.padding(start = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     GlyphImage(if (expanded) Glyph.LESS else Glyph.MORE, size = 12.dp)
+                    detail.building?.let { building ->
+                        lots.roof(building.model, 6f)?.let { Image(it.asImageBitmap(), null, Modifier.size(34.dp)) }
+                    }
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Line(road?.name ?: detail.title, heading)
+                        Line(road?.name ?: detail.title, heading, whole = letterOnly)
                         if (road != null) {
                             Line(
                                 // A no-break space keeps the unit with its number.
                                 "${road.forward} forward · ${road.backward} reverse · ${road.speed}\u00A0km/h",
                                 caption.copy(fontWeight = FontWeight.Bold))
                         }
-                        detail.summary?.let { Line(it, caption) }
+                        detail.summary?.let { Line(it, caption, whole = letterOnly) }
                     }
                 }
                 if (detail.canFollow && !large) FollowButton(inspection)
@@ -176,20 +186,27 @@ private fun InspectionSheet(
                 CardAction("Demolish", removalRed, "Demolish this building", inspection::demolishInspected)
             }
         }
+        if (detail.frame.noiseRoute.isNotEmpty()) RouteRow(inspection)
         if (expanded) {
             Divider()
+            // A building has more to say, so its card is taller.
+            val building = detail.building
+            val room = when {
+                building == null -> if (short) 120.dp else 250.dp
+                short -> 150.dp
+                else -> maxOf(250.dp, windowHeight() * 0.4f)
+            }
             // On a phone on its side at a large font the whole card scrolls,
             // so the details do not scroll inside it as well.
             Column(
-                (if (short && large) Modifier else Modifier.heightIn(max = if (short) 120.dp else 250.dp)
+                (if (short && large) Modifier else Modifier.heightIn(max = room)
                     .verticalScroll(rememberScrollState()))
                     .padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                val building = detail.building
                 val picked = inspector.pickedPoint
                 when {
-                    building != null -> BuildingDetails(inspection, building, lots)
+                    building != null -> BuildingDetails(inspection, detail, building, layers)
                     road != null && picked != null -> {
                         RoadActions(inspection)
                         InspectedRampActions(inspection, road.road, picked)
@@ -197,18 +214,33 @@ private fun InspectionSheet(
                         CardWords(detail.frame.note)
                     }
                     else -> {
+                        // From its pin the card is about the letter, and the
+                        // title says what the writer is doing. A resident
+                        // tells their day first.
+                        if (!letterOnly) CardWords(detail.frame.note)
                         inspection.selectedLetter?.let { LetterDetails(inspection, it) }
-                        CardWords(detail.frame.note)
                         if (detail.canFollow) {
                             CardWords("White ring · current location")
                             if (detail.frame.marks.isNotEmpty()) CardWords("Green · home   Blue · work   Gold · destination")
                             if (detail.frame.route.isNotEmpty()) CardWords("Yellow line · route ahead")
-                            if (detail.frame.usual.isNotEmpty()) CardWords("Dashes · usual way to work")
+                            if (detail.frame.noiseRoute.isNotEmpty()) CardWords("Dashes · observed freight route")
+                            else if (detail.frame.usual.isNotEmpty()) CardWords("Dashes · usual way to work")
                         }
                     }
                 }
             }
         }
+    }
+}
+
+// The freight that a noise letter is about, alone on the map, or the
+// letter again.
+@Composable
+private fun RouteRow(inspection: Inspection) {
+    val alone = inspection.inspector.routeOnly
+    Column(Modifier.padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (alone) CardWords("Dashes · observed freight route")
+        Pill(if (alone) "Show letter" else "Show freight route", primary = false, action = inspection::toggleRoute)
     }
 }
 
@@ -239,10 +271,10 @@ private fun RowScope.CardAction(title: String, colour: Color, name: String, acti
 
 // One line of the card's title that ends in dots when it is too long, as
 // on iOS. Past the normal font it wraps instead, so larger fonts still
-// read whole.
+// read whole, and so it does when the details do not say it again.
 @Composable
-private fun Line(text: String, style: TextStyle) = BasicText(
-    text, style = style, maxLines = if (fontAboveNormal()) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
+private fun Line(text: String, style: TextStyle, whole: Boolean = false) = BasicText(
+    text, style = style, maxLines = if (whole || fontAboveNormal()) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
 
 // A paragraph of the card's details.
 @Composable

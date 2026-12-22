@@ -70,6 +70,7 @@ fn a_scout_warns_before_the_last_token_then_relief_opens_the_site() {
     );
     assert!(scout.warning.is_none() && scout.unlock.is_empty());
     assert_eq!(scout.balance, "0 tokens available");
+    assert_eq!(game.map().land_debt, "");
     assert_eq!(
         game.advance_land(scout.x, scout.y, bad.revision, bad.level),
         "The town changed. Scout the tile again."
@@ -91,6 +92,10 @@ fn a_scout_warns_before_the_last_token_then_relief_opens_the_site() {
     assert_eq!(copy.land_offer(), Some(LandOffer::Site { site }));
     let next = game.scout_tile(-2, 0).unwrap();
     assert_eq!(next.balance, "0 tokens available · 1 token owed");
+    assert_eq!(
+        game.map().land_debt,
+        "The next city level repays the token your town owes."
+    );
     // The next level repays the advance before it gives a token.
     let next = game.progression().mission.unwrap().next;
     assert_eq!(next.level, 5);

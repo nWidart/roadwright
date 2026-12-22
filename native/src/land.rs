@@ -258,6 +258,19 @@ fn scout(sim: &Sim, tile: Tile, route: Option<Route>) -> Option<LandScout> {
     Some(card)
 }
 
+/// What the next levels do for a town that owes tokens. Only the phones say
+/// this without a scouted tile, whose card has the count in `balance`.
+pub(crate) fn debt(sim: &Sim) -> String {
+    match sim.land_debt() {
+        0 => String::new(),
+        1 => "The next city level repays the token your town owes.".into(),
+        owed => format!(
+            "The next city levels repay the {} your town owes.",
+            tokens(owed)
+        ),
+    }
+}
+
 impl Game {
     /// Make a purchase only while the town still matches its card.
     fn change_land(

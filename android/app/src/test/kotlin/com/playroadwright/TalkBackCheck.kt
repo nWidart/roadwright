@@ -12,10 +12,12 @@ import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import com.playroadwright.areas.openAreas
 import com.playroadwright.game.Source
+import com.playroadwright.game.land.LandTile
 import com.playroadwright.game.roads.street
+import com.playroadwright.land.showLand
 import com.playroadwright.layouts.layoutsTab
-import com.playroadwright.progression.showGoals
 import com.playroadwright.progression.OverviewTop
+import com.playroadwright.progression.showGoals
 import com.playroadwright.progression.showOverview
 import com.playroadwright.roads.advanced.roadToolsTab
 import com.playroadwright.roads.roadTabs
@@ -26,6 +28,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.roadwright_native.InspectionRequest
 
 // What TalkBack reads, checked on this machine: every button and toggle of
 // the main screens has a name that says what it does and no second name
@@ -71,12 +74,34 @@ class TalkBackCheck : Pictures() {
         screen("guided goals", { showGoals(model.progress, model.sheets); waitFor("Goals") })
         play("level-4")
         screen("new level", { step(600); find("Continue") }, { model.progress.closeLevelUp() })
+        play("last-token")
+        screen("map tiles", { showLand(model.progress, model.sheets); waitForStart("Tap a +") })
+        screen("scouted tile", {
+            showLand(model.progress, model.sheets)
+            waitForStart("Tap a +")
+            session.land.select(LandTile(-1, -1))
+            waitFor("Copper mine")
+        })
+        screen("site on the map", { session.land.run { locate(scout!!.sites[0]) }; settle() }, { session.land.hideSite() })
         play("day-12")
         screen("day card", { step(1801) }, { model.progress.daily = null })
         screen("road report", {
             showOverview(model.progress, model.sheets, OverviewTop.ROADS)
             waitFor("Road changes and queues")
         })
+        fun card(entity: InspectionRequest, people: Boolean = false) {
+            model.inspection.inspect(entity)
+            settle()
+            model.inspection.run { inspector = inspector.opened(true).copy(people = people) }
+            settle()
+        }
+        val home = session.map!!.snapshot.buildings.chunked(6).first { it[3] == 0f }
+        val place = InspectionRequest.Map(home[0], home[1], 1f)
+        screen("needs of a home", { card(place) }, { model.inspection.dismiss() })
+        screen("residents", { card(place, people = true) }, { model.inspection.dismiss() })
+        val letter = model.inspection.letters.open.first { "noise" in it.said }
+        screen("noise letter", { card(InspectionRequest.Entity(letter.writer)); find("Show freight route") }, {})
+        screen("freight route", { click("Show freight route"); find("Show letter") }, { model.inspection.dismiss() })
         assertEquals("TalkBack would stop on these", "", problems.joinToString("\n"))
     }
 

@@ -9,6 +9,7 @@ import com.playroadwright.game.buildings.BuildingDeck
 import com.playroadwright.game.cloud.CloudSaves
 import com.playroadwright.game.cloud.TownUpload
 import com.playroadwright.game.feedback.Cue
+import com.playroadwright.game.land.LandScouting
 import com.playroadwright.game.map.Stroke
 import com.playroadwright.game.playback.Moment
 import com.playroadwright.game.playback.Playback
@@ -180,6 +181,9 @@ class Session(
 
     // The first street that a made-up town sketches on its map.
     val streetSketch = StreetSketch(this)
+
+    // The tiles that a made-up town scouts, and the site it shows.
+    val land = LandScouting(this)
 
     // A window covers the game, as that of a new level does. The clock waits
     // while it shows, whatever the player chose, and then goes on as before.
@@ -759,9 +763,13 @@ class Session(
 
     fun undo() = replay(redo = false)
 
+    // The same, but only if `wanted` still holds when the edits before it
+    // are done.
+    internal fun undo(wanted: () -> Boolean) = replay(redo = false, wanted)
+
     fun redo() = replay(redo = true)
 
-    private fun replay(redo: Boolean) {
+    private fun replay(redo: Boolean, wanted: () -> Boolean = { true }) {
         if (!(if (redo) canRedo else canUndo)) return
         playing = false
         watchers.forEach { it.interrupted() }
@@ -769,7 +777,7 @@ class Session(
         val open = tool
         enqueue {
             val current = status ?: return@enqueue
-            if (!(if (redo) current.canRedo else current.canUndo)) return@enqueue
+            if (!(if (redo) current.canRedo else current.canUndo) || !wanted()) return@enqueue
             val (changed, frame) = worker.replay(redo)
             show(changed, frame)
             cue(Cue.UNDO)

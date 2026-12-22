@@ -246,6 +246,7 @@ private class AreaPlan(context: Context, private val planner: AreaPlanner) : Vie
         planner.borders
         planner.selected
         planner.markets
+        planner.ring
         invalidate()
     }
 
@@ -281,7 +282,19 @@ private class AreaPlan(context: Context, private val planner: AreaPlanner) : Vie
                 }
             }
         }
-        pins.draw(canvas, shown, bounds, camera, planner.markets)
+        planner.ring?.let { ring(canvas, it) }
+        pins.draw(canvas, shown, bounds, camera, planner.markets, planner.ring)
+    }
+
+    // The blue ring of the second town, in points, as the web draws it.
+    private fun ring(canvas: Canvas, at: Point) {
+        val x = (bounds.midX + (at.x - camera.x) * camera.zoom).toFloat()
+        val y = (bounds.midY + (at.y - camera.y) * camera.zoom).toFloat()
+        for ((colour, width) in listOf(Color.WHITE to 6f, RING to 3f)) {
+            line.color = colour
+            line.strokeWidth = width
+            canvas.drawCircle(x, y, 11f, line)
+        }
     }
 
     private fun border(canvas: Canvas, border: AreaBorder, active: Boolean, zoom: Float) {
@@ -299,6 +312,7 @@ private class AreaPlan(context: Context, private val planner: AreaPlanner) : Vie
     private companion object {
         // The red of the iOS system, for the eraser.
         val ERASER = paint(0xff3b30)
+        val RING = paint(0x1555a4)
     }
 }
 
@@ -334,14 +348,21 @@ class AreaPins {
         draw(canvas, pins, view, camera)
     }
 
-    // Pins and markets on a canvas that counts in points.
-    fun draw(canvas: Canvas, pins: List<TownPin>, bounds: Bounds, camera: Camera, markets: List<Point> = emptyList()) {
+    // Pins and markets on a canvas that counts in points. The names keep
+    // clear of the ring around `focus`.
+    fun draw(
+        canvas: Canvas, pins: List<TownPin>, bounds: Bounds, camera: Camera, markets: List<Point> = emptyList(),
+        focus: Point? = null,
+    ) {
         if (pins.isEmpty() && markets.isEmpty()) return
         fun screen(x: Double, y: Double) =
             Point(bounds.midX + (x - camera.x) * camera.zoom, bounds.midY + (y - camera.y) * camera.zoom)
         val points = pins.map { screen(it.x, it.y) }
         val shops = markets.map { screen(it.x, it.y) }.filter(bounds::contains)
-        val labels = AreaLabels(bounds, points + shops)
+        val around = focus?.let { screen(it.x, it.y) }?.let { p ->
+            listOf(-8.0, 8.0).flatMap { listOf(Point(p.x + it, p.y), Point(p.x, p.y + it)) }
+        }.orEmpty()
+        val labels = AreaLabels(bounds, points + shops + around)
         for ((pin, p) in pins.zip(points)) {
             if (!bounds.contains(p)) continue
             val color = areaColor(pin.id)

@@ -20,8 +20,7 @@ val ResidentLetter.guidance: String
     get() = when {
         help.isNotEmpty() -> help
         !hasStretch -> "The usual route is broken. The pin marks home for now."
-        atDrive -> "The wait starts here, pulling out of the driveway."
-        else -> "The pin marks the slowest part of the drive."
+        else -> pinNote
     }
 
 val LetterThanks.home: Point get() = Point(homeX.toDouble(), homeY.toDouble())
@@ -92,6 +91,10 @@ val Inspection.selectedLetter: ResidentLetter?
         val writer = inspector.detail?.frame?.writer ?: return null
         return letters.open.firstOrNull { it.writer == writer }
     }
+
+// That letter, if the card opened from its pin. The card is about the letter
+// then, and not about its writer.
+val Inspection.pickedLetter: ResidentLetter? get() = selectedLetter?.takeIf { it.writer == inspector.letterWriter }
 
 fun Inspection.nextLetter() {
     letters.next?.let { readMark(LetterMark.Envelope(it)) }

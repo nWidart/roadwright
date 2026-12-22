@@ -642,7 +642,14 @@ after changing them.
 
 With no tool open, tap a road, a building or a car to see its card above
 the bar. A home card lists its residents; tap one to see their day and
-their usual drive. Follow keeps the camera on a car until you drag the
+their usual drive. The card of a building gives its satisfaction out of
+100, says what takes the most from it, and lists its needs. A shop tells
+how many shoppers fit with the staff on site, and a business in a made-up
+town what it gives off now. The list of people puts those worst off
+first, with how they feel and how long their trip takes against a quick
+one, and keeps its order while you look at the building. With the bus
+demand layer on, the card also tells how its people can commute by bus and
+how they commute now. Follow keeps the camera on a car until you drag the
 map. System Back goes from a resident to their home, then closes the card.
 Opening a tool, loading a town, Undo and Redo close it too. A building's
 card has **Move**, which opens the building tool with the building
@@ -650,20 +657,29 @@ picked, and **Demolish**, which opens the bulldozer with it picked.
 **Cancel** or Back there closes the bulldozer and gives the card back as
 it was. Picking something else in the bulldozer forgets the card.
 
-Envelopes over the map are letters from residents with a slow drive. Tap
-one to read it. Pin shows the slowest part of the drive, Home shows where
-the writer lives and Next opens the next letter. When a letter is answered,
-a heart shows over the home for a while. Tap it to read the thanks and the
-payment. The town overview lists the letters too: the count with the next
-writer, and each thank-you with its payment. A tap shows it on the map.
+Envelopes over the map are letters from residents, about a slow drive or
+about noise, air or a blocked trip near them. Tap one to read it. A letter
+about a drive counts the good trips that answer it, by the rules of the
+town. Pin shows the place the letter is about, Home shows where the writer
+lives and Next opens the next letter. A resident with a letter whom you
+open from a home or a car tells their day first, and the letter below it.
+When trucks cause the noise, **Show freight route** folds the letter and
+fits their route in the free part of the map. **Show letter** brings the
+letter back. When a letter is answered, a heart shows over the home for a
+while. Tap it to read the thanks and the payment. The town overview lists
+the letters too: the count with the next writer, and each thank-you with
+its payment. A tap shows it on the map.
 
 For developers: [Inspection](game/src/main/kotlin/com/playroadwright/game/inspection/Inspector.kt)
 asks the game what lies under a tap and keeps the card up to date as
-traffic steps. It follows the session through `Session.Watcher`.
+traffic steps. It follows the session through `Session.Watcher`. Rust
+writes the words of a building's card in `BuildingNotes`.
 [Letters](game/src/main/kotlin/com/playroadwright/game/letters/Letters.kt) keeps the open letters
 and the thanks from each status. The app draws the card, the marks on the
 map and the pins. `InspectionCheck` and `LettersCheck` in `game/src/test`
 port the iOS checks, and `InspectionPictures` takes their pictures.
+`BuildingCardCheck` and `BuildingCardPictures` do the same for a made-up
+town.
 
 ## Sound and haptics
 
@@ -979,14 +995,24 @@ line to see the worst junction, or the road report of a made-up town.
 
 The town overview holds the town, its letters, its last day, its traffic
 results, free build and links to the accounts and the map tiles. In a
-made-up town **Road changes and queues** compares commutes before and
-after a road edit. Tap a queue to open the lanes of its junction. In a
-sandbox a note takes the place of free build and the accounts. The
-accounts show today, the recent days, the forecast and what changes the
-balance. The price of a road edit says what it adds to the daily upkeep.
-Map tiles shows the town's land. With a token, tap a + next to the town,
-then **Unlock**. From level 2, a town with people is told there is room
-for a second town.
+made-up town **Road changes and queues** compares commutes before and after
+a road edit. Tap a queue to open the lanes of its junction. In a sandbox a
+note takes the place of free build and the accounts. The accounts show
+today, the recent days, the forecast and what changes the balance. The
+price of a road edit says what it adds to the daily upkeep. Map tiles shows
+the town's land. With a token, tap a + next to the town, then **Unlock**,
+and the sheet names the new tile. In a made-up town a tap on a + scouts the
+tile first, with or without a token. Its card shows the terrain and the
+sites found there, and the target on a site shows it on the map. The card
+warns when the purchase would leave no token for a site the town needs, and
+it can swap an empty outer tile for this one. When the tokens of the town
+cannot reach a site it needs, the card offers the tile on credit, and the
+balance says how many tokens the town owes. The next levels repay them
+before they give a token. Undo and Redo take back a swap, and not a
+purchase. A purchase closes the card, unless the town now lacks a site:
+then the card that offers the tile on credit opens. A swap or a tile on
+credit leads to its site on the map. From level 2, a town with people is
+told there is room for a second town.
 
 [Progress](game/src/main/kotlin/com/playroadwright/game/progression/Progress.kt) follows the town
 through `Session.Watcher`. It reads the reward, the day report and the
@@ -1021,12 +1047,15 @@ the draft, then leaves the planner. After the planner, Undo and Redo in
 the play bar take back and bring back each saved plan.
 
 Tap an area on the map or choose its name at the top. **Report** compares
-populations, markets, jobs filled and the workers and shoppers who cross
-a border, and suggests a route to check. Tap a town in the report to frame
-it on the map. Gold dots mark shops with an open speciality market. With
-land to unlock, **Map tiles** leaves the planner for the map tiles. The
-names of the towns show on the play map. The planner has its own view, so
-the play map stays where it was.
+populations, markets, jobs filled and the workers, arrivals and shoppers
+who cross a border, tells how many shop visits came by bus, and suggests a
+route to check. While a made-up town plans its second town, **Show blue
+ring** in the report frames the place to plan it around: a shop with fresh
+supplies for a speciality, or a workplace with free jobs. Tap a town in the
+report to frame it on the map. Gold dots mark shops with an open speciality
+market. With land to unlock, **Map tiles** leaves the planner for the map
+tiles. The names of the towns show on the play map. The planner has its own
+view, so the play map stays where it was.
 
 For developers: [AreaPlanner](game/src/main/kotlin/com/playroadwright/game/areas/AreaPlanner.kt)
 is a tool with no button that keeps the clock still and draws nothing on

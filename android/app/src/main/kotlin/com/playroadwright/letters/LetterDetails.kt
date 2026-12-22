@@ -45,7 +45,6 @@ import com.playroadwright.inspection.card
 import com.playroadwright.inspection.cardBold
 import com.playroadwright.inspection.cardQuote
 import com.playroadwright.inspection.cardText
-import com.playroadwright.inspection.rememberNumbers
 import com.playroadwright.map.paint
 import com.playroadwright.progression.ReportLink
 import com.playroadwright.shared.Divider
@@ -90,36 +89,29 @@ private fun writerOf(said: String) = said.substringBefore(":")
 // help, and how far the town is from an answer.
 @Composable
 fun LetterDetails(inspection: Inspection, letter: ResidentLetter) {
-    val words = letter.said.substringAfter(": ").replaceFirstChar { it.uppercase() }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         GlyphImage(Glyph.ENVELOPE, size = 16.dp)
-        CardWords(
-            "“$words”", cardQuote.copy(fontWeight = FontWeight.Medium))
+        CardWords(letter.quote, cardQuote.copy(fontWeight = FontWeight.Medium))
     }
     CardWords(letter.guidance)
     if (letter.needed > 0u) {
-        val numbers = rememberNumbers(2)
-        val whole = rememberNumbers(0)
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            CardWords("${letter.quick} of ${letter.needed} quick drives in a row", cardBold)
+            // The count, then the rule behind it.
+            CardWords(letter.progress.substringBefore(". ") + ".", cardBold)
             val share = (letter.quick.toFloat() / letter.needed.toFloat()).coerceIn(0f, 1f)
             Canvas(Modifier.fillMaxWidth().height(4.dp)) {
                 val corner = CornerRadius(size.height / 2)
                 drawRoundRect(ink.copy(alpha = 0.15f), cornerRadius = corner)
                 drawRoundRect(ink, size = Size(size.width * share, size.height), cornerRadius = corner)
             }
-            CardWords(
-                "A quick drive takes at most ${numbers.format(letter.quickLimit)}× the time on " +
-                    "empty roads. Late starts don’t count.")
-            CardWords("Latest drive · ${whole.format(letter.latest)} s")
-            if (letter.reward > 0u) CardWords("Answering pays ${dollars(letter.reward.toInt(), signed = false)}.", cardBold)
+            CardWords(letter.progress.substringAfter(". "))
         }
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         LetterAction("Pin", Glyph.SCOPE, "Show the problem on the map") {
             inspection.stopFollowing()
             inspection.focus(letter.pin)
-            inspection.inspector = inspection.inspector.copy(expanded = false)
+            inspection.inspector = inspection.inspector.opened(false)
         }
         LetterAction("Home", Glyph.HOUSE) { inspection.showLetterHome(letter) }
         if (inspection.letters.open.size > 1) LetterAction("Next", Glyph.ENVELOPE, "Next letter", inspection::nextLetter)

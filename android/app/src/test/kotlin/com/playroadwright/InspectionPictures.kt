@@ -95,7 +95,7 @@ class InspectionPictures : Pictures() {
         bridged()
         pick(115f, 305f)
         click("Small residential")
-        click("Residents")
+        click("Residents ${inspection.inspector.detail!!.building!!.people.size}")
     }
 
     // A resident: the route ahead, the usual way and rings at home and

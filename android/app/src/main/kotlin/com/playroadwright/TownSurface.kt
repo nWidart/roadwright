@@ -30,6 +30,7 @@ import com.playroadwright.game.map.zoomed
 import com.playroadwright.game.overlays.MapLayers
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.inspection.InspectionMarks
+import com.playroadwright.land.LandSiteMarks
 import com.playroadwright.letters.LetterPinsView
 import com.playroadwright.map.MapArtwork
 import com.playroadwright.map.MapShapes
@@ -98,8 +99,11 @@ class MapView(
     // The first street to copy, over the traffic, and in the scene while
     // the street tool is open.
     private val sketch = StreetSketchMarks(session.streetSketch)
+    // The site of a building that the land view shows, in the same places.
+    private val site = LandSiteMarks(session.land, minOf(resources.configuration.fontScale, BAR_FONT_SCALE))
     // The card the camera last made room for.
     private var shownSheet: Bounds? = null
+    private var shownRoute = false
     // The town the map is named for, for a screen reader.
     private var namedFor: String? = null
     private var shapes: MapShapes? = null
@@ -129,11 +133,13 @@ class MapView(
         }
         traffic.above = { canvas, status, zoom, blend ->
             sketch.draw(canvas)
+            site.draw(canvas, zoom)
             marks.draw(canvas, status, zoom, blend)
         }
         scene.layer = { canvas, zoom ->
             overlay.drawLayer(canvas, zoom)
             sketch.draw(canvas)
+            site.draw(canvas, zoom.toDouble())
         }
         // A screen reader reads the map as one place, named in `refresh`.
         // These actions zoom and fit it without a pinch, as the iOS 3D
@@ -199,7 +205,7 @@ class MapView(
         scene.safeArea = safe
         scene.update(shapes, camera, status)
         // Ask both, so that neither misses its change.
-        val sketched = sketch.changed()
+        val sketched = sketch.changed() or site.changed()
         if (sketched) scene.invalidate()
         if (marks.changed() || sketched) traffic.invalidate()
         // Pins hide while a tool is open.
@@ -219,8 +225,10 @@ class MapView(
     // cover what it is about. Leave later pans alone.
     private fun revealSelection(camera: Camera) {
         val sheet = inspection.inspector.sheet
-        if (shownSheet == sheet) return
+        val routeOnly = inspection.inspector.routeOnly
+        if (shownSheet == sheet && shownRoute == routeOnly) return
         shownSheet = sheet
+        shownRoute = routeOnly
         if (sheet == null) return
         val origin = IntArray(2).also(::getLocationInWindow)
         val next = inspection.revealing(camera, center, sheet.offset(-origin[0] / density.toDouble(), -origin[1] / density.toDouble()))

@@ -4,6 +4,7 @@ import com.playroadwright.game.inspection.Inspection
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.Stroke
 import com.playroadwright.game.playback.Playback
+import com.playroadwright.game.progression.CommuteFeedback
 import com.playroadwright.game.progression.Progress
 import com.playroadwright.game.roads.StreetTool
 import com.playroadwright.game.roads.street
@@ -26,6 +27,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
+import uniffi.roadwright_native.CommuteSample
 import uniffi.roadwright_native.Game
 
 // Ports ios/SandboxCheck.swift: `checkSandbox` and, with the cloud,
@@ -200,6 +202,36 @@ class SandboxCheck {
         assertNull(progress.visibleLevel)
         assertEquals(Game(42u).map().terrain, session.map?.snapshot?.terrain)
         assertTrue(session.error == null && session.sandbox)
+    }
+
+    // A comparison closed before a visit to the sandbox stays closed after
+    // it, until the next road edit.
+    @Test
+    fun `a closed commute comparison stays closed after the sandbox`() = checking {
+        val session = session(store("towns"))
+        val progress = Progress(session, Inspection(session))
+        session.load(Source.Import(river))
+        session.settle()
+        val edits = session.read { it.roadEdits() }!!
+        val sample = CommuteSample(count = 3u, before = 30f, after = 20f, faster = 2u)
+        progress.commutes = CommuteFeedback.Showing(sample, edits).close()
+        val closed = progress.commutes
+        session.load(Source.Sandbox)
+        session.settle()
+        assertEquals(CommuteFeedback.Waiting, progress.commutes)
+        session.load(Source.ExitSandbox)
+        session.settle()
+        assertEquals(closed, progress.commutes)
+        assertEquals(edits, session.read { it.roadEdits() })
+        session.street()
+        for (x in listOf(137.0, 370.0)) session.touch(Stroke(Point(x, 400.0), 1.05), ended = true)
+        session.settle()
+        assertEquals(CommuteFeedback.Waiting, progress.commutes)
+        // Another town starts afresh.
+        progress.commutes = closed
+        session.load(Source.Import(river))
+        session.settle()
+        assertEquals(CommuteFeedback.Waiting, progress.commutes)
     }
 
     // Not in the Swift check: the sandbox saves nothing while it plays,

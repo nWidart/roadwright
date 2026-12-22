@@ -138,7 +138,12 @@ const TOPICS: [(&str, &[Entry]); 6] = [
                 "Open Roads and choose Bulldoze. Tap a building or road, check the highlight and tap Remove. To cut away part of a road, open Roads, then Tools, and choose Small brush or Large brush. Drag over the road, then tap Cut.",
             ),
             (
-                All,
+                Numbered,
+                "Tiles",
+                "Open Town overview, then Map tiles. Tap a tile beside your land to scout it, with or without a token. See the terrain and the places where a building fits, and tap a place to find it on the map. Unlock tile spends a token. You can swap an empty outer tile for another one, and Undo takes a swap back.",
+            ),
+            (
+                Classic,
                 "Tiles",
                 "Open Town overview, then Map tiles. Tap a tile with a plus to spend a token on it.",
             ),
@@ -473,6 +478,21 @@ mod tests {
         assert_eq!(layers[0].title, "Map layers");
         assert_eq!(layers[0].entries.len(), 12);
         assert!(names(true, true, "zeppelin").is_empty());
+    }
+
+    /// Only a numbered town can scout a tile. The button has its name in
+    /// `LandScout::unlock`.
+    #[test]
+    fn a_numbered_town_reads_how_to_scout_a_tile() {
+        let tiles = |numbered| {
+            let help = help_topics(numbered, false, "tiles token".into());
+            help[0].entries[0].detail.clone()
+        };
+        assert!(tiles(true).contains("scout") && tiles(true).contains("Unlock tile spends"));
+        assert!(!tiles(false).contains("scout"));
+        for numbered in [false, true] {
+            assert!(tiles(numbered).starts_with("Open Town overview, then Map tiles."));
+        }
     }
 
     /// Both phones show these names: the tabs and tools of Roads, and the
