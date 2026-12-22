@@ -293,7 +293,7 @@ private actor Worker {
     func replay(redo: Bool) throws -> (MapPaths, Status) {
         guard let game = town?.game else { throw EditError() }
         let changed = redo ? game.redo() : game.undo()
-        guard changed else { throw EditError() }
+        guard changed else { throw EditError(reason: game.refusal()) }
         return try snapshot()
     }
 
@@ -305,7 +305,8 @@ private actor Worker {
 }
 
 private struct EditError: LocalizedError {
-    var errorDescription: String? { "The town changed. Try the edit again." }
+    var reason = ""
+    var errorDescription: String? { reason.isEmpty ? "The town changed. Try the edit again." : reason }
 }
 
 @MainActor
@@ -420,6 +421,7 @@ final class Session: ObservableObject {
     }
     @Published var letters = Letters()
     @Published var inspector = Inspector()
+    @Published var land = LandScouting()
     @Published private(set) var bar = Bar.play {
         didSet {
             updatePlayback()
@@ -634,6 +636,7 @@ final class Session: ObservableObject {
         if let changed { map = changed }
         if let mail = frame.mail { receiveLetters(mail) }
         status = frame
+        followLand()
     }
 
     func load(_ source: Source) {
@@ -668,6 +671,7 @@ final class Session: ObservableObject {
             reward = nil
             daily = nil
             goalHelp = GoalHelp()
+            land = LandScouting()
             camera = view
             cameraAtSave = view
             if case .unlimited = source, let first = choices.first {
@@ -1533,9 +1537,11 @@ final class Session: ObservableObject {
     }
 
     func undo() { replay(redo: false) }
+    // Undo only while `current` still holds when its turn comes.
+    func undo(while current: @escaping () -> Bool) { replay(redo: false, while: current) }
     func redo() { replay(redo: true) }
 
-    private func replay(redo: Bool) {
+    private func replay(redo: Bool, while current: @escaping () -> Bool = { true }) {
         guard redo ? canRedo : canUndo, !junction.busy, !clipboard.busy else { return }
         if bar == .clipboard { clipboard.reset(pasting: clipboard.pasting) }
         playing = false
@@ -1549,7 +1555,7 @@ final class Session: ObservableObject {
             defer { if node != nil { junction.busy = false } }
             roadPin = nil
             grid = RoadGrid()
-            guard let current = status, redo ? current.canRedo : current.canUndo else { return }
+            guard current(), let status, redo ? status.canRedo : status.canUndo else { return }
             try await display(worker.replay(redo: redo))
             if bar == .buses { buses(.open) }
             cue(.undo)
@@ -1612,6 +1618,61 @@ extension Session {
                 }
             }
         }
+    }
+}
+
+private extension Worker {
+    // The site to mark for a building in the deck, and the card of a tile. With
+    // no tile, the card that the town needs first.
+    func land(_ tile: LandTile?) -> (LandSite?, LandScout?) {
+        guard let game = town?.game else { return (nil, nil) }
+        var guide: LandSite?
+        switch game.landOffer() {
+        case .relief(let scout) where tile == nil || tile == scout.tile: return (nil, scout)
+        case .site(let site): guide = site
+        default: break
+        }
+        return (guide, tile.flatMap { game.scoutTile(x: $0.x, y: $0.y) })
+    }
+
+    func change(_ action: LandAction, on card: LandScout) -> String {
+        guard let game = town?.game else { return EditError().localizedDescription }
+        switch action {
+        case .buy: return game.buyTile(x: card.x, y: card.y, revision: card.revision, level: card.level)
+        case .advance: return game.advanceLand(x: card.x, y: card.y, revision: card.revision, level: card.level)
+        case .exchange(let old):
+            return game.exchangeTile(x: old.x, y: old.y, scoutedX: card.x, scoutedY: card.y,
+                                     revision: card.revision, level: card.level)
+        }
+    }
+}
+
+// What LandScouting.swift needs of the queue and the worker.
+extension Session {
+    func queueLand(_ action: @escaping @MainActor () async throws -> Void) { enqueue(action) }
+
+    func surveyLand(_ tile: LandTile?) async -> (LandSite?, LandScout?) { await worker.land(tile) }
+
+    func commitLand(_ action: LandAction, on card: LandScout) async -> String { await worker.change(action, on: card) }
+
+    // Show the changed land, then save it.
+    func finishLand(undoable: Bool, then: () async -> Void) async throws {
+        try await display(worker.snapshot())
+        choices = await worker.catalogue()
+        // A purchase is for good. Keep road Undo and Redo where they are.
+        if undoable { pins.record() }
+        await then()
+        cue(.unlock)
+        try await persist()
+    }
+
+    // Look at a point that shows `points` above the middle of the screen, also
+    // on a turned and tilted map.
+    func focus(_ point: CGPoint, above points: CGFloat, zoom least: CGFloat = 1.5) {
+        stopFollowing()
+        let zoom = max(least, camera?.zoom ?? 0)
+        let shift = CGPoint(x: 0, y: points / zoom).applying(overlayBasis.inverted())
+        camera = Camera(x: point.x + shift.x, y: point.y + shift.y, zoom: zoom)
     }
 }
 

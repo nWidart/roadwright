@@ -417,6 +417,7 @@ struct Check {
         try await checkNumberedTowns(root: root.appendingPathComponent("Numbered"),
             input: CommandLine.arguments[1], output: CommandLine.arguments[2])
         try await checkGoals(root: root.appendingPathComponent("Goals"), input: CommandLine.arguments[1])
+        try await checkLand(root: root.appendingPathComponent("Land"), input: CommandLine.arguments[1])
         try await checkTowns(root: root.appendingPathComponent("Library"), input: input, output: CommandLine.arguments[2])
     }
 }

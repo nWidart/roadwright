@@ -1,21 +1,5 @@
 import SwiftUI
 
-struct LandTile: Hashable {
-    let x: Int32
-    let y: Int32
-
-    func name(radius: Int32) -> String {
-        let column = UnicodeScalar(65 + Int(x + radius))!
-        return "\(column)\(y + radius + 1)"
-    }
-
-    static func tiles(_ coordinates: [Int32]) -> Set<Self> {
-        Set(stride(from: 0, to: coordinates.count, by: 2).map {
-            Self(x: coordinates[$0], y: coordinates[$0 + 1])
-        })
-    }
-}
-
 // The preview uses the same world coordinates as the main map. Keep each
 // button a full tile wide, even when its plus sign is small.
 struct LandGrid: View {

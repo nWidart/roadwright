@@ -23,14 +23,6 @@ struct LandButton: View {
     }
 }
 
-extension MapPaths {
-    var tileTokens: Int { Int(snapshot.tiles[5]) }
-    var landSummary: String {
-        if snapshot.unlockable.isEmpty { return "All tiles open" }
-        return tileTokens == 1 ? "1 token" : "\(tileTokens) tokens"
-    }
-}
-
 struct LandExpansion: View {
     @ObservedObject var session: Session
     let missions: Bool
