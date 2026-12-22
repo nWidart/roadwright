@@ -106,6 +106,26 @@ fn meetings(mut rows: &[f32], level: u32) -> Vec<Meeting> {
     found
 }
 
+/// The height, in levels, from which something is painted at a level above
+/// the ground.
+fn start_of(level: u32) -> f64 {
+    if level == 1 {
+        RAISED_FROM
+    } else {
+        f64::from(level) - 0.5
+    }
+}
+
+/// The heights, in levels, from which something is painted on each level
+/// above the ground, the lowest first. A vehicle goes on the level that is the
+/// number of these at or below its height. They never change.
+#[uniffi::export]
+pub fn deck_starts() -> Vec<f32> {
+    (1..=sim::elevation::HIGHEST as u32)
+        .map(|level| start_of(level) as f32)
+        .collect()
+}
+
 /// The level that something at a height is painted at.
 fn level_of(height: f64, highest: u32) -> u32 {
     if height < RAISED_FROM {
@@ -133,12 +153,7 @@ fn stretches(spots: &[Spot], level: u32, highest: u32) -> Vec<Vec<Spot>> {
         }
         // A straight road may climb through two levels with only two points.
         let cut = |side: u32| {
-            let lower = if side < level { level - 1 } else { level };
-            let height = if lower == 0 {
-                RAISED_FROM
-            } else {
-                f64::from(lower) + 0.5
-            };
+            let height = start_of(if side < level { level } else { level + 1 });
             let mut at = toward(a, b, (height - a[2]) / (b[2] - a[2]));
             at[2] = height;
             at

@@ -88,7 +88,9 @@ const fn colour(name: &str, skip: usize) -> u32 {
     value
 }
 
-/// The surface of a road with this speed limit in m/s.
+/// The surface of a road with this speed limit in m/s, as 0xRRGGBB. On the
+/// phones it is the `colour` of one of the `surfaces` in `art.json`.
+#[uniffi::export]
 pub fn road_colour(speed: f32) -> u32 {
     match (speed * 3.6).round() as u32 {
         120 => const { colour("MOTORWAY", 0) },
