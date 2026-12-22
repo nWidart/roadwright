@@ -55,6 +55,14 @@ pub struct AreaNotes {
     pub note: String,
 }
 
+/// `area_report`, and the jobs and visits that cross the border of each of
+/// its areas.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct NotedAreas {
+    pub report: String,
+    pub notes: Vec<AreaNotes>,
+}
+
 type Pair = [[f64; 2]; 2];
 
 /// The number and the name of the place at the other end.
@@ -189,11 +197,14 @@ impl Game {
         self.0.lock().unwrap().sim.area_report()
     }
 
-    /// The jobs and visits that cross the border of each saved area. Read it
-    /// together with `area_report`.
-    pub fn area_notes(&self) -> Vec<AreaNotes> {
-        let report: Report = serde_json::from_str(&self.area_report()).unwrap();
-        report.areas.iter().map(|a| notes(&report, a)).collect()
+    /// The report with the notes of its areas, for one look at the town.
+    pub fn noted_areas(&self) -> NotedAreas {
+        let report = self.area_report();
+        let read: Report = serde_json::from_str(&report).unwrap();
+        NotedAreas {
+            notes: read.areas.iter().map(|a| notes(&read, a)).collect(),
+            report,
+        }
     }
 
     pub fn set_areas(&self, data: String, revision: u32) -> String {

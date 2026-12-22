@@ -150,9 +150,10 @@ fn an_older_town_counts_workers_and_no_bus_visits() {
 #[test]
 fn the_notes_follow_the_areas_of_the_report() {
     let game = classic_town(Some("river".into())).unwrap();
-    assert!(game.area_notes().is_empty());
+    assert!(game.noted_areas().notes.is_empty());
     assert!(game.set_areas(WEST.into(), game.map().revision).is_empty());
-    let notes = game.area_notes();
+    let NotedAreas { report, notes } = game.noted_areas();
+    assert_eq!(report, game.area_report());
     assert_eq!(notes.iter().map(|n| n.id).collect::<Vec<_>>(), [1, 2]);
     assert_eq!(
         notes[0].no_borders,

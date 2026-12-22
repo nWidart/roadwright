@@ -193,8 +193,10 @@ private suspend fun Session.writeAreas(edit: AreaEdit): AreaReport {
 
 private suspend fun Session.readAreas(): AreaReport {
     val revision = map?.snapshot?.revision ?: throw EditError()
-    return ask { game -> AreaReport.decode(game.areaReport(), game.areaNotes()).also { it.town = game; it.revision = revision } }
-        ?: throw EditError()
+    return ask { game ->
+        val (report, notes) = game.notedAreas()
+        AreaReport.decode(report, notes).also { it.town = game; it.revision = revision }
+    } ?: throw EditError()
 }
 
 // Run in the queue and answer, or fail when the session closed first.
