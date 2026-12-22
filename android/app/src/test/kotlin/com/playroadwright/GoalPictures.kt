@@ -226,7 +226,9 @@ class GoalPictures : Pictures() {
         play("day-12")
         showOverview(model.progress, model.sheets)
         waitFor("Junction lanes")
-        fun queueShows() = !find("Junction lanes").second.boundsInRoot.isEmpty
+        // The page opens again without the queue for a moment.
+        fun queueShows() = words { it == "Junction lanes" } != null &&
+            !find("Junction lanes").second.boundsInRoot.isEmpty
         repeat(2) {
             scrollTo("Review traffic")
             assertFalse(queueShows())
