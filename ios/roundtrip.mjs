@@ -39,24 +39,32 @@ function opened(town) {
 }
 
 // A numbered map on its first morning with a job to go to, then on its
-// second level, then on the twelfth, with a queue to report at midnight.
+// second level, then on its fifth, just before workers miss the start of
+// their shift again, then on day 12, with a queue to report at midnight.
 function numberedTowns() {
   const map = 3733755443;
   const sim = Sim.generated(map);
   sim.set_generated_play(true);
   const layout = builder(sim, map, { roads: 0, buildings: 0, tiles: 0, refusedSites: 0 });
   const towns = {};
-  const write = (part) => {
+  const write = (part, town = sim) => {
     towns[part] = townFile({
-      map, camera: null, people: sim.glance()[0], game: sim.save(),
-      designs: Array.from(sim.building_designs()), boarding: Array.from(sim.boarding_ids()),
+      map, camera: null, people: town.glance()[0], game: town.save(),
+      designs: Array.from(town.building_designs()), boarding: Array.from(town.boarding_ids()),
     }, 'Numbered');
   };
   let built = 0;
   for (let day = 1; day <= 12; day++) {
+    if (day === 8) write('shift');
     if (sim.city_level() > built) {
       layout.develop(built = sim.city_level());
-      if (built === 1) { sim.step(); write('first'); }
+      if (built === 1) {
+        // Step a copy, so the later towns grow as if nobody looked.
+        const morning = opened({ map, game: sim.save() });
+        morning.step();
+        write('first', morning);
+        morning.free();
+      }
       if (built === 2) write('second');
     }
     if (day < 12) for (let i = 0; i < steps_per_day(); i++) sim.step();

@@ -79,8 +79,8 @@ extension Check {
         session.dismissInspection()
         let running = await session.follow(actions.first { $0.label == "Run fast" }!.step, on: map)
         precondition(running && session.playing && session.speed == .fast)
-        precondition(card.otherRows.contains { if case .part(_, let label, _, _) = $0 { label.contains("shift") } else { false } }
-            || card.otherRows.contains { if case .note(let text) = $0 { text.contains("Satisfaction measures") } else { false } })
+
+        try await checkShiftHint(session, town: towns.shift)
 
         // At midnight the card names the queue and leads to the road report.
         session.load(.restore(Data(towns.queue.utf8)))
@@ -105,6 +105,34 @@ extension Check {
         session.stopDrawing()
         let notes = try await session.accounts().notes!
         precondition(!notes.days.last!.comparison.isEmpty && !notes.days.last!.attendance.isEmpty)
+    }
+
+    // From level 5 the card names a workplace where people miss the start of
+    // their shift again and again, and leads to the people there.
+    @MainActor
+    private static func checkShiftHint(_ session: Session, town: String) async throws {
+        session.load(.restore(Data(town.utf8)))
+        await session.waitForInput()
+        session.playing = false
+        func hint() async -> GoalRow? {
+            await session.townProgress()!.card!.rows.first {
+                if case .part(_, _, _, "Show workplace and workers") = $0 { true } else { false }
+            }
+        }
+        let before = await hint()
+        precondition(session.status!.level == 5 && before == nil)
+        let start = session.status!.tick
+        session.play(at: .normal)
+        await session.play { deadline in
+            if session.status!.tick >= start + 50 { session.playing = false }
+            return deadline + .milliseconds(100)
+        }
+        guard case .part(_, let label, let show?, _) = await hint() else { preconditionFailure("No shift hint") }
+        precondition(label.contains("06:00 shift") && label.contains("missed two start deadlines"))
+        let shown = await session.follow(show, on: session.map!)
+        await session.waitForInput()
+        precondition(shown && session.inspector.people && session.inspector.detail?.building != nil)
+        session.dismissInspection()
     }
 
     private static func checkSketchDrawing(_ street: SuggestedStreet) {

@@ -2,7 +2,7 @@ import Foundation
 
 // The towns that ios/roundtrip.mjs made on a numbered map.
 struct NumberedTowns: Decodable {
-    let first, second, queue: String
+    let first, second, shift, queue: String
 
     init(input: String) throws {
         let data = try Data(contentsOf: URL(fileURLWithPath: input + ".goals"))
@@ -44,7 +44,9 @@ extension Check {
         let fresh = await enter(.new(.seed(3_733_755_443), name: "New"))
         precondition(fresh)
         let id = session.slots[0].id
-        precondition(session.status?.budget == Game.generated(seed: 3_733_755_443).advance(steps: 0).budget)
+        // The save drops the rules, so look at the town before anything saves it.
+        let made = try Town(start: .seed(3_733_755_443), name: "Made", sandbox: false)
+        precondition(made.game.generatedPlay())
         let relaunched = Session(store: store)
         relaunched.load(.resume)
         await relaunched.waitForInput()
@@ -108,7 +110,7 @@ extension Check {
 
         // Play each town on, so the web game can compare what the rules did.
         var played: [String: String] = [:]
-        for (part, text) in [("first", towns.first), ("second", towns.second), ("queue", towns.queue)] {
+        for (part, text) in [("first", towns.first), ("second", towns.second), ("shift", towns.shift), ("queue", towns.queue)] {
             let town = try Town(id: UUID(), data: Data(text.utf8))
             precondition(town.game.generatedPlay())
             _ = town.game.advance(steps: 1000)
