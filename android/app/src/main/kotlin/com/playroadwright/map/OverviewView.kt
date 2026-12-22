@@ -74,6 +74,12 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
     // The camera of the last request, so that a still map asks only once
     // for room to pan.
     private var asked: Camera? = null
+    // The phone had no memory for the last picture. Try again later.
+    private var short = false
+    private val retry = Runnable {
+        short = false
+        choose()
+    }
 
     // Called when other pictures show, for the view that draws the decks.
     var changed: () -> Unit = {}
@@ -148,12 +154,12 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
     }
 
     // Ask for the picture the map needs most, if any: first what is on
-    // screen, then the whole town.
-    private fun choose() {
+    // screen, then the whole town. `waited` is true at the end of a wait.
+    private fun choose(waited: Boolean = false) {
         val scope = scope ?: return
         val shapes = source ?: return
         val town = town ?: return
-        if (width == 0 || height == 0 || painting) return
+        if (width == 0 || height == 0 || painting || short) return
         val visible = visible()
         val scale = camera.zoom * density
         val here = visible.intersection(town.world)
@@ -168,24 +174,40 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
             else -> null
         }
         if (next == null || next === town && base?.shapes === shapes) return cancelRequest()
-        if (pending == next) return
+        if (pending == next && !waited) return
         // During a pinch, reuse the best picture there is. Paint once it
         // settles instead of for every touch. A pan waits too, unless the
         // picture of the whole town is far too coarse to show meanwhile.
+        // It waits only once, or a map that follows a car would never turn
+        // sharp.
+        val pinched = asked?.zoom != camera.zoom
         val shown = base?.takeIf { it.shapes === shapes }
-        val waits = shown != null && (asked?.zoom != camera.zoom || shown.region.scale * COARSEST > scale)
+        val waits = !waited && shown != null && (pinched || shown.region.scale * COARSEST > scale)
+        if (waits && !pinched && pending != null) return
         cancelRequest()
         pending = next
         asked = camera
+        if (waits) {
+            work = scope.launch {
+                delay(65.milliseconds)
+                work = null
+                choose(waited = true)
+            }
+            return
+        }
         work = scope.launch {
-            if (waits) delay(65.milliseconds)
             // Paint this one to its end, even when the camera moves on.
             painting = true
-            val layer = paint(next, shapes, camera.zoom.toFloat().takeIf { next !== town } ?: (next.scale / density))
+            val layer = try {
+                paint(next, shapes, camera.zoom.toFloat().takeIf { next !== town } ?: (next.scale / density))
+            } catch (_: OutOfMemoryError) {
+                null
+            }
             if (source !== shapes) return@launch
             painting = false
             pending = null
             work = null
+            if (layer == null) return@launch runShort()
             if (next === town) {
                 base = layer
                 details = details.filter { it.shapes === shapes }
@@ -196,6 +218,15 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
             changed()
             invalidate()
         }
+    }
+
+    // Let go of the sharp pictures to make room, and keep what else there is.
+    private fun runShort() {
+        details = emptyList()
+        short = true
+        postDelayed(retry, RETRY)
+        changed()
+        invalidate()
     }
 
     private val MapImageRegion.scale: Float get() = (width / world.width).toFloat()
@@ -291,6 +322,7 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (!lots.ready) return
         val zoom = camera.zoom.toFloat()
         canvas.scale(density, density)
         canvas.look(camera, width / density, height / density)
@@ -322,6 +354,8 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
         context.unregisterComponentCallbacks(this)
         scope?.cancel()
         scope = null
+        removeCallbacks(retry)
+        short = false
         cancelRequest()
         super.onDetachedFromWindow()
     }
@@ -360,6 +394,8 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
         const val SQUARE = 128
         // How long the camera is still, in milliseconds, before the map rests.
         const val SETTLED = 100L
+        // How long to wait for memory, in milliseconds.
+        const val RETRY = 2000L
         // How many times sharper than its picture the screen may be while
         // the map moves.
         const val COARSEST = 2

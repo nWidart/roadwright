@@ -2,6 +2,7 @@ package com.playroadwright
 
 import com.playroadwright.game.roads.street
 import com.playroadwright.game.towns.Camera
+import java.time.Duration
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -43,6 +44,20 @@ class MapArtPictures : Pictures() {
         // Wait for the hour that somebody comes to the stop.
         repeat(24) { if (model.streets.look?.queues.orEmpty().none { it > 0u }) step(100) }
         assertTrue(model.streets.look!!.queues.any { it > 0u })
+    }
+
+    // A map that follows a car never rests, and must not wait for that.
+    @Test fun staysSharpWhileItMoves() = app {
+        look("level-100", -765.0, -1700.0, 0.3)
+        settle()
+        var sharp = 0
+        repeat(300) {
+            session.camera = session.camera!!.copy(x = -765.0 + 8 * it)
+            Picture.frames(Duration.ofMillis(16))
+            Thread.sleep(5)
+            if (overview!!.showing().sharp) sharp++
+        }
+        assertTrue("$sharp of 300 frames were sharp", sharp > 150)
     }
 
     private fun Picture.look(town: String, x: Double, y: Double, zoom: Double) {
