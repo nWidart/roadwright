@@ -5,8 +5,11 @@ import com.playroadwright.game.Session
 import com.playroadwright.game.Source
 import com.playroadwright.game.checking
 import com.playroadwright.game.grown
+import com.playroadwright.game.map.Bounds
+import com.playroadwright.game.map.Point
 import com.playroadwright.game.river
 import com.playroadwright.game.settle
+import com.playroadwright.game.towns.Camera
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -238,6 +241,69 @@ class LandScoutingCheck {
         land.buy(land.scout!!)
         session.settle()
         assertTrue(far in session.owned && land.refusal.isEmpty())
+    }
+
+    // The town needs its mine again after the undo, so the way out comes back.
+    @Test
+    fun `the way out is offered again once the exchange is undone`() = checking {
+        val session = town()
+        val land = session.land
+        session.scout(far)
+        land.buy(land.scout!!)
+        session.settle()
+        val relief = land.scout!!.relief!!
+        session.swap(far)
+        session.settle()
+        land.close()
+        land.open()
+        session.settle()
+        assertTrue(land.scout == null && land.opened!!.swapped)
+        land.undoExchange()
+        session.settle()
+        assertEquals(relief, land.scout?.relief)
+        assertFalse(land.busy)
+    }
+
+    // The dot, its name and its street show clear of the card and the bars,
+    // on any screen and from any zoom, until the player moves the map.
+    @Test
+    fun `a site shows clear of its card until the map moves`() = checking {
+        val session = town()
+        val land = session.land
+        session.scout(mine)
+        val site = land.scout!!.sites.first()
+        val screens = listOf(
+            Point(411.0, 891.0) to Bounds(35.0, 640.0, 375.0, 760.0),
+            Point(891.0, 411.0) to Bounds(543.0, 200.0, 883.0, 330.0),
+            Point(640.0, 320.0) to Bounds(338.0, 110.0, 632.0, 240.0),
+            Point(1280.0, 800.0) to Bounds(470.0, 560.0, 810.0, 680.0))
+        for ((size, card) in screens) for (zoom in listOf(0.3, 2.0, 8.0)) {
+            val center = Point(size.x / 2, size.y / 2)
+            session.camera = Camera(0.0, 0.0, zoom)
+            land.locate(site)
+            land.fit(card, center)
+            val camera = session.camera!!
+            fun at(x: Float, y: Float) =
+                Point(center.x + (x - camera.x) * camera.zoom, center.y + (y - camera.y) * camera.zoom)
+            val dot = at(site.x, site.y)
+            val radius = maxOf(10 * camera.zoom, 7.0)
+            // Two lines of the largest text below the dot.
+            var mark = Bounds(dot.x - 115, dot.y - radius, dot.x + 115, dot.y + radius + 64)
+            for (i in site.street.indices step 2) {
+                val end = at(site.street[i], site.street[i + 1])
+                mark = mark.union(Bounds(end.x, end.y, end.x, end.y))!!
+            }
+            assertFalse(mark.intersects(card), "$size $zoom $mark")
+            assertTrue(
+                mark.minX >= 0 && mark.maxX <= size.x && mark.minY >= 56 && mark.maxY < card.maxY, "$size $zoom $mark")
+            // Another size of the card fits the site again, but not after a pan.
+            land.fit(card.offset(-10.0, -10.0), center)
+            assertTrue(session.camera != camera)
+            val panned = Camera(5.0, 5.0, 1.0)
+            session.camera = panned
+            land.fit(card, center)
+            assertEquals(panned, session.camera)
+        }
     }
 
     @Test

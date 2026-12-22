@@ -5,6 +5,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.playroadwright.game.Session
 import com.playroadwright.game.feedback.Cue
+import com.playroadwright.game.inspection.room
+import com.playroadwright.game.map.Bounds
+import com.playroadwright.game.map.Point
 import com.playroadwright.game.towns.Camera
 import uniffi.roadwright_native.Game
 import uniffi.roadwright_native.LandOffer
@@ -48,10 +51,15 @@ class LandScouting internal constructor(private val session: Session) : Session.
     val opened: Opened? get() = last?.takeIf { it.revision == revision }
 
     // A site on the map, until the roads or the land change.
-    private class Mark(val site: LandSite, val revision: UInt?)
+    // `view` is where the map went to show it: the map fits the site again as
+    // its card changes, until the player moves the map.
+    private class Mark(val site: LandSite, val revision: UInt?, var view: Camera? = null)
 
     private var marked by mutableStateOf<Mark?>(null)
     val site: LandSite? get() = marked?.takeIf { it.revision == revision }?.site
+
+    // Where the card of that site is in the window, in points.
+    var card by mutableStateOf<Bounds?>(null)
 
     private val revision: UInt? get() = session.map?.snapshot?.revision
 
@@ -124,7 +132,11 @@ class LandScouting internal constructor(private val session: Session) : Session.
         if (busy || !session.canUndo) return
         busy = true
         session.undo { opened === exchange }
-        session.enqueue { busy = false }
+        session.enqueue {
+            // The town may need the way out again that the exchange gave.
+            if (opened !== exchange && showing && scout == null) read(null)
+            busy = false
+        }
     }
 
     // Take what Rust offers a town whose tokens cannot reach a site.
@@ -136,12 +148,24 @@ class LandScouting internal constructor(private val session: Session) : Session.
             card.relief?.let { locate(it.site) }
         })
 
-    // Show a site on the map, a little above the middle, so that the card
-    // under it leaves its name in sight.
+    // Show a site on the map, a little above the middle. The map fits it
+    // beside its card once that is on screen.
     fun locate(site: LandSite) {
         marked = Mark(site, revision)
         val zoom = maxOf(NEAR, session.camera?.zoom ?: 0.0)
-        session.camera = Camera(site.x.toDouble(), site.y + ABOVE / zoom, zoom)
+        val view = Camera(site.x.toDouble(), site.y + ABOVE / zoom, zoom)
+        marked?.view = view
+        session.camera = view
+    }
+
+    // The card of the site is at `card`, in points of the map view. Fit the
+    // site in the room that the card and the bars leave.
+    fun fit(card: Bounds, center: Point) {
+        val mark = marked?.takeIf { it.revision == revision } ?: return
+        val view = session.camera?.takeIf { it == mark.view } ?: return
+        val next = view.showing(mark.site, card, center)
+        mark.view = next
+        if (next != view) session.camera = next
     }
 
     fun hideSite() {
@@ -226,3 +250,28 @@ class LandScouting internal constructor(private val session: Session) : Session.
         const val ABOVE = 60.0
     }
 }
+
+// The camera that shows a site with its street, and its name below.
+private fun Camera.showing(site: LandSite, card: Bounds, center: Point): Camera {
+    // Three metres of a street lie beyond its middle line.
+    var ground = Bounds(-DOT, -DOT, DOT, DOT)
+    for (i in site.street.indices step 2) {
+        val x = (site.street[i] - site.x).toDouble()
+        val y = (site.street[i + 1] - site.y).toDouble()
+        ground = ground.union(Bounds(x - 3, y - 3, x + 3, y + 3)) ?: ground
+    }
+    val room = Camera.room(card, center)
+    val zoom = minOf(zoom, room.width / ground.width, maxOf(20.0, room.height - NAME_HEIGHT) / ground.height)
+    // Both in points now, from the site.
+    val name = Bounds(-NAME_WIDTH / 2, 0.0, NAME_WIDTH / 2, DOT * zoom + NAME_HEIGHT)
+    val whole = Bounds(ground.minX * zoom, ground.minY * zoom, ground.maxX * zoom, ground.maxY * zoom).union(name)!!
+    return Camera(
+        site.x + (whole.midX - room.midX + center.x) / zoom, site.y + (whole.midY - room.midY + center.y) / zoom, zoom)
+}
+
+// The dot of a site, in metres from its middle.
+private const val DOT = 10.0
+
+// The room of its name on the screen in points: two lines of its largest text.
+private const val NAME_WIDTH = 230.0
+private const val NAME_HEIGHT = 64.0
