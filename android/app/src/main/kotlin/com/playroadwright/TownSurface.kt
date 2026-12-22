@@ -31,7 +31,9 @@ import com.playroadwright.game.map.world
 import com.playroadwright.game.map.zoomed
 import com.playroadwright.game.overlays.MapLayers
 import com.playroadwright.game.scenery.StreetScene
+import com.playroadwright.game.study.LinkNames
 import com.playroadwright.game.study.MapStudy
+import com.playroadwright.game.study.Spoken
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.inspection.InspectionMarks
 import com.playroadwright.land.LandSiteMarks
@@ -42,6 +44,8 @@ import com.playroadwright.map.NewRoads
 import com.playroadwright.map.OverviewView
 import com.playroadwright.overlays.OverlayView
 import com.playroadwright.progression.StreetSketchMarks
+import com.playroadwright.study.NoteBubblesView
+import com.playroadwright.study.RingArt
 import kotlin.math.hypot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +54,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import uniffi.roadwright_native.LostTimeRing
 
 // The test tag of the map's place in the Compose screen.
 const val MAP_TAG = "Map"
@@ -68,13 +73,14 @@ fun TownSurface(
     layers: MapLayers? = null,
     streets: StreetScene? = null,
     study: MapStudy? = null,
+    bars: () -> List<Bounds> = ::emptyList,
 ) {
     val lots = LocalLots.current
     // The tag comes first, so that what `modifier` hides from a screen
     // reader cannot hide the tag, and a check can find the map's place in
     // what TalkBack reads.
     AndroidView(
-        factory = { MapView(it, session, partners, inspection, lots, covered, layers, streets, study) },
+        factory = { MapView(it, session, partners, inspection, lots, covered, layers, streets, study, bars) },
         modifier = Modifier.testTag(MAP_TAG).then(modifier),
         update = { it.refresh() })
 }
@@ -97,6 +103,8 @@ class MapView(
     private val streets: StreetScene? = null,
     // What the map tells beside the open layer.
     private val study: MapStudy? = null,
+    // Where the bars are that float over the map, in points.
+    private val bars: () -> List<Bounds> = ::emptyList,
 ) : FrameLayout(context) {
     private val density = resources.displayMetrics.density
     private val overview = OverviewView(context, lots)
@@ -107,6 +115,9 @@ class MapView(
     private val marks = InspectionMarks(inspection)
     private val pins = LetterPinsView(context, inspection)
     private val overlay = OverlayView(context)
+    // The worst junctions, and the labels on new roads above everything.
+    private val rings = RingArt()
+    private val notes = NoteBubblesView(context)
     // The first street to copy, over the traffic, and in the scene while
     // the street tool is open.
     private val sketch = StreetSketchMarks(session.streetSketch)
@@ -149,7 +160,7 @@ class MapView(
 
     init {
         // Traffic stands still under the tools while a tool is open.
-        for (layer in listOf(overview, overlay, names, traffic, scene, pins)) {
+        for (layer in listOf(overview, overlay, names, traffic, scene, notes, pins)) {
             addView(layer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
         overlay.below = ::drawGround
@@ -202,9 +213,11 @@ class MapView(
         overlay.drawLevel(canvas, level, zoom)
     }
 
-    // What the map layer lays over the vehicles of a level.
+    // What the map layer lays over the vehicles of a level, then the worst
+    // junctions there.
     private fun drawOver(canvas: Canvas, level: Int, zoom: Float) {
         if (level == 0) overlay.drawOver(canvas, zoom)
+        study?.let { rings.draw(canvas, it.marks.rings, level, zoom) }
     }
 
     // New roads that the pictures do not have yet show, for the checks.
@@ -265,6 +278,7 @@ class MapView(
         val sees = camera.sees(width / density.toDouble(), height / density.toDouble())
         study?.field?.look(sees)
         if (overlay.update(layers?.overlay, camera, study?.field?.shown)) traffic.invalidate()
+        showMarks(camera, sees)
         streets?.view(sees, camera.zoom)
         traffic.show(shapes, streets?.look)
         val tool = session.tool
@@ -295,6 +309,25 @@ class MapView(
             namedFor = town
             contentDescription = if (town == null) "Map" else "Map of $town"
         }
+    }
+
+    private var shownRings: List<LostTimeRing> = emptyList()
+
+    // The rings go with the traffic. The labels keep off the bars.
+    private fun showMarks(camera: Camera, sees: Bounds) {
+        val marks = study?.marks ?: return
+        marks.look()
+        if (marks.rings !== shownRings) {
+            shownRings = marks.rings
+            traffic.invalidate()
+        }
+        val said = marks.notes(camera.zoom)
+        val lots = if (said.isEmpty()) emptyList() else session.map?.lots.orEmpty().filter { sees.intersects(it.bounds) }
+        notes.update(said, marks.most(camera.zoom), camera, bars()) { box -> lots.any { it.bounds.intersects(box) } }
+        val links = if (session.tool == null) LinkNames.spoken(layers?.overlay?.captions.orEmpty()) else emptyList()
+        val spoken = if (session.tool != null || session.loading) emptyList() else
+            Spoken.of(marks.rings, links, notes.said, camera, width / density.toDouble(), height / density.toDouble())
+        if (spoken != study.spoken) study.spoken = spoken
     }
 
     // Move the camera once when the card appears or grows, so it does not

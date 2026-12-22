@@ -35,6 +35,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -66,6 +67,7 @@ import com.playroadwright.areas.underAreaPlanner
 import com.playroadwright.buildings.LocalLots
 import com.playroadwright.game.Session
 import com.playroadwright.game.feedback.Cue
+import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.roads.showsRoadHeights
 import com.playroadwright.game.tools.Hint
 import com.playroadwright.game.tools.Tool
@@ -101,6 +103,7 @@ import com.playroadwright.shared.menuFills
 import com.playroadwright.shared.rememberFold
 import com.playroadwright.shared.underSheet
 import com.playroadwright.shared.windowHeight
+import com.playroadwright.study.SpokenMap
 
 val ink = Color(paint(INK))
 val paper = Color(0xFFFFFCF5)
@@ -131,6 +134,7 @@ private fun PlayScreen(model: PlayModel) {
     val ready by remember(session) { derivedStateOf { session.status != null } }
     // What floats over the map. A stroke that ends there builds nothing.
     val covers = remember { Covers() }
+    val density = LocalDensity.current.density
     val sheets = model.sheets
     val partners = model.partners
     val tool = session.tool
@@ -150,7 +154,8 @@ private fun PlayScreen(model: PlayModel) {
         Box(Modifier.fillMaxSize().underAreaPlanner(session).underSheet(sheets)) {
             TownSurface(
                 session, partners, inspection, covers::contains, Modifier.fillMaxSize(), layers = model.progress.layers,
-                streets = model.streets, study = model.study)
+                streets = model.streets, study = model.study, bars = { covers.boxes(density) })
+            SpokenMap(session, model.study)
         }
         Box(Modifier.fillMaxSize().safeDrawingPadding().underAreaPlanner(session).underSheet(sheets)) {
             // In a short window the open menu takes the room of the level,
@@ -469,7 +474,13 @@ private fun Alert(message: String, dismiss: () -> Unit) {
 // The places over the map that float above it, in pixels. A stroke that
 // ends over one builds nothing, as iOS finds with its hit test.
 class Covers {
-    private val boxes = mutableMapOf<Any, Rect>()
+    // A state, so that what the map places clear of them moves along.
+    private val boxes = mutableStateMapOf<Any, Rect>()
+
+    // Each of them, in points.
+    fun boxes(density: Float): List<Bounds> = boxes.values.map {
+        Bounds(it.left / density.toDouble(), it.top / density.toDouble(), it.right / density.toDouble(), it.bottom / density.toDouble())
+    }
 
     fun contains(x: Float, y: Float) = boxes.values.any { it.contains(Offset(x, y)) }
 

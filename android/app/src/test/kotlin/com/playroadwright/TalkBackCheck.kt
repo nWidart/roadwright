@@ -138,6 +138,21 @@ class TalkBackCheck : Pictures() {
         assertNull(session.camera)
     }
 
+    // The map only draws its worst junctions. TalkBack finds each by its
+    // number and can bring it to the middle.
+    @Test
+    fun `the worst junctions are read and found`() = app {
+        open(playtest("level-18"))
+        step(250)
+        val ring = model.study.marks.rings.single()
+        val (_, node) = find("1. Worst junction, ${ring.label}")
+        assertTrue(node.config[SemanticsActions.OnClick].action!!())
+        settle()
+        assertEquals(ring.x.toDouble() to ring.y.toDouble(), session.camera!!.x to session.camera!!.y)
+        click("Buildings")
+        assertFalse("A sheet hides it", heard("1. Worst junction, ${ring.label}"))
+    }
+
     // While a town loads, the map has no town to zoom. The load starts at
     // once and ends only after this thread lets it, so the actions run in
     // between.

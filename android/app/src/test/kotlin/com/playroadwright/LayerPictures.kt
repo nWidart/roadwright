@@ -1,7 +1,10 @@
 package com.playroadwright
 
+import com.playroadwright.game.map.Point
+import com.playroadwright.game.map.Stroke
 import com.playroadwright.game.overlays.MapLayer
 import com.playroadwright.game.overlays.MapLayers
+import com.playroadwright.game.roads.street
 import com.playroadwright.game.towns.Camera
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -76,6 +79,30 @@ class LayerPictures : Pictures() {
             layers.overlay!!.captions.count { it != null } > 1
         }.plot
         session.camera = Camera(shop.x.toDouble(), shop.y.toDouble() + 60, 0.8)
+        settle()
+    }
+
+    // The worst junctions, each with its number.
+    @Test fun lostTime() = picture("lost-time-rings") {
+        open(playtest("level-18"))
+        step(2000)
+        model.progress.daily = null
+        val worst = model.study.marks.rings.first()
+        session.camera = Camera(worst.x.toDouble(), worst.y.toDouble(), 0.9)
+        settle()
+    }
+
+    // What drivers think of a road that was just built.
+    @Test fun roadNotes() = picture("road-notes") {
+        play("level-3")
+        val road = session.map!!.roads.first().line
+        session.camera = Camera(road[0] - 40.0, road[1] + 70.0, 1.5)
+        session.street()
+        for ((x, y) in listOf(0 to 0, -80 to 140)) {
+            session.touch(Stroke(Point(road[0].toDouble() + x, road[1].toDouble() + y), 1.0), ended = true)
+        }
+        settle()
+        session.stopDrawing()
         settle()
     }
 
