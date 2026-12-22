@@ -26,6 +26,7 @@ mod readings;
 mod reports;
 mod road_edits;
 mod roads;
+mod scenery;
 mod sounds;
 mod statistics;
 mod street_life;
@@ -70,6 +71,7 @@ pub use reports::{DayLink, DayNote, DayReport, QueuePeak, RoadRepair, RoadReport
 pub use road_edits::{ChangedRoad, ProjectedTool, RoadEdit, RoadPin, RoadPlan};
 pub use roads::options::{StreetOptions, StreetStart};
 pub use roads::{RoadChoice, RoadRemoval, road_catalogue};
+pub use scenery::{Coat, CoatKind, LotLook, Texture, lot_look};
 pub use sounds::{StreetSound, StreetVoice};
 pub use statistics::TownReading;
 pub use transit::{

@@ -1,0 +1,214 @@
+//! The flat map's country as the web game draws it: fertile fields, water
+//! and mountains, which never change, and the verges, bridges and trees,
+//! which follow the roads and buildings. The phones get coats of paint to
+//! lay in order. The pictures and colours that are the same for every town
+//! come from `ios/map-art.mjs` instead.
+//!
+//! The rules are ports of `app/src/map`. `app/test/native-scenery.test.mjs`
+//! writes numbers from the TypeScript code that the tests here check, and
+//! fails when the two drift apart.
+use super::{Game, PackedFloats};
+use std::f64::consts::{FRAC_PI_4, PI};
+
+mod clearing;
+mod noise;
+mod peaks;
+mod theme;
+mod verge;
+mod water;
+
+/// What a coat paints.
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
+pub enum CoatKind {
+    /// Closed outlines. For each: the number of points, then x, y for each.
+    /// Fill them all as one path by the non-zero rule, so that two that
+    /// overlap are no darker.
+    Fill,
+    /// Lines `width` wide with round joins, laid out as for `Fill`. Stroke
+    /// them all as one path.
+    Line,
+    /// Discs: x, y and radius for each. Fill them as one path.
+    Dots,
+    /// Triangles: a colour as 0xRRGGBB, then x, y for each corner. They
+    /// share edges, so go round each with a hairline of its own colour.
+    Triangles,
+}
+
+/// Ground with a texture of its own, under `ground` in `art.json`.
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
+pub enum Texture {
+    Field,
+    Water,
+}
+
+/// One coat of paint, in metres on the map.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct Coat {
+    pub kind: CoatKind,
+    pub shapes: PackedFloats,
+    /// 0xRRGGBB. A coat without one only lays its texture.
+    pub colour: Option<u32>,
+    /// Lay this ground's pictures inside the shapes, over the colour.
+    pub texture: Option<Texture>,
+    /// How far the pictures are turned about the middle of the map, in
+    /// radians: ripples run along a river.
+    pub angle: f32,
+    /// For the colour and the texture together.
+    pub alpha: f32,
+    /// Of a line, in metres.
+    pub width: f32,
+    /// Whether lines have round ends. Otherwise they stop square.
+    pub round_ends: bool,
+}
+
+impl Coat {
+    fn new(kind: CoatKind, shapes: Vec<f32>, colour: u32) -> Self {
+        Self {
+            kind,
+            shapes: shapes.into(),
+            colour: Some(colour),
+            texture: None,
+            angle: 0.,
+            alpha: 1.,
+            width: 0.,
+            round_ends: false,
+        }
+    }
+
+    fn line(shapes: Vec<f32>, width: f64, colour: u32) -> Self {
+        Self {
+            width: width as f32,
+            ..Self::new(CoatKind::Line, shapes, colour)
+        }
+    }
+
+    fn alpha(self, alpha: f64) -> Self {
+        Self {
+            alpha: alpha as f32,
+            ..self
+        }
+    }
+}
+
+/// Which of the baked looks in `lots.json` a building has.
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
+pub struct LotLook {
+    /// A place in the lot's `seeds`, which names one of its `looks`.
+    pub seed: u32,
+    /// The way it faces in eighths of a turn: a place in `colours`.
+    pub turn: u32,
+}
+
+/// The look of a building from its saved design and its facing in radians.
+/// The tilted map on iOS picks the same look by the same rule.
+#[uniffi::export]
+pub fn lot_look(design: i32, facing: f32) -> LotLook {
+    // Regularly spaced plots often share low bits in older towns.
+    let mixed = (design as u32).wrapping_mul(0x9e37_79b9);
+    LotLook {
+        seed: ((u64::from(mixed) * 8) >> 32) as u32,
+        turn: (f64::from(facing) / FRAC_PI_4).round().rem_euclid(8.) as u32,
+    }
+}
+
+#[uniffi::export]
+impl Game {
+    /// The fields, the water and the mountains, in the order to paint them
+    /// over the grass. They never change: read them once for each town.
+    pub fn country(&self) -> Vec<Coat> {
+        let terrain = self.0.lock().unwrap().sim.terrain();
+        let shapes = water::shapes(&terrain);
+        let mut coats = water::fields(&shapes);
+        coats.extend(water::water(&shapes));
+        coats.extend(peaks::mountains(&shapes));
+        coats
+    }
+
+    /// The worn ground beside the roads, then the bridges over water, to
+    /// paint over the country and under the lots and the roads. Read them
+    /// again when the map's revision changes.
+    pub fn roadside(&self) -> Vec<Coat> {
+        let state = self.0.lock().unwrap();
+        let sim = &state.sim;
+        let (strips, junctions) = (sim.pavement(true), sim.junctions_for_view(true));
+        let (ground, all) = (sim.bridges_for_view(true), sim.bridges());
+        drop(state);
+        let mut coats = verge::verges(&strips, &junctions, &ground);
+        coats.extend(verge::bridges(&all));
+        coats
+    }
+
+    /// The trees that no road or building has taken the place of. For each:
+    /// x, y, the radius of its crown in metres, its kind, which is a place
+    /// in `trees` of `art.json`, and how far to turn the crown in radians.
+    /// Read them again when a road or a building changes.
+    pub fn standing_trees(&self) -> PackedFloats {
+        let state = self.0.lock().unwrap();
+        let sim = &state.sim;
+        let trees = sim.trees();
+        let taken = clearing::Clearing::new(
+            &sim.roads(),
+            &sim.sidewalks(),
+            sim_wasm::pavement(),
+            &sim.junctions_for_view(true),
+            &sim.buildings(),
+        );
+        drop(state);
+        clearing::standing(&trees, &taken).into()
+    }
+}
+
+/// One line or outline of a list that gives, for each, the number of its
+/// points, `extra` more values, then the points.
+struct Line<'a> {
+    extra: &'a [f32],
+    points: &'a [[f32; 2]],
+}
+
+fn lines(mut list: &[f32], extra: usize) -> impl Iterator<Item = Line<'_>> {
+    std::iter::from_fn(move || {
+        let (&count, rest) = list.split_first()?;
+        let (extra, rest) = rest.split_at(extra);
+        let (points, rest) = rest.split_at(2 * count as usize);
+        list = rest;
+        Some(Line {
+            extra,
+            points: points.as_chunks::<2>().0,
+        })
+    })
+}
+
+/// Adds an outline or a line to a list of them.
+fn lay(list: &mut Vec<f32>, points: impl ExactSizeIterator<Item = Point>) {
+    list.push(points.len() as f32);
+    list.extend(points.flat_map(|[x, y]| [x as f32, y as f32]));
+}
+
+type Point = [f64; 2];
+
+fn wide([x, y]: [f32; 2]) -> Point {
+    [x.into(), y.into()]
+}
+
+/// The middle of an outline, and how far its points are from it on average.
+fn middle_of(points: &[Point]) -> (Point, f64) {
+    let count = points.len() as f64;
+    let (mut x, mut y, mut size) = (0., 0., 0.);
+    for p in points {
+        x += p[0] / count;
+        y += p[1] / count;
+    }
+    for p in points {
+        size += (p[0] - x).hypot(p[1] - y) / count;
+    }
+    ([x, y], size)
+}
+
+/// An eased step from 0 at `from` to 1 at `to`.
+fn smoothstep(from: f64, to: f64, x: f64) -> f64 {
+    let t = ((x - from) / (to - from)).clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+
+#[cfg(test)]
+mod tests;
