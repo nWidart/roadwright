@@ -276,16 +276,6 @@ fn stations(sim: &Sim) -> Vec<Station> {
     serde_json::from_str(&sim.bus_stops()).expect("the stops of this build")
 }
 
-/// The name of each stop of a line, in its order.
-pub(super) fn stop_names(sim: &Sim, line: &Line) -> Vec<String> {
-    let all = stations(sim);
-    let name = |stop| {
-        let station = all.iter().find(|station| &station.pos == stop);
-        station.map_or_else(String::new, |station| station.name.clone())
-    };
-    line.stops.iter().map(name).collect()
-}
-
 fn stop_notes(sim: &Sim) -> Vec<BusStopNotes> {
     let lines = Line::read(sim);
     let stops = stations(sim).into_iter().map(|stop| {

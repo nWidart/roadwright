@@ -1,438 +1,507 @@
-//! The reference that Help shows: the topics of `app/src/help.ts`, told for a
-//! finger on a phone. The phones name their buttons alike, so they share the
-//! words.
-use crate::Game;
+//! The help of the web game, written for touch. See `app/src/help.ts`: a
+//! topic keeps its name there, and leaves out what needs a mouse or keys.
 
-#[derive(Debug, PartialEq, uniffi::Record)]
-pub struct HelpTopic {
-    pub title: String,
-    pub entries: Vec<HelpEntry>,
-}
-
-#[derive(Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct HelpEntry {
     pub name: String,
     pub detail: String,
 }
 
-type Entries = &'static [(&'static str, &'static str)];
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct HelpTopic {
+    pub title: String,
+    pub entries: Vec<HelpEntry>,
+}
 
-const TOOLS: Entries = &[
+/// Who an entry is for.
+#[derive(Clone, Copy, PartialEq)]
+enum For {
+    All,
+    /// Towns on a numbered map, which play by the newest rules.
+    Numbered,
+    /// The hamlet, the scenarios and old towns.
+    Classic,
+    /// An app that can tilt the map.
+    Tilted,
+}
+use For::{All, Classic, Numbered, Tilted};
+
+type Entry = (For, &'static str, &'static str);
+
+const TOPICS: [(&str, &[Entry]); 6] = [
     (
-        "Look around",
-        "With no tool open, tap a road, car, building or letter to inspect it. Pick a resident to see their day, then tap Follow to keep the map on their trip.",
+        "Tools",
+        &[
+            (
+                All,
+                "Look",
+                "With no tool open, tap a road, car, building or letter to inspect it. Tap the title of its card for details. Pick a resident to follow their trip.",
+            ),
+            (
+                All,
+                "Road",
+                "Open Roads and pick a road. Tap to start, then tap to add each piece. Drag to draw one piece or trace a bend. Hold until the magnifier appears to aim the start. Red shows where a road cannot go. Done closes the tool.",
+            ),
+            (
+                All,
+                "Build",
+                "Open Buildings and choose a card. Hold beside a road to preview the site, then lift to build. Tap another site for one more of the same kind.",
+            ),
+            (
+                All,
+                "Building preview",
+                "Circles show how far noise or air pollution reaches. The estimate shows building satisfaction at this spot. Jobs, deliveries and traffic can change the score.",
+            ),
+            (
+                All,
+                "Move a building",
+                "Tap the building, open its card and choose Move. Then tap its new site beside a road.",
+            ),
+            (
+                All,
+                "Junction",
+                "Open Junctions and tap a ring. Preview improvements in Layouts. Choose Signs or Lights to set traffic rules, or Lanes to choose where each lane may go.",
+            ),
+            (
+                All,
+                "Layouts",
+                "Open Roads and choose Junctions to add turn lanes, a roundabout or a motorway interchange. Drag from the centre to rotate an interchange, or use the rotation button to turn it by 1°. A straight highway sets the angle itself. Check the fit and tap Build. Locked interchanges can be previewed.",
+            ),
+            (
+                All,
+                "Buses",
+                "Open Transport and choose New line. Tap streets in order to place stops, or tap an existing stop to share it. Workers can change buses once at a shared stop. Each stop reaches 100 m. The preview shows who gains or loses access to work. Tap a stop for the next arrivals in each direction, occupied seats and who is waiting for each destination.",
+            ),
+            (
+                All,
+                "Bus performance",
+                "Open Lines, choose a line, then Bus performance. Compare seven days of trips, waits and missed connections. Stop pressure lists the stops where people are left behind.",
+            ),
+            (
+                All,
+                "Service schedule",
+                "Choose Schedule on a line or Review while drawing one. Set the start hour and bus count for each period. Zero turns off pickups. Buses already carrying riders finish their trips. More buses shorten the gap until the minimum is reached. Match demand uses your busiest hours to suggest counts. The line reserves its peak fleet and pays only for scheduled hours.",
+            ),
+            (
+                All,
+                "Towns & districts",
+                "Open the menu and choose Towns & districts. Paint a town with a brush or drag a box between two corners. Switch to Pan to move the map. Save a town to add districts inside it. Each building belongs where its centre falls.",
+            ),
+            (
+                All,
+                "Markets",
+                "Choose a speciality for each town or district. Gold dots show staffed shops with the right deliveries. A faster route can bring in shoppers from farther away. Compare workers and visits in the report. Check nearby homes for noise and air pollution before placing a business.",
+            ),
+            (
+                Numbered,
+                "Production",
+                "Tap a producer. Assigned workers must arrive for their shift before a load can leave. More staff on site finish it faster. Work carries over between shifts. Check the commute, missing inputs, the exit and the route to a buyer.",
+            ),
+            (
+                Numbered,
+                "Shop capacity",
+                "Shops can serve more customers when staff arrive. If a shift ends, shoppers already inside finish their visit. Tap a shop to check its free places before adding a bus to it.",
+            ),
+            (
+                All,
+                "City finances",
+                "Open Town overview, then Town accounts. Compare daily income and bills with cash changes that include rewards and purchases. Occupied homes and fully supplied shops pay tax. Wider and raised roads cost more to maintain. The forecast uses current schedules, taxes and roads with recent earnings.",
+            ),
+            (
+                Numbered,
+                "Fleet and fares",
+                "Each bus costs $800 to buy and $60 per full day in service. Riders pay $3 once, including a transfer. The town earns $3 in funding for a completed commute and $6 more if it reaches the last stop within twice the empty-road drive plus one hour. Five to ten direct commutes cover a bus for a day. Shoppers can ride to a shop and home, with one change each way. They pay fares and earn no funding. Move an empty bus between lines, or pause a line to make all its buses available. If money runs out, resume service when you can afford it.",
+            ),
+            (
+                Classic,
+                "Fleet and fares",
+                "Each bus costs $800 to buy and $60 per full day in service. Riders pay $3 once, including a transfer. The town earns $3 in funding for a completed ride and $6 more if it reaches the last stop within twice the empty-road drive plus one hour. Five to ten direct trips cover a bus for a day. Move an empty bus between lines, or pause a line to make all its buses available. If money runs out, resume service when you can afford it.",
+            ),
+            (
+                All,
+                "Copy area",
+                "Open Roads, then Tools, and choose Copy area. Drag a box or tap two corners to copy whole road segments and plots. Switch Roads or Buildings off to leave them out.",
+            ),
+            (
+                All,
+                "Cut",
+                "Remove the selection and keep its layout. Residents leave when buildings come down. Undo restores the layout.",
+            ),
+            (
+                All,
+                "Paste",
+                "Tap or drag to preview the copy, then tap Paste. Repeat to place more. Each paste uses the road budget and building cards.",
+            ),
+            (
+                All,
+                "Bulldoze",
+                "Open Roads and choose Bulldoze. Tap a building or road, check the highlight and tap Remove.",
+            ),
+            (
+                All,
+                "Tiles",
+                "Open Town overview, then Map tiles. Tap a tile with a plus to spend a token on it.",
+            ),
+            (
+                All,
+                "Clear traffic",
+                "Open Roads, then Tools, and choose Clear traffic. Drag over vehicles and tap Clear. Roads and buildings stay in place.",
+            ),
+        ],
     ),
     (
-        "Roads",
-        "Tap a start, then tap to add each piece. Drag to draw one piece. Hold before you slide to aim the start under the magnifier. Back drops the pin. Done closes the tool.",
+        "Map and gestures",
+        &[
+            (
+                All,
+                "Pan",
+                "Drag with one finger. With a tool open, drag with two fingers.",
+            ),
+            (All, "Zoom", "Pinch with two fingers, with any tool."),
+            (
+                Tilted,
+                "Rotate",
+                "Tap 3D for a tilted map. Twist two fingers to turn it and slide them up or down to tilt. Tap the compass for exact angles.",
+            ),
+            (
+                All,
+                "Magnifier",
+                "Hold still with a tool open to see the ground under your finger, then slide to aim. A second finger cancels the stroke and moves the map.",
+            ),
+            (
+                All,
+                "Step back",
+                "Back or Cancel drops the pin or the preview. Close returns to play.",
+            ),
+            (
+                All,
+                "Undo",
+                "Take back the last edit, including a whole stroke. While you draw a bus line, Undo takes back a stop.",
+            ),
+            (All, "Redo", "Repeat an edit you undid."),
+            (
+                All,
+                "Pause",
+                "Tap Play or Pause for the clock. Tap the speed to go from 2× to 4× and 8×. The clock also stops while you edit.",
+            ),
+            (
+                All,
+                "Mute",
+                "Open the menu, then Settings, to mute the game or change its volume.",
+            ),
+            (
+                All,
+                "Help",
+                "Choose Show hints again to bring back the guide beside the level on the map.",
+            ),
+            (
+                All,
+                "Drive to work across two blocks",
+                "Place a home and workplace on different street sections. A resident must finish a drive through a junction to work. A long street alone does not count.",
+            ),
+        ],
     ),
     (
-        "Buildings",
-        "Choose a building card. Hold beside a road and slide to see where it would go, then lift to place it.",
+        "Drawing roads",
+        &[
+            (
+                All,
+                "Road options",
+                "Tap the sliders beside Done for curves, snapping, bus lanes and traffic direction.",
+            ),
+            (
+                All,
+                "Snap",
+                "Line up roads with nearby roads and junctions. Switch Snapping off to aim freely.",
+            ),
+            (
+                All,
+                "Highways",
+                "Choose the speed and lanes. Choose Both ways to draw a divided highway. Tap either road at the end of an interchange to extend both. Choose One side for a single one-way road.",
+            ),
+            (
+                All,
+                "Exit and entrance",
+                "Choose Add exit or Add entrance, then tap a highlighted highway edge. Follow the arrows for an exit or start behind the merge for an entrance. Tap or drag to adjust the free end, then tap Build.",
+            ),
+            (
+                All,
+                "Smooth taps",
+                "Tap ahead to follow the incoming street. Turn off Smooth turns on tap for straight taps.",
+            ),
+            (
+                All,
+                "Curve shape",
+                "Switch between a short turn with a straight end and one wide curve.",
+            ),
+            (
+                All,
+                "Hold radius",
+                "Lock the curve radius while drawing. Use minus and plus to change it.",
+            ),
+            (
+                All,
+                "Bridges",
+                "Tap Ground, L1 or L2 beside the map to set the height of the next road point. Raised roads open at a later level.",
+            ),
+            (
+                All,
+                "Flip one-way",
+                "Choose Reverse traffic before building the first piece.",
+            ),
+            (
+                All,
+                "Slip lane",
+                "Draw a one-way ramp at a shallow angle from the right side of a road. Switch Add slip lane on for a lane to slow down or speed up.",
+            ),
+        ],
     ),
-];
-
-const PREVIEW: (&str, &str) = (
-    "Building preview",
-    "Solid red circles show air pollution. Dashed purple circles show noise. The estimate shows building satisfaction at this spot. Deductions are in points. Jobs, deliveries and traffic can change the score.",
-);
-
-const GENERATED_PREVIEW: (&str, &str) = (
-    "Building preview",
-    "Red shows air pollution and purple shows estimated noise. Moving a building previews its full potential at the new spot. Open Air pollution or Noise in Layers to see one effect at a time.",
-);
-
-const TOWN: Entries = &[
     (
-        "Move a building",
-        "Tap the building, choose Move, then tap its new site beside a road.",
+        "Advanced roads",
+        &[
+            (
+                All,
+                "Grid",
+                "Choose a block size. Tap a corner, the end of the first side, then the opposite edge. Back removes one pin.",
+            ),
+            (
+                All,
+                "Parallel",
+                "Choose a spacing. Tap beside a road on the side you want, then tap Build.",
+            ),
+            (
+                All,
+                "Upgrade",
+                "Pick a road type and tap or drag over roads. Drag to set one-way traffic direction or tap a matching one-way road to reverse it.",
+            ),
+            (
+                All,
+                "Add lane",
+                "Drag along a kerb, or tap the start and the end. Check the highlighted stretch and price, then tap Build. Leave gaps for short bus lanes. Undo removes the widening.",
+            ),
+            (
+                All,
+                "Bus lane",
+                "Choose Bus lanes in Road options to reserve the kerb of a new road. To convert a lane, choose Paint bus lane and tap or drag on one side. Start on a bus lane to reopen it. Leave a lane for other traffic. No bus lanes on highways or roundabouts.",
+            ),
+            (
+                All,
+                "Bus turns and stops",
+                "A blue sign marks the start. Buses favour these lanes and merge back at the end. Place a stop on the lane for a kerbside shelter. Cars and freight turn from the next lane and may cross for driveways. Manual lane connections still apply.",
+            ),
+            (
+                All,
+                "Reshape",
+                "Drag a ground road to bend it or a junction to move it. For a precise move, tap to pin it, then tap the destination. Occupied driveways must still reach the road.",
+            ),
+        ],
     ),
     (
         "Junctions",
-        "Tap a ringed junction to open its panel. Preview improvements in Layouts, or set lights, signs, priority and lanes.",
+        &[
+            (
+                All,
+                "Lane connections",
+                "Pick an incoming lane, then tap an exit to add or remove a turn.",
+            ),
+            (
+                All,
+                "Traffic lights",
+                "Turn lights on, then edit the phases and green times.",
+            ),
+            (
+                All,
+                "Stop and yield signs",
+                "Pick the direction traffic comes from, then choose None, Yield or Stop.",
+            ),
+            (
+                All,
+                "Priority road",
+                "Give a road priority from end to end. Crossing roads give way.",
+            ),
+        ],
     ),
-    (
-        "Layouts",
-        "Open Roads, then Layouts, for turn lanes, roundabouts and motorway interchanges. Tap the map to preview. Drag from the centre to rotate an interchange, or turn it by 1° with the rotation button. A straight highway sets the angle. Check the fit and tap Build. Locked interchanges can be previewed.",
-    ),
-    (
-        "Buses",
-        "Open Transport and choose New line. Tap streets in order to place stops, or tap an existing stop to share it. Workers can change buses once at a shared stop. Each stop reaches 100 m. The review shows who gains or loses access to work. Open a line for its trips, waits and missed connections over seven days. Tap a stop for the next arrivals, occupied seats and who is waiting for each destination.",
-    ),
-    (
-        "Service schedule",
-        "Open a line, then Fleet and schedule. Set the start hour and the buses or the gap for each period. Zero buses turns off pickups. Buses already carrying riders finish their trips. More buses shorten the gap until the minimum is reached. Match demand uses your busiest hours to suggest counts. The line reserves its peak fleet and pays only for scheduled hours.",
-    ),
-    (
-        "Towns & districts",
-        "Open Menu, then Towns & districts. Paint a town with a brush or drag a Box between two corners. Choose Pan or use two fingers to move the map. Save a town to pin its name on the map and add districts inside it. Each building belongs where its centre falls.",
-    ),
-    (
-        "Markets",
-        "Choose a speciality for each town or district. Gold dots show staffed shops with the right deliveries. A faster route can bring in shoppers from farther away. Compare workers and visits in the area’s report. Check nearby homes for noise and air pollution before placing a business.",
-    ),
-];
-
-const PRODUCTION: Entries = &[
-    (
-        "Production",
-        "Tap a producer to inspect it. Assigned workers must arrive for their shift before a load can leave. More staff on site finish it faster. Work carries over between shifts. Check the commute, missing inputs, the exit and the route to a buyer.",
-    ),
-    (
-        "Shop capacity",
-        "Shops can serve more customers when staff arrive. If a shift ends, shoppers already inside finish their visit. Tap the shop to check its free places before adding a bus to a busy one.",
-    ),
-];
-
-const MONEY: (&str, &str) = (
-    "Town accounts",
-    "Open Menu, Town overview, then Town accounts. Compare daily income and bills with cash changes that include rewards and purchases. Occupied homes and fully supplied shops pay tax. Wider and raised roads cost more to maintain. The forecast uses current schedules, taxes and roads with recent earnings.",
-);
-
-const EDITS: Entries = &[
-    (
-        "Copy area",
-        "Open Roads, Tools, then Copy area. Drag a box or tap two corners to copy whole road segments and plots. Roads and Buildings choose what the box takes.",
-    ),
-    (
-        "Cut",
-        "Remove the selection and keep its layout. Residents leave when buildings come down. Undo restores the layout.",
-    ),
-    (
-        "Paste",
-        "Tap to preview a copy, then tap Paste. Repeat to place more. Each paste uses the road budget and building cards.",
-    ),
-    (
-        "Bulldoze",
-        "Tap a building or road, then tap Remove. In Roads, Tools, choose a brush to cut away part of a road.",
-    ),
-    (
-        "Map tiles",
-        "Open Menu, Town overview, then Map tiles. Tap a + to choose land next to your town.",
-    ),
-    (
-        "Clear traffic",
-        "Open Roads, Tools, then Clear traffic. Drag over vehicles. Roads and buildings stay in place. You cannot undo this.",
-    ),
-];
-
-const MAP: Entries = &[
-    (
-        "Move the map",
-        "Drag with one finger while no tool is drawing. With a tool, use two fingers. A second finger cancels the stroke you started.",
-    ),
-    (
-        "Zoom",
-        "Pinch with two fingers. Fit town, in Menu, brings the whole town back on screen.",
-    ),
-    (
-        "Undo and Redo",
-        "Undo takes back the last edit, including a whole brush stroke. Redo repeats an edit you undid.",
-    ),
-    (
-        "Speed",
-        "Tap Play or Pause to run or stop the clock. Tap the speed beside it to change it. The clock waits while you draw.",
-    ),
-    (
-        "Sound",
-        "Open Menu, then Settings, to mute the game or set each volume.",
-    ),
-    (
-        "Hints",
-        "Choose Show hints again below to bring back the hint beside your city level.",
-    ),
-    (
-        "Drive to work across two blocks",
-        "Place a home and workplace on different street sections. A resident must finish a drive through a junction to work. A long street alone does not count.",
-    ),
-];
-
-const DRAWING: Entries = &[
-    (
-        "Road options",
-        "While you draw, tap the sliders beside Done. The choices last until you tap Done.",
-    ),
-    (
-        "Snapping",
-        "Line up roads with nearby roads and junctions. Turn it off in Road options.",
-    ),
-    (
-        "Smooth turns on tap",
-        "Tap ahead to follow the incoming street. Turn this off for straight taps.",
-    ),
-    (
-        "Curve from a road end",
-        "Switch between a short turn with a straight end and one wide curve.",
-    ),
-    (
-        "Hold radius",
-        "Lock the curve radius while drawing. Use minus and plus to make it tighter or wider.",
-    ),
-    (
-        "Bridges",
-        "Choose Ground, L1 or L2 at the side of the map for the next road point. A ramp needs at least 40 m for each level.",
-    ),
-    (
-        "Highways",
-        "Choose the speed and lanes. Choose Both ways to draw a divided highway. Choose One side for a single one-way road.",
-    ),
-    (
-        "Exit and entrance",
-        "On the Highways tab, choose Add exit or Add entrance, then a highlighted highway edge. Follow the arrows for an exit or start behind the merge for an entrance. Tap or drag to adjust the free end, then tap Build.",
-    ),
-    (
-        "Reverse traffic",
-        "A one-way road runs the way you draw it. Turn on Reverse traffic in Road options before building the first piece.",
-    ),
-    (
-        "Slip lanes",
-        "Draw a one-way ramp at a shallow angle from the right side of a road. Add slip lane, in Road options, makes room to slow down or speed up. Roundabout slips, in Tools, previews all missing turns of a four-way roundabout.",
-    ),
-];
-
-const ADVANCED: Entries = &[
-    (
-        "Grid",
-        "Choose a block size. Tap a corner, the end of the first side, then the opposite edge. Back removes one pin.",
-    ),
-    (
-        "Parallel",
-        "Choose a spacing. Tap beside a road and slide to change sides, then tap Build.",
-    ),
-    (
-        "Upgrade",
-        "Pick a road type and tap or drag over roads. Drag to set one-way traffic direction or tap a matching one-way road to reverse it.",
-    ),
-    (
-        "Add lane",
-        "Open Tools and choose Add lane or Add bus lane. Tap each end along the kerb. Check the highlighted stretch and price, then tap Build. Leave gaps for short bus lanes. Undo removes the widening.",
-    ),
-    (
-        "Bus lanes",
-        "In Road options, reserve the kerb in the drawing direction or both ways. To convert a lane, choose Paint bus lane in Tools and drag on one side. Start on BUS to reopen it. Leave a lane for other traffic. No bus lanes on highways or roundabouts.",
-    ),
-    (
-        "Bus turns and stops",
-        "A blue sign marks the start. Buses favour these lanes and merge back at the end. Place a stop on the lane for a kerbside shelter. Cars and freight turn from the next lane and may cross for driveways. Manual lane connections still apply.",
-    ),
-    (
-        "Reshape",
-        "Drag a ground road to bend it or a junction to move it. For a precise move, tap to pin it, then tap the destination. Occupied driveways must still reach the road.",
-    ),
-];
-
-const JUNCTIONS: Entries = &[
-    (
-        "Lane connections",
-        "In Lanes, pick an incoming lane, then tap a destination to add or remove a turn.",
-    ),
-    (
-        "Traffic lights",
-        "In Lights, turn lights on or edit the phases and green times.",
-    ),
-    (
-        "Stop and yield signs",
-        "In Signs, pick where the traffic comes from, then None, Yield or Stop.",
-    ),
-    (
-        "Priority road",
-        "Turn it on to give a road priority from end to end. Crossing roads give way.",
-    ),
-];
-
-const LAYERS: Entries = &[
     (
         "Map layers",
-        "Tap Layers and pick one. Tap its title to fold the legend, or × to clear the map.",
-    ),
-    (
-        "Filter the map",
-        "Tap a colour in the legend to show just those matches. Find next takes you to each in turn. Tap the colour again to show everything.",
-    ),
-    (
-        "Town statistics",
-        "Open Town statistics from Layers or Town overview. Move the slider to compare the same half hour across all six charts. Map buttons return to current conditions.",
-    ),
-    (
-        "Traffic flow",
-        "See seconds lost per lane. Tap a road for queues and recent delays.",
-    ),
-    (
-        "Congestion",
-        "Compare travel time on the slowest lane with driving at the limit. A value of 2 means twice as long.",
-    ),
-    (
-        "Logistics",
-        "Check freight routes for delays. Tap a shop to see which goods it needs. Medium and large shops order each product separately.",
-    ),
-    (
-        "Bus demand",
-        "Estimated reach shows which workers can get to work by bus, directly or with one change. Larger circles (homes) and squares (jobs) mean more workers. Choose No link and Find next to trace one commute at a time, busiest first. Commuting now counts workers walking, driving or aboard a bus. Zoom in for individual buildings.",
-    ),
-    (
-        "Lane usage",
-        "Count vehicles on each lane right now. A quiet lane may still carry many trips.",
-    ),
-    (
-        "Trip access",
-        "Check for routes to the places a building needs. A route can exist before anyone arrives.",
+        &[
+            (
+                All,
+                "Choose a layer",
+                "Tap Layers and pick a reading. The key stays on the map while you play. Tap × in the key to clear the map.",
+            ),
+            (
+                All,
+                "Filter the map",
+                "Select a colour in the key to show just those matches. Find next takes you to each in turn. Select the colour again to show everything.",
+            ),
+            (
+                All,
+                "Statistics",
+                "Open Town statistics from Layers or Town overview. Move the time control to compare the same half hour across all six charts.",
+            ),
+            (
+                All,
+                "Traffic flow",
+                "See seconds lost per lane. Tap a road for queues and recent delays.",
+            ),
+            (
+                All,
+                "Congestion",
+                "Compare travel time on the slowest lane with driving at the limit. A value of 2 means twice as long.",
+            ),
+            (
+                All,
+                "Logistics",
+                "Check freight routes for delays. Tap a shop to see which goods it needs. Medium and large shops order each product separately.",
+            ),
+            (
+                All,
+                "Bus demand",
+                "Estimated reach shows which workers can get to work by bus, directly or with one change. Larger circles (homes) and squares (jobs) mean more workers. Choose No link and Find next to trace one commute at a time, busiest first. Commuting now counts workers walking, driving or aboard a bus. Zoom in for individual buildings.",
+            ),
+            (
+                All,
+                "Lane usage",
+                "Count vehicles on each lane right now. A quiet lane may still carry many trips.",
+            ),
+            (
+                All,
+                "Trip access",
+                "Check for routes to the places a building needs. A route can exist before anyone arrives.",
+            ),
+            (
+                Numbered,
+                "Noise",
+                "Traffic and businesses near a home make noise. Inspect a home for measured passes and nearby businesses. Route trucks around homes while keeping buyers supplied.",
+            ),
+            (
+                Classic,
+                "Noise",
+                "See how much noise reduces satisfaction at each home.",
+            ),
+            (
+                Numbered,
+                "Air pollution",
+                "Nearby sources add together. Industrial sites emit less when idle. Inspect a home to find its largest source and leave more space when building.",
+            ),
+            (
+                Classic,
+                "Air pollution",
+                "See how much polluted air reduces satisfaction at each home.",
+            ),
+            (
+                All,
+                "Happiness",
+                "Compare resident happiness across homes. A building's card shows satisfaction based on its needs. Scores are provisional while trip data is missing.",
+            ),
+        ],
     ),
 ];
 
-const POLLUTION: Entries = &[
-    (
-        "Noise",
-        "See how much noise reduces satisfaction at each home.",
-    ),
-    (
-        "Air pollution",
-        "See how much polluted air reduces satisfaction at each home.",
-    ),
-];
-
-const GENERATED_POLLUTION: Entries = &[
-    (
-        "Noise",
-        "Street shading estimates recent traffic noise. Tap a home for measured passes and nearby businesses. Route trucks around homes while keeping buyers supplied.",
-    ),
-    (
-        "Air pollution",
-        "Nearby sources add together. Industrial sites emit less when idle. Tap a home to find its largest source and leave more space when building.",
-    ),
-];
-
-const HAPPINESS: (&str, &str) = (
-    "Happiness",
-    "Compare resident happiness across homes. Tap a building for its satisfaction based on needs. Scores are provisional while trip data is missing.",
-);
-
-fn fares(generated: bool) -> HelpEntry {
-    let (ride, trips, shoppers) = if generated {
-        (
-            "commute",
-            "commutes",
-            " Shoppers can ride to a shop and home, with one change each way. They pay fares and earn no funding.",
-        )
-    } else {
-        ("ride", "trips", "")
-    };
-    HelpEntry {
-        name: "Fleet and fares".into(),
-        detail: format!(
-            "Each bus costs $800 to buy and $60 per full day in service. Riders pay $3 once, including a transfer. The town earns $3 in funding for a completed {ride} and $6 more if it reaches the last stop within twice the empty-road drive plus one hour. Five to ten direct {trips} cover a bus for a day.{shoppers} Move an empty bus to another line, or pause a line to make all its buses available. If money runs out, resume the line in Transport when you can afford it. Open Town accounts to check spending."
-        ),
-    }
-}
-
-/// Every topic, for the rules that this town follows.
-fn topics(generated: bool) -> Vec<HelpTopic> {
-    let entry = |&(name, detail): &(&str, &str)| HelpEntry {
-        name: name.into(),
-        detail: detail.into(),
-    };
-    let topic = |title: &str, parts: &[&[(&str, &str)]]| HelpTopic {
-        title: title.into(),
-        entries: parts.iter().copied().flatten().map(entry).collect(),
-    };
-    let (preview, production, pollution) = if generated {
-        (GENERATED_PREVIEW, PRODUCTION, GENERATED_POLLUTION)
-    } else {
-        (PREVIEW, &[][..], POLLUTION)
-    };
-    let mut tools = topic("Tools", &[TOOLS, &[preview], TOWN, production, &[MONEY]]);
-    tools.entries.push(fares(generated));
-    tools.entries.extend(EDITS.iter().map(entry));
-    vec![
-        tools,
-        topic("Map and gestures", &[MAP]),
-        topic("Drawing roads", &[DRAWING]),
-        topic("Advanced roads", &[ADVANCED]),
-        topic("Junctions", &[JUNCTIONS]),
-        topic("Map layers", &[LAYERS, pollution, &[HAPPINESS]]),
-    ]
-}
-
+/// The help for a town, with only the entries that have every word of
+/// `search`. `numbered` is `Game.generated_play`. `tilted` is for an app
+/// with a 3D map.
 #[uniffi::export]
-impl Game {
-    /// The entries that hold every word of `query`, or all of them for an
-    /// empty one. A topic with no entry left is not there.
-    pub fn help(&self, query: String) -> Vec<HelpTopic> {
-        let query = query.to_lowercase();
-        let words: Vec<_> = query.split_whitespace().collect();
-        let mut all = topics(self.0.lock().unwrap().sim.generated_play());
-        for topic in &mut all {
-            let title = topic.title.to_lowercase();
-            topic.entries.retain(|entry| {
-                let text = format!("{title} {} {}", entry.name, entry.detail).to_lowercase();
-                words.iter().all(|word| text.contains(word))
-            });
+pub fn help_topics(numbered: bool, tilted: bool, search: String) -> Vec<HelpTopic> {
+    let search = search.to_lowercase();
+    let words: Vec<_> = search.split_whitespace().collect();
+    let topics = TOPICS.iter().map(|&(title, entries)| {
+        let shown = entries.iter().filter(|&&(who, name, detail)| {
+            let here = match who {
+                All => true,
+                Numbered => numbered,
+                Classic => !numbered,
+                Tilted => tilted,
+            };
+            let text = format!("{title} {name} {detail}").to_lowercase();
+            here && words.iter().all(|word| text.contains(word))
+        });
+        HelpTopic {
+            title: title.into(),
+            entries: shown
+                .map(|&(_, name, detail)| HelpEntry {
+                    name: name.into(),
+                    detail: detail.into(),
+                })
+                .collect(),
         }
-        all.retain(|topic| !topic.entries.is_empty());
-        all
-    }
+    });
+    topics.filter(|topic| !topic.entries.is_empty()).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{classic_town, money::Finances, words::dollars};
 
-    fn names(topics: &[HelpTopic]) -> Vec<&str> {
-        let entries = topics.iter().flat_map(|topic| &topic.entries);
-        entries.map(|entry| entry.name.as_str()).collect()
+    fn names(numbered: bool, tilted: bool, search: &str) -> Vec<String> {
+        let topics = help_topics(numbered, tilted, search.into()).into_iter();
+        topics
+            .flat_map(|topic| topic.entries)
+            .map(|entry| entry.name)
+            .collect()
     }
 
     #[test]
-    fn a_search_keeps_entries_with_every_word() {
-        let game = Game::generated(7);
-        let all = game.help("  ".into());
-        assert_eq!(all.len(), 6);
-        assert_eq!(names(&game.help("PRIORITY end".into())), ["Priority road"]);
-        // The title of a topic counts for each of its entries.
-        assert_eq!(game.help("advanced".into()), all[3..4]);
-        assert!(game.help("carburettor".into()).is_empty());
-    }
-
-    #[test]
-    fn a_numbered_town_explains_its_own_rules() {
-        let numbered = Game::generated(7).help(String::new());
-        let classic = crate::classic_town(None).unwrap().help(String::new());
-        for name in ["Production", "Shop capacity"] {
-            assert!(names(&numbered).contains(&name) && !names(&classic).contains(&name));
+    fn each_town_gets_one_entry_of_a_name() {
+        for numbered in [false, true] {
+            let mut all = names(numbered, true, "");
+            let shown = all.len();
+            all.sort();
+            all.dedup();
+            assert_eq!(all.len(), shown);
+            assert_eq!(all.contains(&"Production".into()), numbered);
+            assert_eq!(all.contains(&"Shop capacity".into()), numbered);
         }
-        let said = |topics: &[HelpTopic]| {
-            let entries = topics.iter().flat_map(|topic| &topic.entries);
-            let mut fares = entries.filter(|entry| entry.name == "Fleet and fares");
-            fares.next().unwrap().detail.clone()
-        };
-        assert!(said(&numbered).contains("completed commute"));
-        assert!(said(&classic).contains("completed ride") && !said(&classic).contains("Shoppers"));
-    }
-
-    /// The figures come from the rules, so a change there must reach the text.
-    #[test]
-    fn the_figures_are_those_of_the_game() {
-        let game = Game::generated(7);
-        let f: serde_json::Value = serde_json::from_str(&game.bus_finances()).unwrap();
-        let said = fares(true).detail;
-        let bus = format!("${} to buy and ${} per full day", f["price"], f["daily"]);
-        assert!(said.contains(&bus), "{bus}");
-        assert!(said.contains(&format!("pay ${} once", f["fare"])));
-        let base = f["baseFunding"].as_u64().unwrap();
-        let most = f["funding"].as_u64().unwrap();
-        assert!(said.contains(&format!("earns ${base} in funding")));
-        assert!(said.contains(&format!("${} more", most - base)));
+        assert_eq!(
+            names(true, true, "").len(),
+            names(true, false, "").len() + 1
+        );
     }
 
     #[test]
-    fn nothing_speaks_of_a_mouse_or_a_keyboard() {
-        for generated in [false, true] {
-            for topic in topics(generated) {
-                for entry in topic.entries {
-                    let text = format!("{} {}", entry.name, entry.detail).to_lowercase();
-                    for word in ["click", "mouse", "press", "hover", " key ", "scroll"] {
-                        assert!(!text.contains(word), "{word} in {}", entry.name);
-                    }
+    fn a_search_needs_every_word_in_any_order() {
+        assert_eq!(names(true, true, "  RADIUS hold "), ["Hold radius"]);
+        assert_eq!(names(false, false, "compass"), [""; 0]);
+        // The name of a topic finds all of it.
+        let layers = help_topics(false, false, "map layers".into());
+        assert_eq!(layers[0].title, "Map layers");
+        assert_eq!(layers[0].entries.len(), 12);
+        assert!(names(true, true, "zeppelin").is_empty());
+    }
+
+    #[test]
+    fn no_entry_asks_for_a_mouse_or_a_key() {
+        for numbered in [false, true] {
+            for entry in help_topics(numbered, true, String::new())
+                .into_iter()
+                .flat_map(|topic| topic.entries)
+            {
+                let text = format!("{} {}", entry.name, entry.detail).to_lowercase();
+                for word in [
+                    "click", "mouse", "hover", "press ", "shortcut", "scroll", "tab ",
+                ] {
+                    assert!(!text.contains(word), "{word} in {}", entry.name);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn the_prices_of_buses_are_those_of_the_game() {
+        let game = classic_town(None).unwrap();
+        let f = Finances::read(&game.0.lock().unwrap().sim);
+        for numbered in [false, true] {
+            let help = help_topics(numbered, false, "each bus costs".into());
+            let text = &help[0].entries[0].detail;
+            for part in [
+                format!("costs {} to buy", dollars(f.price)),
+                format!("{} per full day", dollars(f.daily)),
+                format!("pay {} once", dollars(f.fare)),
+                format!("earns {} in funding", dollars(f.base_funding)),
+                format!("{} more", dollars(f.funding - f.base_funding)),
+            ] {
+                assert!(text.contains(&part), "{part}");
             }
         }
     }

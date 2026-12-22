@@ -40,7 +40,7 @@ pub use environment::{
     BuildingPotential, FieldGround, FieldMode, FieldPicture, FieldPlace, FieldProposal,
     building_potential, field_covers,
 };
-pub use help::{HelpEntry, HelpTopic};
+pub use help::{HelpEntry, HelpTopic, help_topics};
 pub use inspection::{
     BuildingMood, BuildingNotes, BusReach, DrivePace, InspectedRoad, InspectionFrame,
     InspectionRequest, PanelFact, PersonNotes, VehicleTarget,
@@ -80,9 +80,10 @@ pub use scenery::{
 pub use sounds::{GrownHomes, StreetSound, StreetVoice};
 pub use statistics::TownReading;
 pub use transit::{
-    BusArrivalNotes, BusBar, BusChart, BusDemand, BusDraftNotes, BusEdit, BusLabel, BusLineNotes,
-    BusProposal, BusQueue, BusReport, BusReportDay, BusReportMoney, BusResult, BusStopBoard,
-    BusStopNotes, CoverageChange, IdleLine, PeriodNotes, StopPressure,
+    BusArrivalNotes, BusDraftNotes, BusEdit, BusFigure, BusHour, BusLineNotes, BusMoney, BusMove,
+    BusPeriodSteps, BusProposal, BusQueue, BusReport, BusReportDay, BusResult, BusSchedule,
+    BusStopBoard, BusStopNotes, BusTarget, CoverageChange, IdleLine, NewBusLine, PeriodNotes,
+    StopPressure,
 };
 
 #[derive(uniffi::Object)]

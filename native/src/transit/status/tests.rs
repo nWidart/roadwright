@@ -7,7 +7,7 @@ fn line(change: Value) -> Line {
         "id": 1, "name": "Line 1", "paused": false, "broken": false, "unfunded": false,
         "hour": 3, "periods": [[6, 1], [12, 0], [20, 2]], "scheduled": 0, "result": 0.,
         "stops": [[0., 0.], [9., 0.]], "interval": 10, "seats": 12, "waiting": [0, 0],
-        "buses": [], "boarded": 0, "completed": 0, "missed": 0,
+        "buses": [],
     });
     for (key, value) in change.as_object().unwrap() {
         line[key] = value.clone();
