@@ -3,6 +3,8 @@ package com.playroadwright
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.MediaPlayer
+import android.media.PlaybackParams
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -12,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.playroadwright.feedback.FeedbackSettings
+import com.playroadwright.feedback.FileTrack
 import com.playroadwright.feedback.GameSound
 import com.playroadwright.feedback.PhoneDefaults
 import com.playroadwright.feedback.delayMillis
@@ -130,6 +133,36 @@ class FeedbackPictures : Pictures() {
 // The rules that decide when the game may sound. None of these plays a
 // sound: the app never loads its sounds under test.
 class FeedbackPhoneCheck : Pictures() {
+    // A phone may refuse to change the pitch, or to play at all. The game
+    // then goes on without that sound.
+    @Test fun refusedSound() {
+        class Refusing(private val failure: RuntimeException) : MediaPlayer() {
+            lateinit var prepared: OnPreparedListener
+            override fun setOnPreparedListener(listener: OnPreparedListener?) {
+                prepared = listener!!
+            }
+
+            override fun prepareAsync() {}
+            override fun setVolume(left: Float, right: Float) {}
+            override fun setPlaybackParams(params: PlaybackParams) = throw failure
+        }
+        for (failure in listOf(IllegalArgumentException(), IllegalStateException())) {
+            fun track(player: Refusing) = FileTrack("steps.wav", player, 1f, 1f, 1.05f)
+            // Asked to play before the file has opened.
+            var player = Refusing(failure)
+            var track = track(player)
+            assertTrue(track.play())
+            player.prepared.onPrepared(player)
+            assertTrue(track.failed && !track.playing)
+            // Asked to play after it.
+            player = Refusing(failure)
+            track = track(player)
+            player.prepared.onPrepared(player)
+            assertFalse(track.play())
+            assertTrue(track.failed && !track.playing)
+        }
+    }
+
     // A turn of the phone keeps the sound going. Leaving the app stops it.
     // The probe looks once each activity has stopped, after `onPause`.
     @Test fun pause() {

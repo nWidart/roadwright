@@ -180,7 +180,7 @@ internal fun fadeSteps(seconds: Double) = ceil(seconds * 1000 / FADE_STEP).toInt
 // thread never waits for it, and starts once it has opened if it was asked
 // to play. A fade moves the volume in fixed steps, whatever the phone's
 // animation speed. `left` and `right` are the shares of the two ears.
-private class FileTrack(
+internal class FileTrack(
     override val file: String,
     private val player: MediaPlayer,
     private val left: Float,
@@ -250,20 +250,26 @@ private class FileTrack(
     override fun play(): Boolean {
         if (released || failed) return false
         wanted = true
-        if (!ready) return true
-        return try {
-            begin()
-            true
-        } catch (_: IllegalStateException) {
-            false
-        }
+        if (ready) begin()
+        return !failed
     }
 
     // A pitch of its own also changes the length, as on the web. Setting it
-    // starts the player.
+    // starts the player. A phone may refuse the pitch, or the player.
     private fun begin() {
-        if (pitch != 1f) player.playbackParams = PlaybackParams().setSpeed(pitch).setPitch(pitch)
-        player.start()
+        try {
+            if (pitch != 1f) player.playbackParams = PlaybackParams().setSpeed(pitch).setPitch(pitch)
+            player.start()
+        } catch (failure: IllegalArgumentException) {
+            refused(failure)
+        } catch (failure: IllegalStateException) {
+            refused(failure)
+        }
+    }
+
+    private fun refused(failure: RuntimeException) {
+        Log.w(TAG, "Cannot play $file", failure)
+        failed = true
     }
 
     override fun pause() {
