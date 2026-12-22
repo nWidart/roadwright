@@ -79,25 +79,23 @@ fn trend(readings: Vec<Option<f64>>) -> Vec<Vec<TrendPoint>> {
     let low = known().fold(f64::INFINITY, f64::min);
     let high = known().fold(f64::NEG_INFINITY, f64::max);
     let last = (readings.len() - 1) as f64;
-    let mut lines = vec![];
-    let mut line = vec![];
-    for (i, reading) in readings.iter().enumerate() {
-        let Some(value) = reading else {
-            lines.extend((!line.is_empty()).then(|| std::mem::take(&mut line)));
-            continue;
-        };
-        line.push(TrendPoint {
-            x: (i as f64 / last) as f32,
+    let point = |(i, value): &(usize, Option<f64>)| {
+        value.map(|value| TrendPoint {
+            x: (*i as f64 / last) as f32,
             // A steady line stands halfway up.
             y: if high == low {
                 0.5
             } else {
                 ((high - value) / (high - low)) as f32
             },
-        });
-    }
-    lines.extend((!line.is_empty()).then_some(line));
-    lines
+        })
+    };
+    let readings: Vec<_> = readings.iter().copied().enumerate().collect();
+    readings
+        .split(|(_, value)| value.is_none())
+        .filter(|line| !line.is_empty())
+        .map(|line| line.iter().filter_map(point).collect())
+        .collect()
 }
 
 fn vitals(town: &Summary, cars: u32, queued: u32, samples: &[TownReading]) -> Vec<TownVital> {

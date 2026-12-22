@@ -3,21 +3,20 @@ use crate::{classic_town, generated_tests::settle};
 use sim::budget::Day;
 
 fn day(workers: u32, on_time: u32, earned: u32, operating: f64, missed: Option<u32>) -> DaySums {
-    let game = classic_town(Some("peak".into())).unwrap();
-    game.advance(4000);
-    let sim = &game.0.lock().unwrap().sim;
-    let night = DaySums::read(sim, &Finances::read(sim)).unwrap();
     DaySums {
         day: Day {
             day: 12,
             workers,
             on_time,
             earned,
-            ..night.day
+            crossings: Default::default(),
+            toll: 0,
         },
         operating,
+        deliveries: 0.,
+        buses: 0.,
+        relief: 0.,
         missed,
-        ..night
     }
 }
 
