@@ -12,7 +12,8 @@ struct TownOverview: View {
     @State private var roads: RoadReport?
     @State private var next: [NewUnlock] = []
     @State private var roadsOpen = false
-    @State private var reviewing = false
+    // Count the taps on Review traffic, so that each one scrolls there.
+    @State private var reviews = 0
     @State private var request: GuideRequest?
     @State private var size = CGSize.zero
     @Environment(\.verticalSizeClass) private var height
@@ -38,7 +39,7 @@ struct TownOverview: View {
             if let town {
                 ScrollViewReader { scroll in ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        if trafficFirst || reviewing { traffic(town).id("traffic") }
+                        if trafficFirst || reviews > 0 { traffic(town).id("traffic") }
                         if let card = town.card, !card.guide.isEmpty { nextStep(card) }
                         if let objective = town.objective {
                             ObjectiveCard(objective: objective, guide: guide)
@@ -46,7 +47,7 @@ struct TownOverview: View {
                         if !goalsOnly {
                             summary(town)
                             results(town)
-                            if !trafficFirst && !reviewing { traffic(town) }
+                            if !trafficFirst && reviews == 0 { traffic(town) }
                         }
                         LandButton(session: session, missions: town.mission != nil)
                         if let mission = town.mission, let card = town.card {
@@ -61,7 +62,7 @@ struct TownOverview: View {
                     .padding(2).padding(.bottom, 16)
                 }
                 .scrollBounceBehavior(.basedOnSize)
-                .onChange(of: reviewing) { _, on in if on { scroll.scrollTo("traffic", anchor: .top) } }
+                .onChange(of: reviews) { scroll.scrollTo("traffic", anchor: .top) }
                 .task(id: roadsOpen && roads != nil) {
                     if roadReport && roadsOpen { scroll.scrollTo("roads", anchor: .top) }
                 }
@@ -102,7 +103,7 @@ struct TownOverview: View {
             if step == .reviewTraffic, let advice = await session.queueAdvice() {
                 guard !Task.isCancelled else { return }
                 queue = advice
-                reviewing = true
+                reviews += 1
                 return
             }
             if await session.follow(step, on: request.map, compactHeight: height == .compact) { dismiss() }
