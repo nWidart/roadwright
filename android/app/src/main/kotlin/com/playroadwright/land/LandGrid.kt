@@ -40,7 +40,6 @@ import com.playroadwright.game.land.tileRadius
 import com.playroadwright.game.land.tileTokens
 import com.playroadwright.ink
 import com.playroadwright.map.MapArtwork
-import com.playroadwright.map.MapShapes
 import com.playroadwright.paper
 import com.playroadwright.progression.ProgressGlyphs
 import com.playroadwright.shared.Glyph
@@ -131,7 +130,7 @@ private fun Terrain(map: MapPaths, modifier: Modifier) {
                 val canvas = Canvas(image)
                 canvas.translate(LAND_PICTURE / 2 - info[1] * scale, LAND_PICTURE / 2 - info[2] * scale)
                 canvas.scale(scale, scale)
-                MapArtwork(lots).draw(canvas, MapShapes(map, lots), 0f, scale)
+                MapArtwork(lots).draw(canvas, lots.shapes.of(map), 0f, scale)
             }.asImageBitmap()
         }
     }

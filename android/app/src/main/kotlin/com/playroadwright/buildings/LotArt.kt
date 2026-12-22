@@ -15,6 +15,7 @@ import com.playroadwright.game.scenery.PlotModel
 import com.playroadwright.game.scenery.readMapArt
 import com.playroadwright.game.scenery.readPlotArt
 import com.playroadwright.map.MapArtwork
+import com.playroadwright.map.ShapeStore
 import com.playroadwright.map.paint
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.ceil
@@ -30,6 +31,9 @@ class LotArt(private val read: (String) -> ByteArray) {
 
     // The colour of the bare ground.
     val grass: Int by lazy { paint(map.ground.grass.colour!!) }
+
+    // The town's map as paths.
+    val shapes = ShapeStore(this)
 
     // The sprites of vehicles and bus shelters, painted once for each size.
     val vehicles = VehicleSheets { map.vehicles }

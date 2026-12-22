@@ -14,6 +14,7 @@ import uniffi.roadwright_native.BusShelter
 import uniffi.roadwright_native.Coat
 import uniffi.roadwright_native.CoatKind
 import uniffi.roadwright_native.RaisedDeck
+import java.lang.ref.WeakReference
 
 // An opaque colour from 0xRRGGBB, as the web game and iOS write them.
 fun paint(rgb: Int): Int = rgb or (0xFF shl 24)
@@ -36,10 +37,27 @@ fun Canvas.look(camera: Camera, center: Point) {
     translate(-camera.x.toFloat(), -camera.y.toFloat())
 }
 
+// The paths of the newest map, which the play screen, Towns & districts and
+// the land sheet share. A big town takes too long to lay out for each. It
+// keeps them only for as long as one of these shows them.
+class ShapeStore(private val lots: LotArt) {
+    @Volatile
+    private var last = WeakReference<MapShapes>(null)
+
+    // The paths of this map if they are there. It never waits.
+    fun built(paths: MapPaths): MapShapes? = last.get()?.takeIf { it.paths === paths }
+
+    // The paths of this map, laid out now if need be. Away from the main
+    // thread, except for the first map of a town.
+    @Synchronized
+    fun of(paths: MapPaths): MapShapes =
+        built(paths) ?: MapShapes(paths, lots, last.get()).also { last = WeakReference(it) }
+}
+
 // The drawing half of MapPaths: the decoded lines as paths, built once
 // per map change. Nothing here changes afterwards, so the overview worker
-// may draw the same paths from its own thread. `earlier` is the last map
-// of the same view, to keep what both have.
+// may draw the same paths from its own thread. `earlier` is the map before
+// it, to keep what both have. Get one from ShapeStore.
 class MapShapes(val paths: MapPaths, private val lots: LotArt, earlier: MapShapes? = null) {
     // One path down the middle of each road.
     val roads: List<Path> = paths.roads.map { it.line.path() }
@@ -148,6 +166,11 @@ class MapShapes(val paths: MapPaths, private val lots: LotArt, earlier: MapShape
     // of those that fill their paths only when needed.
     internal fun coats(pixelsPerMetre: Float): List<MapCoat> =
         (country + roadside + decks.flatMap { it.shadow + it.coats }).filter { it.from <= pixelsPerMetre }
+
+    // Fill every path now, for the magnifier, which draws on the main thread.
+    fun lay() {
+        for (coat in coats(Float.MAX_VALUE)) coat.paths.lay()
+    }
 
     // The levels that have a road, from the lowest up.
     val levels: List<Int> = decks.map { it.level }
