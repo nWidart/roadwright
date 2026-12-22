@@ -36,7 +36,7 @@ On a fresh landscape, choose **Preview a street** to see a suggested route near 
 
 Leave a little room between the first homes and jobs. If everyone lives and works on the same stretch of road, you could be waiting a long time for someone to drive across two blocks. Choose **Follow worker** before a shift and watch the trip all the way to work. The drive counts when they arrive. You can check the satisfaction goal separately.
 
-On shorter desktop windows the goals now scroll to leave room for the guide. When you level up, the cash reward sits in the middle of the window and the building cards stack on narrow screens.
+On shorter desktop windows the goals now scroll to leave room for the guide. When you level up, the cash reward now lines up with the buttons beside it and the building cards stack on narrow screens.
 
 ## Why is the shop still waiting?
 
