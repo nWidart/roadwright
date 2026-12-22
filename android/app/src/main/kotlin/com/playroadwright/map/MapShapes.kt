@@ -162,7 +162,7 @@ class MapShapes(val paths: MapPaths, private val lots: LotArt, earlier: MapShape
 
     private fun deck(deck: RaisedDeck): DeckShapes {
         val coats = deck.coats.coats(pieces = true) + raisedCoats(deck.surfaces) + deck.joins.coats()
-        val shadow = deck.shadow.coats()
+        val shadow = deck.shadow.coats(pieces = true)
         val bounds = (coats + shadow).mapNotNull { coat ->
             coat.paths.bounds?.inset(-coat.width / 2.0, -coat.width / 2.0)
         }.reduceOrNull { all, next -> next.union(all) ?: all }
