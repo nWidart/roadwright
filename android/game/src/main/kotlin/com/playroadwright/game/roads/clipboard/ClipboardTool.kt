@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import com.playroadwright.game.EditError
 import com.playroadwright.game.Session
 import com.playroadwright.game.accounts.dollars
+import com.playroadwright.game.accounts.upkeepNote
 import com.playroadwright.game.feedback.Cue
 import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.Point
@@ -227,7 +228,8 @@ class ClipboardTool(private val session: Session) : Tool {
             if (pasting) {
                 val contents = contents.orEmpty()
                 if (draft == null) return Hint("$contents · Tap or drag to preview")
-                return if (draft.allowed) Hint("$contents · ${dollars(draft.cost, signed = false)}")
+                return if (draft.allowed)
+                    Hint("$contents · ${dollars(draft.cost, signed = false)}${upkeepNote(draft.upkeep)}")
                 else Hint(draft.note, refused = true)
             }
             return Hint(
@@ -236,7 +238,9 @@ class ClipboardTool(private val session: Session) : Tool {
                     first != null && !moving -> "Tap the opposite corner"
                     draft == null -> "Drag or tap two corners · Pan and zoom with two fingers"
                     !draft.allowed -> "No whole items selected · Try a larger box"
-                    draft.cost < 0 -> "Cut refunds ${dollars(-draft.cost, signed = false)} · Copy keeps the original"
+                    draft.cost < 0 ->
+                        "Cut refunds ${dollars(-draft.cost, signed = false)}${upkeepNote(draft.upkeep)} · " +
+                            "Copy keeps the original"
                     else -> "Copy keeps the original"
                 })
         }

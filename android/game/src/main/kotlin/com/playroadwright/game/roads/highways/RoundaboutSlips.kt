@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.playroadwright.game.Session
+import com.playroadwright.game.accounts.upkeepNote
 import com.playroadwright.game.feedback.Cue
 import com.playroadwright.game.junctions.JunctionTool
 import com.playroadwright.game.layouts.layoutStroke
@@ -89,8 +90,8 @@ class RoundaboutSlipsTool(private val session: Session) : Tool {
             plan?.let { plan ->
                 val text = when {
                     !plan.allowed || plan.roads.isEmpty() -> plan.note
-                    plan.cost < 0 -> "${plan.note} · Refund $${-plan.cost}"
-                    else -> "${plan.note} · $${plan.cost}"
+                    plan.cost < 0 -> "${plan.note} · Refund $${-plan.cost}${upkeepNote(plan.upkeep)}"
+                    else -> "${plan.note} · $${plan.cost}${upkeepNote(plan.upkeep)}"
                 }
                 return Hint(text, refused = !plan.allowed)
             }

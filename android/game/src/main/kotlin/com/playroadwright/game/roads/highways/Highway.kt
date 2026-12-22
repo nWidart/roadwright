@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.playroadwright.game.EditError
 import com.playroadwright.game.Session
+import com.playroadwright.game.accounts.upkeepNote
 import com.playroadwright.game.feedback.Cue
 import com.playroadwright.game.inspection.Inspection
 import com.playroadwright.game.map.Point
@@ -208,7 +209,7 @@ class RampTool(private val session: Session, val mode: RampMode) : Tool {
             val lane = if (entering) "Acceleration lane" else "Deceleration lane"
             val end = if (draft.snapped) "Connected · ${RoadOptions.name(draft.toLevel)}"
             else "Open end · Tap a road to connect"
-            return Hint("$lane · $end · $${draft.cost}")
+            return Hint("$lane · $end · $${draft.cost}${upkeepNote(draft.upkeep)}")
         }
 
     companion object {
