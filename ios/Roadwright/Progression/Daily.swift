@@ -1,19 +1,5 @@
 import Foundation
 
-extension DayResult {
-    var attendance: String {
-        if workers == 0 { return "Nobody had a shift" }
-        return "\(onTime) of \(workers) \(workers == 1 ? "worker" : "workers") on time that day"
-    }
-
-    var payment: String {
-        // Upkeep already excludes the part covered by repair relief.
-        guard earned > 0 else { return "Free build · No payment" }
-        let net = dollars(Int(earned) - Int(upkeep))
-        return upkeep == 0 ? net + " at midnight" : net + " after $\(upkeep.formatted()) upkeep"
-    }
-}
-
 extension JunctionDelay {
     var words: String {
         let cars = Int((Double(lost) / 60).rounded())
@@ -21,38 +7,32 @@ extension JunctionDelay {
     }
 }
 
-// Read only the extra lines the web day card shows. Older saves can lack either.
-private struct DayExtras: Decodable {
-    struct Bill: Decodable { let relief: Int }
-    let midnight: Bill?
-    let last: Accounts.Activity?
-
-    var summary: String {
-        var lines: [String] = []
-        if let relief = midnight?.relief, relief > 0 {
-            lines.append("Repair relief " + dollars(relief, signed: false))
-        }
-        if let last, last.fares != 0 || last.funding != 0 || last.costs != 0 {
-            lines.append("Buses " + dollars(last.fares + last.funding - last.costs))
-        }
-        return lines.joined(separator: " · ")
-    }
-}
-
 struct DailyNotice: Identifiable {
     let id = UUID()
-    let result: DayResult
-    let extra: String
+    let report: DayReport
     let revision: UInt32
-    let worst: JunctionDelay?
     var remaining: Duration = .seconds(15)
     var announced = false
 
-    init(_ report: Midnight, finances: String) {
-        result = report.result
-        worst = report.worst
-        revision = report.revision
-        extra = (try? JSONDecoder().decode(DayExtras.self, from: Data(finances.utf8)))?.summary ?? ""
+    init?(_ midnight: Midnight) {
+        guard let report = midnight.report else { return nil }
+        self.report = report
+        revision = midnight.revision
+    }
+
+    // A junction can be gone after an edit. The road report never is.
+    func note(at revision: UInt32?) -> DayNote? {
+        if case .junction = report.note?.link, revision != self.revision { return nil }
+        return report.note
+    }
+}
+
+extension DayNote {
+    var hint: String {
+        switch link {
+        case .junction: "Show on the map"
+        case .roadReport: "Show road report"
+        }
     }
 }
 
@@ -72,11 +52,14 @@ extension Session {
         }
     }
 
-    func locateWorst(_ notice: DailyNotice) {
-        guard visibleDay?.id == notice.id, notice.revision == map?.snapshot.revision,
-            let worst = notice.worst else { return }
-        focusInspection(CGPoint(x: CGFloat(worst.x), y: CGFloat(worst.y)))
+    // Put the card away and go where its last line leads. Say whether that is
+    // the road report, which the town overview shows.
+    func followDay(_ notice: DailyNotice) -> Bool {
+        guard visibleDay?.id == notice.id, let note = notice.note(at: map?.snapshot.revision) else { return false }
         daily = nil
+        guard case .junction(let x, let y) = note.link else { return true }
+        focusInspection(CGPoint(x: CGFloat(x), y: CGFloat(y)))
+        return false
     }
 }
 
@@ -95,6 +78,13 @@ enum CommuteFeedback {
         guard let sample else { self = .waiting; return }
         if case .dismissed = self { return }
         self = sample.count >= 3 ? .showing(sample) : .waiting
+    }
+}
+
+extension RoadRepair {
+    // The banner on the map compares the same people as the road report.
+    var sample: CommuteSample {
+        CommuteSample(count: matched, before: before, after: after, faster: faster)
     }
 }
 

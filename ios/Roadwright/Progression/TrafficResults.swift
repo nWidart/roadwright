@@ -6,6 +6,9 @@ struct TrafficResults: View {
 
     let queue: QueueAdvice?
     let review: (QueueAdvice, Bool) -> Void
+    var roads: RoadReport?
+    @Binding var roadsOpen: Bool
+    let openQueue: (QueuePeak) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -24,9 +27,13 @@ struct TrafficResults: View {
                 Text("Waiting for commutes or deliveries.")
             }
             if town.mission == nil { Text(town.growth) }
-            if !town.comparison.isEmpty {
+            if let change = roads?.change ?? (town.comparison.isEmpty ? nil : town.comparison), !change.isEmpty {
                 Divider()
-                Text(town.comparison).bold()
+                Text(change).bold()
+            }
+            if let roads {
+                Divider()
+                RoadChanges(report: roads, expanded: $roadsOpen, open: openQueue).id("roads")
             }
             if let queue {
                 Divider()
