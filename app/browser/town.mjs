@@ -11,12 +11,10 @@ export async function panels(page) {
 }
 
 export async function flipFreeBuild(page, game) {
-  const stats = page.locator('#stats-button');
-  if (!(await page.locator('#stats').isVisible())) await stats.click();
-  await game.settle();
+  await page.locator('#settings-button').click();
   await page.locator('#free-build').click();
+  await page.locator('#settings-close').click();
   await game.settle();
-  await stats.click();
 }
 
 export async function pickBuilding(page, game, kind, model = 1) {

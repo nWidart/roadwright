@@ -81,7 +81,7 @@ Open **City finances** in the overview for seven daily statements. Switch betwee
 
 At midnight, each four residents pay $1 in residential tax. Each filled job at a shop pays $1 in commercial tax if every product has a recent delivery. Empty shops and missing products reduce revenue. Offices and industry contribute through commuter and delivery income.
 
-Road upkeep follows replacement value, including extra lanes, bridges and bus paint. The first $500 is free. The next $30,000 costs 2% daily, then additional roads cost 1% daily. The preview estimates the change in the bill. If the bill would leave less than $80 for repairs, relief covers the difference. Free build skips both income and upkeep at midnight.
+Road upkeep follows replacement value, including extra lanes, bridges and bus paint. The first $500 is free. The next $30,000 costs 2% daily, then additional roads cost 1% daily. The preview estimates the change in the bill. If the bill would leave less than $80 for repairs, relief covers the difference. Turn on **Free build** in Settings to build roads and buy buses in this town for free. It skips both income and upkeep at midnight.
 
 Level rewards pay $30 for each of the first 20 new jobs and $10 per job for the next 60, up to $1,200. The 29 jobs at level 6 earn $690. Buildings and map tiles still come with the reward. A fresh console playtest starts with the normal opening balance. Loading, copying or importing an existing save keeps its money and counts existing buses as already paid for. Older saves keep the current and previous accounts they recorded. The first detailed statement appears at the next midnight.
 

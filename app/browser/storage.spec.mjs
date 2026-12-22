@@ -159,9 +159,9 @@ test('replacement asks first and restores focus on cancellation', { tag: '@town'
 });
 
 async function flipFreeBuild(page) {
-  await page.locator('#stats-button').click();
+  await page.locator('#settings-button').click();
   await page.locator('#free-build').click();
-  await page.locator('#stats-button').click();
+  await page.locator('#settings-close').click();
 }
 
 test('replacing the hamlet preserves the camera, buildings, budget and clock', { tag: '@town' }, async ({ page, game }) => {

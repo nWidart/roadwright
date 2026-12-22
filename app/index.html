@@ -139,9 +139,6 @@
           <section id="town-roads" aria-label="Road report">
             <p id="impact" hidden></p>
           </section>
-          <button type="button" id="free-build" role="switch" aria-label="Free build" aria-describedby="free-build-about">
-            <span>Free build<small id="free-build-about">Free roads and buses, but no daily pay.</small></span>
-          </button>
           <p id="map-line">
             <a id="map-link" title="This map: open the link to play it again"></a>
             <a id="new-map">New map</a>
@@ -654,6 +651,11 @@
               <option value="continuous">Continuous</option>
             </select>
           </label>
+        </section>
+        <section id="town-settings" aria-labelledby="town-settings-title" hidden>
+          <h3 id="town-settings-title">This town</h3>
+          <label><input id="free-build" type="checkbox" aria-describedby="free-build-about"> Free build</label>
+          <p id="free-build-about">Free roads and buses, but no daily pay.</p>
         </section>
         <h3>Sandbox</h3>
         <p>Build freely with every tool unlocked. Sandbox progress stays in this tab.</p>

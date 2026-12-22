@@ -277,14 +277,6 @@ test('Daily earnings, phone layout and kept towns', { tag: '@town' }, async ({ p
   await page.locator('#stats-button').dispatchEvent('click');
   await settle();
   await expect.soft(page.locator('#budget'), 'the numbers keep the last day').toContainText(`Operating result +$${earned}`);
-  await expect
-    .soft(page.locator('#free-build'), 'the numbers say what free build does, after a day has ended')
-    .toContainText('no daily pay');
-  // In high contrast the knob of the switch is still drawn.
-  await page.emulateMedia({ forcedColors: 'active' });
-  const knob = await page.evaluate(() => getComputedStyle(document.querySelector('#free-build'), '::after').backgroundImage);
-  await page.emulateMedia({ reducedMotion: null, forcedColors: null });
-  expect.soft(knob.includes('gradient'), 'the knob of the switch shows in high contrast').toBeTruthy();
   await shot('pay-6-numbers-after-a-day');
   await page.locator('#stats-button').dispatchEvent('click');
   // On a phone: the budget, the card and the cost all inside the window.

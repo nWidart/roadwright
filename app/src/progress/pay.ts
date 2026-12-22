@@ -1,7 +1,7 @@
 // The town budget on the screen: the money the crew has left, in the town
 // at a glance; what a road costs, on a chip beside its length; the last day
 // in the town overview; the card that says how the day went, at midnight; and
-// the free-build switch.
+// the free-build switch, in Settings.
 // The rules are in the sim. The budget and the switch belong to the town:
 // they are saved with it and come back with it, and a new town starts with
 // free build off.
@@ -63,7 +63,7 @@ export class Pay {
   private glance = find('#glance-budget');
   private card = find('#day-card');
   private record = find('#budget');
-  private toggle = find('#free-build');
+  private toggle = find<HTMLInputElement>('#free-build');
   private title = element('p', { id: 'day-title' });
   private went = element('p', { className: 'went' });
   private paid = element('p');
@@ -91,8 +91,8 @@ export class Pay {
     this.day = readDay(sim.last_day())?.day ?? 0;
 
     // Roads are always free in the sandbox.
-    this.toggle.hidden = sandbox;
-    this.toggle.addEventListener('click', () => this.setFree(!sim.free_build()));
+    find('#town-settings').hidden = sandbox;
+    this.toggle.addEventListener('change', () => this.setFree(this.toggle.checked));
     this.finances = cityFinances(sim);
     this.launch.onclick = this.finances.show;
 
@@ -123,7 +123,7 @@ export class Pay {
       const first = !this.glance.textContent;
       this.glance.textContent = left;
       this.glance.toggleAttribute('data-unfunded', !free && f.unfunded > 0);
-      this.toggle.ariaChecked = String(free);
+      this.toggle.checked = free;
       // The figure jumps when the crew spends, gets back or earns metres.
       // What the preview costs, or whether it is refused, may have changed
       // too. Not when the figure is first shown.

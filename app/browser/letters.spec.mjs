@@ -530,10 +530,9 @@ test('free build announces both toggles and gives thanks without money', { tag: 
   });
   await game.settle();
   expect(await page.evaluate(() => window.said.at(-1))).toBe('Free build on: roads cost nothing. Free build off: roads cost money');
-  const stats = page.locator('#stats-button');
-  await stats.click();
+  await page.locator('#settings-button').click();
   await free.click();
-  await stats.click();
+  await page.locator('#settings-close').click();
   await count.click();
   await game.settle();
   const details = page.locator('#inspector-text');
