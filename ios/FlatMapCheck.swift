@@ -38,6 +38,7 @@ func checkFlatMap(_ game: Game) throws {
     let scene = FlatScene(map, reading, art: art)
     precondition(art.grounds["grass"]!.colour == FlatArt.grass, "The first frame has another green: \(art.grounds["grass"]!.colour!)")
     checkGround(map, scene, art)
+    checkPavement(map.snapshot, reading, art)
     checkDecks(map, reading, art)
     try checkRaisedJunctions(art)
     checkQueues(map, reading, art)
@@ -179,6 +180,49 @@ private func checkParking(_ map: MapPaths, _ reading: FlatReading, _ art: FlatAr
     let start = arriving.cars(at: 50, in: everywhere)[0].point, end = arriving.cars(at: 60, in: everywhere)[0].point
     precondition(hypot(start.x - road.x, start.y - road.y) < 0.01 && hypot(end.x - bay.x, end.y - bay.y) < 3)
     precondition(arriving.cars(at: 100, in: CGRect(x: 9_000, y: 9_000, width: 10, height: 10)).isEmpty)
+}
+
+// A road is a row of points, speed, width and speed at the end, then x, y.
+private func checkPavement(_ source: TownMap, _ reading: FlatReading, _ art: FlatArt) {
+    var town = source
+    town.buildings = []
+    town.patches = []
+    town.patchLevels = Data()
+    town.markings = []
+    town.bridges = []
+    var reading = reading
+    reading.trees = []
+    reading.decks = []
+    reading.country = []
+    reading.roadside = []
+    reading.details.arrows = []
+    let slow: Float = 30 / 3.6, fast: Float = 120 / 3.6
+    let area = CGRect(x: 0, y: 0, width: 40, height: 40)
+    func draw() -> Canvas {
+        let canvas = Canvas(area, scale: 8)
+        FlatPainter(canvas.ctx, zoom: 1.2, scale: 8, art: art).paint(FlatScene(MapPaths(town), reading, art: art), in: area)
+        return canvas
+    }
+    // A strip narrower than two lanes eases one lane across, and a taper
+    // changes colour. The full road covers both, whatever their speed.
+    let wide = 2 * town.laneWidth
+    for (width, end) in [(Float(4), fast), (wide + 1, slow)] {
+        town.surfaces = [2, slow, wide, slow, 0, 20, 40, 20, 2, fast, width, end, 20, 0, 20, 40]
+        let picture = draw()
+        precondition(near(picture[20, 20], art.surface(slow).colour), "A strip of \(width) m lies over the road")
+        precondition(!near(picture[20, 8], art.surface(slow).colour))
+    }
+    // Two full roads: the faster one is on top, in any order.
+    town.surfaces = [2, fast, wide, fast, 20, 0, 20, 40, 2, slow, wide, slow, 0, 20, 40, 20]
+    precondition(near(draw()[20, 20], art.surface(fast).colour))
+    // Two square ends that only touch: the join of two points hides the line
+    // between them. At a dead end there is nothing to hide.
+    town.surfaces = [2, slow, wide, slow, 0, 20, 19.9, 20, 2, slow, wide, slow, 20.1, 20, 40, 20]
+    precondition(!near(draw()[20, 20], art.surface(slow).colour, by: 4))
+    town.patches = [2, 0, slow, 20, 20, 20, 20 - wide / 2, 20, 20 + wide / 2]
+    town.patchLevels = Data([0])
+    town.roads = []
+    precondition(near(draw()[20, 20], art.surface(slow).colour, by: 4))
 }
 
 // Two decks that cross above a road along x = 30.
