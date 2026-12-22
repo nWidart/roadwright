@@ -43,7 +43,7 @@ internal fun List<Coat>.coats(pieces: Boolean = false, from: (Coat) -> Float = {
             while (at < shapes.size) {
                 val count = shapes[at].toInt()
                 if (pieces && coat.kind == CoatKind.LINE && !coat.roundEnds) {
-                    paths.line(overlapping(shapes, at + 1, count), 0, count)
+                    paths.line(overlapping(shapes, at + 1, count, OVERLAP), 0, count)
                 } else {
                     paths.line(shapes, at + 1, count, closed = coat.kind == CoatKind.FILL)
                 }
@@ -73,7 +73,7 @@ internal fun raisedCoats(values: FloatArray): List<MapCoat> {
             blend = if (start == end) null else {
                 blend(values[at + 5], values[at + 6], values[at + 7], values[at + 8], paint(start), paint(end))
             }).also(coats::add)
-        coat.paths.line(overlapping(values, at + 9, count), 0, count)
+        coat.paths.line(overlapping(values, at + 9, count, SURFACE_OVERLAP), 0, count)
         at += 9 + 2 * count
     }
     return coats
@@ -81,7 +81,7 @@ internal fun raisedCoats(values: FloatArray): List<MapCoat> {
 
 // The line with both ends a little longer, so that the ground cannot shine
 // through between two pieces of a road.
-private fun overlapping(values: FloatArray, from: Int, count: Int): FloatArray {
+private fun overlapping(values: FloatArray, from: Int, count: Int, by: Float): FloatArray {
     val line = values.copyOfRange(from, from + 2 * count)
     if (count < 2) return line
     fun longer(end: Int, before: Int) {
@@ -89,16 +89,17 @@ private fun overlapping(values: FloatArray, from: Int, count: Int): FloatArray {
         val dy = line[end + 1] - line[before + 1]
         val length = hypot(dx, dy)
         if (length == 0f) return
-        line[end] += dx / length * OVERLAP
-        line[end + 1] += dy / length * OVERLAP
+        line[end] += dx / length * by
+        line[end + 1] += dy / length * by
     }
     longer(0, 2)
     longer(2 * count - 2, 2 * count - 4)
     return line
 }
 
-// In metres.
+// In metres. The road reaches past the dark deck under it.
 private const val OVERLAP = 0.2f
+private const val SURFACE_OVERLAP = 0.3f
 
 // Road paint that runs from one colour into another.
 internal fun blend(x: Float, y: Float, u: Float, v: Float, from: Int, to: Int): Shader =
@@ -107,7 +108,8 @@ internal fun blend(x: Float, y: Float, u: Float, v: Float, from: Int, to: Int): 
 // The painted lines of the roads. `values` gives for each its count of
 // points, its kind, the speed of its road in metres a second, and then x
 // and y for each point. Broad shading comes before the lines.
-internal fun markingCoats(values: FloatArray, lines: List<LineArt>, light: (Float) -> Boolean): List<MapCoat> {
+// `pieces` as in coats.
+internal fun markingCoats(values: FloatArray, lines: List<LineArt>, pieces: Boolean = false, light: (Float) -> Boolean): List<MapCoat> {
     val places = HashMap<Pair<Int, Boolean>, Int>()
     lines.forEachIndexed { i, line -> places[line.kind to line.light] = i }
     val paths = List(lines.size) { CellPaths() }
@@ -116,7 +118,11 @@ internal fun markingCoats(values: FloatArray, lines: List<LineArt>, light: (Floa
     while (at < values.size) {
         val count = values[at].toInt()
         val white = dark.getOrPut(values[at + 2]) { light(values[at + 2]) }
-        places[values[at + 1].toInt() to white]?.let { paths[it].line(values, at + 3, count) }
+        places[values[at + 1].toInt() to white]?.let {
+            // A longer line would move its dashes.
+            if (pieces && lines[it].dash == null) paths[it].line(overlapping(values, at + 3, count, SURFACE_OVERLAP), 0, count)
+            else paths[it].line(values, at + 3, count)
+        }
         at += 3 + 2 * count
     }
     return lines.mapIndexedNotNull { i, line ->

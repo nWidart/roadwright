@@ -117,7 +117,7 @@ class MapShapes(val paths: MapPaths, private val lots: LotArt, earlier: MapShape
             plain.values.filter { it.order == order }.map { MapCoat(it.paths, it.colour, width = it.width) } +
                 listOfNotNull(meets.getOrNull(order - 1)?.takeUnless { it.isEmpty }?.let { MapCoat(it, road.surfaces[order - 1].colour) })
         }
-        markings = markingCoats(town.markings.toFloatArray(), road.markings, ::dark)
+        markings = markingCoats(town.markings.toFloatArray(), road.markings, light = ::dark)
     }
 
     // From here on, all comes from the scenery, which may still be on its way.
@@ -167,7 +167,7 @@ class MapShapes(val paths: MapPaths, private val lots: LotArt, earlier: MapShape
             coat.paths.bounds?.inset(-coat.width / 2.0, -coat.width / 2.0)
         }.reduceOrNull { all, next -> next.union(all) ?: all }
         return DeckShapes(
-            deck.level.toInt(), shadow, deck.shadowAlpha, coats, markingCoats(deck.lines, lots.map.roads.markings, ::dark),
+            deck.level.toInt(), shadow, deck.shadowAlpha, coats, markingCoats(deck.lines, lots.map.roads.markings, pieces = true, ::dark),
             bounds ?: Bounds(0.0, 0.0, 0.0, 0.0))
     }
 
