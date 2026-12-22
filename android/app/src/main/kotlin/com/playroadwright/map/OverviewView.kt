@@ -169,7 +169,7 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
             }
             base?.shapes !== shapes -> town
             // Paint the next stretch of a pan before the map runs out.
-            asked != camera && !sharp(visible.inset(-visible.width * AHEAD, -visible.height * AHEAD), shapes) ->
+            asked != camera && MapImageRegion.ahead(town.world, visible, scale)?.let { sharp(it, shapes) } == false ->
                 MapImageRegion.detail(town.world, visible, scale)
             else -> null
         }
@@ -401,9 +401,6 @@ class OverviewView(context: Context, private val lots: LotArt) : View(context), 
         const val COARSEST = 2
         // How many sharp pictures to keep.
         const val KEPT = 2
-        // The share of the screen that a pan may come near the edge of a
-        // picture before the next one is painted.
-        const val AHEAD = 0.05
     }
 }
 
