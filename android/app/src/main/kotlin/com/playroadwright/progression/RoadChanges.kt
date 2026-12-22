@@ -11,19 +11,32 @@ import com.playroadwright.heading
 import uniffi.roadwright_native.QueuePeak
 import uniffi.roadwright_native.RoadReport
 
-// What the last road edit did to the commutes, and the queues before and
-// after it. Only made-up towns keep this report. `open` shows it open at
-// once, for the link of a day report.
+// What the last road edit did to the trips. A made-up town also says who it
+// helped, and where the queues of the rush stood. `title` and `change` go on
+// the name of the card and on its comparison.
 @Composable
-internal fun RoadChanges(report: RoadReport, open: Boolean, show: (QueuePeak) -> Unit) {
-    Column(Modifier.reportCard(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (report.change.isNotEmpty()) BasicText(report.change, style = heading)
-        ReportDisclosure({ BasicText("Road changes and queues", this, style = reportHeadline) }, open) {
+internal fun RoadChanges(
+    comparison: String,
+    report: RoadReport?,
+    open: Boolean,
+    fold: (Boolean) -> Unit,
+    modifier: Modifier,
+    title: Modifier,
+    change: Modifier,
+    show: (QueuePeak) -> Unit,
+) {
+    Column(modifier.reportCard(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (report == null) ReportHeader(ROAD_REPORT, title)
+        if (comparison.isNotEmpty()) BasicText(comparison, change, style = heading)
+        if (report == null) return@Column
+        ReportDisclosure({ BasicText(ROAD_REPORT, this, style = reportHeadline) }, open, fold, title) {
             for (line in listOf(report.counts, report.users)) {
                 if (line.isNotEmpty()) BasicText(line, style = reportBody)
             }
             for (queue in report.queues) Pill(queue.label, primary = false, Modifier.fillMaxWidth()) { show(queue) }
-            BasicText(report.loads, style = reportBody)
+            if (report.loads.isNotEmpty()) BasicText(report.loads, style = reportBody)
         }
     }
 }
+
+private const val ROAD_REPORT = "Road report"

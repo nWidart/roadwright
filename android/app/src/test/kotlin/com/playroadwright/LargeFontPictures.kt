@@ -474,7 +474,7 @@ class LargeFontPictures : Pictures() {
         open(playtest("level-18"))
         step(1800)
         model.progress.daily = null
-        showOverview(model.progress, model.sheets, OverviewTop.TRAFFIC)
+        showOverview(model.progress, model.sheets, OverviewTop.QUEUE)
         Picture.run("the queue to show") { runCatching { find("Junction lanes") }.isSuccess }
         settle()
     }
@@ -523,7 +523,7 @@ class LargeFontPictures : Pictures() {
     private fun Picture.openStatistics() {
         millbrook()
         click("Map layers")
-        click("Town statistics")
+        click("Statistics")
         waitFor("Average trip time")
     }
 
@@ -537,14 +537,14 @@ class LargeFontPictures : Pictures() {
     @Test fun overview() = picture("progress-overview-largest-font") {
         click("Menu")
         click("Town overview")
-        waitForStart("City Level 1 · ")
+        waitFor("Jobs filled")
     }
 
     @Test fun overviewSandbox() = picture("progress-overview-sandbox-largest-font") {
         session.load(Source.Sandbox)
         settle()
         showOverview(model.progress, model.sheets)
-        waitFor("Sandbox · Free roads and buses. No earnings or saves. Choose Exit sandbox to return.")
+        waitFor("Statistics")
     }
 
     @Test fun accounts() = picture("progress-accounts-largest-font") { openAccounts() }
@@ -559,9 +559,9 @@ class LargeFontPictures : Pictures() {
         step(7 * 2400 + 1801)
         model.progress.daily = null
         showOverview(model.progress, model.sheets)
-        waitFor("Town accounts")
-        scrollTo("Town accounts")
-        click("Town accounts")
+        waitFor("City finances")
+        scrollTo("City finances")
+        click("City finances")
         waitFor("History")
     }
 
@@ -572,16 +572,6 @@ class LargeFontPictures : Pictures() {
 
     @Test fun commutes() = picture("progress-commutes-largest-font") {
         model.progress.commutes = commuters
-    }
-
-    @Test fun commuteDetails() = picture("progress-commute-details-largest-font") {
-        bridge()
-        step(1801)
-        model.progress.daily = null
-        model.progress.commutes = commuters
-        settle()
-        click("Road edit · 4 repeat commuters")
-        waitFor("Commutes and deliveries")
     }
 
     @Test fun reward() = picture("progress-reward-largest-font") {

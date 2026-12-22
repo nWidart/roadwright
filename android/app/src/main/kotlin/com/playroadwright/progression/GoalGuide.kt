@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.playroadwright.game.MapPaths
 import com.playroadwright.game.progression.Progress
+import com.playroadwright.game.progression.QueueReview
 import com.playroadwright.game.roads.StreetTool
 import com.playroadwright.heading
 import com.playroadwright.ink
@@ -51,16 +52,17 @@ import uniffi.roadwright_native.GuideStep
 // web game. It shows under the level button, and whole in the goals.
 
 // Take the step of a button and go to the map. Review traffic opens the
-// overview instead, while a queue stands out. `leave` closes the sheet that
+// overview at its queue instead, while one stands out. `leave` closes the sheet that
 // shows the button.
 internal suspend fun takeGoalStep(
     progress: Progress, sheets: Sheets, step: GuideStep, survey: MapPaths, compact: Boolean, leave: () -> Unit = {},
 ) {
-    if (step == GuideStep.ReviewTraffic && progress.queueAdvice() != null) {
-        showOverview(progress, sheets, OverviewTop.TRAFFIC)
-    } else if (progress.take(step, survey, compact)) {
-        leave()
+    if (step == GuideStep.ReviewTraffic) {
+        val queue = QueueReview()
+        progress.review(queue)
+        if (progress.current(queue) != null) return showOverview(progress, sheets, OverviewTop.QUEUE, queue)
     }
+    if (progress.take(step, survey, compact)) leave()
 }
 
 // The guide over the map, folded or open. It leaves out the stops of a

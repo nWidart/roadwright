@@ -56,10 +56,10 @@ class TalkBackCheck : Pictures() {
         screen("menu", { click("Menu") }, { model.menu = false })
         screen("settings", { showSettings(model); waitFor("Sound & haptics") })
         screen("saved games", { showTowns(model); waitFor("Save a copy") })
-        screen("town overview", { showOverview(model.progress, model.sheets); waitFor("Town statistics") })
+        screen("town overview", { showOverview(model.progress, model.sheets); waitFor("Statistics") })
         screen("goals", { showGoals(model.progress, model.sheets); waitFor("Goals") })
         screen("map layers", { click("Map layers") })
-        screen("statistics", { click("Map layers"); click("Town statistics"); waitFor("Average trip time") })
+        screen("statistics", { click("Map layers"); click("Statistics"); waitFor("Average trip time") })
         for ((tab, _) in roadTabs + roadToolsTab + layoutsTab) {
             screen("roads, $tab", { click("Roads"); click(tab) })
         }
@@ -87,7 +87,7 @@ class TalkBackCheck : Pictures() {
         screen("day card", { step(1801) }, { model.progress.daily = null })
         screen("road report", {
             showOverview(model.progress, model.sheets, OverviewTop.ROADS)
-            waitFor("Road changes and queues")
+            waitFor("Road report")
         })
         fun card(entity: InspectionRequest, people: Boolean = false) {
             model.inspection.inspect(entity)
@@ -189,15 +189,16 @@ class TalkBackCheck : Pictures() {
         step(1000)
         click("Map layers")
         assertEquals("Map layers", heardSheet())
-        click("Town statistics")
+        click("Statistics")
         assertEquals("Town statistics", heardSheet())
         click("Done")
         assertEquals("Map layers", heardSheet())
         showOverview(model.progress, model.sheets)
         settle()
         assertEquals("Town overview", heardSheet())
-        click("Town accounts")
-        assertEquals("Town accounts", heardSheet())
+        scrollTo("City finances")
+        click("City finances")
+        assertEquals("City finances", heardSheet())
         click("Back")
         assertEquals("Town overview", heardSheet())
         showSettings(model)
@@ -242,7 +243,7 @@ private fun Picture.heardSheet(): String? = heardNodes().firstNotNullOfOrNull { 
 private fun Picture.heard(match: (SemanticsConfiguration) -> Boolean): Boolean = heardNodes().any { match(it.config) }
 
 // Every node TalkBack reaches, with each button merged into one node.
-private fun Picture.heardNodes(): List<SemanticsNode> = talkBackWindows().flatMap { root ->
+internal fun Picture.heardNodes(): List<SemanticsNode> = talkBackWindows().flatMap { root ->
     root.allViews().filterIsInstance<ViewRootForTest>().flatMap { compose ->
         compose.updateSemanticsForTest()
         compose.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true).filterNot { it.unheard() }

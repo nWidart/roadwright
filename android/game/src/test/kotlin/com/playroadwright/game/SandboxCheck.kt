@@ -39,10 +39,12 @@ class SandboxCheck {
         val store = TownStore(root)
         val original = store.add(river)
         val session = session(store)
-        // Free build is switched in the town overview.
+        // Free build is switched in Settings, which show it only then.
         val progress = Progress(session, Inspection(session))
+        assertFalse(progress.hasFreeBuild, "Settings offer Free build without a town")
         session.load(Source.Resume)
         session.waitForInput()
+        assertTrue(progress.hasFreeBuild)
         val slot = session.slots[0]
         progress.setFreeBuild(true)
         session.waitForInput()
@@ -95,6 +97,7 @@ class SandboxCheck {
         session.waitForInput()
         var before = store.raw(original.id)
         assertTrue(session.sandbox && session.status?.freeBuild == true && session.camera == null)
+        assertFalse(progress.hasFreeBuild, "Settings offer Free build in the sandbox")
         assertNull(session.cameraSave)
         session.camera = view
         session.saveCamera()
@@ -126,7 +129,7 @@ class SandboxCheck {
         assertTrue(session.sandbox && session.slots == listOf(slot, copy) && session.status?.freeBuild == true)
         session.load(Source.ExitSandbox)
         session.waitForInput()
-        assertTrue(!session.sandbox && session.camera == view && session.canUndo)
+        assertTrue(!session.sandbox && progress.hasFreeBuild && session.camera == view && session.canUndo)
         assertTrue(session.status?.budget == 2760 && session.status?.freeBuild == false)
         assertContentEquals(before, store.raw(original.id))
         assertEquals(listOf(slot, copy), store.slots())

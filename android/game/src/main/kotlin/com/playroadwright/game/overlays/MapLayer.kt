@@ -1,5 +1,7 @@
 package com.playroadwright.game.overlays
 
+import uniffi.roadwright_native.ReadingLayer
+
 // The colours and ranges of a map layer's key. The web map uses the same
 // ones, and the round trip checks that they agree.
 class TrafficScale(val bands: List<Band>) {
@@ -87,3 +89,14 @@ enum class MapLayer(val title: String, val measure: String, val unit: String) {
             MOOD -> TrafficScale.mood
         }
 }
+
+// The layer that a number of the town overview shows. No number leads to
+// the layers that are left out.
+val ReadingLayer.mapLayer: MapLayer?
+    get() = when (this) {
+        ReadingLayer.MOOD -> MapLayer.MOOD
+        ReadingLayer.TRAFFIC -> MapLayer.FLOW
+        ReadingLayer.USAGE -> MapLayer.USAGE
+        ReadingLayer.ACCESS -> MapLayer.ACCESS
+        else -> null
+    }

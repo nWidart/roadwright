@@ -65,7 +65,7 @@ private fun Goal(row: GoalRow, take: (GuideStep) -> Unit) {
     }
 }
 
-private val GoalTone.colour: Color
+internal val GoalTone.colour: Color
     get() = when (this) {
         GoalTone.PLAIN -> ink
         GoalTone.GOOD -> Color(0xFF256B3A)
@@ -81,7 +81,7 @@ private fun Action(step: GuideStep?, hint: String, take: (GuideStep) -> Unit, co
         return
     }
     Row(
-        Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
+        Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
             .clickable(onClickLabel = hint, role = Role.Button) { take(step) },
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,

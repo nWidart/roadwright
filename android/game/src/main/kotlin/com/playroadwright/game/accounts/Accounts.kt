@@ -26,10 +26,6 @@ fun wholeNumber(value: Long): String = grouping().format(value)
 // A number with one decimal, such as seconds or a factor.
 fun tenths(value: Float): String = format("tenths") { decimals(NumberFormat.getNumberInstance(it), 1) }.format(value)
 
-// A share from 0 to 1, as a percentage.
-fun percent(value: Float, digits: Int = 1): String =
-    format("percent $digits") { decimals(NumberFormat.getPercentInstance(it), digits) }.format(value)
-
 private fun decimals(format: NumberFormat, digits: Int) =
     format.apply { minimumFractionDigits = digits; maximumFractionDigits = digits }
 
@@ -49,9 +45,6 @@ private fun grouping(): NumberFormat = format("whole") { NumberFormat.getInteger
 
 // What the bar at the top shows for the town's money.
 val Status.budgetLabel: String get() = if (freeBuild) "Free build" else dollars(budget, signed = false)
-
-// The budget as the iOS overview writes it, with a debt as $-1,234.
-fun overviewBudget(value: Int): String = "$" + wholeNumber(value.toLong())
 
 // The same report as the web game's finance window. Ported from the iOS
 // Accounts.

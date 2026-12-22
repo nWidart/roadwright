@@ -216,22 +216,6 @@ fn notes(accounts: &Accounts, generated: bool, missed: Option<u32>) -> FinanceNo
     }
 }
 
-/// How the town earns money, for the overview. Empty with free build on.
-pub(crate) fn pay_rules(sim: &Sim) -> String {
-    if sim.free_build() {
-        return String::new();
-    }
-    format!(
-        "{} daily + {} for each of the first {} workers on time, then {} each. {} on delivery · {} loads to current buildings.",
-        dollars(budget::FLOOR.into()),
-        dollars(budget::FOR_EACH_ON_TIME.into()),
-        budget::FULL_RATE_WORKERS,
-        dollars(budget::FOR_EACH_EXTRA.into()),
-        dollars(budget::FOR_EACH_LOAD.into()),
-        sim.delivery_count()
-    )
-}
-
 #[uniffi::export]
 impl Game {
     /// Ask for this together with `accounts`, from the same moment.
@@ -343,13 +327,5 @@ mod tests {
         let said = game.finance_notes();
         assert_eq!(said.days[0].day, 1);
         assert_ne!(said.days[0].attendance, "");
-        let sim = &game.0.lock().unwrap().sim;
-        assert_eq!(
-            pay_rules(sim),
-            format!(
-                "$80 daily + $4 for each of the first 50 workers on time, then $1 each. $3 on delivery · {} loads to current buildings.",
-                sim.delivery_count()
-            )
-        );
     }
 }

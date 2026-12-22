@@ -127,7 +127,7 @@ class JunctionPictures : Pictures() {
         open(playtest("level-18"))
         step(1800)
         model.progress.daily = null
-        showOverview(model.progress, model.sheets, OverviewTop.TRAFFIC)
+        showOverview(model.progress, model.sheets, OverviewTop.QUEUE)
         Picture.run("the queue to show") { runCatching { find("Junction lanes") }.isSuccess }
         settle()
     }

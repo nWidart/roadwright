@@ -6,6 +6,7 @@ import com.playroadwright.game.map.Stroke
 import com.playroadwright.game.progression.CommuteFeedback
 import com.playroadwright.game.roads.street
 import com.playroadwright.progression.showOverview
+import com.playroadwright.settings.showSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -15,7 +16,7 @@ import org.junit.Test
 import org.robolectric.annotation.Config
 import uniffi.roadwright_native.CommuteSample
 
-// The level button, the goals, the town overview with its accounts, the
+// The level button, the goals, the town overview with City finances, the
 // banners above the bar and the map tiles.
 class ProgressPictures : Pictures() {
     // Build the street across the river, as a player would with two taps.
@@ -50,18 +51,20 @@ class ProgressPictures : Pictures() {
     @Test fun overview() = picture("progress-overview") {
         click("Menu")
         click("Town overview")
-        waitForStart("City Level 1 · ")
+        waitFor("Jobs filled")
     }
 
     // The level button stays with the menu open, and a goal step taken in
     // the overview closes the menu with the sheet, as on iOS.
-    // A sandbox shows its note in place of free build and the accounts.
+    // A sandbox has no money and no goals. It says how fast it grows.
     @Test fun overviewSandbox() = picture("progress-overview-sandbox") {
         session.load(Source.Sandbox)
         settle()
         click("Menu")
         click("Town overview")
-        waitFor("Sandbox · Free roads and buses. No earnings or saves. Choose Exit sandbox to return.")
+        waitFor("Statistics")
+        find("Waiting for commutes or deliveries.")
+        assertNull(words { it == "City finances" })
     }
 
     // Run the clock opens no tool, so only the step closes the menu.
@@ -72,6 +75,7 @@ class ProgressPictures : Pictures() {
         assertEquals(1u, model.progress.visibleLevel)
         click("Town overview")
         waitFor("Run the clock")
+        scrollTo("Run the clock")
         click("Run the clock")
         settle()
         assertTrue(session.playing)
@@ -83,7 +87,7 @@ class ProgressPictures : Pictures() {
     @Config(qualifiers = "+land")
     fun overviewLandscape() = picture("progress-overview-landscape") {
         showOverview(model.progress, model.sheets)
-        waitForStart("City Level 1 · ")
+        waitFor("Jobs filled")
     }
 
     // The bridge stands and the first workers drive across it.
@@ -113,16 +117,15 @@ class ProgressPictures : Pictures() {
         waitForTag("Land picture")
     }
 
-    // A week of days, then the accounts and the history of the last one.
+    // A week of days, then City finances and the history of the last one.
     private fun Picture.accounts() {
         bridge()
         step(7 * 2400 + 1801)
         model.progress.daily = null
         showOverview(model.progress, model.sheets)
-        waitFor("Town accounts")
-        // The goal's button above it leaves the link below the fold.
-        drag(200f, 880f, 200f, 760f, steps = 40)
-        click("Town accounts")
+        waitFor("City finances")
+        scrollTo("City finances")
+        click("City finances")
         waitFor("History")
     }
 
@@ -134,22 +137,12 @@ class ProgressPictures : Pictures() {
         drag(200f, 820f, 200f, 470f)
     }
 
-    @Test fun trafficFirst() = picture("progress-commute-details") {
-        bridge()
-        step(1801)
-        model.progress.daily = null
-        model.progress.commutes = commuters
-        settle()
-        click("Road edit · 4 repeat commuters")
-        waitFor("Commutes and deliveries")
-    }
-
     @Test fun commutes() = picture("progress-commutes") { model.progress.commutes = commuters }
 
     @Test fun freeBuild() = picture("progress-free-build") {
-        showOverview(model.progress, model.sheets)
-        waitFor("Free build for this town")
-        click("Free build for this town")
+        showSettings(model)
+        scrollTo("Free build")
+        click("Free build")
         assertEquals(true, session.status?.freeBuild)
     }
 }
