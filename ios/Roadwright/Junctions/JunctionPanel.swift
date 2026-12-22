@@ -6,6 +6,8 @@ struct JunctionPanel: View {
     @State private var tab = Tab.signs
     @State private var picked: UInt32?
     @State private var confirmReset = false
+    // Room for the name of a lane at every text size.
+    @ScaledMetric(relativeTo: .caption) private var laneWidth: CGFloat = 88
 
     enum Tab: String, CaseIterable {
         case layouts = "Layouts"
@@ -24,13 +26,15 @@ struct JunctionPanel: View {
                     Button("Done") { dismiss() }
                         .padding(.horizontal, 16).frame(minHeight: 44).background(sun, in: Capsule())
                 }
+                // The four names share one row, like the tools on the map.
+                .lineLimit(1).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 HStack(spacing: 3) {
                     ForEach(Tab.allCases, id: \.self) { item in
                         Button {
                             tab = item
                             session.junction.message = nil
                         } label: {
-                            Text(item.rawValue).frame(maxWidth: .infinity, minHeight: 44)
+                            Text(item.rawValue).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity, minHeight: 44)
                                 .background(item == tab ? sun : .clear, in: RoundedRectangle(cornerRadius: 12))
                                 .contentShape(Rectangle())
                         }
@@ -38,12 +42,13 @@ struct JunctionPanel: View {
                     }
                 }
                 .padding(3).background(ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 15))
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 ScrollView {
                     VStack(spacing: 12) {
                         if tab == .layouts {
                             layouts(junction)
                         } else if tab == .lights {
-                            SignalControls(junction: junction, edit: session.changeJunction)
+                            SignalControls(session: session, junction: junction, edit: session.changeJunction)
                         } else {
                             approaches(junction)
                         }
@@ -112,14 +117,30 @@ struct JunctionPanel: View {
     private func approaches(_ j: JunctionView) -> some View {
         let options = tab == .signs ? j.approaches : j.entries
         let chosen = options.first { $0.id == picked } ?? options.first
+        if tab == .lanes {
+            Text(j.state).font(.footnote).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+        } else {
+            // The words are about lanes, so they lead there.
+            Button { tab = .lanes } label: {
+                HStack(spacing: 6) {
+                    Text(j.state).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").accessibilityHidden(true)
+                }
+                .font(.footnote).padding(.horizontal, 12).frame(minHeight: 44)
+                .background(ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 12)).contentShape(Rectangle())
+            }.accessibilityHint("Shows the lanes")
+        }
         if let chosen {
-            JunctionDiagram(junction: j, selected: chosen, phase: nil, showsSigns: tab == .signs) {
+            JunctionDiagram(junction: j, selected: chosen, phase: nil, showsSigns: tab == .signs, link: tab == .signs ? nil : {
+                session.changeJunction(.link(entry: chosen.id, exit: $0.id))
+            }) {
                 picked = $0.id
                 session.junction.message = nil
             }.frame(height: 182)
             Text(
                 tab == .signs ? "Traffic from the \(chosen.direction.lowercased())" : "Choose a lane by where traffic comes from. Lane 1 is beside the right kerb.")
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 5)], spacing: 5) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: laneWidth), spacing: 5)], spacing: 5) {
                 ForEach(options, id: \.id) { lane in
                     Button {
                         picked = lane.id
@@ -159,7 +180,7 @@ struct JunctionPanel: View {
                         } label: {
                             VStack(spacing: 4) {
                                 SignIcon(kind: kind).frame(width: 29, height: 29)
-                                Text(["None", "Yield", "Stop"][index])
+                                Text(["None", "Yield", "Stop"][index]).lineLimit(1).minimumScaleFactor(0.5)
                             }
                             .frame(maxWidth: .infinity, minHeight: 76)
                             .catalogueCard(lane.sign == kind)

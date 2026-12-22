@@ -1,11 +1,24 @@
 import SwiftUI
 
 struct SignalControls: View {
+    @ObservedObject var session: Session
     let junction: JunctionView
     let edit: (JunctionEdit) -> Void
     @State private var selected = 0
+    @ScaledMetric(relativeTo: .caption) private var phaseWidth: CGFloat = 78
+    @ScaledMetric(relativeTo: .caption) private var laneWidth: CGFloat = 104
+
+    private func live(_ phase: Int) -> PhaseNow? {
+        session.junction.lights.flatMap { $0.phases.indices.contains(phase) ? $0.phases[phase] : nil }
+    }
 
     var body: some View {
+        controls
+            .task(id: junction.lit) { if junction.lit { session.watchLights() } }
+            .onDisappear { session.junction.lights = nil }
+    }
+
+    @ViewBuilder private var controls: some View {
         Toggle(
             isOn: Binding(
                 get: { junction.lit },
@@ -25,6 +38,7 @@ struct SignalControls: View {
             Text("Turn on lights for automatic phases. Adjust each green or choose the lanes yourself.")
                 .font(.subheadline).multilineTextAlignment(.center)
         } else {
+            if let lights = session.junction.lights { SignalStatus(session: session, lights: lights) }
             HStack {
                 Text("Cycle · \(junction.cycle) s")
                 Spacer()
@@ -39,7 +53,7 @@ struct SignalControls: View {
                 let index = min(selected, junction.phases.count - 1)
                 let phase = junction.phases[index]
                 let number = UInt32(index)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 66))]) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: phaseWidth))]) {
                     ForEach(junction.phases.indices, id: \.self) { i in
                         Button {
                             selected = i
@@ -47,7 +61,14 @@ struct SignalControls: View {
                             VStack(spacing: 2) {
                                 Text("Phase \(i + 1)").font(.caption.bold())
                                 Text("\(junction.phases[i].seconds) s").font(.caption)
-                            }.frame(maxWidth: .infinity, minHeight: 48)
+                                if let lights = session.junction.lights {
+                                    // Every button keeps the room, so none jumps when its turn comes.
+                                    let now = live(i)?.active == true
+                                    Label("\(lights.left) s left", systemImage: lights.stage.symbol)
+                                        .font(.caption2.bold()).labelStyle(.titleAndIcon)
+                                        .opacity(now ? 1 : 0).accessibilityHidden(!now)
+                                }
+                            }.padding(.vertical, 4).frame(maxWidth: .infinity, minHeight: 48)
                                 .background(
                                     index == i ? sun : ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 12)
                                 )
@@ -83,7 +104,7 @@ struct SignalControls: View {
                 if phase.movements.contains(where: { !$0.protected }) {
                     Text("Dashed green turns give way.").font(.caption)
                 }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 104))]) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: laneWidth))]) {
                     ForEach(junction.entries, id: \.id) { lane in
                         let on = phase.serves(lane.id)
                         Button {
@@ -97,13 +118,7 @@ struct SignalControls: View {
                         }.accessibilityValue(on ? "Green" : "Red")
                     }
                 }
-                if !phase.movements.isEmpty {
-                    VStack(spacing: 3) {
-                        Text("\(phase.waiting) waiting · Peak \(phase.peak.map(String.init) ?? "—")")
-                        Text(phase.usedPercent.map { "\($0)% of green used" } ?? "No green measured yet")
-                        Text("Recent traffic · Up to 120 seconds").foregroundStyle(ink.opacity(0.65))
-                    }.font(.caption)
-                }
+                if let now = live(index) { SignalFigures(now: now, sample: session.junction.lights?.sample ?? "") }
                 HStack {
                     Button {
                         selected = index - 1
@@ -133,5 +148,80 @@ struct SignalControls: View {
                 }.frame(minHeight: 44)
             }
         }
+    }
+}
+
+private extension SignalStage {
+    var symbol: String {
+        switch self {
+        case .green: "arrow.up.circle.fill"
+        case .amber: "exclamationmark.circle.fill"
+        case .allRed: "minus.circle.fill"
+        }
+    }
+
+    var colour: Color {
+        switch self {
+        case .green: Color(red: 0.07, green: 0.45, blue: 0.29)
+        case .amber: Color(red: 0.60, green: 0.36, blue: 0.02)
+        case .allRed: Color(red: 0.72, green: 0.16, blue: 0.14)
+        }
+    }
+}
+
+// The phase that has the lights, with the clock beside it. The town runs on
+// behind the panel, and it has to run to be measured.
+private struct SignalStatus: View {
+    let session: Session
+    let lights: LightsNow
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        layout {
+            HStack(spacing: 8) {
+                Image(systemName: lights.stage.symbol).font(.title3).foregroundStyle(lights.stage.colour)
+                    .accessibilityHidden(true)
+                Text(lights.current).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            PlaybackControls(session: session)
+        }
+        .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 6)
+        .background(ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+// How well traffic uses the green of a phase, now and before a new timing.
+private struct SignalFigures: View {
+    let now: PhaseNow
+    let sample: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(now.queue)
+            Text(now.green)
+            if let used = now.used {
+                ProgressView(value: min(100, max(0, used)), total: 100)
+                    .tint(SignalStage.green.colour).accessibilityHidden(true)
+            }
+            Text(now.share)
+            if !now.before.isEmpty {
+                Text(now.before).padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(sun.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
+            }
+            Text(sample).foregroundStyle(ink.opacity(0.75))
+            DisclosureGroup {
+                Text("Peak counts vehicles waiting below 1 m/s. Green use counts traffic crossing at 1 m/s or faster. Edits reset live readings.")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } label: {
+                Text("How to read the lights").bold().frame(minHeight: 44)
+            }
+        }
+        .font(.caption).fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12).background(ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
     }
 }

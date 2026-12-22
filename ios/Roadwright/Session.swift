@@ -187,6 +187,10 @@ private actor Worker {
         town?.game.changeRoad(edit: edit, reach: reach, commit: commit)
     }
 
+    func lights(_ node: UInt32, opening: Bool) -> LightsNow? {
+        opening ? town?.game.openLights(node: node) : town?.game.lightsNow(node: node)
+    }
+
     func junction(_ node: UInt32) -> JunctionView? { town?.game.junction(node: node) }
 
     func apply(_ edit: JunctionEdit, to panel: JunctionView) -> Bool {
@@ -336,7 +340,9 @@ final class Session: ObservableObject {
         snapped = connected
     }
 
-    @Published var junction = JunctionSelection()
+    @Published var junction = JunctionSelection() {
+        didSet { if (oldValue.panel == nil) != (junction.panel == nil) { updatePlayback() } }
+    }
     @Published var slots: [Slot] = []
     @Published var map: MapPaths?
     @Published var status: Status?
@@ -420,7 +426,7 @@ final class Session: ObservableObject {
 
     private func updatePlayback() {
         // The level up window holds the clock, as in the web game.
-        let run = wantsPlay && !drawing && !planningAreas && visibleReward == nil
+        let run = wantsPlay && !holdsClock && !planningAreas && visibleReward == nil
         guard clockRunning != run else { return }
         clockRunning = run
         if run {
@@ -461,6 +467,9 @@ final class Session: ObservableObject {
             if oldValue.editing != transit.editing { updatePlayback() }
         }
     }
+    // A tool holds the clock. The town runs on behind the panel of a junction,
+    // so its lights can be watched and measured.
+    var holdsClock: Bool { drawing && junction.panel == nil }
     var drawing: Bool { bar == .buses ? transit.editing : bar != .play && bar != .menu }
     var layoutChoice: LayoutChoice? {
         if case .layout(let index) = bar { return Session.layouts[Int(index)] }
@@ -848,7 +857,7 @@ final class Session: ObservableObject {
     }
 
     func play(at speed: Playback.Speed) {
-        guard !drawing, !planningAreas, !loading, status != nil else { return }
+        guard !holdsClock, !planningAreas, !loading, status != nil else { return }
         if speed != self.speed {
             objectWillChange.send()
             playback.changeSpeed(to: speed)
@@ -859,12 +868,12 @@ final class Session: ObservableObject {
 
     func play(wait: Playback.Wait = Playback.wait) async {
         while playing && !Task.isCancelled {
-            guard !drawing, !loading, status != nil else { return }
+            guard !holdsClock, !loading, status != nil else { return }
             let scheduled = playback
             guard let now = try? await wait(scheduled.deadline), playing, !Task.isCancelled else { return }
             enqueue { [self] in
                 // Ignore a wake from before a restart or speed change.
-                guard playing, !drawing, playback == scheduled, let current = status
+                guard playing, !holdsClock, playback == scheduled, let current = status
                 else { return }
                 let steps = playback.steps(at: now, tick: current.tick)
                 let next = playback
@@ -892,6 +901,9 @@ final class Session: ObservableObject {
                 if bar == .buses, let page = transit.page, current.tick / 10 != frame.tick / 10 {
                     let (live, _) = try await worker.buses(.refresh(page), transit)
                     if bar == .buses && transit.page == live.page { transit.receive(live) }
+                }
+                if let node = junction.panel?.node, !junction.busy, current.tick / 5 != frame.tick / 5 {
+                    await followJunction(node)
                 }
                 await display((changed, frame))
                 // No suspension between publishing a vehicle row and its matching poses.
@@ -1424,7 +1436,26 @@ final class Session: ObservableObject {
         if junction.panel?.node == node {
             junction.panel = updated
             junction.message = nil
+            if junction.lights != nil { await readLights(node, opening: false) }
         }
+    }
+
+    // What the lights do now, from the moment the player opens them.
+    func watchLights() {
+        guard let node = junction.panel?.node else { return }
+        enqueue { [self] in await readLights(node, opening: true) }
+    }
+
+    // Its queues and lights change while the town runs behind the panel.
+    private func followJunction(_ node: UInt32) async {
+        let updated = await worker.junction(node)
+        if junction.panel?.node == node, let updated { junction.panel = updated }
+        if junction.lights != nil { await readLights(node, opening: false) }
+    }
+
+    private func readLights(_ node: UInt32, opening: Bool) async {
+        let now = await worker.lights(node, opening: opening)
+        if junction.panel?.node == node, junction.lights != now { junction.lights = now }
     }
 
     func buildings(_ tool: BuildingTool) {

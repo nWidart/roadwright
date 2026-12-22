@@ -5,6 +5,8 @@ struct JunctionSelection {
     var panel: JunctionView?
     // A report that names a lane opens the lanes instead of the signs.
     var lanesFirst = false
+    // Only while the player looks at the lights.
+    var lights: LightsNow?
     var busy = false
     var message: String?
 

@@ -150,6 +150,25 @@ struct Check {
         session.changeJunction(.lights(on: true))
         await session.waitForInput()
         precondition(session.junction.panel!.lit && !session.status!.lamps.isEmpty)
+        // The town runs behind the panel, and its lights are read as it goes.
+        precondition(!session.playing && session.junction.lights == nil)
+        session.watchLights()
+        await session.waitForInput()
+        precondition(session.junction.lights!.phases.count == session.junction.panel!.phases.count)
+        let opened = session.junction.lights!
+        session.playing = true
+        precondition(session.playing && session.drawing)
+        let start = session.status!.tick
+        await session.play { deadline in
+            if session.status!.tick >= start + 60 { session.playing = false }
+            return deadline
+        }
+        precondition(session.junction.lights! != opened && session.junction.lights!.sampleSeconds > 0)
+        session.changeJunction(.green(phase: 0, seconds: session.junction.panel!.phases[0].seconds + 2))
+        await session.waitForInput()
+        precondition(session.junction.lights!.sampleSeconds == 0, "A new timing is measured from the start")
+        session.undo()
+        await session.waitForInput()
         // The kind comes before x and y. Lamps sit on the approach at the crossing.
         let lamps = session.status!.lamps
         let lamp = JunctionControl(lamps, at: 0)

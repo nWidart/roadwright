@@ -126,7 +126,7 @@ struct PlayView: View {
                                 .id(ObjectIdentifier(map))
                         }
                         Spacer(minLength: 0)
-                        TownBalance(status: status, sandbox: session.sandbox, editing: session.drawing)
+                        TownBalance(status: status, sandbox: session.sandbox, editing: session.holdsClock)
                     }
                     // Let the taller label set the height of both capsules.
                     .fixedSize(horizontal: false, vertical: true)
