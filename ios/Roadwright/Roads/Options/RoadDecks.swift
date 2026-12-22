@@ -9,56 +9,6 @@ enum RoadDecks {
         }
     }
 
-    static func shadow(_ ctx: CGContext, path: CGPath, width: CGFloat, level: Int,
-                       from: Int? = nil, to: Int? = nil) {
-        guard level > 0, path.boundingBox.intersects(ctx.boundingBoxOfClipPath.insetBy(dx: -width - 8, dy: -width - 8))
-        else { return }
-        ctx.saveGState()
-        let offset = CGFloat(level) * 2.5
-        ctx.translateBy(x: offset, y: offset)
-        let shadow = paint(0x242441).withAlphaComponent(0.3)
-        if from == 0 || to == 0 {
-            // At ground level the offset shadow would cross the approach.
-            let clear = shadow.withAlphaComponent(0)
-            gradient(ctx, path: path, width: width + 4,
-                     start: from == 0 ? clear : shadow, end: to == 0 ? clear : shadow)
-        } else {
-            ctx.setStrokeColor(shadow.cgColor)
-            ctx.setLineWidth(width + 4)
-            ctx.addPath(path)
-            ctx.strokePath()
-        }
-        ctx.restoreGState()
-    }
-
-    // Only ramps need a gradient. Both ends are in the path's order,
-    // including when the player draws backwards.
-    static func ramp(_ ctx: CGContext, path: CGPath, width: CGFloat,
-                     from: Int, to: Int, ground: UIColor) {
-        guard path.boundingBox.intersects(ctx.boundingBoxOfClipPath.insetBy(dx: -width, dy: -width))
-        else { return }
-        gradient(ctx, path: path, width: width,
-                 start: color(from, ground: ground), end: color(to, ground: ground))
-    }
-
-    static func gradient(_ ctx: CGContext, path: CGPath, width: CGFloat,
-                                 start: UIColor, end: UIColor) {
-        var first = CGPoint.zero
-        path.applyWithBlock { element in
-            if element.pointee.type == .moveToPoint { first = element.pointee.points[0] }
-        }
-        let colors = [start.cgColor, end.cgColor]
-        guard let gradient = CGGradient(colorsSpace: nil, colors: colors as CFArray, locations: nil) else { return }
-        ctx.saveGState()
-        ctx.addPath(path)
-        ctx.setLineWidth(width)
-        ctx.replacePathWithStrokedPath()
-        ctx.clip()
-        ctx.drawLinearGradient(gradient, start: first, end: path.currentPoint,
-                               options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-        ctx.restoreGState()
-    }
-
     static func guides(_ lines: [Float], in ctx: CGContext, zoom: CGFloat) {
         guard !lines.isEmpty else { return }
         ctx.saveGState()

@@ -23,10 +23,6 @@ private func checkHistoryButtons(_ session: Session) {
 
 @MainActor
 func checkRoadOptions(root: URL, input: Data, output: String) async throws {
-    let road: [Float] = [2, 30, 8, 0, 0, 100, 0]
-    precondition(StreetPreview.parallelGap([100, 42, 0, 42], roads: road) == 42)
-    precondition(StreetPreview.parallelGap([0, 42, 100, 55], roads: road) == nil)
-    precondition(StreetPreview.parallelGap([110, 42, 200, 42], roads: road) == nil)
     var options = RoadOptions()
     let tapEnd = Stroke(CGPoint(x: 80, y: 80), zoom: 2)
     precondition(options.shape(tapEnd, from: .zero) == .automatic)
@@ -79,7 +75,7 @@ func checkRoadOptions(root: URL, input: Data, output: String) async throws {
     await session.waitForInput()
     let ramp = session.preview!
     precondition(ramp.allowed && ramp.fromLevel == 0 && ramp.toLevel == 1, ramp.note)
-    precondition(ramp.summary.contains("Climb") && ramp.summary.contains("Level 1"))
+    precondition(ramp.summary.hasPrefix("Ground → level 1"))
     session.cancelTouch()
     await session.waitForInput()
     precondition(session.preview == nil && session.start?.x == 470 && session.options.flipped)
@@ -156,7 +152,7 @@ private func checkDirectDrawing(root: URL, input: Data) async {
     session.touch(continuation, ended: false)
     await session.waitForInput()
     let turn = session.preview!
-    precondition(turn.allowed && turn.summary.contains("Bend"), turn.note)
+    precondition(turn.allowed && turn.summary.contains("Radius"), turn.note)
     session.touch(continuation, ended: true)
     await session.waitForInput()
     precondition(session.start == turn.fingerEnd && session.canUndo)

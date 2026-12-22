@@ -14,7 +14,8 @@ extension ClipboardTool {
             ctx.stroke(box, width: 2 / zoom)
         }
         if let preview {
-            LayoutMap.ramps(preview.roads, in: ctx, zoom: zoom, color: color, arrow: arrow)
+            // A paste shows its finished roads already.
+            if preview.finished == nil { LayoutMap.ramps(preview.roads, in: ctx, zoom: zoom, color: color, arrow: arrow) }
             ctx.setStrokeColor(ink.cgColor)
             for plot in preview.plots { building(plot, color) }
         }

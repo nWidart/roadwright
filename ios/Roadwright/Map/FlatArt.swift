@@ -25,7 +25,7 @@ final class FlatArt: @unchecked Sendable {
 
     // The colours that depend on the town. The rest are in the coats.
     struct Colours: Decodable {
-        let INK, PAPER, CLOSED: Int
+        let INK, PAPER, CLOSED, BRIDGE, PILLAR, REFUSED, MEETS: Int
     }
 
     struct Layer {
@@ -61,6 +61,8 @@ final class FlatArt: @unchecked Sendable {
         let kmh: Int
         let colour: CGColor
         let light: Bool
+        // The colour on the ground and at each level, 0xRRGGBB.
+        let levels: [Int]
     }
 
     struct Marking {
@@ -123,7 +125,8 @@ final class FlatArt: @unchecked Sendable {
         kerb = file.roads.kerb
         farKerb = file.roads.farKerb
         surfaces = file.roads.surfaces.map {
-            Surface(kmh: $0.kmh, colour: Self.colour($0.colour), light: $0.ink == file.colours.PAPER)
+            Surface(kmh: $0.kmh, colour: Self.colour($0.colour), light: $0.ink == file.colours.PAPER,
+                    levels: [$0.colour] + $0.raised)
         }
         markings = file.roads.markings.map { line in
             let dash = line.dash ?? []
@@ -214,7 +217,10 @@ private struct ArtFile: Decodable {
     }
 
     struct Roads: Decodable {
-        struct Surface: Decodable { let kmh, colour, ink: Int }
+        struct Surface: Decodable {
+            let kmh, colour, ink: Int
+            let raised: [Int]
+        }
         struct Marking: Decodable {
             let kind: Int
             let light: Bool

@@ -72,6 +72,14 @@ final class OrbitMarkup: UIView {
             drawAreaPins(map.townPins, in: ctx, bounds: bounds, ground: ground)
             return
         }
+        // The finished look comes first, so the tools draw no road of their own.
+        if let plan = session.plannedWork {
+            ctx.saveGState()
+            ctx.concatenate(ground)
+            let art = PlanPainter(ctx, zoom: camera.camera.zoom, lane: CGFloat(map.snapshot.laneWidth), lift: inspection.levelOffset)
+            art.draw(session.ramp.problem == nil ? plan : plan.refused(art.art.colours.REFUSED))
+            ctx.restoreGState()
+        }
         switch tool {
         case .building, .clipboard:
             OrbitBuildings.draw(in: ctx, session: session, camera: camera, center: center)
@@ -94,6 +102,7 @@ final class OrbitMarkup: UIView {
             let zoom = camera.camera.zoom
             let color = paint(session.roadRefused ? 0xde4946 : 0xffd84d)
             if let plan = session.roadPlan {
+                guard plan.finished == nil else { return }
                 for road in plan.roads {
                     OrbitRoadOverlay.road(road.line, in: ctx, view: projection, width: CGFloat(road.width),
                                           oneWay: false, from: 0, to: 0, allowed: !session.roadRefused)

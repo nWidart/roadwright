@@ -223,14 +223,16 @@ enum OrbitRoadOverlay {
                           width: CGFloat, laneWidth: CGFloat, oneWay: Bool, paired: Bool, allowed: Bool) {
         guard draft.line.count >= 4 else { return }
         let from = Double(draft.fromLevel), to = Double(draft.toLevel)
-        for (lane, end) in zip(draft.slips, draft.slipLaneEnds) {
+        // The markup has drawn the finished look already.
+        let planned = draft.finished != nil
+        for (lane, end) in planned ? [] : Array(zip(draft.slips, draft.slipLaneEnds)) {
             let level = view.slipLevel(end: end, flipped: draft.flipped, from: from, to: to)
             road(lane, in: ctx, view: view, width: laneWidth, oneWay: true,
                  from: level, to: level, allowed: allowed)
         }
         let roads = view.roads(line: draft.line, paths: draft.paths, from: from, to: to,
                                flipped: draft.flipped, paired: paired, heights: draft.heights)
-        for road in roads {
+        for road in planned ? [] : roads {
             drawRoad(road, in: ctx, view: view, width: width, oneWay: oneWay, allowed: allowed)
         }
         RoadDecks.crossings(view.crossings(draft.marks, roads: roads), in: ctx, zoom: 1)

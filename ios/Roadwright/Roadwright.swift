@@ -593,8 +593,11 @@ struct PlayView: View {
     }
 
     private func quote(_ note: String, _ cost: Int32, _ upkeep: Int32, _ allowed: Bool) -> some View {
-        Text(allowed ? "\(note) · \(dollars(Int(cost), signed: false))" + upkeepNote(upkeep) : note)
-            .foregroundStyle(allowed ? ink : Color(red: 0.6, green: 0.12, blue: 0.1))
+        planned(allowed ? "\(note) · \(dollars(Int(cost), signed: false))" + upkeepNote(upkeep) : note, allowed)
+    }
+
+    private func planned(_ words: String, _ allowed: Bool) -> some View {
+        Text(words).foregroundStyle(allowed ? ink : Color(red: 0.6, green: 0.12, blue: 0.1))
     }
 
     @ViewBuilder private var feedback: some View {
@@ -614,7 +617,7 @@ struct PlayView: View {
                         quote(session.interchangeHint(draft), draft.cost, draft.upkeep, draft.allowed)
                     }
                 } else {
-                    quote(draft.note, draft.cost, draft.upkeep, draft.allowed)
+                    planned(draft.finished?.words ?? draft.note, draft.allowed)
                 }
             } else {
                 Text(choice.hint)
@@ -630,8 +633,7 @@ struct PlayView: View {
             Text(session.roadHint)
                 .foregroundStyle(session.roadRefused ? Color(red: 0.6, green: 0.12, blue: 0.1) : ink)
         } else if let draft = session.preview {
-            let roads = session.options.assisted ? session.map?.snapshot.roads ?? [] : []
-            quote(draft.feedback(roads: roads), draft.cost, draft.upkeep, draft.allowed)
+            planned(draft.summary, draft.allowed)
         } else if let notice = session.notice {
             Text(notice)
         } else {
