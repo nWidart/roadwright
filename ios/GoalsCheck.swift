@@ -84,11 +84,24 @@ extension Check {
         try await checkShiftHint(session, town: towns.shift)
         try await checkRepairBanner(session, town: towns.second)
 
-        // At midnight the card names the queue and leads to the road report.
+        // The advice on the longest queue leads to the lanes of its junction.
         session.load(.restore(Data(towns.queue.utf8)))
         await session.waitForInput()
         session.play(at: .fastest)
         let start = session.status!.tick
+        await session.play { deadline in
+            if session.status!.tick >= start + 60 { session.playing = false }
+            session.reward = nil
+            return deadline + .milliseconds(100)
+        }
+        let advice = await session.queueAdvice()!
+        let lanes = await session.reviewQueue(advice, on: session.map!, lanes: true)
+        await session.waitForInput()
+        precondition(lanes && session.junction.panel?.node == advice.node && session.junction.lanesFirst)
+        session.stopDrawing()
+
+        // At midnight the card names the queue and leads to the road report.
+        session.play(at: .fastest)
         await session.play { deadline in
             if session.daily != nil || session.status!.tick > start + 2600 { session.playing = false }
             session.reward = nil
