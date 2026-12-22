@@ -6,6 +6,7 @@ import androidx.activity.ComponentDialog
 import com.playroadwright.game.Source
 import com.playroadwright.game.playback.Playback
 import com.playroadwright.game.towns.StartMap
+import com.playroadwright.game.transit.buses
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -43,9 +44,13 @@ class LevelWindowCheck : Pictures() {
         assertTrue(shows)
     }
 
-    private fun Picture.assertPlays() {
+    private fun Picture.assertGoesOn() {
         val held = tick
         Picture.run("the clock to go on") { tick > held }
+    }
+
+    private fun Picture.assertPlays() {
+        assertGoesOn()
         assertEquals(Playback.Speed.FASTEST, session.speed)
         session.playing = false
     }
@@ -127,6 +132,67 @@ class LevelWindowCheck : Pictures() {
             dialog.onTouchEvent(MotionEvent.obtain(now, now, action, -50f, -50f, 0))
         }
         assertHeld()
+    }
+
+    // The clock stops only while the window is on the screen. What hides
+    // the window lets the clock go on, and it holds again once back.
+    @Test fun `a sheet that hides the window does not leave the clock held`() = app {
+        open(grown("level-4"))
+        click("Menu")
+        click("Town overview")
+        waitFor("Goals")
+        session.play(Playback.Speed.FASTEST)
+        Picture.run("the new level") { model.progress.visibleLevelUp != null }
+        assertGoesOn()
+        assertFalse(shows)
+        model.sheets.close()
+        Picture.run("the window of the new level") { shows }
+        assertHeld()
+        model.sheets.show {}
+        Picture.run("the sheet to hide the window") { !shows }
+        assertGoesOn()
+        model.sheets.close()
+        Picture.run("the window to come back") { shows }
+        assertHeld()
+        click("Continue")
+        assertPlays()
+    }
+
+    // The bus tool does not stop the clock by itself until it draws.
+    @Test fun `a tool that hides the window does not leave the clock held`() = app {
+        reach()
+        session.buses()
+        Picture.run("the tool to hide the window") { !shows }
+        assertGoesOn()
+        session.stopDrawing()
+        Picture.run("the window to come back") { shows }
+        assertHeld()
+    }
+
+    @Test fun `the window shows over an open menu`() = app {
+        open(grown("level-4"))
+        click("Menu")
+        session.play(Playback.Speed.FASTEST)
+        Picture.run("the window of the new level") { shows }
+        assertHeld()
+        click("Continue")
+        assertPlays()
+    }
+
+    @Test fun `the window shows with another dialog`() = app {
+        open(grown("level-4"))
+        session.error = "Something else"
+        Picture.run("the other dialog") { words { it == "Something else" } != null }
+        session.play(Playback.Speed.FASTEST)
+        Picture.run("the window of the new level") { shows }
+        assertHeld()
+        // Back goes to the window on top, which is the one of the level.
+        back()
+        Picture.run("the window to close") { !shows }
+        assertNotNull(words { it == "Something else" })
+        assertGoesOn()
+        session.error = null
+        assertPlays()
     }
 
     @Test fun `a midnight under the window keeps its day card`() = app {
