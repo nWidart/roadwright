@@ -76,7 +76,7 @@ class TownPictures(
 
     fun version(id: UUID): Int = versions[id] ?: 0
 
-    private fun file(id: UUID) = File(folder, "$id-$ART.webp")
+    private fun file(id: UUID) = File(folder, name(id))
 
     // Draw the open town as it is now. A sandbox has no place in the list.
     fun take() {
@@ -179,13 +179,16 @@ class TownPictures(
         }
     }
 
-    private companion object {
+    internal companion object {
         // Raise this when the map looks different, so that every picture is
         // drawn again.
-        const val ART = 2
+        private const val ART = 2
+
+        fun name(id: UUID) = "$id-$ART.webp"
+
         // The size of the web game's pictures.
-        const val WIDTH = 224
-        const val HEIGHT = 144
+        private const val WIDTH = 224
+        private const val HEIGHT = 144
     }
 }
 
