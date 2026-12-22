@@ -391,9 +391,9 @@ class JunctionCheck {
         assertEquals("Keep motorway lanes straight and clear of crossing traffic.", tool.message)
     }
 
-    // The overview's queue opens its junction.
+    // The overview's queue opens the lanes of its junction, as on the web.
     @Test
-    fun `the queue opens its junction`() = checking {
+    fun `the queue opens the lanes of its junction`() = checking {
         val session = bridged("Queue")
         session.stopDrawing()
         val progress = Progress(session, Inspection(session))
@@ -403,5 +403,6 @@ class JunctionCheck {
         assertNull(session.tool)
         assertTrue(progress.reviewJunction(report, session.map!!))
         assertEquals(node, session.junction?.panel?.node)
+        assertTrue(session.junction!!.showsLanes)
     }
 }

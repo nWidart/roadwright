@@ -160,12 +160,18 @@ fun Session.junctions(panel: JunctionView? = null) {
     tool.select(panel)
 }
 
-// Centre the map on the queue of the town overview and open its junction.
+// Open the lanes of a junction that a queue names.
+internal fun Session.junctionLanes(panel: JunctionView) {
+    junctions(panel)
+    (tool as? JunctionTool)?.showsLanes = true
+}
+
+// Centre the map on the queue of the town overview and open its lanes.
 // Answers false when the junction or the map changed since the overview
 // read them.
 suspend fun Progress.reviewJunction(report: QueueAdvice, survey: MapPaths): Boolean {
     val panel = read { it.junction(report.node) } ?: return false
     if (!guide(NextStep.Locate(report.x, report.y), survey)) return false
-    session.junctions(panel)
+    session.junctionLanes(panel)
     return true
 }

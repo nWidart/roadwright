@@ -7,6 +7,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import uniffi.roadwright_native.CommuteSample
 import uniffi.roadwright_native.DayReport
+import uniffi.roadwright_native.Game
 import uniffi.roadwright_native.JunctionDelay
 
 // The day report and the commute comparison. Rust writes the words of the
@@ -31,8 +32,7 @@ data class DailyNotice(
 )
 
 // Whether the commute banner waits for enough repeat commuters, shows a
-// comparison, or was closed until another town opens. A made-up town has
-// the road report in its place.
+// comparison, or was closed until the next road edit or another town.
 sealed interface CommuteFeedback {
     data object Waiting : CommuteFeedback
 
@@ -49,12 +49,19 @@ sealed interface CommuteFeedback {
 
     fun receive(sample: CommuteSample?): CommuteFeedback = when {
         // A fresh comparison has no matches until someone repeats a trip.
-        sample == null -> Waiting
+        // Hamlet and the scenarios have none till then.
+        sample == null || sample.count == 0u -> Waiting
         this == Dismissed -> Dismissed
         sample.count >= 3u -> Showing(sample)
         else -> Waiting
     }
 }
+
+// The commutes since the last road edit. A made-up town compares the
+// people of its road report.
+internal fun Game.comparison(): CommuteSample? =
+    if (generatedPlay()) roadReport()?.repair?.let { CommuteSample(it.matched, it.before, it.after, it.faster) }
+    else commuteSample()
 
 val CommuteSample.averages: String
     get() = "Average ${tenths(before)} s before · ${tenths(after)} s after"
