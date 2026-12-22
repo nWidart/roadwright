@@ -31,7 +31,7 @@ struct BusPerformance: View {
                 }
                 .font(.subheadline).padding(.top, 8).frame(maxWidth: .infinity, alignment: .leading)
             } label: {
-                Text("How we count").bold()
+                Text("How we count").bold().busRow()
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding()
@@ -48,12 +48,11 @@ struct BusPerformance: View {
                 }
             }
         }
-        // The system gives these buttons one line.
-        .buttonStyle(.bordered).dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .buttonStyle(.bordered)
     }
 
     private var linePicker: some View {
-        Picker("Bus line", selection: Binding(
+        menu("Bus line", shows: "\(line.id) · \(line.name)", selection: Binding(
             get: { line.id }, set: { session.buses(.inspect(.report($0))) }
         )) {
             ForEach(session.transit.lines) { Text("\($0.id) · \($0.name)").tag($0.id) }
@@ -61,9 +60,25 @@ struct BusPerformance: View {
     }
 
     private var dayPicker: some View {
-        Picker("Game day", selection: Binding(get: { chosen?.day ?? 0 }, set: { choose($0) })) {
+        menu("Game day", shows: chosen?.title ?? "", selection: Binding(get: { chosen?.day ?? 0 }, set: { choose($0) })) {
             ForEach(report.days, id: \.day) { Text($0.title).tag($0.day) }
         }
+    }
+
+    // A picker of its own is only 34 points high.
+    private func menu(
+        _ title: String, shows value: String, selection: Binding<UInt32>, @ViewBuilder choices: () -> some View
+    ) -> some View {
+        Menu {
+            Picker(title, selection: selection, content: choices)
+        } label: {
+            HStack(spacing: 4) {
+                Text(value).multilineTextAlignment(.leading)
+                Image(systemName: "chevron.up.chevron.down").imageScale(.small)
+            }
+            .frame(minHeight: 30)
+        }
+        .accessibilityLabel(title).accessibilityValue(value)
     }
 
     // Today stays open when midnight starts another day.

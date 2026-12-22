@@ -99,6 +99,13 @@ struct LeaveSchedule: ViewModifier {
     }
 }
 
+extension View {
+    // A menu in a list only takes taps on its words, unlike a button.
+    func busRow() -> some View {
+        frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+    }
+}
+
 // The number of a line in its colour, as on the web.
 struct LineBadge: View {
     let id: UInt32
@@ -185,7 +192,7 @@ private struct BusList: View {
             }
         } label: {
             Label("Sort by \(sort.rawValue.lowercased())", systemImage: arrow)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                .busRow()
         }
         .accessibilityValue(sort.descends != reversed ? "Largest first" : "Smallest first")
         .accessibilityHint("Choose the same order again to reverse it")

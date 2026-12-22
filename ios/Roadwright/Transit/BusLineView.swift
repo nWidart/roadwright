@@ -30,16 +30,18 @@ struct BusLineView: View {
         }
         Section("Fleet") {
             LabeledContent(notes.service) {
-                Button("Schedule") { session.editLine(line, page: .schedule) }
+                Button { session.editLine(line, page: .schedule) } label: { Text("Schedule").frame(minHeight: 30) }
                     .buttonStyle(.bordered).disabled(!notes.problem.isEmpty)
             }
             LabeledContent("Town fleet", value: notes.townFleet)
             if !notes.money.isEmpty { LabeledContent("This line", value: notes.money) }
             if let move = state.move {
-                Menu("Move \(move.bus) to…") {
+                Menu {
                     ForEach(move.targets, id: \.id) { target in
                         Button(target.name) { session.buses(.change(.transfer(from: line.id, to: target.id))) }
                     }
+                } label: {
+                    Text("Move \(move.bus) to…").busRow()
                 }
                 .disabled(!move.wait.isEmpty)
             }
