@@ -12,7 +12,7 @@ test('console commands change milestones and the budget without selecting tools'
   await panel.locator('input').clear();
 
   expect(await game.command('unlock')).toBe('Everything is unlocked.');
-  await expect(page.locator('#milestone')).toContainText('Everything is unlocked');
+  await expect(page.locator('#mission-card')).toBeHidden();
   const before = await game.budget();
   expect(await game.command('budget 1000')).toMatch(/^The crew has/);
   await expect.poll(game.budget).toBe(before + 1000);

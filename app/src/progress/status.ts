@@ -5,7 +5,8 @@ import type { Scene } from '../map/scene';
 import { LostList, SHOWN, drawRings, listKey, readJunctions, type Junction } from '../map/lost-time';
 import { sandboxDialog } from '../towns/sandbox';
 import { queueReview } from './queue';
-import { HistoryPanel } from './history-panel';
+import { Vitals } from './vitals';
+import { desktop } from '../desktop';
 
 export function setupStatus(
   sim: Sim, scene: Scene, centreOn: (x: number, y: number) => void,
@@ -14,35 +15,21 @@ export function setupStatus(
   const { map, ringLayers, showOverlay } = scene;
   const overlays = find('#overlays');
   const overlayButton = find<HTMLButtonElement>('#overlay-button');
-  const townChips = find('#town');
   const townWarning = find('#town-warning');
   const statsButton = find<HTMLButtonElement>('#stats-button');
   const stats = find('#stats');
   const clockDay = find('#clock-day');
   const clockTime = find('#clock-time');
-  /** The clock, and the town in a few lines for the panel the glance at it
-   *  opens. */
-  let shownTown = '';
-
-  function showClock(clock = sim.clock()) {
-    const [day, time] = clock.split(', ');
-    setText(clockDay, day);
-    setText(clockTime, time);
-  }
 
   function showStatus() {
-    showClock();
+    const [day, time] = sim.clock().split(', ');
+    setText(clockDay, day);
+    setText(clockTime, time);
     // The last thing the town says about itself is whether it is growing.
-    const said = sim.town_status().split(' · ');
-    // The glance has the people and how happy they are.
-    const rest = said.slice(1, -1).filter((chip) => !chip.endsWith('% happy'));
-    const chips = [...rest, `${sim.vehicle_count()} cars`];
-    if (!sim.deck_enabled()) chips.push(said.at(-1)!);
-    const text = chips.join('\n');
-    if (text === shownTown) return;
-    shownTown = text;
-    townChips.replaceChildren(...chips.map((chip) => Object.assign(document.createElement('li'), { textContent: chip })));
-    townWarning.textContent = said.at(-1)!;
+    const growth = sim.town_status().split(' · ').at(-1)!;
+    setText(townWarning, growth);
+    setText(find('#growth-now'), growth);
+    if (!stats.hidden) vitals.show(scene.overlay);
   }
 
   /** The worst junctions, as last asked, and what the list of them says. */
@@ -96,21 +83,29 @@ export function setupStatus(
   }
   const queue = queueReview(sim, locate);
   const roads = sim.generated_play() ? roadReport(sim, () => openStats(true), locate) : null;
-  const townHistory = new HistoryPanel(sim, showClock, () => {
+  const vitals = new Vitals(sim, layer => {
+    // A phone has no room for the map beside the numbers.
+    if (!desktop.matches) closePanels();
+    find<HTMLInputElement>(`input[name=overlay][value=${layer}]`).click();
+    showStatus();
+  }, () => {
     openStats(false);
     openOverlays(true);
     overlayButton.focus();
   });
   statsButton.addEventListener('click', () => openStats(statsButton.ariaExpanded !== 'true'));
+  find('#stats-close').addEventListener('click', () => openStats(false));
 
   /** Opens or closes the town's numbers. Closing them gives the focus they
    *  had back to the button. */
   function openStats(open: boolean) {
     if (!open && stats.contains(document.activeElement)) statsButton.focus();
     stats.hidden = !open;
-    if (open) queue.show();
-    else townHistory.show(false);
     statsButton.ariaExpanded = String(open);
+    if (!open) return;
+    queue.show();
+    showStatus();
+    stats.scrollTop = 0;
   }
 
   function reviewTraffic() {
@@ -154,7 +149,7 @@ export function setupStatus(
   }
 
   return {
-    roads, reviewTraffic, showStatus, showLostTime, drawDelays, townHistory, closePopup, closePanels,
+    roads, reviewTraffic, showStatus, showLostTime, drawDelays, vitals, closePopup, closePanels,
     get worstJunctions() { return worstJunctions; },
   };
 }

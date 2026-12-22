@@ -1,14 +1,15 @@
 // The town budget on the screen: the money the crew has left, in the town
-// at a glance; what a road costs, on a chip beside its length; the
-// card that says how the day went, at midnight; and the free-build switch.
+// at a glance; what a road costs, on a chip beside its length; the last day
+// in the town overview; the card that says how the day went, at midnight; and
+// the free-build switch, in Settings.
 // The rules are in the sim. The budget and the switch belong to the town:
 // they are saved with it and come back with it, and a new town starts with
 // free build off.
 
+import { html, nothing, render } from 'lit-html';
 import type { roadReport } from './road-report';
-import { dailyResult, dollars, finances, result, signed, type Ledger } from '../transit/finance';
-import { cityFinances } from './finances';
-import { accounts } from './accounts';
+import { dailyResult, dollars, finances, result, signed, type Finances, type Ledger } from '../transit/finance';
+import { cityFinances, money } from './finances';
 import { element, find, lessMotion } from '../dom';
 import { readJunctions, words, type Junction } from '../map/lost-time';
 import type { Sim } from '../pkg/sim_wasm.js';
@@ -49,21 +50,20 @@ function readDay(values: Uint32Array): Day | null {
 }
 
 /** The share of the workers who got to work on time, in words. */
-function share({ workers, onTime }: Day, ending: string): string {
+function share({ workers, onTime }: Day): string {
   if (workers === 0) return 'Nobody had a shift.';
-  return `${onTime} of ${workers} ${workers === 1 ? 'worker' : 'workers'} ${ending}.`;
+  return `${onTime} of ${workers} ${workers === 1 ? 'worker' : 'workers'} got in on time.`;
 }
 
 /** The budget in the glance and in the town's numbers, and the day's card. */
 export class Pay {
   readonly finances: ReturnType<typeof cityFinances>;
-  private launch = element('button', { type: 'button', textContent: 'City finances', id: 'open-finances' });
-  private accounts = element('details', { id: 'accounts' });
+  private launch = find('#open-finances');
   private cash = 0;
   private glance = find('#glance-budget');
   private card = find('#day-card');
-  private record = element('p');
-  private toggle = element('button', { type: 'button', id: 'free-build', textContent: 'Free build' });
+  private record = find('#budget');
+  private toggle = find<HTMLInputElement>('#free-build');
   private title = element('p', { id: 'day-title' });
   private went = element('p', { className: 'went' });
   private paid = element('p');
@@ -90,21 +90,11 @@ export class Pay {
     // was kept comes back with its last day.
     this.day = readDay(sim.last_day())?.day ?? 0;
 
-    // What the switch does, in words that are always there: a finger and
-    // the keyboard see no tooltip.
-    const about = element('p', {
-      id: 'free-build-about',
-      textContent: 'With free build on, roads and buses cost nothing and a day pays nothing.',
-    });
     // Roads are always free in the sandbox.
-    this.toggle.hidden = sandbox;
-    this.toggle.setAttribute('role', 'switch');
-    this.toggle.setAttribute('aria-describedby', about.id);
-    this.toggle.addEventListener('click', () => this.setFree(!sim.free_build()));
+    find('#town-settings').hidden = sandbox;
+    this.toggle.addEventListener('change', () => this.setFree(this.toggle.checked));
     this.finances = cityFinances(sim);
-    this.launch.setAttribute('aria-haspopup', 'dialog');
     this.launch.onclick = this.finances.show;
-    find('#budget').append(this.record, this.launch, this.accounts, this.toggle, about);
 
     const close = element('button', { type: 'button', className: 'close', textContent: '×', ariaLabel: 'Close' });
     this.worst.addEventListener('click', () => this.roads ? this.roads.show() : this.junction && go(this.junction.x, this.junction.y));
@@ -126,16 +116,14 @@ export class Pay {
     const left = free ? 'Free build' : dollars(cash) + (f.unfunded ? ' · Service paused' : '');
     const day = readDay(this.sim.last_day());
     this.launch.hidden = free;
-    this.accounts.hidden = free;
     const maintenance = f.midnight?.maintenance ?? 0;
     const relief = f.midnight?.relief ?? 0;
     const operating = dailyResult(day?.earned ?? 0, maintenance, f.last);
-    if (!free && (!this.accounts.childNodes.length || this.accounts.open)) accounts(this.accounts, f, day?.earned ?? 0);
     if (left !== this.glance.textContent) {
       const first = !this.glance.textContent;
       this.glance.textContent = left;
       this.glance.toggleAttribute('data-unfunded', !free && f.unfunded > 0);
-      this.toggle.ariaChecked = String(free);
+      this.toggle.checked = free;
       // The figure jumps when the crew spends, gets back or earns metres.
       // What the preview costs, or whether it is refused, may have changed
       // too. Not when the figure is first shown.
@@ -145,19 +133,32 @@ export class Pay {
       }
       this.cash = cash;
     }
-    const balance = `Operating result ${signed(operating)}.${day && !day.earned ? ' Free build at midnight.' : ''}`;
-    const record = day
-      ? `Day ${day.day} · ${share(day, 'on time')} ${balance}`
-      : free ? 'Free build is on.'
-      : this.sim.deck_enabled() ? 'Level up to earn more money and unlock map tiles.'
-      : 'The crew gets paid at the end of each day.';
-    if (record !== this.record.textContent) this.record.textContent = record;
-    if (day && day.day !== this.day) this.show(day, f.last, balance, relief);
+    this.showLastDay(day, operating, f);
+    if (day && day.day !== this.day) this.show(day, f.last, operating, relief);
     if (this.card.hidden || this.staysFor > 0) return;
     // It stays while it is being read: with the keyboard, or under a
     // pointer that hovers. A finger leaves a hover behind that means nothing.
     const hovered = matchMedia('(hover: hover)').matches && this.card.matches(':hover');
     if (!hovered && !this.card.contains(document.activeElement)) this.putAway();
+  }
+
+  /** The last day in the town overview. Workers who are late are the money
+   *  that traffic costs, so they are shown beside the result. */
+  private showLastDay(day: Day | null, operating: number, { free, unfunded }: Finances) {
+    const missed = this.sim.missed_pay();
+    this.record.hidden = !day && free;
+    render(html`
+      ${day ? html`
+        <div class="ui-row"><h3>Yesterday</h3><span>Day ${day.day}</span></div>
+        <div class="ui-row">Operating result ${money(operating)}</div>
+        ${day.workers ? html`
+          <div class="ui-row">Workers on time <strong>${day.onTime} of ${day.workers}</strong></div>
+          <progress max=${day.workers} .value=${day.onTime} aria-hidden="true"></progress>` : nothing}
+        ${!day.earned ? html`<p>Free build was on at midnight, so the day paid nothing.</p>`
+          : missed ? html`<p>Late arrivals cost the town ${dollars(missed)}.</p>` : nothing}`
+        : html`<p>The first daily result arrives at midnight.</p>`}
+      ${!free && unfunded > 0 ? html`<p data-warning>Bus service paused for lack of funds. Resume it in the line manager.</p>` : nothing}
+    `, this.record);
   }
 
   /** Counts `seconds` towards the time the card stays. Called only while
@@ -168,10 +169,11 @@ export class Pay {
 
   /** Shows the card for the day that has just ended. It takes no focus and
    *  stops nothing. */
-  private show(day: Day, last: Ledger | null, balance: string, relief: number) {
+  private show(day: Day, last: Ledger | null, operating: number, relief: number) {
     this.day = day.day;
     this.title.textContent = `Day ${day.day} is done`;
-    this.went.textContent = share(day, 'got in on time');
+    this.went.textContent = share(day);
+    const balance = `Operating result ${signed(operating)}.${day.earned ? '' : ' Free build at midnight.'}`;
     const missed = this.sim.missed_pay();
     const shifts = missed ? ' Missed shift income: ' + dollars(missed) + '.' : '';
     const details = [];

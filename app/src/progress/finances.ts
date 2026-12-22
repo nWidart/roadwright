@@ -41,9 +41,9 @@ interface Report {
   cash: number;
 }
 
-const money = (n: number) => html`<strong data-negative=${n < 0}>${signed(n)}</strong>`;
+export const money = (n: number) => html`<strong data-negative=${n < 0}>${signed(n)}</strong>`;
 
-function trend(days: Statement[], selected: Statement, net: boolean, select: (d: Statement) => void) {
+function trend(days: Statement[], selected: Statement | undefined, net: boolean, select: (d: Statement) => void) {
   const values = days.map(d => net ? d.net : d.operating);
   const high = Math.max(0, ...values);
   const low = Math.min(0, ...values);
@@ -101,8 +101,8 @@ function statement(d: Statement, generated: boolean, missed?: number, previous?:
   </div>`;
 }
 
-function firstDay(a: Ledger) {
-  return html`<section class="first-day">
+function todaySoFar(a: Ledger) {
+  return html`<div class="statement">
     <h3>Today so far</h3>
     ${row('Deliveries', a.deliveries)}
     ${row('Fares and transit funding', a.fares + a.funding)}
@@ -111,11 +111,8 @@ function firstDay(a: Ledger) {
     ${row('Roads after refunds', -a.roads)}
     ${row('Bus purchases', -a.purchases)}
     ${row('Cash change so far', cashChange(a), true)}
-    <div class="cash-empty">
-      <h3>First statement at midnight</h3>
-      <p>Taxes, commuter income and upkeep settle at midnight. Compare up to seven days of results here.</p>
-    </div>
-  </section>`;
+    <p>Taxes, commuter income and upkeep settle at midnight.</p>
+  </div>`;
 }
 
 function outlook(f: Forecast, generated: boolean) {
@@ -151,6 +148,7 @@ export function cityFinances(sim: Sim) {
     const generated = sim.generated_play();
     const missed = sim.missed_pay();
     const week = cash + 7 * forecast.operating;
+    // No day is selected while the statement shows today so far.
     let selected = days.at(-1);
     let net = false;
     function draw() {
@@ -168,16 +166,27 @@ export function cityFinances(sim: Sim) {
           ${forecast.operating < 0 ? 'Running costs exceed expected income. Review quiet bus periods and wide roads.' : ''}
           Upkeep is reduced if needed to leave $80 for repairs.</p>` : null}
         <div class="cash-grid">
-          ${selected ? html`<section>
+          ${days.length ? html`<section>
             <div class="ui-row"><h3>History</h3>
               <div class="ui-segments" role="group" aria-label="Chart">
                 <button aria-pressed=${!net} @click=${() => { net = false; draw(); }}>Operating</button>
                 <button aria-pressed=${net} @click=${() => { net = true; draw(); }}>Cash change</button>
               </div>
             </div>
-            ${trend(days, selected, net, day => { selected = day; draw(); })}
-            ${statement(selected, generated, selected === days.at(-1) ? missed : undefined, days[days.indexOf(selected) - 1])}
-          </section>` : firstDay(today)}
+            <div class="cash-days">
+              ${trend(days, selected, net, day => { selected = day; draw(); })}
+              <button aria-pressed=${!selected} @click=${() => { selected = undefined; draw(); }}>Today</button>
+            </div>
+            ${selected
+              ? statement(selected, generated, selected === days.at(-1) ? missed : undefined, days[days.indexOf(selected) - 1])
+              : todaySoFar(today)}
+          </section>` : html`<section class="first-day">
+            ${todaySoFar(today)}
+            <div class="cash-empty">
+              <h3>First statement at midnight</h3>
+              <p>Compare up to seven days of results here.</p>
+            </div>
+          </section>`}
           ${outlook(forecast, generated)}
         </div>`, dialog);
     }

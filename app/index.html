@@ -118,24 +118,27 @@
           </div>
         </div>
         <section id="day-card" class="card" aria-labelledby="day-title" hidden></section>
-        <section id="stats" class="card" aria-label="The town in numbers" hidden>
-          <button-group id="town-views" role="group" aria-label="Town statistics">
-            <button type="button" id="overview-button" aria-pressed="true">Overview</button>
-            <button type="button" id="history-button" aria-pressed="false" aria-controls="town-history">History</button>
-            <button type="button" data-statistics aria-haspopup="dialog">Statistics</button>
-          </button-group>
-          <section id="town-history" aria-label="Town history" hidden></section>
-          <ul id="town" aria-label="The town"></ul>
-          <div id="progress" aria-label="Milestones and traffic" role="group">
-            <p id="milestone"></p>
-            <ul id="unlocks" aria-label="Unlocks at the next milestone"></ul>
-            <p id="drives"></p>
+        <section id="stats" class="card" aria-labelledby="stats-title" hidden>
+          <header class="ui-row">
+            <h2 id="stats-title">Town overview</h2>
+            <button type="button" id="stats-close" class="ui-icon" aria-label="Close town overview">×</button>
+          </header>
+          <section id="queue-review" aria-label="Longest queue" hidden></section>
+          <ul id="town" aria-label="The town now"></ul>
+          <section id="growth" class="stats-part" aria-labelledby="growth-now">
+            <h3 id="growth-now"></h3>
             <div id="drives-bar" aria-hidden="true"><span id="drives-fill"></span><span id="drives-slows"></span><span id="drives-stop"></span></div>
+            <p id="drives"></p>
             <p id="growth-sum"></p>
+          </section>
+          <section id="budget" class="stats-part" aria-label="Last day"></section>
+          <div id="town-reports">
+            <button type="button" data-statistics aria-haspopup="dialog">Statistics</button>
+            <button type="button" id="open-finances" aria-haspopup="dialog">City finances</button>
           </div>
-          <div id="budget" aria-label="Town budget" role="group"></div>
-          <p id="impact" hidden></p>
-          <p id="transport-pay"></p>
+          <section id="town-roads" class="stats-part" aria-label="Road report">
+            <p id="impact" hidden></p>
+          </section>
           <p id="map-line">
             <a id="map-link" title="This map: open the link to play it again"></a>
             <a id="new-map">New map</a>
@@ -648,6 +651,11 @@
               <option value="continuous">Continuous</option>
             </select>
           </label>
+        </section>
+        <section id="town-settings" aria-labelledby="town-settings-title" hidden>
+          <h3 id="town-settings-title">This town</h3>
+          <label><input id="free-build" type="checkbox" aria-describedby="free-build-about"> Free build</label>
+          <p id="free-build-about">Free roads and buses, but no daily pay.</p>
         </section>
         <h3>Sandbox</h3>
         <p>Build freely with every tool unlocked. Sandbox progress stays in this tab.</p>

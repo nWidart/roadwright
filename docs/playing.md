@@ -50,6 +50,10 @@ Open **Overlays** to switch layers in one click. Pick a colour in the key to iso
 
 Open **Statistics** from Overlays or the town summary to compare six charts in a large, centred window. Move the slider or point at a chart to read all six values at the same time. The game pauses while you look. Readings are taken every 30 game minutes and cover up to one day since you opened the town.
 
+## Town overview
+
+Click the town's numbers at the top left to open the overview. A lane with a long queue comes first, with an idea to try and a way to the junction. Below it are happiness, the average trip, cars on the road and jobs. Click a number to colour the map by it, and click it again to clear the map. **Yesterday** shows the operating result, how many workers were on time and what late arrivals cost the town. The goals of the city level, and what the next level unlocks, are on the card below the town's numbers.
+
 ## Playing on a phone
 
 - In **Look**, drag to move and pinch to zoom. Tap the button between **−** and **+** to fit the town on screen. Two fingers move the map even while drawing.
@@ -69,15 +73,15 @@ A parked car stands for one person inside, including people who walked or took t
 
 From level 2, residents can walk up to 300 metres to work, shops or home along connected streets at ground level with a speed limit of 50 km/h or less. They can walk either way along a one-way street. The distance includes the walk to and from each door. A walk takes time and counts as a trip when the resident arrives. It does not add a car to the traffic score.
 
-## Town accounts
+## Town finances
 
-A new town starts with **$3,000**. Open the town overview and expand **Town accounts** to compare today with yesterday. Road spending includes refunds. The midnight payment includes $80 for the town, $4 per worker on time for the first 50, $1 for each additional worker on time and any tolls. Deliveries earn $3 on arrival. Answering a letter earns $150.
+A new town starts with **$3,000**. Open the town overview and choose **City finances**, then **Today**, to see the day so far. Road spending includes refunds. The midnight payment includes $80 for the town, $4 per worker on time for the first 50, $1 for each additional worker on time and any tolls. Deliveries earn $3 on arrival. Answering a letter earns $150.
 
 Open **City finances** in the overview for seven daily statements. Switch between the operating result and cash change, then select a day to see the breakdown. Operating results exclude construction, bus purchases, level rewards, letters and repair relief. The daily forecast combines current roads, taxes and bus schedules with average variable earnings from recent days. It excludes the first short day and days that ended in free build. Until a full day is recorded, variable earnings count as zero. The seven-day projection assumes conditions stay the same.
 
 At midnight, each four residents pay $1 in residential tax. Each filled job at a shop pays $1 in commercial tax if every product has a recent delivery. Empty shops and missing products reduce revenue. Offices and industry contribute through commuter and delivery income.
 
-Road upkeep follows replacement value, including extra lanes, bridges and bus paint. The first $500 is free. The next $30,000 costs 2% daily, then additional roads cost 1% daily. The preview estimates the change in the bill. If the bill would leave less than $80 for repairs, relief covers the difference. Free build skips both income and upkeep at midnight.
+Road upkeep follows replacement value, including extra lanes, bridges and bus paint. The first $500 is free. The next $30,000 costs 2% daily, then additional roads cost 1% daily. The preview estimates the change in the bill. If the bill would leave less than $80 for repairs, relief covers the difference. Turn on **Free build** in Settings to build roads and buy buses in this town for free. It skips both income and upkeep at midnight.
 
 Level rewards pay $30 for each of the first 20 new jobs and $10 per job for the next 60, up to $1,200. The 29 jobs at level 6 earn $690. Buildings and map tiles still come with the reward. A fresh console playtest starts with the normal opening balance. Loading, copying or importing an existing save keeps its money and counts existing buses as already paid for. Older saves keep the current and previous accounts they recorded. The first detailed statement appears at the next midnight.
 
@@ -121,7 +125,7 @@ The line reserves enough buses for its busiest period. Running costs follow sche
 
 Each bus in service costs **$60 per full day**. Riders pay **$3** on first boarding. Transfers are free. Public funding adds $3 at drop-off, plus a $6 bonus for reaching the final stop within twice the empty-road driving time plus one town hour. This includes the walk to the first stop and both waits. Five to ten direct trips cover a bus for a day. On a transfer, the first line gets $1 at the interchange and the second gets $2 plus any bonus at the final stop. A missed connection earns nothing for the second line.
 
-**Performance** shows fares, funding, running costs and the operating result for the selected day. Purchases appear separately in Town accounts. A broken route keeps its buses without running costs. When the next dollar of service is unaffordable, the line pauses and releases its buses. Resume it in the manager once you have funds.
+**Performance** shows fares, funding, running costs and the operating result for the selected day. Purchases appear separately in City finances. A broken route keeps its buses without running costs. When the next dollar of service is unaffordable, the line pauses and releases its buses. Resume it in the manager once you have funds.
 
 Use **Fleet** or **Stops** to find a bus or stop on the map. **Look** on a bus shows its passengers and where they get off. The bus stays visible while boarding, and its inspector stays open when it leaves. A broken route suspends service until you reconnect it or edit the stops.
 

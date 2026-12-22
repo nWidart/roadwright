@@ -2,6 +2,7 @@ import { test, expect } from './fixtures.mjs';
 import { DESK, PHONE, NARROW } from './browser.mjs';
 import { letterTowns } from './letter-towns.mjs';
 import { saves } from './saves.mjs';
+import { flipFreeBuild } from './town.mjs';
 
 test.describe.configure({ timeout: 150_000 });
 let towns;
@@ -530,10 +531,7 @@ test('free build announces both toggles and gives thanks without money', { tag: 
   });
   await game.settle();
   expect(await page.evaluate(() => window.said.at(-1))).toBe('Free build on: roads cost nothing. Free build off: roads cost money');
-  const stats = page.locator('#stats-button');
-  await stats.click();
-  await free.click();
-  await stats.click();
+  await flipFreeBuild(page, game);
   await count.click();
   await game.settle();
   const details = page.locator('#inspector-text');

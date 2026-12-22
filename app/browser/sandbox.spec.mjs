@@ -23,7 +23,7 @@ test('keep sandbox roads separate from ordinary, linked and named towns', { tag:
   const keep = page.locator('#keep-this');
   const mapLink = page.locator('#map-link');
   const deck = page.locator('#deck-tray');
-  const freeBuild = page.locator('#free-build');
+  const freeBuild = page.locator('#town-settings');
 
   const road = async () => {
     await page.keyboard.press('KeyR');

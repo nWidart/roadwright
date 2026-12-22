@@ -13,8 +13,16 @@ test('Clearing traffic, touch gestures and tool hints', { tag: '@town' }, async 
   // not every car in town: a stroke over open country leaves them all. It
   // waits for some to be out, then pauses, so that no car comes or goes.
   // The tests of the simulation check what it does take.
-  const carsOnRoad = async () => Number(/(\d+) cars/.exec(await page.locator('#town').textContent())?.[1] ?? 0);
+  const overview = page.locator('#stats-button');
+  const carsOnRoad = async () => {
+    await overview.dispatchEvent('click');
+    const cars = Number(/(\d+) cars/.exec(await page.locator('#town').textContent())?.[1] ?? 0);
+    await overview.dispatchEvent('click');
+    return cars;
+  };
+  await overview.dispatchEvent('click');
   expect(await playUntil(() => /[1-9]\d* cars/.test(document.querySelector('#town').textContent), 40_000)).toBe(true);
+  await overview.dispatchEvent('click');
   await page.locator('#pause').dispatchEvent('click');
   await page.locator('button[data-tool=bulldoze]').click();
   await page.locator('#bulldoze-modes').getByText('Clear traffic').click();
@@ -276,22 +284,13 @@ test('Daily earnings, phone layout and kept towns', { tag: '@town' }, async ({ p
   await shot('pay-5-day-card');
   await page.locator('#stats-button').dispatchEvent('click');
   await settle();
-  expect
-    .soft((await page.locator('#budget').textContent()).includes(`Operating result +$${earned}.`), 'the numbers keep the last day')
-    .toBeTruthy();
-  expect
-    .soft(
-      (await page.locator('#budget').textContent()).includes('a day pays nothing'),
-      'the numbers say what free build does, after a day has ended',
-    )
-    .toBeTruthy();
-  // In high contrast the knob of the switch is still drawn.
-  await page.emulateMedia({ forcedColors: 'active' });
-  const knob = await page.evaluate(() => getComputedStyle(document.querySelector('#free-build'), '::after').backgroundImage);
-  await page.emulateMedia({ reducedMotion: null, forcedColors: null });
-  expect.soft(knob.includes('gradient'), 'the knob of the switch shows in high contrast').toBeTruthy();
+  await expect.soft(page.locator('#budget'), 'the numbers keep the last day').toContainText(`Operating result +$${earned}`);
   await shot('pay-6-numbers-after-a-day');
   await page.locator('#stats-button').dispatchEvent('click');
+  await page.locator('#settings-button').click();
+  await page.locator('#free-build').scrollIntoViewIfNeeded();
+  await shot('pay-6-free-build-setting');
+  await page.locator('#settings-close').click();
   // On a phone: the budget, the card and the cost all inside the window.
   await size(PHONE);
   await shot('pay-7-phone-day-card');
@@ -359,7 +358,7 @@ test('Daily earnings, phone layout and kept towns', { tag: '@town' }, async ({ p
   // towns: each opens with free build off and the starting budget.
   const hamletMoney = await budget();
   await flipFreeBuild(page, game);
-  const hamletDay = await page.locator('#budget p').first().textContent();
+  const hamletDay = await page.locator('#budget').textContent();
 
   // Maps made up from a seed: the same seed gives the same map each time.
   // The last has a park west of the middle of the map.
@@ -394,7 +393,7 @@ test('Daily earnings, phone layout and kept towns', { tag: '@town' }, async ({ p
     .toHaveText('Free build');
   expect
     .soft(
-      (await page.locator('#budget p').first().textContent()) === hamletDay &&
+      (await page.locator('#budget').textContent()) === hamletDay &&
         !(await page.locator('#day-card').isVisible()),
       'the kept town opens with its last day in the numbers, and with no card for it',
     )

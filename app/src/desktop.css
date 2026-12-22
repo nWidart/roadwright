@@ -1,5 +1,4 @@
 #follow { border-color: var(--ink); min-block-size: 32px; }
-#impact, #transport-pay { font-size: 13px; }
 #mission-card .m-title { white-space: nowrap; }
 #guide { display: none; }
 #map-actions { display: contents; }
@@ -22,6 +21,10 @@
   #left { grid-template-columns: minmax(0, 1fr); }
   #mission-card .m-badge { min-width: 0; overflow-wrap: anywhere; }
   #left:has(#stats:not([hidden])) :is(#guide, #day-card, #lost-time) { display: none; }
+  /* The overview scrolls on its own, so the glance that closes it stays. */
+  #left:has(#stats:not([hidden])) { display: flex; flex-direction: column; align-items: start; }
+  #left:has(#stats:not([hidden])) :is(#goal-cards, .stats-row) { flex: none; }
+  #left > #stats { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
   #settings-button { display: inline-flex; font-size: 13px; }
   #guide button { min-block-size: 28px; min-inline-size: 28px; padding: 2px; }
   #guide { width: min(335px, 100%); padding: 6px 8px; display: flex; align-items: center; gap: var(--space-1); background: var(--attention); }
@@ -83,6 +86,7 @@
     width: min(350px, 42vw / var(--ui-scale, 1));
     max-width: none;
   }
+  #left:has(#stats:not([hidden])) { width: min(26.5rem, 46vw / var(--ui-scale, 1)); }
   /* The cards can use the space beneath the clock once the summary clears it. */
   .stats-row { max-width: calc((100vw / var(--ui-scale, 1) - 370px) / 2); min-height: 54px; }
 }

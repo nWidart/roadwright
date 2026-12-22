@@ -14,7 +14,7 @@ Work in order. Keep the existing building panel, deck and town saves.
 - Open Towns to save copies, switch towns, export a file or preview an import.
 - Change shortcuts in Settings. Help lists the current keys and lets you search by tool or action.
 - Start a temporary Sandbox, or try River crossing, Freight district or Morning peak in Scenarios.
-- Open History in the town overview for trip time, queues, budget and happiness over the last game day. The graphs start over when you reopen the town.
+- Open the town overview for happiness, trip time, cars and jobs. Click a number to show it on the map. The lines beside the numbers start over when you reopen the town.
 - Look for letters about blocked trips, noise and late deliveries. Open a letter to find the building.
 - Inspect a signal to see peak queues and how much green time drivers used. The readings start over after an edit or reload.
 

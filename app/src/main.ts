@@ -110,7 +110,7 @@ const status = setupStatus(sim, scene, view.centreOn, keepInstead, () => editor.
   editor.junctions.open(node);
   find('#junction-name').focus({ preventScroll: true });
 });
-const { townHistory, showStatus, showLostTime, drawDelays } = status;
+const { vitals, showStatus, showLostTime, drawDelays } = status;
 const { library, townChanged } = setupSaving(view.camera, announce, () => {
   // WebGL clears the drawing buffer after each frame.
   app.render();
@@ -176,7 +176,7 @@ let onTrial = opened ? OPENS_AFTER : 0;
 app.ticker.add((ticker) => {
   const seconds = Math.min(ticker.deltaMS / 1000, LONGEST_FRAME);
   const blocked = levelUpModal.open || settings.open || reference.open ||
-    library.dialog.open || sandboxDialog.open || townHistory.statistics.open || pay.finances.dialog.open || areas.dialog.open ||
+    library.dialog.open || sandboxDialog.open || vitals.statistics.open || pay.finances.dialog.open || areas.dialog.open ||
     editor.buses.performance.open || editor.buses.schedule.open;
   if (!blocked) {
     keyboard.panByKeys(seconds);
@@ -187,7 +187,7 @@ app.ticker.add((ticker) => {
     owed += seconds * pace();
     for (; owed >= stepSeconds; owed -= stepSeconds) {
       steps.advance();
-      townHistory.step();
+      vitals.step();
       if (onTrial > 0 && --onTrial === 0) openedWell();
     }
     pay.pass(seconds);

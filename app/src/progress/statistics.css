@@ -77,6 +77,10 @@ body:has(#bus-performance[open]) #statistics::backdrop { opacity: 0; }
   padding: var(--space-3) var(--space-4);
   background: color-mix(in srgb, var(--line) 6%, var(--paper));
 }
+#statistics-charts .trips { --line: #245fb4; }
+#statistics-charts .queues { --line: #a53d2a; }
+#statistics-charts .money { --line: #187054; }
+#statistics-charts .happiness { --line: #77449d; }
 #statistics-charts .people { --line: #875413; }
 #statistics-charts .vehicles { --line: #14657c; }
 #statistics h3 { font-size: var(--text-body); font-weight: 600; }
@@ -113,7 +117,16 @@ body:has(#bus-performance[open]) #statistics::backdrop { opacity: 0; }
   z-index: 1;
   pointer-events: none;
 }
-#statistics-charts article svg { height: clamp(90px, 42dvh - 200px, 192px); background: transparent; }
+#statistics-charts article svg {
+  display: block;
+  width: 100%;
+  height: clamp(90px, 42dvh - 200px, 192px);
+  color: var(--line);
+}
+.trend path {
+  stroke-width: 2.5;
+  vector-effect: non-scaling-stroke;
+}
 #statistics-charts small { display: block; }
 
 @media (max-width: 880px) {

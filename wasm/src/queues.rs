@@ -10,7 +10,10 @@ pub struct QueueAdvice {
     pub node: u32,
     pub x: f32,
     pub y: f32,
-    pub evidence: String,
+    /// How many wait, and which side they come from.
+    pub title: String,
+    /// How long the lane holds them up, and where they are going.
+    pub detail: String,
     pub idea: String,
 }
 
@@ -38,14 +41,17 @@ impl Queue {
     }
 
     fn turns(&self) -> String {
-        let mut text = format!(
-            "Left {} · Straight {} · Right {}",
-            self.left, self.ahead, self.right
-        );
-        if self.back > 0 {
-            text += &format!(" · U-turn {}", self.back);
-        }
-        text
+        [
+            (self.left, "turning left"),
+            (self.ahead, "going straight"),
+            (self.right, "turning right"),
+            (self.back, "turning back"),
+        ]
+        .iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, way)| format!("{count} {way}"))
+        .collect::<Vec<_>>()
+        .join(", ")
     }
 }
 
@@ -81,15 +87,12 @@ impl Sim {
             .any(|(&e, q)| graph.edge(e).segment != road && q.waiting() >= 2);
         let side = compass(graph.segment(road).direction_from(node));
         let delay = self.world.delay(edge);
-        let mut evidence = format!(
-            "{} waiting in one lane from the {side} · {delay:.0} s lane delay. {}.",
-            queue.waiting(),
-            queue.turns()
-        );
+        let title = format!("{} waiting in one lane from the {side}", queue.waiting());
+        let mut detail = format!("{delay:.0} s lane delay. {}.", queue.turns());
         let pos = graph.node(node).pos;
         let at_node = || self.junction_at(pos.x, pos.y, 1.) == node.0 as i32;
         let idea = if queue.crossing >= 2 {
-            evidence += &format!(" {} are crossing town between gates.", queue.crossing);
+            detail += &format!(" {} are crossing town between gates.", queue.crossing);
             "Look for a bypass between the gates to keep through traffic off this street."
         } else if graph.motorway_at(node)
             && sim::junction::merges_into_lane(graph, node, road)
@@ -118,7 +121,8 @@ impl Sim {
             node: node.0,
             x: pos.x,
             y: pos.y,
-            evidence,
+            title,
+            detail,
             idea: idea.into(),
         })
     }
@@ -153,10 +157,13 @@ fn the_turn_breakdown_accounts_for_every_queued_vehicle() {
     let mut queue = Queue::default();
     queue.record(Turning::Back);
     assert_eq!(queue.waiting(), 1);
-    assert!(queue.turns().contains("U-turn 1"));
+    assert_eq!(queue.turns(), "1 turning back");
     for turn in [Turning::Left, Turning::Right, Turning::Ahead, Turning::Back] {
         queue.record(turn);
     }
     assert_eq!(queue.waiting(), 5);
-    assert_eq!(queue.turns(), "Left 1 · Straight 1 · Right 1 · U-turn 2");
+    assert_eq!(
+        queue.turns(),
+        "1 turning left, 1 going straight, 1 turning right, 2 turning back"
+    );
 }

@@ -1,6 +1,7 @@
 import { test, expect } from './fixtures.mjs';
 import { DESK, PHONE } from './browser.mjs';
 import { saves, full, restore } from './saves.mjs';
+import { flipFreeBuild } from './town.mjs';
 
 const open = (page, game, query = '') => game.reloads(() => page.goto('/' + (query || '?play')));
 const keptMap = async page => JSON.parse(await saves(page).read()).map;
@@ -158,12 +159,6 @@ test('replacement asks first and restores focus on cancellation', { tag: '@town'
   expect(await keptMap(page)).toBe(2);
 });
 
-async function flipFreeBuild(page) {
-  await page.locator('#stats-button').click();
-  await page.locator('#free-build').click();
-  await page.locator('#stats-button').click();
-}
-
 test('replacing the hamlet preserves the camera, buildings, budget and clock', { tag: '@town' }, async ({ page, game }) => {
   await savedHamlet(page, game, 2);
   const start = await game.budget();
@@ -199,7 +194,7 @@ test('replacing the hamlet preserves the camera, buildings, budget and clock', {
   };
   await expect.poll(game.budget).toBeLessThan(start);
   const money = await game.budget();
-  await flipFreeBuild(page);
+  await flipFreeBuild(page, game);
   const built = await standing();
   await game.shot('keep-0-not-kept');
   await replace(page);
@@ -209,7 +204,7 @@ test('replacing the hamlet preserves the camera, buildings, budget and clock', {
   expect(await standing()).toEqual(built);
   await expect(page.locator('#undo')).toHaveAttribute('aria-disabled', 'true');
   await expect(page.locator('#glance-budget')).toHaveText('Free build');
-  await flipFreeBuild(page);
+  await flipFreeBuild(page, game);
   await expect(page.locator('#clock-day')).toHaveText('Day 1');
   await expect.poll(game.budget).toBe(money);
 

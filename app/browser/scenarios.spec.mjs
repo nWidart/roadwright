@@ -72,10 +72,10 @@ test('a completed river crossing survives other scenarios and sandbox play', { t
       await expect(page.locator('#guide-action')).toContainText('Connect the two banks');
       await page.locator('#redo').click();
       await expect(page.locator('#guide-action')).toContainText('Route open');
-      await page.locator('#stats-button').click();
-      const upcoming = await page.locator('#unlocks li').allTextContents();
+      const goals = page.locator('#mission-toggle');
+      if (await goals.getAttribute('aria-expanded') !== 'true') await goals.click();
+      const upcoming = (await page.locator('.m-unlocks span').textContent()).split(', ');
       expect(upcoming).toContain('Two-lane roundabout');
-      await page.locator('#stats-button').click();
       await page.locator('#towns').click();
       await expect(page.locator('#town-preview')).toContainText('River crossing');
       await page.locator('#town-name').fill('Bridge town');

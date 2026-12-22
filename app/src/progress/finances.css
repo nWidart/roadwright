@@ -72,8 +72,14 @@
   grid-auto-columns: minmax(0, 1fr);
   grid-auto-flow: column;
   gap: 2px;
+}
+.cash-days {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2);
   margin-block: 8px 12px;
 }
+.cash-days > button { align-self: end; min-block-size: var(--control-height); font-size: var(--text-small); }
 .cash-chart button {
   min-inline-size: 0;
   display: grid;
@@ -96,7 +102,8 @@
   border-radius: 3px;
 }
 .cash-chart i[data-negative=true] { background: var(--warn-ink); }
-#city-finances :is(.outlook, .first-day) > h3 { margin: 9px 0 12px; }
+#city-finances .outlook > h3,
+#city-finances .first-day > .statement h3 { margin: 9px 0 12px; }
 #city-finances .outlook p + h3 { margin: 18px 0 8px; }
 #city-finances .statement h3 { margin-bottom: 6px; }
 .cash-empty { margin-top: 20px; padding: 16px; border: 1px dashed var(--stroke); border-radius: var(--radius-panel); }

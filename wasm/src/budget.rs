@@ -2,7 +2,7 @@
 //! what the change in the preview costs, how the last day went and the
 //! free-build switch. The rules are in `sim::budget`.
 
-use sim::budget::{self, FLOOR};
+use sim::budget;
 use sim::graph::{Edit, SegmentId};
 use wasm_bindgen::prelude::*;
 
@@ -11,12 +11,6 @@ use crate::Sim;
 #[wasm_bindgen]
 pub fn starting_budget() -> i32 {
     budget::START
-}
-
-/// The guaranteed income for a day.
-#[wasm_bindgen]
-pub fn pay_floor() -> u32 {
-    FLOOR
 }
 
 #[wasm_bindgen]
@@ -32,11 +26,6 @@ pub fn full_rate_workers() -> u32 {
 #[wasm_bindgen]
 pub fn pay_extra() -> u32 {
     budget::FOR_EACH_EXTRA
-}
-
-#[wasm_bindgen]
-pub fn pay_delivery() -> i32 {
-    budget::FOR_EACH_LOAD
 }
 
 #[wasm_bindgen]
@@ -185,7 +174,7 @@ impl Sim {
 
 #[cfg(test)]
 mod tests {
-    use sim::budget::{Crossings, FOR_EACH_ON_TIME, GIVEN_BACK, START};
+    use sim::budget::{Crossings, FLOOR, FOR_EACH_ON_TIME, GIVEN_BACK, START};
     use sim::graph::Graph;
     use sim::town::{DAY, Town};
     use sim::world::{DT, World};

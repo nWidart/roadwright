@@ -128,12 +128,6 @@ test('Construction costs, refused roads and refunds', { tag: '@town' }, async ({
   await page.keyboard.press('KeyV');
   await page.locator('#stats-button').dispatchEvent('click');
   await settle();
-  expect
-    .soft(
-      (await page.locator('#budget').textContent()).includes('a day pays nothing'),
-      'the numbers say what free build does, before a day has ended',
-    )
-    .toBeTruthy();
   await shot('pay-3-numbers');
   await page.locator('#stats-button').dispatchEvent('click');
   // Free build hides the budget and road costs.

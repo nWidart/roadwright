@@ -37,12 +37,10 @@ test('first guidance, empty history and reshape undo', { tag: '@desktop' }, asyn
   await expect(page.locator('#deck-tray')).toBeHidden();
   await game.shot('first');
   await page.locator('#stats-button').click();
-  await page.locator('#history-button').press('Space');
-  const history = page.locator('#town-history');
-  await expect(history).toBeVisible();
-  await expect(history).toContainText('No completed trips');
-  await expect(history).toContainText('No residents');
-  await game.shot('history-empty');
+  const town = page.locator('#town');
+  await expect(town).toContainText('No completed trips');
+  await expect(town).toContainText('No residents');
+  await game.shot('overview-empty');
   await page.keyboard.press('Escape');
   await expect(page.locator('#stats-button')).toBeFocused();
   await page.locator('#guide-action').click();
@@ -305,10 +303,9 @@ test('inspect a stranded household, letters and history', { tag: '@desktop' }, a
   await game.shot('road-traffic');
   await page.keyboard.press('Escape');
   await page.locator('#stats-button').click();
-  await expect(page.locator('#milestone')).toContainText('Level 1');
-  await expect(page.locator('#milestone')).not.toContainText('of 2 people');
-  await expect(page.locator('#drives')).toContainText('deliveries');
-  await expect(page.locator('#growth-sum')).toContainText('Targets');
+  // The mission card has the goals. The overview has none to repeat.
+  await expect(page.locator('#growth')).toBeHidden();
+  await expect(page.locator('#budget')).toContainText('Workers on time');
   await game.shot('stats');
   await page.locator('#new-map').click({ trial: true });
   await page.locator('#stats-button').click();
@@ -374,38 +371,36 @@ test('inspect a stranded household, letters and history', { tag: '@desktop' }, a
     await page.keyboard.press('Escape');
   }
   await page.locator('#stats-button').click();
-  await page.locator('#history-button').click();
-  const history = page.locator('#town-history');
-  await expect(history.locator(':scope > strong')).toContainText('Day 6, 06:00');
-  await expect(history.locator(':scope > strong')).not.toContainText('Day 1,');
-  // Watch every update, including the ones between Playwright assertions.
-  await history.evaluate(panel => {
-    window.historyAhead = false;
-    window.historyObserver = new MutationObserver(() => {
-      const end = panel.querySelector(':scope > strong').textContent.split(' – ').at(-1);
-      const now = document.querySelector('#clock-day').textContent + ', ' + document.querySelector('#clock-time').textContent;
-      if (end > now) window.historyAhead = true;
-    });
-    window.historyObserver.observe(panel, { childList: true });
-  });
+  const panel = page.locator('#stats');
+  const town = page.locator('#town');
+  const lines = town.locator('.trend');
+  // A line needs two readings, half a game hour apart.
   await game.speed(8);
-  await expect(history).toContainText('Day 7,', { timeout: 12_000 });
+  await expect(lines).toHaveCount(3, { timeout: 12_000 });
   await page.locator('#pause').click();
-  await staysStill(history, 600);
-  expect(await page.evaluate(() => {
-    window.historyObserver.disconnect();
-    return window.historyAhead;
-  })).toBe(false);
-  await expect(history.locator('[role=img][aria-label] svg path')).toHaveCount(4);
-  expect(await history.locator('.money path').evaluate(path => path.getBBox().height)).toBeGreaterThan(0);
+  await game.rewritten();
+  await staysStill(town, 600);
   for (const width of widths) {
     await resize(width);
-    await game.shot('history-' + width);
-    expect(await history.evaluate(panel => panel.scrollWidth <= panel.clientWidth &&
-      panel.getBoundingClientRect().bottom <= document.querySelector('#left').getBoundingClientRect().bottom)).toBe(true);
+    await game.shot('overview-' + width);
+    await expect(panel).toBeInViewport({ ratio: 1 });
+    expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.locator('#new-map').click({ trial: true });
+    await expect(page.locator('#stats-close')).toBeInViewport({ ratio: 1 });
   }
-  await page.locator('#overview-button').click();
-  await expect(page.locator('#new-map')).toBeVisible();
+  // A number shows its layer on the map, and hides it again.
+  const trip = town.getByRole('button', { name: 'Average trip' });
+  await trip.click();
+  await expect(trip).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('input[name=overlay][value=traffic]')).toBeChecked();
+  await expect(page.locator('#overlay-key')).toBeVisible();
+  await game.shot('overview-layer');
+  await trip.click();
+  await expect(trip).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('input[name=overlay][value=none]')).toBeChecked();
+  await page.locator('#stats-close').click();
+  await expect(panel).toBeHidden();
+  await expect(page.locator('#stats-button')).toBeFocused();
 });
 
 for (const via of ['continue', 'escape']) {
