@@ -258,3 +258,29 @@ fn later_satisfaction_advice_matches_the_focused_loss() {
     m.satisfaction = 1.;
     assert!(matches!(objective(&sim, &m, None).action, NextStep::Wait));
 }
+
+#[test]
+fn the_steps_use_the_words_of_the_web() {
+    let farm = place(Model::Farm);
+    assert_eq!(
+        farm.text,
+        "Place a farm on green farmland. Trucks need a route to the shops."
+    );
+    let first = |name: &str| {
+        let game = Game::with(Sim::scenario(name).unwrap());
+        game.progression().objective.unwrap().text
+    };
+    assert!(
+        first("river").starts_with(
+            "Connect the two banks. A street over water makes a bridge automatically."
+        )
+    );
+    assert_eq!(
+        first("freight"),
+        "Link both western streets to the eastern farms. Workers need a way back."
+    );
+    assert_eq!(
+        first("peak"),
+        "Link both housing streets to the offices up north. Try splitting the morning rush."
+    );
+}
