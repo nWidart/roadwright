@@ -1,15 +1,21 @@
 package com.playroadwright
 
+import android.content.ComponentCallbacks2
+import com.playroadwright.game.Source
 import com.playroadwright.game.junctions.JunctionControl
 import com.playroadwright.game.map.Point
+import com.playroadwright.game.map.Stroke
 import com.playroadwright.game.overlays.MapLayer
 import com.playroadwright.game.roads.street
 import com.playroadwright.game.towns.Camera
 import java.time.Duration
 import kotlin.math.hypot
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.annotation.Config
 
 // The flat map's own art, one place for each thing it paints: land and
 // water, a street up close, raised roads with traffic over and under them,
@@ -73,6 +79,77 @@ class MapArtPictures : Pictures() {
             // whole pixels.
             assertEquals("the sign at $x, $y", 0xfffffef7.toInt(), colour(center.x, center.y))
         }
+    }
+
+    // Android asks for memory back while the map of a new town is painted.
+    // That map must still come.
+    @Test fun paintsTheTownWhenMemoryIsShort() = app {
+        val before = session.map
+        session.load(Source.Import(playtest("level-25")))
+        Picture.run("the next town") { !session.loading && session.map !== before }
+        repeat(40) {
+            overview!!.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+            Picture.frames(Duration.ofMillis(16))
+            Thread.sleep(5)
+        }
+        settle()
+        assertSame(session.map, overview!!.showing().paths)
+    }
+
+    // After such a call the sharp pictures go, and come back on their own.
+    @Test fun turnsSharpAgainAfterMemoryWasShort() = app {
+        look("level-25", 865.0, -895.0, 3.0)
+        settle()
+        val overview = overview!!
+        assertTrue(overview.showing().sharp)
+        overview.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+        assertEquals(0L, overview.pictureBytes().second)
+        assertTrue(overview.pictureBytes().first > 0)
+        Picture.run("the map to turn sharp") { overview.showing().sharp }
+    }
+
+    // A second edit comes while the map still shows the one before the
+    // first. A picture of the old map must not take the new roads away.
+    @Test fun newRoadsStayUntilThePicturesHaveThem() = app {
+        session.camera = Camera(510.0, 680.0, 1.0)
+        session.street()
+        settle()
+        val before = session.map
+        for (x in listOf(470.0, 550.0)) session.touch(Stroke(Point(x, 680.0), 1.0), ended = true)
+        Picture.run("the new road") { session.map !== before }
+        Picture.frames(Duration.ofMillis(16))
+        assertTrue(map.showsNewRoads)
+        overview!!.changed()
+        assertTrue(map.showsNewRoads)
+        settle()
+        assertFalse(map.showsNewRoads)
+    }
+
+    // The sharpest phone screens leave a picture little room to pan. Each
+    // must still last for more than one step of the camera.
+    @Test
+    @Config(qualifiers = "w412dp-h892dp-560dpi")
+    fun panPaintsNowAndThen() = app {
+        look("level-25", 865.0, -895.0, 2.0)
+        settle()
+        val first = overview!!.painted
+        repeat(12) {
+            session.camera = session.camera!!.copy(x = 865.0 + it)
+            settle()
+            assertTrue(overview!!.showing().sharp)
+        }
+        val painted = overview!!.painted - first
+        assertTrue("$painted pictures for 12 steps", painted <= 3)
+    }
+
+    // The biggest screens show the map as sharply as they can.
+    @Test
+    @Config(qualifiers = "w1920dp-h1080dp-land-xhdpi")
+    fun sharpOnABigScreen() = app {
+        look("level-25", 865.0, -895.0, 2.0)
+        settle()
+        assertEquals(3840 to 2160, overview!!.width to overview!!.height)
+        assertTrue(overview!!.showing().sharp)
     }
 
     // Show how busy the roads are, and ring one road that is raised.

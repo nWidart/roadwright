@@ -316,7 +316,9 @@ class Picture(val activity: MainActivity) : AutoCloseable {
         return picture.getPixel(0, 0)
     }
 
-    // The view that draws the tool and the magnifier.
+    // The map under the play screen, and the view in it that draws the tool
+    // and the magnifier.
+    val map: MapView get() = activity.window.decorView.all().filterIsInstance<MapView>().single()
     val scene: SceneView get() = activity.window.decorView.all().filterIsInstance<SceneView>().single()
 
     // The view that draws the map. Compose makes it in its first frame.
