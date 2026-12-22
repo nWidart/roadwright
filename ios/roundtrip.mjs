@@ -9,7 +9,7 @@ import { builder } from '../tools/landscape/layout.mjs';
 import { openTown } from './open-town.mjs';
 import { survey } from '../app/src/map/demand-survey.ts';
 import { TownHistory } from '../app/src/progress/history.ts';
-import { classify, layers, liveModes, supplierBands } from '../app/src/map/overlay-bands.ts';
+import { classify, layers, liveModes } from '../app/src/map/overlay-bands.ts';
 
 initSync({ module: readFileSync(new URL('../app/src/pkg/sim_wasm_bg.wasm', import.meta.url)) });
 const sim = Sim.scenario('river');
@@ -158,10 +158,8 @@ if (!output) {
   if (has('layers')) {
     const scales = JSON.parse(readFileSync(output + '.layers.json', 'utf8'));
     for (const layer of Object.keys(layers)) {
-      // One phone may still show the four readings of a supplier.
-      const old = layer === 'logistics' && scales[layer].length === supplierBands.length;
-      const bands = old ? supplierBands : layers[layer].bands;
-      const minimum = layer === 'logistics' && !old ? -3 : ['logistics', 'noise', 'air', 'access'].includes(layer) ? -1 : 0;
+      const bands = layers[layer].bands;
+      const minimum = layer === 'logistics' ? -3 : ['noise', 'air', 'access'].includes(layer) ? -1 : 0;
       assert.deepEqual(scales[layer], bands.map(({ color }, i) => [Math.fround(bands[i - 1]?.upTo ?? minimum), color]));
     }
     assert.deepEqual(scales.live, liveModes.map(({ color }, i) => [i, color]));
