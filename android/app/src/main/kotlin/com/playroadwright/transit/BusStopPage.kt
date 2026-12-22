@@ -59,7 +59,7 @@ internal fun BusStopPage(tool: BusTool, session: Session, transit: Transit, stop
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         transit.line(visit.line)?.let { LineBadge(it) }
-                        ReportRow("To ${queue.to}", "${queue.waiting}", Modifier.weight(1f))
+                        ReportRow(queue.to, "${queue.waiting}", Modifier.weight(1f))
                     }
                 }
             }

@@ -11,6 +11,7 @@ import com.playroadwright.game.transit.buses
 import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -197,6 +198,21 @@ class TransitPictures : Pictures() {
         session.buses(Request.Inspect(Page.Stop(tool.transit.stops[0].id)))
         settle()
         assertTrue(tool.transit.page is Page.Stop)
+    }
+
+    // Who waits for which stop.
+    @Test fun queue() = picture("transport-stop-queue") {
+        open(playtest("level-10"))
+        click("Transport")
+        val queue = tool.transit.stops.firstNotNullOf { stop ->
+            session.buses(Request.Inspect(Page.Stop(stop.id)))
+            settle()
+            tool.transit.board!!.arrivals.firstNotNullOfOrNull { it.queue.firstOrNull() }
+        }
+        assertTrue(tool.transit.stops.any { queue.to == "To ${it.name}" })
+        reach("Show on map")
+        waitFor(queue.to)
+        assertThrows(IllegalStateException::class.java) { find("To ${queue.to}") }
     }
 
     // Place a stop on its own.
