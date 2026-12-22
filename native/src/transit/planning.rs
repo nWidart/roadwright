@@ -244,6 +244,8 @@ pub struct BusDraftNotes {
     pub limit: u32,
     /// Under the periods.
     pub schedule: String,
+    /// Why this draft has no service: "Run at least one bus in one period."
+    pub no_service: String,
     /// "Estimated service every 40 min", for one service all day.
     pub service: String,
     /// The round trip and the wait.
@@ -256,6 +258,8 @@ pub struct BusDraftNotes {
     pub peak: String,
     /// "Use 1 available · Buy 1", "Same fleet" or "Buses assigned on resume".
     pub fleet: String,
+    /// The same in the schedule: "Fleet assigned on resume" for a paused line.
+    pub fleet_in_schedule: String,
     /// "$250 now · $90 left".
     pub payment: String,
     /// The same in a schedule that is not saved yet: "$250 on save · $90 left".
@@ -263,6 +267,9 @@ pub struct BusDraftNotes {
     /// There is too little money for this fleet.
     pub short: bool,
     pub can_save: bool,
+    /// "Use schedule" puts the periods in the draft. It costs nothing yet, so
+    /// only the save asks for the money.
+    pub can_use_schedule: bool,
 }
 
 fn draft_notes(sim: &Sim, draft: &BusProposal) -> BusDraftNotes {
@@ -281,6 +288,11 @@ fn draft_notes(sim: &Sim, draft: &BusProposal) -> BusDraftNotes {
     let assigned = line.filter(|line| !line.paused).map_or(0, Line::fleet);
     let quote = Quote::new(&f, buses, assigned);
     let short = !paused && quote.short;
+    let changes = if quote.changes.is_empty() {
+        "Same fleet".into()
+    } else {
+        quote.changes.clone()
+    };
     let daily = daily_cost(&periods, f.daily);
     let limit = ((plan.seconds / f64::from(draft.interval.max(1))).ceil() as u32).max(1);
     let changed = line.is_none_or(|line| {
@@ -322,14 +334,13 @@ fn draft_notes(sim: &Sim, draft: &BusProposal) -> BusDraftNotes {
             })
             .collect(),
         limit,
-        schedule: match buses {
-            0 => "Run at least one bus in one period.",
-            _ if valid && buses >= limit => {
-                "The minimum gap limits service. Extra buses won’t shorten the wait."
-            }
-            _ => "Each period runs until the next starts. Set 0 buses for no service.",
+        schedule: if valid && buses >= limit {
+            "The minimum gap limits service. Extra buses won’t shorten the wait."
+        } else {
+            "Each period runs until the next starts. Set 0 buses for no service."
         }
         .into(),
+        no_service: text(buses == 0, "Run at least one bus in one period.".into()),
         service: text(
             running && periods.len() == 1,
             format!(
@@ -373,13 +384,18 @@ fn draft_notes(sim: &Sim, draft: &BusProposal) -> BusDraftNotes {
         fleet: match () {
             () if f.free => String::new(),
             () if paused => "Buses assigned on resume".into(),
-            () if quote.changes.is_empty() => "Same fleet".into(),
-            () => quote.changes.clone(),
+            () => changes.clone(),
+        },
+        fleet_in_schedule: match () {
+            () if paused => "Fleet assigned on resume".into(),
+            () if f.free => String::new(),
+            () => changes,
         },
         payment: text(!f.free && !paused, quote.payment("now")),
         payment_on_save: text(!f.free && !paused, quote.payment("on save")),
         short,
         can_save: buses > 0 && (valid || !changed) && !short,
+        can_use_schedule: running,
     }
 }
 

@@ -129,6 +129,15 @@ fn a_new_line_names_its_price_before_it_starts() {
     assert!(said.peak.starts_with("Peak 2 buses · $"));
     assert!(said.service.starts_with("Estimated service every "));
     assert_eq!(said.can_save, !said.short);
+    assert_eq!(said.fleet_in_schedule, said.fleet);
+    assert_eq!(said.no_service, "");
+
+    // A schedule goes in the draft without the money. The save needs it.
+    draft.periods = vec![0, 6];
+    let dear = game.bus_draft_notes(draft.clone()).unwrap();
+    assert!(dear.short && !dear.can_save, "{dear:?}");
+    assert!(dear.can_use_schedule);
+    draft.periods = vec![0, 2];
     assert_eq!(said.wait, "", "only numbered towns tell the wait");
 
     // One stop has no route yet.
@@ -185,7 +194,9 @@ fn a_saved_line_reports_only_what_changes() {
     draft.periods = vec![0, 0];
     let none = game.bus_draft_notes(draft.clone()).unwrap();
     assert!(!none.can_save);
-    assert_eq!(none.schedule, "Run at least one bus in one period.");
+    assert!(!none.can_use_schedule);
+    assert_eq!(none.no_service, "Run at least one bus in one period.");
+    assert!(none.schedule.starts_with("Each period runs"));
 
     game.change_bus(BusEdit::Pause {
         id: draft.id,
@@ -194,6 +205,8 @@ fn a_saved_line_reports_only_what_changes() {
     draft.periods = vec![0, 2];
     let paused = game.bus_draft_notes(draft).unwrap();
     assert_eq!(paused.fleet, "Buses assigned on resume");
+    assert_eq!(paused.fleet_in_schedule, "Fleet assigned on resume");
+    assert!(paused.can_save && paused.can_use_schedule);
     assert!(paused.coverage.starts_with("If resumed · "));
     assert!(paused.payment.is_empty() && !paused.short);
 }
