@@ -1,72 +1,183 @@
 // !$*UTF8*$!
 {
 	archiveVersion = 1;
-	objectVersion = 77;
+	classes = {
+	};
+	objectVersion = 71;
 	objects = {
-		100000000000000000000001 = {
-			isa = PBXProject;
-			buildConfigurationList = 100000000000000000000010;
-			compatibilityVersion = "Xcode 16.0";
-			developmentRegion = en;
-			knownRegions = (en, Base);
-			mainGroup = 100000000000000000000002;
-			productRefGroup = 100000000000000000000003;
-			targets = (100000000000000000000004);
-		};
+
+/* Begin PBXBuildFile section */
+		10000000000000000000000B /* ../target/mobile/roadwright_native.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000006 /* ../target/mobile/roadwright_native.swift */; };
+		10000000000000000000000C /* ../target/mobile/River.json in Resources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000007 /* ../target/mobile/River.json */; };
+		100000000000000000000018 /* ../target/mobile/Buildings.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000017 /* ../target/mobile/Buildings.xcassets */; };
+		10000000000000000000001A /* ../target/mobile/Audio in Resources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000019 /* ../target/mobile/Audio */; };
+		10000000000000000000001C /* ../target/mobile/Orbit.json in Resources */ = {isa = PBXBuildFile; fileRef = 10000000000000000000001B /* ../target/mobile/Orbit.json */; };
+		10000000000000000000001E /* ../target/mobile/MapArt in Resources */ = {isa = PBXBuildFile; fileRef = 10000000000000000000001D /* ../target/mobile/MapArt */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		100000000000000000000006 /* ../target/mobile/roadwright_native.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../target/mobile/roadwright_native.swift; sourceTree = "<group>"; };
+		100000000000000000000007 /* ../target/mobile/River.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = ../target/mobile/River.json; sourceTree = "<group>"; };
+		100000000000000000000008 /* Roadwright.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Roadwright.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		100000000000000000000016 /* Roadwright.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Roadwright.xcconfig; sourceTree = SOURCE_ROOT; };
+		100000000000000000000017 /* ../target/mobile/Buildings.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = ../target/mobile/Buildings.xcassets; sourceTree = "<group>"; };
+		100000000000000000000019 /* ../target/mobile/Audio */ = {isa = PBXFileReference; lastKnownFileType = folder; path = ../target/mobile/Audio; sourceTree = "<group>"; };
+		10000000000000000000001B /* ../target/mobile/Orbit.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = ../target/mobile/Orbit.json; sourceTree = "<group>"; };
+		10000000000000000000001D /* ../target/mobile/MapArt */ = {isa = PBXFileReference; lastKnownFileType = folder; path = ../target/mobile/MapArt; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		100000000000000000000005 /* Roadwright */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Roadwright; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXGroup section */
 		100000000000000000000002 = {
 			isa = PBXGroup;
-			children = (100000000000000000000005, 100000000000000000000016, 100000000000000000000006, 100000000000000000000007, 100000000000000000000017, 100000000000000000000019, 10000000000000000000001B, 10000000000000000000001D, 100000000000000000000003);
+			children = (
+				100000000000000000000005 /* Roadwright */,
+				100000000000000000000016 /* Roadwright.xcconfig */,
+				100000000000000000000006 /* ../target/mobile/roadwright_native.swift */,
+				100000000000000000000007 /* ../target/mobile/River.json */,
+				100000000000000000000017 /* ../target/mobile/Buildings.xcassets */,
+				100000000000000000000019 /* ../target/mobile/Audio */,
+				10000000000000000000001B /* ../target/mobile/Orbit.json */,
+				10000000000000000000001D /* ../target/mobile/MapArt */,
+				100000000000000000000003 /* Products */,
+			);
 			sourceTree = "<group>";
 		};
-		100000000000000000000003 = {
+		100000000000000000000003 /* Products */ = {
 			isa = PBXGroup;
-			children = (100000000000000000000008);
+			children = (
+				100000000000000000000008 /* Roadwright.app */,
+			);
 			name = Products;
 			sourceTree = "<group>";
 		};
-		100000000000000000000004 = {
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		100000000000000000000004 /* Roadwright */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 100000000000000000000011;
-			buildPhases = (100000000000000000000009, 10000000000000000000000A);
-			buildRules = ();
-			dependencies = ();
-			fileSystemSynchronizedGroups = (100000000000000000000005);
+			buildConfigurationList = 100000000000000000000011 /* Build configuration list for PBXNativeTarget "Roadwright" */;
+			buildPhases = (
+				100000000000000000000009 /* Sources */,
+				10000000000000000000000A /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				100000000000000000000005 /* Roadwright */,
+			);
 			name = Roadwright;
 			productName = Roadwright;
-			productReference = 100000000000000000000008;
+			productReference = 100000000000000000000008 /* Roadwright.app */;
 			productType = "com.apple.product-type.application";
 		};
-		100000000000000000000005 = {isa = PBXFileSystemSynchronizedRootGroup; path = Roadwright; sourceTree = "<group>"; };
-		100000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../target/mobile/roadwright_native.swift; sourceTree = "<group>"; };
-		100000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = text.json; path = ../target/mobile/River.json; sourceTree = "<group>"; };
-		100000000000000000000008 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Roadwright.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		100000000000000000000009 = {isa = PBXSourcesBuildPhase; files = (10000000000000000000000B); };
-		10000000000000000000000A = {isa = PBXResourcesBuildPhase; files = (10000000000000000000000C, 100000000000000000000018, 10000000000000000000001A, 10000000000000000000001C, 10000000000000000000001E); };
-		10000000000000000000000B = {isa = PBXBuildFile; fileRef = 100000000000000000000006; };
-		10000000000000000000000C = {isa = PBXBuildFile; fileRef = 100000000000000000000007; };
-		100000000000000000000010 = {
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		100000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+			};
+			buildConfigurationList = 100000000000000000000010 /* Build configuration list for PBXProject "Roadwright" */;
+			compatibilityVersion = "Xcode 16.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 100000000000000000000002;
+			productRefGroup = 100000000000000000000003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				100000000000000000000004 /* Roadwright */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		10000000000000000000000A /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				10000000000000000000000C /* ../target/mobile/River.json in Resources */,
+				100000000000000000000018 /* ../target/mobile/Buildings.xcassets in Resources */,
+				10000000000000000000001A /* ../target/mobile/Audio in Resources */,
+				10000000000000000000001C /* ../target/mobile/Orbit.json in Resources */,
+				10000000000000000000001E /* ../target/mobile/MapArt in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		100000000000000000000009 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				10000000000000000000000B /* ../target/mobile/roadwright_native.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		100000000000000000000012 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		100000000000000000000013 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+			};
+			name = Release;
+		};
+		100000000000000000000014 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 100000000000000000000016 /* Roadwright.xcconfig */;
+			buildSettings = {
+			};
+			name = Debug;
+		};
+		100000000000000000000015 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 100000000000000000000016 /* Roadwright.xcconfig */;
+			buildSettings = {
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		100000000000000000000010 /* Build configuration list for PBXProject "Roadwright" */ = {
 			isa = XCConfigurationList;
-			buildConfigurations = (100000000000000000000012, 100000000000000000000013);
+			buildConfigurations = (
+				100000000000000000000012 /* Debug */,
+				100000000000000000000013 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		100000000000000000000011 = {
+		100000000000000000000011 /* Build configuration list for PBXNativeTarget "Roadwright" */ = {
 			isa = XCConfigurationList;
-			buildConfigurations = (100000000000000000000014, 100000000000000000000015);
+			buildConfigurations = (
+				100000000000000000000014 /* Debug */,
+				100000000000000000000015 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		100000000000000000000012 = {isa = XCBuildConfiguration; name = Debug; buildSettings = { SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; };
-		100000000000000000000013 = {isa = XCBuildConfiguration; name = Release; buildSettings = { SWIFT_OPTIMIZATION_LEVEL = "-O"; }; };
-		100000000000000000000014 = {isa = XCBuildConfiguration; name = Debug; baseConfigurationReference = 100000000000000000000016; buildSettings = {}; };
-		100000000000000000000015 = {isa = XCBuildConfiguration; name = Release; baseConfigurationReference = 100000000000000000000016; buildSettings = {}; };
-		100000000000000000000016 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Roadwright.xcconfig; sourceTree = SOURCE_ROOT; };
-		100000000000000000000017 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = ../target/mobile/Buildings.xcassets; sourceTree = "<group>"; };
-		100000000000000000000018 = {isa = PBXBuildFile; fileRef = 100000000000000000000017; };
-		100000000000000000000019 = {isa = PBXFileReference; lastKnownFileType = folder; path = ../target/mobile/Audio; sourceTree = "<group>"; };
-		10000000000000000000001A = {isa = PBXBuildFile; fileRef = 100000000000000000000019; };
-		10000000000000000000001B = {isa = PBXFileReference; lastKnownFileType = text.json; path = ../target/mobile/Orbit.json; sourceTree = "<group>"; };
-		10000000000000000000001C = {isa = PBXBuildFile; fileRef = 10000000000000000000001B; };
-		10000000000000000000001D = {isa = PBXFileReference; lastKnownFileType = folder; path = ../target/mobile/MapArt; sourceTree = "<group>"; };
-		10000000000000000000001E = {isa = PBXBuildFile; fileRef = 10000000000000000000001D; };
+/* End XCConfigurationList section */
 	};
-	rootObject = 100000000000000000000001;
+	rootObject = 100000000000000000000001 /* Project object */;
 }
