@@ -110,6 +110,17 @@ final class AreaPlanner: ObservableObject {
         refresh(report, select: nil)
     }
 
+    // Paint without it. A new border takes the plan away.
+    var ring: CGPoint? { draft == nil ? report.focus : nil }
+
+    func showRing() {
+        guard let ring else { return }
+        // The scale of the web game. On a tilted map this is the middle too.
+        camera = Camera(x: ring.x, y: ring.y, zoom: 1.25)
+    }
+
+    var marks: [MapMark] { ring.map { [MapMark(label: "Blue ring, for the plan of a second town", at: $0)] } ?? [] }
+
     var selection: MapArea? { report.areas.first { $0.id == selected } }
 
     func refresh(_ next: AreaReport, select id: Int?) {
@@ -169,5 +180,14 @@ final class AreaPlanner: ObservableObject {
         }
         ctx.restoreGState()
         drawAreaPins(pins, in: ctx, bounds: bounds, ground: ground, markets: markets)
+        if let ring {
+            let at = ring.applying(ground)
+            let circle = CGRect(x: at.x - 11, y: at.y - 11, width: 22, height: 22)
+            for (color, width) in [(UIColor.white, 6.0), (paint(0x1555a4), 3.0)] {
+                ctx.setStrokeColor(color.cgColor)
+                ctx.setLineWidth(width)
+                ctx.strokeEllipse(in: circle)
+            }
+        }
     }
 }

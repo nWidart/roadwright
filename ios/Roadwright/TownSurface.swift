@@ -211,7 +211,8 @@ final class MapView: UIView {
 
     private func showMarks() {
         let camera = viewCamera
-        showMarks((siteMark.map { [MapMark(label: $0.site.label, at: $0.site.point)] } ?? []).map {
+        let marks = planner?.marks ?? siteMark.map { [MapMark(label: $0.site.label, at: $0.site.point)] } ?? []
+        showMarks(marks.map {
             MapMark(label: $0.label, at: camera.screen($0.at, center: midpoint))
         })
     }

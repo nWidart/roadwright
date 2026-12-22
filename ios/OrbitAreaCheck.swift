@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 func checkOrbitAreas() {
-    let report = AreaReport(plan: nil, region: [], areas: [], plots: [], commutes: [], visits: [])
+    let report = AreaReport(plan: nil, region: [], areas: [], plots: [], focus: nil)
     let play = OrbitCamera(camera: Camera(x: 809, y: -130, zoom: 3))
     for size in [CGSize(width: 320, height: 502), CGSize(width: 720, height: 224)] {
         let center = CGPoint(x: size.width / 2, y: size.height / 2)
@@ -31,13 +31,13 @@ func checkOrbitAreas() {
                 precondition(AreaBorder(draft.area).fill.boundingBoxOfPath ==
                     CGRect(x: -25, y: 0, width: 75, height: 50))
                 let painted = draft.area
-                let town = AreaReport(plan: nil, region: [], areas: [painted], plots: [], commutes: [], visits: [])
+                let town = AreaReport(plan: nil, region: [], areas: [painted], plots: [], focus: nil)
                 var district = AreaDraft(report: town, parent: painted.id)
                 district.brush = .box
                 district.begin(view.world(a, center: center))
                 district.finish()
                 let nested = AreaReport(plan: nil, region: [], areas: [painted, district.area],
-                                        plots: [], commutes: [], visits: [])
+                                        plots: [], focus: nil)
                 precondition(nested.hit(view.world(a, center: center))?.id == district.area.id)
                 precondition(nested.hit(view.world(b, center: center))?.id == painted.id)
                 draft.mode = .erase

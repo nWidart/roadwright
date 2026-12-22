@@ -1582,7 +1582,7 @@ final class Session: ObservableObject {
 private extension Worker {
     func areaReport(revision: UInt32) throws -> AreaReport {
         guard let town else { throw EditError() }
-        var report = try JSONDecoder().decode(AreaReport.self, from: Data(town.game.areaReport().utf8))
+        var report = try AreaReport.read(town.game.notedAreas())
         report.townID = town.id
         report.revision = revision
         return report

@@ -469,8 +469,8 @@ final class OrbitView: MTKView {
         markup.isHidden = planner == nil && session.orbitTool == nil && session.map?.townPins.isEmpty != false
             && !controlsVisible && session.overlay == nil && session.inspector.detail == nil
             && session.sketchedStreet == nil && siteMark == nil
-        let sites = siteMark.map { [MapMark(label: $0.site.label, at: view.project($0.site.point, center: midpoint))] }
-        showMarks(sites ?? [])
+        let marks = planner?.marks ?? siteMark.map { [MapMark(label: $0.site.label, at: $0.site.point)] } ?? []
+        showMarks(marks.map { MapMark(label: $0.label, at: view.project($0.at, center: midpoint)) })
         guard !markup.isHidden else { return }
         markup.display(view, blend: blend)
         guard let finger = edit?.finger, session.layoutChoice?.interchange != true else { return }

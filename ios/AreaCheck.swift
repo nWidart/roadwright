@@ -96,6 +96,46 @@ func checkAreas(root: URL, input: Data) async throws {
     try checkMarketReport()
 }
 
+// Name both banks of a grown town. Its workers and shoppers cross the border.
+@MainActor
+func checkAreaNotes(root: URL, input: String) async throws {
+    let session = Session(store: TownStore(directory: root))
+    session.load(.restore(try grownTown("day-12", beside: input)))
+    await session.waitForInput()
+    session.playing = false
+    session.toggleMenu()
+    let bare = try await session.areaReport()
+    // The plan of a second town starts from a workplace that the ring marks.
+    precondition(bare.plan?.contains("Food market") == true && bare.notes.isEmpty)
+    precondition(bare.plots.contains { $0.pos == bare.focus && $0.kind == "shop" && $0.taken > 0 })
+    let areas = [("West", -22, -9), ("East", -6, 18)].enumerated().map { index, area in
+        var town = MapArea(id: index + 1, parent: 0, name: area.0)
+        for x in area.1..<area.2 { for y in -8..<9 { town.cells.insert(AreaCell(x, y)) } }
+        return town
+    }
+    _ = try await session.applyAreas(AreaEdit(report: bare, areas: areas))
+    session.toggleMenu()
+    let end = session.status!.tick + 3000
+    session.play(at: .fastest)
+    await session.play { deadline in
+        if session.status!.tick >= end { session.playing = false }
+        return deadline
+    }
+    await session.waitForInput()
+    let report = try await session.areaReport()
+    precondition(report.focus == nil && report.notes.map(\.id) == [1, 2])
+    let west = report.notes[0].borders.first { $0.name == "East" }!, east = report.notes[1].borders.first { $0.name == "West" }!
+    precondition(west.counts.map(\.label) == ["Jobs", "Arrivals", "Visits"] && report.notes[0].busVisits.contains("bus"))
+    for (here, there) in zip(west.counts, east.counts) {
+        // Who goes in on one side goes out on the other.
+        let ways = here.value.components(separatedBy: " · ").map { Int($0.prefix { $0.isNumber })! }
+        precondition(there.value == "\(ways[1]) in · \(ways[0]) out")
+    }
+    precondition(west.counts[1].value != "0 in · 0 out")
+    precondition(Market.allCases.map(\.title) == ["Local shops", "Food market", "Craft market", "Tool market"])
+    precondition(Market.food.supply.contains("recent food delivery"))
+}
+
 private func checkMarketReport() throws {
     let data = """
     {"region":[], "areas":[
@@ -114,7 +154,5 @@ private func checkMarketReport() throws {
     precondition(town.residents == 4 && town.exposed == 1 && town.homes == 1)
     precondition(town.jobs == 3 && town.places == 7 && town.shops == 2 && town.open == 1)
     precondition(report.totals(report.areas[1]).open == 1)
-    let rows = report.connections(report.areas[1])
-    precondition(rows["East"] == [1,0,0,1] && rows["Rest of town"] == [0,1,0,0])
-    precondition(rows["Unassigned"] == [0,0,1,0])
+    precondition(report.focus == nil && report.plan == nil)
 }
