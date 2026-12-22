@@ -24,8 +24,9 @@ func paint(_ rgb: Int) -> UIColor {
         blue: CGFloat(rgb & 255) / 255, alpha: 1)
 }
 
-// Touch handling stays on MapView. This transparent surface draws above
-// the cached ground and below the live traffic and letter pins.
+// Touch handling stays on MapView. One transparent surface lies above the
+// cached ground and below the live traffic. While the game plays, another
+// lies over the traffic, with the signs and the names of the towns.
 private final class MapCanvas: UIView {
     var render: ((CGContext) -> Void)?
 
@@ -43,6 +44,7 @@ final class MapView: UIView {
     private let canvas = MapCanvas()
     private let art = MapArtwork()
     private let traffic = TrafficView()
+    private let labels = MapCanvas()
     private let letterPins = LetterPins()
     private weak var displayedMap: MapPaths?
     private var displayedSketch: SuggestedStreet?
@@ -93,12 +95,16 @@ final class MapView: UIView {
             redraw()
         }
         canvas.render = { [weak self] ctx in self?.drawScene(ctx) }
-        canvas.isUserInteractionEnabled = false
-        canvas.isOpaque = false
+        labels.render = { [weak self] ctx in self?.drawLabels(ctx) }
+        labels.isHidden = true
+        for surface in [canvas, labels] {
+            surface.isUserInteractionEnabled = false
+            surface.isOpaque = false
+            surface.contentMode = .redraw
+        }
         addSubview(ground)
         addSubview(canvas)
         backgroundColor = FlatMapView.grass
-        canvas.contentMode = .redraw
         isMultipleTouchEnabled = true
         traffic.isOpaque = false
         traffic.isUserInteractionEnabled = false
@@ -112,6 +118,7 @@ final class MapView: UIView {
         }
         addSubview(overlay)
         addSubview(traffic)
+        addSubview(labels)
         addSubview(letterPins)
     }
 
@@ -129,6 +136,7 @@ final class MapView: UIView {
         ZoomBenchmark.frame.cpuMs += Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - cpu) / 1e6
         #endif
         canvas.setNeedsDisplay()
+        if !labels.isHidden { labels.setNeedsDisplay() }
     }
 
     override func layoutSubviews() {
@@ -138,6 +146,7 @@ final class MapView: UIView {
         canvas.frame = bounds
         overlay.frame = bounds
         traffic.frame = bounds
+        labels.frame = bounds
         letterPins.frame = bounds
         refresh()
     }
@@ -169,6 +178,12 @@ final class MapView: UIView {
             revealSelection()
         }
         let playing = session.playing && !session.drawing
+        let labelled = session.map.map {
+            !$0.townPins.isEmpty || JunctionMap.shows($0.snapshot.signs, zoom: viewCamera.zoom)
+        } ?? false
+        labels.isHidden = !playing || !labelled
+        // A picture as large as the screen takes a lot of memory.
+        if labels.isHidden { labels.layer.contents = nil }
         // On pause, draw the exact pose in the map again so the editing
         // tools and magnifier can draw on top of it.
         if !playing || traffic.isHidden || displayedMap !== session.map || displayedCamera != viewCamera
@@ -367,7 +382,7 @@ final class MapView: UIView {
             planner.draw(in: ctx, bounds: bounds, camera: c)
             return
         }
-        if !session.drawing {
+        if traffic.isHidden && !session.drawing {
             drawAreaPins(paths.townPins, in: ctx, bounds: bounds, camera: c)
         }
         drawTools(ctx, camera: c, center: midpoint)
@@ -460,7 +475,22 @@ final class MapView: UIView {
             session.overlay?.draw(in: ctx, zoom: c.zoom, decks: ground.scene?.decks ?? [])
         }
         if session.bar == .buses { session.transit.draw(in: ctx, zoom: c.zoom) }
-        if traffic.isHidden { drawTraffic(ctx, zoom: c.zoom, blend: 1, alone: false) }
+        if traffic.isHidden {
+            drawTraffic(ctx, zoom: c.zoom, blend: 1, alone: false)
+            JunctionMap.controls(paths.snapshot.signs, in: ctx, zoom: c.zoom)
+        }
+    }
+
+    // What stays over the traffic while the game plays. It changes only with
+    // the camera and the map.
+    private func drawLabels(_ ctx: CGContext) {
+        guard let paths = session.map else { return }
+        let camera = viewCamera
+        ctx.saveGState()
+        transform(ctx, camera: camera, center: midpoint)
+        JunctionMap.controls(paths.snapshot.signs, in: ctx, zoom: camera.zoom)
+        ctx.restoreGState()
+        drawAreaPins(paths.townPins, in: ctx, bounds: bounds, camera: camera)
     }
 
     private func drawTraffic(_ ctx: CGContext, zoom: CGFloat, blend: CGFloat, alone: Bool) {
@@ -469,8 +499,7 @@ final class MapView: UIView {
         if let scene = ground.scene {
             FlatTraffic(ctx, zoom: zoom).draw(status, scene: scene, life: ground.life, blend: blend, alone: alone)
         }
-        // Signs and lamps stand over the roads and the vehicles of every level.
-        JunctionMap.controls(session.map?.snapshot.signs ?? [], in: ctx, zoom: zoom)
+        // Lamps stand over the roads and the vehicles of every level.
         JunctionMap.controls(status.lamps, in: ctx, zoom: zoom)
         session.inspector.detail?.draw(in: ctx, status: status, zoom: zoom, blend: blend)
     }

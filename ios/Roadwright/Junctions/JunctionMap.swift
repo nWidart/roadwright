@@ -1,9 +1,12 @@
 import UIKit
 
 enum JunctionMap {
+    // From farther away, signs would hide the roads.
+    static func shows(_ values: [Float], zoom: CGFloat) -> Bool { zoom >= 0.85 && !values.isEmpty }
+
     static func controls(_ values: [Float], in ctx: CGContext, zoom: CGFloat,
                          project: (CGPoint, Double) -> CGPoint = { point, _ in point }) {
-        guard zoom >= 0.85, !values.isEmpty else { return }
+        guard shows(values, zoom: zoom) else { return }
         let visible = ctx.boundingBoxOfClipPath.insetBy(dx: -10, dy: -10)
         for i in stride(from: 0, to: values.count, by: JunctionControl.stride) {
             let control = JunctionControl(values, at: i)
