@@ -1471,15 +1471,18 @@ final class Session: ObservableObject {
         if site != nil { site = nil }
         if notice != nil { notice = nil }
         // A row starts where the finger came down.
-        if row == nil { row = RowDraft(path: [stroke.origin]) }
-        row?.path.append(stroke.point)
-        let path = row!.path
+        let draft = row ?? RowDraft(from: stroke.origin)
+        if row == nil { row = draft }
+        draft.path.append(stroke.point)
         enqueue { [self] in
-            // Take what came meanwhile too. The last of a row brings its own.
-            let places = row?.take() ?? (ended ? path : [])
+            // Take what came meanwhile too.
+            let places = draft.take()
             guard !places.isEmpty else { return }
             let (latest, update) = try await worker.extendRow(places, model: model)
-            if row != nil, let latest { row?.chips = latest.chips }
+            if row === draft, let latest {
+                objectWillChange.send()
+                draft.chips = latest.chips
+            }
             guard let update else { return }
             cue(.place)
             await display(update)

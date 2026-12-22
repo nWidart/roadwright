@@ -61,6 +61,36 @@ func checkBuildingRow(store: TownStore) async throws {
     session.undo()
     await session.waitForInput()
     precondition(session.map!.lots.count == before)
+    // The second of two quick rows starts while Rust is still busy with the
+    // first. Each keeps its own places and its own step.
+    func sweep(_ from: CGFloat, _ to: CGFloat) -> Stroke {
+        var slide = Stroke(beside(from), zoom: 1)
+        session.touch(slide, ended: false)
+        for along in stride(from: from + 8, through: to, by: 12) {
+            slide.move(beside(along))
+            session.touch(slide, ended: false)
+        }
+        return slide
+    }
+    session.buildings(.place(model))
+    session.touch(sweep(20, length / 2), ended: true)
+    await session.waitForInput()
+    let first = session.map!.lots.map(\.plot.x).sorted()
+    session.undo()
+    await session.waitForInput()
+    session.buildings(.place(model))
+    session.touch(sweep(20, length / 2), ended: true)
+    let second = sweep(length / 2 + 30, length - 10)
+    await session.waitForInput()
+    session.touch(second, ended: true)
+    await session.waitForInput()
+    precondition(session.map!.lots.count > first.count)
+    session.undo()
+    await session.waitForInput()
+    precondition(session.map!.lots.map(\.plot.x).sorted() == first, "One undo takes the second row only")
+    session.undo()
+    await session.waitForInput()
+    precondition(session.map!.lots.count == before)
     // A second finger ends the row. What is up stays.
     session.buildings(.place(model))
     await slide(false)
