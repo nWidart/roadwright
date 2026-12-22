@@ -6,12 +6,13 @@ struct BuildingDetails: View {
     @ObservedObject var session: Session
     let detail: InspectionDetail
     let building: BuildingReport
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         if session.overlay?.layer.isDemand == true { BusReachCard(session: session, building: building) }
         if let notes = detail.frame.building {
             ScoreCard(notes: notes)
-            HStack(spacing: 0) {
+            (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))) {
                 tab("Needs", people: false)
                 tab("\(building.residents ? "Residents" : "Workers") \(detail.people.count)", people: true)
             }
@@ -128,7 +129,7 @@ private struct ScoreCard: View {
                 Circle().inset(by: 3.5).stroke(ink.opacity(0.15), lineWidth: 7)
                 Circle().inset(by: 3.5).trim(from: 0, to: CGFloat(notes.score) / 100)
                     .stroke(notes.mood.colour, lineWidth: 7).rotationEffect(.degrees(-90))
-                Text("\(notes.score)").font(.subheadline.bold())
+                Text("\(notes.score)").font(.subheadline.bold()).dynamicTypeSize(...DynamicTypeSize.accessibility2)
             }
             .frame(width: min(scaled, 100), height: min(scaled, 100))
             .accessibilityElement(children: .ignore).accessibilityLabel("\(notes.score) of 100")

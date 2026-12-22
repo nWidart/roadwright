@@ -39,6 +39,8 @@ struct InspectionSheet: View {
         }
         .id(session.inspector.request)
         .padding(.horizontal, 8)
+        // The tallest card leaves the clock in sight.
+        .padding(.top, large ? 56 : 0)
         // Keep a followed vehicle visible in the middle of a short screen.
         .containerRelativeFrame(.horizontal) { width, _ in
             min(370, height == .compact ? width * 0.46 : width)
@@ -51,12 +53,13 @@ struct InspectionSheet: View {
             HStack(spacing: 2) {
                 if let back = session.inspector.back {
                     Button(action: session.backToBuilding) {
-                        Image(systemName: "chevron.left").frame(width: 44, height: 44)
+                        Image(systemName: "chevron.left").frame(width: 44, height: 44).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     }.accessibilityLabel("Back to \(back.name)")
                 }
                 Button { session.inspector.expanded.toggle() } label: {
                     HStack(spacing: 6) {
                         Image(systemName: expanded ? "chevron.down" : "chevron.up").font(.caption.bold())
+                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                         if let building = detail.building, !large {
                             FlatLotPicture(model: building.model, design: session.map?.design(at: building.at) ?? 0)
                                 .frame(width: 34, height: 34)
@@ -80,18 +83,18 @@ struct InspectionSheet: View {
                 .accessibilityHint(expanded ? "Collapse details" : "Expand details")
                 if detail.canFollow && !large { follow }
                 Button(action: session.dismissInspection) {
-                    Image(systemName: "xmark").frame(width: 44, height: 44)
+                    Image(systemName: "xmark").frame(width: 44, height: 44).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 }.accessibilityLabel("Close inspection")
             }
             .font(.subheadline.bold())
             // The title keeps the width of the card to wrap in.
             if detail.canFollow && large { follow.frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 6) }
             if detail.building != nil {
-                HStack {
+                (large ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout())) {
                     Button(action: session.moveInspectedBuilding) {
                         Text("Move").frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
                     }.accessibilityLabel("Move this building")
-                    Divider().frame(height: 22)
+                    if !large { Divider().frame(height: 22) }
                     Button(role: .destructive, action: session.demolishInspectedBuilding) {
                         Text("Demolish").foregroundStyle(Color(red: 0.72, green: 0.16, blue: 0.14))
                             .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
@@ -134,6 +137,7 @@ struct InspectionSheet: View {
             }
             Button { session.inspector.toggleRoute() } label: {
                 Text(session.inspector.routeOnly ? "Show letter" : "Show freight route").font(.subheadline.bold())
+                    .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(ink.opacity(0.07), in: Capsule()).contentShape(Capsule())
             }
