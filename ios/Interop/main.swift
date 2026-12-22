@@ -34,8 +34,8 @@ struct Goal: Encodable {
 
 struct Summary: Encodable {
     let name: String?
-    let map: String
     let generated_play: Bool
+    let map: String
     let level: UInt32
     let budget: Int32
     let clock: String
@@ -55,8 +55,8 @@ struct Summary: Encodable {
             try (JSONSerialization.jsonObject(with: Data(json.utf8)) as? [Any]).map(\.count) ?? -1
         }
         name = town.name
-        self.map = town.mapTitle
         generated_play = town.game.generatedPlay()
+        self.map = town.mapTitle
         level = status.level
         budget = status.budget
         clock = status.clock
