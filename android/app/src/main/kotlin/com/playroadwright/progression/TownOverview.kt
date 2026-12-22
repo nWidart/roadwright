@@ -63,11 +63,24 @@ import uniffi.roadwright_native.TownProgress
 // report, by its comparison of trips or by its name. TalkBack goes there too.
 enum class OverviewTop { QUEUE, COMPARISON, ROADS }
 
+// The town as the overview last read it, and the map of that moment.
+private class OverviewReading(
+    val map: MapPaths?,
+    val town: TownProgress,
+    val glance: TownGlance?,
+    val roads: RoadReport?,
+    val unlocks: List<NewUnlock>,
+)
+
 // What an open overview keeps while a page opens from it, a home grows or
 // the phone turns.
-private class OverviewState(val goalsOnly: Boolean, val top: OverviewTop? = null) {
+private class OverviewState(
+    val goalsOnly: Boolean, val top: OverviewTop? = null, val queue: QueueReview = QueueReview(),
+) {
+    // The page draws this at once when it comes back. An empty page would
+    // lose the place of `scroll`.
+    var reading by mutableStateOf<OverviewReading?>(null)
     val scroll = ScrollState(0)
-    val queue = QueueReview()
     var roadsOpen by mutableStateOf(top == OverviewTop.ROADS || top == OverviewTop.COMPARISON)
     // How far down the road report is, once it shows.
     var roadsAt by mutableStateOf<Int?>(null)
@@ -81,6 +94,10 @@ private class OverviewState(val goalsOnly: Boolean, val top: OverviewTop? = null
 // One that is open already starts again at its top.
 fun showOverview(progress: Progress, sheets: Sheets, top: OverviewTop? = null) =
     show(progress, sheets, OverviewState(goalsOnly = false, top))
+
+// Open it at a queue that was just read.
+internal fun showOverview(progress: Progress, sheets: Sheets, queue: QueueReview) =
+    show(progress, sheets, OverviewState(goalsOnly = false, OverviewTop.QUEUE, queue))
 
 // Open the goals of the level, from the level button or its window.
 fun showGoals(progress: Progress, sheets: Sheets) = show(progress, sheets, OverviewState(goalsOnly = true))
@@ -100,27 +117,20 @@ private fun TownOverview(progress: Progress, sheets: Sheets, state: OverviewStat
     val goalsOnly = state.goalsOnly
     val hints = levelHints()
     val scope = rememberCoroutineScope()
-    var town by remember { mutableStateOf<TownProgress?>(null) }
-    var glance by remember { mutableStateOf<TownGlance?>(null) }
-    var roads by remember { mutableStateOf<RoadReport?>(null) }
-    var unlocks by remember { mutableStateOf(emptyList<NewUnlock>()) }
-    var survey by remember { mutableStateOf<MapPaths?>(null) }
     LaunchedEffect(session.map, state) {
         val map = session.map
         if (!goalsOnly) progress.review(state.queue)
         progress.refreshReport {
-            val next = progress.townProgress()
-            val numbers = if (goalsOnly) null else progress.townGlance()
-            val report = if (goalsOnly) null else progress.roadReport()
-            val opens = if (next?.level == town?.level) unlocks else progress.nextUnlocks()
-            if (session.map !== map) return@refreshReport
-            survey = map
-            roads = report
-            unlocks = opens
-            glance = numbers
-            town = next
+            val last = state.reading
+            val next = if (goalsOnly) null else progress.overview()
+            val town = (if (goalsOnly) progress.townProgress() else next?.town) ?: return@refreshReport
+            val unlocks = if (town.level == last?.town?.level) last.unlocks else progress.nextUnlocks()
+            if (session.map === map) state.reading = OverviewReading(map, town, next?.glance, next?.roads, unlocks)
         }
     }
+    val survey = state.reading?.map
+    val glance = state.reading?.glance
+    val roads = state.reading?.roads
     LaunchedEffect(session.error) { if (session.error != null) sheets.close() }
     // Come back here from a page that opened from this one.
     val reopen = { show(progress, sheets, state) }
@@ -134,7 +144,7 @@ private fun TownOverview(progress: Progress, sheets: Sheets, state: OverviewStat
     val take: (GuideStep) -> Unit = { step ->
         survey?.let { map -> scope.launch { takeGoalStep(progress, sheets, step, map, compact, leave) } }
     }
-    val current = town
+    val current = state.reading?.town
     val queue = progress.current(state.queue)
     val comparison = current?.comparison.orEmpty()
     val changed = !goalsOnly && (roads != null || comparison.isNotEmpty())
@@ -204,7 +214,7 @@ private fun TownOverview(progress: Progress, sheets: Sheets, state: OverviewStat
         val mission = current.mission
         if (mission != null && card != null) {
             MissionCard(card, take)
-            Rewards(mission.next, unlocks)
+            Rewards(mission.next, state.reading?.unlocks.orEmpty())
             ReportToggle("Show map hints", hints.shown, hints::show)
         } else {
             BasicText("Missions are off with unlimited buildings.", style = reportBody)

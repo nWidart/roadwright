@@ -61,14 +61,19 @@ class TownOverviewCheck {
     // A level makes a new map too, but it is no edit.
     @Test
     fun `a new level keeps the queue`() = checking {
-        val progress = open("level", "level-4")
+        val progress = open("level", "day-12")
         val session = progress.session
-        val before = session.map!!
+        session.step(1790)
+        session.settle()
+        val queue = QueueReview()
+        progress.review(queue)
+        val held = assertNotNull(progress.current(queue))
+        val before = session.map
         val level = session.status!!.level
-        repeat(60) { if (session.status!!.level == level) { session.step(20); session.settle() } }
+        repeat(60) { if (session.status!!.level == level) { session.step(100); session.settle() } }
         assertEquals(level + 1u, session.status!!.level)
         assertNotSame(before, session.map)
-        assertEquals(before.snapshot.revision, session.map!!.snapshot.revision)
+        assertEquals(held, progress.current(queue))
     }
 
     @Test
@@ -94,7 +99,7 @@ class TownOverviewCheck {
         val session = progress.session
         session.step(1801)
         session.settle()
-        val glance = progress.townGlance()!!
+        val glance = progress.overview()!!.glance
         assertEquals(listOf("Happiness", "Average trip", "On the road", "Jobs filled"), glance.vitals.map { it.title })
         assertEquals(
             listOf(MapLayer.MOOD, MapLayer.FLOW, MapLayer.USAGE, MapLayer.ACCESS), glance.vitals.map { it.layer.mapLayer })

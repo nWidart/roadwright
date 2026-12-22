@@ -19,8 +19,8 @@ class QueueReview {
 
     internal fun read(town: Int) = reading?.town == town
 
-    internal fun set(advice: QueueAdvice?, town: Int, map: MapPaths) {
-        reading = Reading(advice, town, map.snapshot.revision)
+    internal fun set(advice: QueueAdvice?, town: Int, revision: UInt) {
+        reading = Reading(advice, town, revision)
     }
 
     internal fun current(town: Int, map: MapPaths?): QueueAdvice? =

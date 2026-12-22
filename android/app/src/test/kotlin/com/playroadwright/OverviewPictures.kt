@@ -11,7 +11,11 @@ import com.playroadwright.game.overlays.MapLayer
 import com.playroadwright.game.progression.CommuteFeedback
 import com.playroadwright.game.roads.street
 import com.playroadwright.progression.showOverview
+import com.playroadwright.progression.takeGoalStep
 import com.playroadwright.settings.showSettings
+import java.time.Duration
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -20,6 +24,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
 import uniffi.roadwright_native.CommuteSample
+import uniffi.roadwright_native.GuideStep
 
 // The town overview of a made-up town in its evening rush, and what must
 // hold while it is open: rows that stay in their place, a layer for each
@@ -133,6 +138,47 @@ class OverviewPictures : Pictures() {
         Picture.run("the queue to go") { words { it == queue } == null }
     }
 
+    // A page opens from the end of the overview. Back finds the player where
+    // they were, also when the town takes its time to answer.
+    private fun backKeepsThePlace(link: String, button: String = "Done") = app {
+        overview()
+        fun scrolled() = heardNodes().firstNotNullOf {
+            it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
+        }.value()
+        scrollTo(link)
+        // Let the page come to rest.
+        Picture.frames(Duration.ofSeconds(1))
+        val before = scrolled()
+        assertTrue("The page did not scroll", before > 0)
+        click(link)
+        Picture.run("the page to open") { model.sheets.title.endsWith(link, ignoreCase = true) && words { it == "Jobs filled" } == null }
+        // The reading waits for these steps, while frames pass.
+        session.step(600)
+        find(button).second.config[SemanticsActions.OnClick].action!!()
+        Picture.frames(Duration.ofMillis(300))
+        waitFor(link)
+        assertEquals(before, scrolled())
+    }
+
+    @Test fun backFromFinances() = backKeepsThePlace("City finances", "Back")
+    @Test fun backFromStatistics() = backKeepsThePlace("Statistics")
+    @Test fun backFromLand() = backKeepsThePlace("Map tiles")
+
+    // The queue that made Review traffic open the overview is the one it
+    // shows, though the town moved on in between.
+    @Test fun reviewTraffic() = app {
+        rush()
+        val first = session.status!!.clock.substringAfter(", ")
+        MainScope().launch {
+            takeGoalStep(model.progress, model.sheets, GuideStep.ReviewTraffic, session.map!!, compact = false)
+            session.step(600)
+        }
+        waitForStart("At ")
+        waitFor("Jobs filled")
+        assertFalse(session.status!!.clock.endsWith(first))
+        assertNotNull(words { it.startsWith("At $first, ") })
+    }
+
     // The road report of a made-up town, and where TalkBack goes.
 
     private fun Picture.focused(label: String) = heardNodes().any {
@@ -206,18 +252,41 @@ class OverviewPictures : Pictures() {
         settle()
     }
 
-    // Every button of the page is large enough for a finger.
-    @Test fun touchTargets() = app {
-        overview()
-        scrollTo("Road report")
-        click("Road report")
+    // Every button of the page and of the banners that lead to it is large
+    // enough for a finger.
+    private fun Picture.largeEnough(buttons: List<SemanticsNode>) {
         val density = activity.resources.displayMetrics.density
-        val buttons = heardNodes().filter { SemanticsActions.OnClick in it.config }
-        assertTrue(buttons.size > 12)
         for (node in buttons) {
             val words = node.name ?: node.config.getOrNull(SemanticsProperties.Text)
             assertTrue("$words is ${node.size.height / density} dp high", node.size.height / density > 47.9f)
         }
+    }
+
+    private fun Picture.buttons() = heardNodes().filter { SemanticsActions.OnClick in it.config }
+
+    @Test fun touchTargets() = app {
+        overview()
+        scrollTo("Road report")
+        click("Road report")
+        assertTrue(buttons().size > 12)
+        largeEnough(buttons())
+    }
+
+    @Test fun bannerTargets() = app {
+        fun named(vararg names: String) = buttons().filter {
+            it.config[SemanticsActions.OnClick].label in names || it.name in names
+        }
+        play("day-12")
+        step(1801)
+        val day = named("Dismiss day results", "Show road report")
+        assertEquals(3, day.size)
+        largeEnough(day)
+        model.progress.daily = null
+        model.progress.commutes = CommuteFeedback.Showing(CommuteSample(count = 4u, before = 42f, after = 31f, faster = 3u))
+        settle()
+        val commute = named("Dismiss commute comparison", "Show commute details in Town overview")
+        assertEquals(2, commute.size)
+        largeEnough(commute)
     }
 
     // Free build is in Settings, for a town of the player's own.
