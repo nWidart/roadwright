@@ -88,7 +88,10 @@ fn rank_and_compare_only_measured_traffic() {
     let road = game
         .preview_street(400., 900., 560., 900., 6., StreetShape::Straight)
         .unwrap();
+    let edits = game.road_edits();
     assert!(game.build_street(road.id), "{}", road.note);
+    let built = game.road_edits();
+    assert!(built > edits);
     assert!(game.progression().comparison.is_empty());
     assert!(game.commute_sample().is_none());
     game.advance(3000);
@@ -115,7 +118,23 @@ fn rank_and_compare_only_measured_traffic() {
             .comparison
             .is_empty()
     );
+    // Time and a building that goes are no road edits, taking a road back is.
+    let (x, y) = game
+        .0
+        .lock()
+        .unwrap()
+        .sim
+        .buildings()
+        .chunks(6)
+        .map(|b| (b[0], b[1]))
+        .next()
+        .unwrap();
+    assert!(game.remove_building(game.building_target(x, y).unwrap()));
+    assert_eq!(game.road_edits(), built);
     assert!(game.undo());
+    assert_eq!(game.road_edits(), built);
+    assert!(game.undo());
+    assert!(game.road_edits() > built);
     assert!(game.commute_sample().is_none());
 }
 
