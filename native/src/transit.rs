@@ -1,9 +1,13 @@
 //! Keep routing, purchases and validation in the same editor as the web game.
 use crate::{Game, valid_point};
 
+mod performance;
 mod planning;
+mod schedule;
 mod status;
-pub use planning::{BusDraftNotes, BusProposal, CoverageChange, PeriodNotes};
+pub use performance::{BusBar, BusChart, BusReport, BusReportDay, BusReportMoney, StopPressure};
+pub use planning::{BusDraftNotes, BusLabel, BusProposal, CoverageChange, PeriodNotes};
+pub use schedule::BusDemand;
 pub(crate) use status::stop_board;
 pub use status::{BusArrivalNotes, BusLineNotes, BusQueue, BusStopBoard, BusStopNotes, IdleLine};
 

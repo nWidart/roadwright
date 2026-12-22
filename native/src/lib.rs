@@ -78,8 +78,9 @@ pub use scenery::{
 pub use sounds::{StreetSound, StreetVoice};
 pub use statistics::TownReading;
 pub use transit::{
-    BusArrivalNotes, BusDraftNotes, BusEdit, BusLineNotes, BusProposal, BusQueue, BusResult,
-    BusStopBoard, BusStopNotes, CoverageChange, IdleLine, PeriodNotes,
+    BusArrivalNotes, BusBar, BusChart, BusDemand, BusDraftNotes, BusEdit, BusLabel, BusLineNotes,
+    BusProposal, BusQueue, BusReport, BusReportDay, BusReportMoney, BusResult, BusStopBoard,
+    BusStopNotes, CoverageChange, IdleLine, PeriodNotes, StopPressure,
 };
 
 #[derive(uniffi::Object)]

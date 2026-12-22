@@ -21,6 +21,8 @@ pub(super) struct Plan {
     pub seconds: f64,
     /// From the first stop to each stop.
     pub times: Vec<f64>,
+    /// Shift starts and ends in reach, for each hour.
+    pub shifts: Vec<u32>,
 }
 
 impl Plan {
@@ -34,6 +36,7 @@ impl Plan {
 pub(super) struct Line {
     pub id: u32,
     pub name: String,
+    pub colour: Option<u32>,
     pub paused: bool,
     pub broken: bool,
     pub unfunded: bool,
@@ -47,6 +50,9 @@ pub(super) struct Line {
     pub seats: u32,
     pub buses: Vec<Bus>,
     pub waiting: Vec<u32>,
+    pub boarded: u32,
+    pub completed: u32,
+    pub missed: u32,
 }
 
 #[derive(Deserialize)]
@@ -200,6 +206,50 @@ pub struct BusProposal {
     /// The hour each period starts and its buses. `[0, buses]` for all day.
     pub periods: Vec<u8>,
     pub interval: u32,
+}
+
+impl BusProposal {
+    /// Whether a draft can have these stops and periods.
+    pub(super) fn valid(&self) -> bool {
+        let hours = self.periods.as_chunks::<2>();
+        let ordered = hours.0.is_sorted_by(|a, b| a[0] < b[0]);
+        let day = hours.0.last().is_some_and(|last| last[0] < 24);
+        valid_stops(&self.stops) && hours.1.is_empty() && ordered && day
+    }
+}
+
+/// The name and the colour that a line starts with.
+#[derive(Debug, PartialEq, uniffi::Record)]
+pub struct BusLabel {
+    pub name: String,
+    /// A place in the palette.
+    pub colour: u8,
+}
+
+/// How many colours a line can take.
+const COLOURS: u32 = 8;
+/// The longest name of a line, in UTF-16 units, as the web counts.
+const NAME: usize = 32;
+
+/// A new line takes the next number and a colour that no line has yet.
+fn new_label(lines: &[Line], copied: Option<&Line>) -> BusLabel {
+    let next = 1 + lines.iter().map(|line| line.id).max().unwrap_or(0);
+    let used = |colour| {
+        let of = |line: &Line| line.colour.unwrap_or(line.id - 1) % COLOURS;
+        lines.iter().any(|line| of(line) == colour)
+    };
+    let free = (0..COLOURS).find(|&colour| !used(colour));
+    let mut name = match copied {
+        Some(line) => format!("Copy of {}", line.name),
+        None => format!("Line {next}"),
+    };
+    while name.encode_utf16().count() > NAME {
+        name.pop();
+    }
+    BusLabel {
+        name,
+        colour: free.unwrap_or((next - 1) % COLOURS) as u8,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
@@ -410,11 +460,16 @@ impl Game {
     /// Ask when the draft changes, and about once a second while it is open.
     /// None for stops or periods that no draft can have.
     pub fn bus_draft_notes(&self, draft: BusProposal) -> Option<BusDraftNotes> {
-        let hours = draft.periods.as_chunks::<2>();
-        let ordered = hours.0.is_sorted_by(|a, b| a[0] < b[0]);
-        let day = hours.0.last().is_some_and(|last| last[0] < 24);
-        let valid = valid_stops(&draft.stops) && hours.1.is_empty() && ordered && day;
-        valid.then(|| draft_notes(&self.0.lock().unwrap().sim, &draft))
+        draft
+            .valid()
+            .then(|| draft_notes(&self.0.lock().unwrap().sim, &draft))
+    }
+
+    /// The name and colour of a new line before the player changes them. It
+    /// is a copy when `copied` is the number of a line, and 0 for none.
+    pub fn new_bus_label(&self, copied: u32) -> BusLabel {
+        let lines = Line::read(&self.0.lock().unwrap().sim);
+        new_label(&lines, lines.iter().find(|line| line.id == copied))
     }
 }
 

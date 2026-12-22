@@ -76,6 +76,7 @@ fn coverage_tells_what_a_line_changes() {
             lost,
             seconds: 0.,
             times: vec![],
+            shifts: vec![],
         };
         coverage(&plan, editing)
     };
