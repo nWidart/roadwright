@@ -269,7 +269,11 @@ fn report(sim: &Sim, id: u32) -> Option<BusReport> {
         serde_json::from_str(&sim.bus_stops()).expect("the stops of this build");
     let history: Vec<Day> =
         serde_json::from_str(&sim.bus_history(id)).expect("the history of this build");
-    let generated = sim.generated_play();
+    Some(words(&line, &stations, &history, sim.generated_play()))
+}
+
+/// `generated` is a numbered town, where only commutes earn funding.
+fn words(line: &Line, stations: &[Station], history: &[Day], generated: bool) -> BusReport {
     let single = history.len() == 1;
     let days = history.iter().enumerate().map(|(i, day)| {
         let today = i + 1 == history.len();
@@ -285,7 +289,7 @@ fn report(sim: &Sim, id: u32) -> Option<BusReport> {
         } else {
             "Select a bar to compare days. * Partial day."
         };
-        let pressure = pressure(&line, day, today, &stations);
+        let pressure = pressure(line, day, today, stations);
         BusReportDay {
             day: day.day,
             title: format!(
@@ -320,7 +324,7 @@ fn report(sim: &Sim, id: u32) -> Option<BusReport> {
             pressure,
         }
     });
-    Some(BusReport {
+    BusReport {
         summary: format!(
             "{}{} · {} stops · {} total boardings · {} completed · {} gave up waiting",
             if line.paused {
@@ -343,7 +347,7 @@ fn report(sim: &Sim, id: u32) -> Option<BusReport> {
             String::new()
         },
         guide: GUIDE.map(String::from).into(),
-    })
+    }
 }
 
 #[uniffi::export]

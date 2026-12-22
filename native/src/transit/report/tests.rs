@@ -57,14 +57,72 @@ fn a_day_shows_its_result_only_with_all_its_records() {
     assert!(money(&day(json!({ "fares": null }))).is_empty());
 }
 
+fn line(change: Value) -> Line {
+    let mut line = json!({
+        "id": 1, "paused": false, "broken": false, "buses": [], "waiting": [0, 0],
+        "stops": [[0., 0.], [9., 0.]], "boarded": 8, "completed": 5, "missed": 1,
+    });
+    for (key, value) in change.as_object().unwrap() {
+        line[key] = value.clone();
+    }
+    serde_json::from_value(line).unwrap()
+}
+
+#[test]
+fn a_numbered_town_tells_commutes_from_shopping() {
+    let read = |change, generated| words(&line(json!({})), &[], &[day(change)], generated);
+    let said = read(json!({}), true);
+    assert_eq!(
+        said.days[0].trips,
+        "6 commute boardings · 4 shopping boardings, including returns and transfers. Only commutes earn funding."
+    );
+    assert!(
+        said.rules
+            .starts_with("The $6 bonus depends on reaching the final stop")
+    );
+    // A classic town pays for every trip.
+    let said = read(json!({}), false);
+    assert!(said.days[0].trips.is_empty() && said.rules.is_empty());
+}
+
+#[test]
+fn the_money_says_when_its_records_are_not_whole() {
+    let note = |change| {
+        let report = words(&line(json!({})), &[], &[day(change)], false);
+        report.days[0].money_note.clone()
+    };
+    let riders =
+        "Riders pay once. Each line earns funding at drop-off. Purchases are in Town accounts.";
+    assert_eq!(note(json!({})), riders);
+    assert_eq!(
+        note(json!({ "partialFinances": true })),
+        format!("Recorded since loading. {riders}")
+    );
+    assert_eq!(
+        note(json!({ "fares": null, "partialFinances": true })),
+        "Financial records start after this day."
+    );
+}
+
+#[test]
+fn the_summary_says_first_why_a_line_does_not_run() {
+    let summary = |change| words(&line(change), &[], &[day(json!({}))], false).summary;
+    let rest = "0 buses · 2 stops · 8 total boardings · 5 completed · 1 gave up waiting";
+    assert_eq!(summary(json!({})), rest);
+    assert_eq!(
+        summary(json!({ "broken": true })),
+        format!("No route · {rest}")
+    );
+    let both = json!({ "paused": true, "broken": true });
+    assert_eq!(summary(both), format!("Paused · {rest}"));
+}
+
 #[test]
 fn the_stop_that_leaves_most_people_behind_comes_first() {
-    let line: Line = serde_json::from_value(json!({
-        "id": 1, "paused": false, "broken": false, "buses": [], "waiting": [0, 5, 0, 2],
+    let line = line(json!({
+        "waiting": [0, 5, 0, 2],
         "stops": [[0., 0.], [9., 0.], [18., 0.], [27., 0.]],
-        "boarded": 0, "completed": 0, "missed": 0,
-    }))
-    .unwrap();
+    }));
     let stations: Vec<Station> = (["A", "B", "C", "D"].iter().enumerate())
         .map(|(i, name)| Station {
             name: name.to_string(),

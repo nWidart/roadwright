@@ -146,3 +146,42 @@ fn a_draft_without_a_route_can_have_every_bus() {
     draft.periods = vec![0, 6];
     assert_eq!(more(&draft), None);
 }
+
+#[test]
+fn only_an_empty_bus_moves_and_only_to_a_line_with_room() {
+    let line = |id: u32, fleet: usize, change: Value| -> Line {
+        let bus = json!({ "load": 0, "next": 0, "at": 0, "moving": false });
+        let mut line = json!({
+            "id": id, "name": format!("Line {id}"), "paused": false, "broken": false,
+            "unfunded": false, "hour": 9, "periods": [], "scheduled": fleet, "result": 0.,
+            "stops": [[0., 0.], [9., 0.]], "interval": 10, "seats": 12, "waiting": [0, 0],
+            "buses": vec![bus; fleet],
+        });
+        for (key, value) in change.as_object().unwrap() {
+            line[key] = value.clone();
+        }
+        serde_json::from_value(line).unwrap()
+    };
+    let mut lines = vec![
+        line(1, 3, json!({})),
+        line(2, 1, json!({ "paused": true })),
+        line(3, 1, json!({ "broken": true })),
+        line(4, 6, json!({})),
+        line(5, 5, json!({})),
+    ];
+    let said = bus_move(&lines, 1).unwrap();
+    let targets: Vec<_> = said.targets.iter().map(|line| line.id).collect();
+    assert_eq!((said.bus.as_str(), targets), ("Bus 3", vec![5]));
+    assert!(said.wait.is_empty());
+
+    // Only the last bus moves, so only its riders matter.
+    lines[0].buses[0].load = 2;
+    assert!(bus_move(&lines, 1).unwrap().wait.is_empty());
+    lines[0].buses[2].load = 1;
+    assert_eq!(
+        bus_move(&lines, 1).unwrap().wait,
+        "Wait for Bus 3 to empty before moving it."
+    );
+    lines[0].paused = true;
+    assert!(bus_move(&lines, 1).is_none());
+}
