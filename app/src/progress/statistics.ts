@@ -1,13 +1,7 @@
 import { element, find, setText } from '../dom';
-import { chartFor, metrics, type Metric } from './charts';
+import { chartFor, metrics } from './charts';
 import { plot, type TownHistory } from './history';
 import './statistics.css';
-
-const charts: Metric[] = [
-  ...metrics,
-  { key: 'people', title: 'Population', format: n => n.toLocaleString() },
-  { key: 'vehicles', title: 'Vehicles on the road', format: n => n.toLocaleString() },
-];
 
 export function setupStatistics(record: TownHistory, showMap: () => void) {
   const dialog = find<HTMLDialogElement>('#statistics');
@@ -33,7 +27,7 @@ export function setupStatistics(record: TownHistory, showMap: () => void) {
       grid.style.setProperty('--reading', `${100 * (x + 4) / 208}%`);
       for (const update of updates) update(index);
     }
-    grid.replaceChildren(...charts.map(({ key, title, format, empty }) => {
+    grid.replaceChildren(...metrics.map(({ key, title, format, empty }) => {
       const card = element('article', { className: key });
       const value = element('strong');
       card.append(element('h3', { textContent: title }), value);
@@ -49,7 +43,7 @@ export function setupStatistics(record: TownHistory, showMap: () => void) {
       });
       if (graph) {
         const area = element('div');
-        const chart = chartFor(graph.lines, false);
+        const chart = chartFor(graph.lines);
         chart.ariaHidden = 'true';
         area.append(chart, dot);
         area.onpointermove = area.onpointerdown = event => {

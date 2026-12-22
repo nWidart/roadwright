@@ -40,6 +40,13 @@ test('City finances reconcile daily cash, show the next budget and preserve the 
   await dialog.getByRole('button', { name: 'Operating' }).click();
   await bars.last().click();
   await expect(dialog.locator('.statement')).toContainText('Day ' + report.days.at(-1).day);
+  const today = dialog.getByRole('button', { name: 'Today', exact: true });
+  await today.click();
+  await expect(today).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.locator('.cash-chart [aria-pressed=true]')).toHaveCount(0);
+  await expect(dialog.locator('.statement')).toContainText('Cash change so far');
+  await game.shot('city-finances-today');
+  await bars.last().click();
   for (const width of [1440, 1280, 1024, 390, 320]) {
     await page.setViewportSize({ width, height: width < 400 ? 844 : 768 });
     await game.settle();

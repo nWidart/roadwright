@@ -280,7 +280,7 @@ export function townLibrary(
     free.checked = true;
     show('practice', 'All-tools copy', '');
     const explain = () => {
-      const costs = free.checked ? 'No daily earnings. Turn off Free build in town statistics to pay again.'
+      const costs = free.checked ? 'No daily earnings. Turn off Free build in the town overview to pay again.'
         : 'Keep your budget and daily earnings. Roads and buses cost money.';
       find('#town-preview').textContent = `Keep this layout with all tools, all tiles and unlimited buildings. Missions are off. ${costs}\nThe copy autosaves separately. Open “${title}” from Menu to return. A sandbox starts fresh and lasts only in this tab.`;
     };

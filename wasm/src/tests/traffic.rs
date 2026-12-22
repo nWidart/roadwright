@@ -63,7 +63,7 @@ fn advice_follows_a_live_queue_and_expires_when_its_road_goes() {
     let before = sim.save();
     let report = sim.queue_advice().expect("side road blocked");
     assert_eq!(report.node, centre.0);
-    assert!(report.evidence.contains("south"), "{}", report.evidence);
+    assert!(report.title.contains("south"), "{}", report.title);
     assert!(report.idea.contains("turn lane"), "{}", report.idea);
     assert_eq!(before, sim.save());
     sim.demolish(sim.world.graph().edge(south).segment.0);

@@ -1,9 +1,7 @@
-import { sandbox } from '../towns/keep';
-import { Sim, growth_slows_at, growth_stops_at, pay_floor, pay_on_time, full_rate_workers, pay_extra, pay_delivery } from '../pkg/sim_wasm.js';
+import { Sim, growth_slows_at, growth_stops_at } from '../pkg/sim_wasm.js';
 import { find, setText } from '../dom';
 import { MissionCard } from './mission';
 import { unlockNames } from './unlocks';
-import { dollars } from './pay';
 import { setLock } from '../tools/strip';
 import { type SoundName } from '../sound';
 import { choices, itemsOfGroup, type Picker, type Tool } from '../tools/choices';
@@ -14,14 +12,13 @@ export function setupProgress(
 ) {
   const townWarning = find('#town-warning');
 
-  // Milestones: the progress card under the town, and the choices that are
-  // still locked.
-  const milestone = find('#milestone');
+  // How far the next level is, how fast a town with no levels grows, and
+  // the choices that are still locked.
   const milestoneBar = find<HTMLProgressElement>('#milestone-bar');
-  const unlockList = find('#unlocks');
   const glancePeople = find('#glance-people');
   const glanceHappy = find('#glance-happy');
   const glanceDrives = find('#glance-drives');
+  const growth = find('#growth');
   const drivesBar = find('#drives-bar');
   const drivesFill = find('#drives-fill');
   const drivesText = find('#drives');
@@ -31,8 +28,6 @@ export function setupProgress(
   /** The city level last shown, or -1 before the first update. */
   let shownLevel = -1;
   let shownProgress = '';
-  /** What the next milestone unlocks, by name. */
-  let unlocks: string[] = [];
 
   /** Locks the choices that the town has not yet unlocked, each saying when
    *  it will, and the groups with nothing unlocked in them, and says which
@@ -74,23 +69,19 @@ export function setupProgress(
    *  the drives to work are, how fast the town grows, and whether it has
    *  stopped growing. */
   function showProgress() {
-    const [people, level, next, commute, drive, happy, growing] = sim.glance();
+    const [people, level, , commute, , happy, growing] = sim.glance();
     const deck = sim.deck_enabled();
     const impact = find('#impact');
     const change = sim.commute_change();
     impact.hidden = !change;
     setText(impact, change);
-    setText(find('#transport-pay'), sim.free_build() ? '' :
-      `${dollars(pay_floor())} daily + ${dollars(pay_on_time())} for each of the first ${full_rate_workers()} workers on time, then ${dollars(pay_extra())} each. ${dollars(pay_delivery())} on delivery · ${sim.delivery_count()} loads to current buildings.`);
-    const sum = deck ? missionCard.targets : sim.growth_sum();
+    const sum = deck ? '' : sim.growth_sum();
     if (level !== shownLevel) {
       showLocks(level);
       shownLevel = level;
-      unlocks = deck ? unlockNames(sim, level + 1) : [];
-      unlockList.replaceChildren(...unlocks.map((name) => Object.assign(document.createElement('li'), { textContent: name })));
     }
     townWarning.hidden = deck || growing === 1;
-    const text = [people, deck, level, next, missionCard.goals, commute.toFixed(1), Math.round(drive), Math.round(happy * 100), sum].join('/');
+    const text = [people, deck, level, missionCard.goals, commute.toFixed(1), Math.round(happy * 100), sum].join('/');
     if (text === shownProgress) return;
     shownProgress = text;
     glancePeople.textContent = `${people} ${people === 1 ? 'person' : 'people'}`;
@@ -99,27 +90,16 @@ export function setupProgress(
     glanceDrives.textContent = commute < 0 ? 'no drives yet' : `drives ${commute.toFixed(1)}×`;
     // Warns from where growth starts to slow: the warning chip shows once it stops.
     glanceDrives.toggleAttribute('data-slow', commute > GROWTH_SLOWS);
-    milestone.replaceChildren(
-      deck ? `City Level ${level} · ${missionCard.goals}/${missionCard.goalCount} goals` : `${sandbox ? 'Sandbox' : 'All tools'} · ${people} people`,
-      Object.assign(document.createElement('small'), {
-        textContent:
-          deck ? `Level ${level + 1} · ${unlocks.length ? 'New roads and tools' : 'More buildings'}`
-            : next ? 'City missions off' : 'Everything is unlocked',
-      }),
-    );
-    unlockList.hidden = !deck;
     milestoneBar.hidden = !deck;
     milestoneBar.value = missionCard.goals / missionCard.goalCount;
-    drivesBar.hidden = deck;
-
+    // The mission card has the goals of a town with levels.
+    growth.hidden = deck;
+    if (deck) return;
     drivesFill.style.width = drivesAt(commute);
     drivesBar.toggleAttribute('data-slow', commute >= GROWTH_STOPS);
-    drivesText.textContent =
-      commute < 0
-        ? 'Waiting for commutes or deliveries.'
-        : `Commutes and deliveries take ${commute.toFixed(1)}× as long as on empty roads. ` +
-          (drive < 0 ? '' : `Completed trips average ${Math.round(drive)} s. `) +
-          (deck ? "" : `Growth slows past ${GROWTH_SLOWS.toFixed(1)}× and stops at ${GROWTH_STOPS.toFixed(1)}×`);
+    drivesText.textContent = commute < 0
+      ? 'Waiting for commutes or deliveries.'
+      : `Growth slows when trips take ${GROWTH_SLOWS.toFixed(1)}× as long as on empty roads, and stops at ${GROWTH_STOPS.toFixed(1)}×.`;
     growthSum.textContent = sum;
   }
 

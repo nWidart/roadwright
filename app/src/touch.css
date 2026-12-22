@@ -132,12 +132,17 @@
   #stats-button { padding-inline: 6px; font-size: 13px; }
   #stats-summary { column-gap: 6px; }
   #stats-summary span::before { display: none; }
+  /* The overview is wider than the glance, and fits below the clock. */
+  #left:has(#stats:not([hidden])) { width: min(26.5rem, 100vw - 2 * var(--side)); max-width: none; }
   #right :is(#building-panel, #inspector, #overlay-panel, #bus-panel, #copy-panel) {
     max-height: calc(100dvh - var(--above-dock) - 76px);
     overflow-y: auto;
   }
   #dock .options-head { flex-wrap: nowrap; }
   #caption { flex-basis: auto; }
+}
+@media (pointer: coarse) and (min-width: 761px) {
+  #left:has(#stats:not([hidden])) .stats-row { max-width: calc((100vw - 350px) / 2); min-height: 54px; }
 }
 @media (pointer: coarse) and (min-width: 561px) and (max-width: 760px) {
   #top { grid-template-columns: 1fr auto; }

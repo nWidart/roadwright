@@ -41,12 +41,12 @@ export function roadReport(
   sim: Sim, openStats: () => void, locate: (x: number, y: number, node?: number) => void,
 ) {
   const panel = element('details', { id: 'road-report', hidden: true });
-  const title = element('summary', { textContent: 'Road changes and queues' });
+  const title = element('summary', { textContent: 'Road report' });
   const counts = element('p');
   const users = element('p');
   const loads = element('p');
   panel.append(title, counts, users);
-  find('#impact').after(panel);
+  find('#town-roads').append(panel);
 
   function peakButton(key: 'original' | 'peak', label: string) {
     const button = element('button', { type: 'button' });
@@ -97,7 +97,6 @@ export function roadReport(
 
   function show() {
     openStats();
-    find('#overview-button').click();
     panel.open = true;
     refresh();
     title.focus({ preventScroll: true });

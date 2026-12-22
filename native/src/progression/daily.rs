@@ -81,7 +81,7 @@ impl Game {
             node: report.node,
             x: report.x,
             y: report.y,
-            evidence: report.evidence,
+            evidence: format!("{} · {}", report.title, report.detail),
             idea: report.idea,
         })
     }

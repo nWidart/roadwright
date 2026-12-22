@@ -276,15 +276,10 @@ test('Daily earnings, phone layout and kept towns', { tag: '@town' }, async ({ p
   await shot('pay-5-day-card');
   await page.locator('#stats-button').dispatchEvent('click');
   await settle();
-  expect
-    .soft((await page.locator('#budget').textContent()).includes(`Operating result +$${earned}.`), 'the numbers keep the last day')
-    .toBeTruthy();
-  expect
-    .soft(
-      (await page.locator('#budget').textContent()).includes('a day pays nothing'),
-      'the numbers say what free build does, after a day has ended',
-    )
-    .toBeTruthy();
+  await expect.soft(page.locator('#budget'), 'the numbers keep the last day').toContainText(`Operating result +$${earned}`);
+  await expect
+    .soft(page.locator('#free-build'), 'the numbers say what free build does, after a day has ended')
+    .toContainText('no daily pay');
   // In high contrast the knob of the switch is still drawn.
   await page.emulateMedia({ forcedColors: 'active' });
   const knob = await page.evaluate(() => getComputedStyle(document.querySelector('#free-build'), '::after').backgroundImage);
@@ -359,7 +354,7 @@ test('Daily earnings, phone layout and kept towns', { tag: '@town' }, async ({ p
   // towns: each opens with free build off and the starting budget.
   const hamletMoney = await budget();
   await flipFreeBuild(page, game);
-  const hamletDay = await page.locator('#budget p').first().textContent();
+  const hamletDay = await page.locator('#budget').textContent();
 
   // Maps made up from a seed: the same seed gives the same map each time.
   // The last has a park west of the middle of the map.
@@ -394,7 +389,7 @@ test('Daily earnings, phone layout and kept towns', { tag: '@town' }, async ({ p
     .toHaveText('Free build');
   expect
     .soft(
-      (await page.locator('#budget p').first().textContent()) === hamletDay &&
+      (await page.locator('#budget').textContent()) === hamletDay &&
         !(await page.locator('#day-card').isVisible()),
       'the kept town opens with its last day in the numbers, and with no card for it',
     )

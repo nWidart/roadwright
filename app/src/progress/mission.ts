@@ -5,6 +5,7 @@ import { repeat } from 'lit-html/directives/repeat.js';
 import { find } from '../dom';
 import { renderPanel } from '../panel';
 import { readJunctions } from '../map/lost-time';
+import { unlockNames } from './unlocks';
 import { penalty_label, type Sim } from '../pkg/sim_wasm.js';
 import type { Journey, MissionCard as MissionCardData } from '../panel-types';
 
@@ -56,6 +57,8 @@ export class MissionCard {
   private collapsed = this.compact.matches;
   private rows?: TemplateResult;
   private level = 0;
+  /** What the next level unlocks, by name. */
+  private unlocks: string[] = [];
   private badge = '';
   private crossing = '';
   private next?: () => TemplateResult;
@@ -67,7 +70,6 @@ export class MissionCard {
   goals = 0;
   goalCount = 4;
   needsBlocks = false;
-  targets = '';
 
   constructor(
     private sim: Sim,
@@ -98,6 +100,7 @@ export class MissionCard {
       ${this.next && !this.hideGuide ? html`<div class="m-next">${this.next()}</div>` : nothing}
       <div id="mission-goals" class="m-list" ?hidden=${this.collapsed}>
         ${this.rows}
+        ${this.unlocks.length ? html`<p class="m-unlocks"><strong>Level ${this.level + 1} unlocks</strong> <span>${this.unlocks.join(', ')}</span></p>` : nothing}
         ${this.sim.tile_info()[0] ? html`<button @click=${this.callbacks.expand}>Map tiles</button>` : nothing}
       </div>
     `);
@@ -217,10 +220,8 @@ export class MissionCard {
     this.needsBlocks = level === 1 && !!challenge && !challenge.done && allPlaced;
     this.goals = goals.filter(Boolean).length;
     this.goalCount = goals.length;
-    this.targets = `${total - unplacedCount}/${total} placed · ${completed}/${total} active. Targets · ${Math.round(targetFlow * 100)}% flow · ${Math.round(targetSat * 100)}% satisfaction`;
 
-    if (challenge) this.targets += ' · ' + challenge.goal;
-
+    if (level !== this.level) this.unlocks = unlockNames(this.sim, level + 1);
     this.level = Math.round(level);
     const blocked = waiting.find(([reason]) => reason === 'No route');
     this.blocked = blocked ? [blocked[2], blocked[3]] : null;

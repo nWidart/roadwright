@@ -157,7 +157,7 @@ export function busPerformance(sim: Sim, locate: (id: number, stop: Stop) => voi
               <span>Funding <b>${dollars(selected.funding)}</b></span>
               <span>Running costs <b>${dollars(selected.costs)}</b></span>
               <span>Operating result <b data-loss=${selected.fares + selected.funding < selected.costs}>${signed(selected.fares + selected.funding - selected.costs)}</b></span>
-            </div><p>${selected.partialFinances ? 'Recorded since loading. ' : ''}Riders pay once. Each line earns funding at drop-off. Purchases are in Town accounts.</p>`}
+            </div><p>${selected.partialFinances ? 'Recorded since loading. ' : ''}Riders pay once. Each line earns funding at drop-off. Purchases are in City finances.</p>`}
           ${sim.generated_play() ? html`<p>Day ${selected.day} · ${selected.boarded - selected.shopping} commute boardings ·
             ${selected.shopping} shopping boardings, including returns and transfers. Only commutes earn funding.</p>
             <p>The $6 bonus depends on reaching the final stop within twice the empty-road drive plus 10 s.

@@ -92,9 +92,13 @@ test('fleet purchases, reuse and operating results share the road budget', { tag
   await page.getByRole('button', { name: 'Close bus performance' }).click();
   await press('Close buses');
   await page.locator('#stats-button').click();
-  await page.locator('#accounts summary').click();
-  await expect(page.locator('#accounts .net')).toContainText('−$2,400');
-  await game.shot('town-accounts');
+  await page.locator('#open-finances').click();
+  const finances = page.locator('#city-finances');
+  const today = finances.getByRole('button', { name: 'Today', exact: true });
+  if (await today.count()) await today.click();
+  await expect(finances.locator('.statement')).toContainText('Today so far');
+  await expect(finances.locator('.statement')).toContainText('−$2,400');
+  await game.shot('today-so-far');
 });
 
 test('out-of-funds pause survives reload and replacement buses need confirmation', { tag: '@town' }, async ({ game, page }) => {
