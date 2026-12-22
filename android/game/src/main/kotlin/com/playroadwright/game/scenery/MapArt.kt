@@ -1,10 +1,11 @@
 package com.playroadwright.game.scenery
 
-import kotlin.math.abs
-import kotlin.math.roundToInt
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
+import uniffi.roadwright_native.roadColour
 
 // The flat map's colours, textures and shapes that are the same for every
 // town, as ios/map-art.mjs writes them from the web's own drawing code.
@@ -46,10 +47,14 @@ class GroundLayer(val file: String, val far: String? = null, val metres: Float, 
 
 @Serializable
 class RoadArt(val kerb: Float, val farKerb: FarKerb, val surfaces: List<SurfaceArt>, val markings: List<LineArt>) {
-    // The surface of a road by its speed limit in metres a second.
-    fun surface(speed: Float): SurfaceArt {
-        val kmh = (speed * 3.6f).roundToInt()
-        return surfaces.minBy { abs(it.kmh - kmh) }
+    @Transient
+    private val bySpeed = ConcurrentHashMap<Float, SurfaceArt>()
+
+    // The surface of a road by its speed limit in metres a second. Rust
+    // says which, also for a speed that no road is sold with any more.
+    fun surface(speed: Float): SurfaceArt = bySpeed.getOrPut(speed) {
+        val colour = roadColour(speed).toInt()
+        surfaces.first { it.colour == colour }
     }
 }
 

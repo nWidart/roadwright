@@ -51,8 +51,11 @@ class MapArtTest {
     fun `every road the game sells has a surface and lines`() {
         val roads = map.roads
         for (road in StreetTool.roads) assertEquals(road.speed.toInt(), roads.surface(road.speed.toInt() / 3.6f).kmh, road.name)
-        // An old town can have a speed between two roads.
-        assertSame(roads.surface(50 / 3.6f), roads.surface(48 / 3.6f))
+        // An old town can have a speed that no road is sold with. It looks
+        // as the web game has it, which is not always the nearest road.
+        for ((old, road) in listOf(100 to 50, 80 to 50, 60 to 50, 40 to 30)) {
+            assertEquals(roads.surface(road / 3.6f).colour, roads.surface(old / 3.6f).colour, "$old km/h")
+        }
         for (surface in roads.surfaces) {
             assertEquals(surface.colour, surface.at(0))
             assertEquals(surface.raised, listOf(surface.at(1), surface.at(2)))

@@ -6,12 +6,14 @@ import com.playroadwright.game.scenery.VehicleArt
 import com.playroadwright.game.scenery.VehicleKind
 import com.playroadwright.game.scenery.VehicleLook
 import kotlin.math.PI
+import kotlin.math.nextDown
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import uniffi.roadwright_native.deckStarts
 
 class VehicleSpritesCheck {
     // Cars in three colours, and a van twice as long in one.
@@ -131,8 +133,13 @@ class VehicleSpritesCheck {
 
     @Test
     fun eachLevelDrawsItsOwnVehicles() {
-        // As `level_of` in native/src/scenery/decks.rs.
-        assertEquals(listOf(0, 0, 1, 1, 1, 2, 2), listOf(0f, 0.01f, 0.02f, 0.6f, 1.4f, 1.6f, 2.4f).map(VehicleLevels::levelOf))
+        // A deck takes over at the height that Rust gives for it.
+        val starts = deckStarts()
+        assertEquals(0, VehicleLevels.levelOf(0f))
+        for ((i, start) in starts.withIndex()) {
+            assertEquals(listOf(i, i + 1), listOf(start.nextDown(), start).map(VehicleLevels::levelOf))
+        }
+        assertEquals(starts.size, VehicleLevels.levelOf(starts.size + 0.4f))
         val levels = VehicleLevels()
         // With no traffic up high there is nothing to look up.
         assertNull(levels.place(FloatArray(0), 4, 1f))

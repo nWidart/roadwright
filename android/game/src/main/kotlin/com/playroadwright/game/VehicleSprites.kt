@@ -3,6 +3,7 @@ package com.playroadwright.game
 import com.playroadwright.game.scenery.VehicleArt
 import com.playroadwright.game.scenery.VehicleLook
 import kotlin.math.ceil
+import uniffi.roadwright_native.deckStarts
 
 // Vehicles are drawn all at once, as quads that each show a sprite: a
 // picture of the vehicle painted once. Drawing each vehicle on its own
@@ -106,10 +107,12 @@ class VehicleLevels {
     }
 
     companion object {
-        // The deck that is painted for a height in levels, as `level_of` in
-        // native/src/scenery/decks.rs has it. A ramp counts as raised as
-        // soon as it leaves the ground.
-        fun levelOf(height: Float): Int = if (height < 0.02f) 0 else Math.round(height).coerceIn(1, 2)
+        // The height in levels where each deck starts, from Rust. A ramp
+        // counts as raised as soon as it leaves the ground.
+        private val starts: FloatArray by lazy { deckStarts().toFloatArray() }
+
+        // The deck that is painted for a height in levels.
+        fun levelOf(height: Float): Int = starts.count { height >= it }
     }
 }
 
