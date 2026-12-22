@@ -6,7 +6,7 @@ struct TrafficResults: View {
 
     let queue: QueueAdvice?
     let review: (QueueAdvice, Bool) -> Void
-    var roads: RoadReport?
+    let roads: RoadReport?
     @Binding var roadsOpen: Bool
     let openQueue: (QueuePeak) -> Void
 
@@ -27,9 +27,9 @@ struct TrafficResults: View {
                 Text("Waiting for commutes or deliveries.")
             }
             if town.mission == nil { Text(town.growth) }
-            if let change = roads?.change ?? (town.comparison.isEmpty ? nil : town.comparison), !change.isEmpty {
+            if !town.comparison.isEmpty {
                 Divider()
-                Text(change).bold()
+                Text(town.comparison).bold()
             }
             if let roads {
                 Divider()

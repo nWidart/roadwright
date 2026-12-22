@@ -1,10 +1,21 @@
 import SwiftUI
 
+enum OverviewPage: Identifiable {
+    case goals, town, traffic, roads
+    var id: Self { self }
+}
+
+// Each tap is a new request, also when it asks for the same step again.
+private struct GuideRequest: Identifiable {
+    enum Action { case step(GuideStep), sketch(String) }
+    let id = UUID()
+    let map: MapPaths
+    let action: Action
+}
+
 struct TownOverview: View {
     @ObservedObject var session: Session
-    var goalsOnly = false
-    var trafficFirst = false
-    var roadReport = false
+    let page: OverviewPage
     @AppStorage("showLevelHints") private var showHints = true
     @State private var town: TownProgress?
     @State private var queue: QueueAdvice?
@@ -18,6 +29,9 @@ struct TownOverview: View {
     @State private var size = CGSize.zero
     @Environment(\.verticalSizeClass) private var height
     @Environment(\.dismiss) private var dismiss
+
+    private var goalsOnly: Bool { page == .goals }
+    private var trafficFirst: Bool { page == .traffic || page == .roads }
 
     var body: some View {
         VStack(spacing: 10) {
@@ -64,7 +78,7 @@ struct TownOverview: View {
                 .scrollBounceBehavior(.basedOnSize)
                 .onChange(of: reviews) { scroll.scrollTo("traffic", anchor: .top) }
                 .task(id: roadsOpen && roads != nil) {
-                    if roadReport && roadsOpen { scroll.scrollTo("roads", anchor: .top) }
+                    if page == .roads && roadsOpen { scroll.scrollTo("roads", anchor: .top) }
                 }
                 }
             } else {
@@ -77,7 +91,7 @@ struct TownOverview: View {
         .task(id: session.map.map(ObjectIdentifier.init)) {
             let map = session.map
             await session.waitForInput()
-            if roadReport { roadsOpen = true }
+            if page == .roads { roadsOpen = true }
             // Sample the queue once, never on every clock refresh.
             let advice = goalsOnly ? nil : await session.queueAdvice()
             guard !Task.isCancelled, session.map === map else { return }
@@ -95,32 +109,32 @@ struct TownOverview: View {
         }
         .task(id: request?.id) {
             guard let request else { return }
-            if request.sketch {
-                if await session.sketchStreet(town?.card?.joined ?? "", on: request.map, in: request.size) { dismiss() }
-                return
+            switch request.action {
+            case .sketch(let joined):
+                if await session.sketchStreet(joined, on: request.map, in: size) { dismiss() }
+            case .step(let step):
+                if step == .reviewTraffic, let advice = await session.queueAdvice() {
+                    guard !Task.isCancelled else { return }
+                    queue = advice
+                    reviews += 1
+                    return
+                }
+                if await session.follow(step, on: request.map, compactHeight: height == .compact) { dismiss() }
             }
-            guard let step = request.step else { return }
-            if step == .reviewTraffic, let advice = await session.queueAdvice() {
-                guard !Task.isCancelled else { return }
-                queue = advice
-                reviews += 1
-                return
-            }
-            if await session.follow(step, on: request.map, compactHeight: height == .compact) { dismiss() }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .onChange(of: session.error) { _, error in if error != nil { dismiss() } }
     }
 
     private func run(_ step: GuideStep) {
-        if let survey { request = GuideRequest(map: survey, step: step) }
+        if let survey { request = GuideRequest(map: survey, action: .step(step)) }
     }
 
     private func nextStep(_ card: GoalCard) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Next step").font(.headline).accessibilityAddTraits(.isHeader)
-            GoalGuide(items: card.guide, street: session.goalHelp.street(on: session.map), run: run) {
-                if let survey { request = GuideRequest(map: survey, sketch: true, size: size) }
+            GoalGuide(items: card.guide, street: session.goalHelp.street(on: session.map), run: run) { joined in
+                if let survey { request = GuideRequest(map: survey, action: .sketch(joined)) }
             } hide: {
                 session.hideStreet()
             }

@@ -474,12 +474,23 @@ final class Session: ObservableObject {
 
     func nextUnlocks() async -> [NewUnlock] { await worker.nextUnlocks() }
 
-    func junctionPanel(_ node: UInt32) async -> JunctionView? { await worker.junction(node) }
-
     func reviewQueue(_ report: QueueAdvice, on survey: MapPaths, lanes: Bool) async -> Bool {
         let panel = lanes ? await worker.junction(report.node) : nil
-        guard !Task.isCancelled, !lanes || panel != nil,
-              guide(.locate(x: report.x, y: report.y), on: survey) else { return false }
+        guard !lanes || panel != nil else { return false }
+        return showQueue(panel, x: report.x, y: report.y, on: survey)
+    }
+
+    // The junction can be gone by now. Ask for the queue again, then open its
+    // lanes, or the place where it was.
+    func review(_ queue: QueuePeak, on survey: MapPaths) async -> Bool {
+        let latest = await roadReport()?.queues.first { $0.kind == queue.kind }
+        guard !Task.isCancelled, let latest else { return false }
+        let panel = if let node = latest.node { await worker.junction(node) } else { JunctionView?.none }
+        return showQueue(panel, x: latest.x, y: latest.y, on: survey)
+    }
+
+    private func showQueue(_ panel: JunctionView?, x: Float, y: Float, on survey: MapPaths) -> Bool {
+        guard !Task.isCancelled, guide(.locate(x: x, y: y), on: survey) else { return false }
         if let panel {
             junctions()
             junction = JunctionSelection(panel: panel, lanesFirst: true)

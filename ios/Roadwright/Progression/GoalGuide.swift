@@ -5,7 +5,7 @@ struct GoalGuide: View {
     let items: [GuideItem]
     let street: GoalHelp.Street
     let run: (GuideStep) -> Void
-    let sketch: () -> Void
+    let sketch: (String) -> Void
     let hide: () -> Void
 
     // The web game rewords the first button while the sketch shows.
@@ -27,9 +27,9 @@ struct GoalGuide: View {
                 case .text(let text): Text(text)
                 case .stops(let stops): row(stops)
                 case .buttons(let buttons): row(buttons, renamed: index == firstButtons ? joined : nil)
-                case .preview(let label, _, let missing):
+                case .preview(let label, let joined, let missing):
                     switch street {
-                    case .offered: GuideButton(label: label, primary: false, action: sketch)
+                    case .offered: GuideButton(label: label, primary: false) { sketch(joined) }
                     case .shown(let street): GuideButton(label: street.label, primary: false, action: hide)
                     case .missing: Text(missing)
                     }
@@ -118,8 +118,8 @@ struct MapGuide: View {
         HStack(alignment: .top, spacing: 0) {
             GoalGuide(items: card.shortGuide, street: session.goalHelp.street(on: session.map)) { step in
                 Task { await session.follow(step, on: map, compactHeight: height == .compact) }
-            } sketch: {
-                Task { await session.sketchStreet(card.joined, on: map, in: size) }
+            } sketch: { joined in
+                Task { await session.sketchStreet(joined, on: map, in: size) }
             } hide: {
                 session.hideStreet()
             }
@@ -147,15 +147,6 @@ struct MapGuide: View {
         .buttonStyle(.plain)
         .accessibilityHint("Show what to do next")
     }
-}
-
-// Each tap is a new request, also when it asks for the same step again.
-struct GuideRequest: Identifiable {
-    let id = UUID()
-    let map: MapPaths
-    var step: GuideStep?
-    var sketch = false
-    var size = CGSize.zero
 }
 
 // The words of the sketch stay in reach while the player draws the street.

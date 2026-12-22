@@ -38,13 +38,7 @@ struct PlayView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var importing = false
     @State private var exporting = false
-    private enum OverviewPage: Identifiable {
-        case town, traffic, roads
-        var id: Self { self }
-    }
-
     @State private var overview: OverviewPage?
-    @State private var goals = false
     @State private var land = false
     @State private var landAfterAreas = false
     @State private var layers = false
@@ -55,11 +49,11 @@ struct PlayView: View {
     @State private var bothWays = true
     @State private var category: UInt32 = 0
     @State private var afterLibrary: (() -> Void)?
-    @State private var afterLevelUp: (() -> Void)?
+    @State private var levelUpChoice: LevelUpChoice?
     @State private var exportName = "Roadwright"
 
     private var sheetOpen: Bool {
-        land || session.planningAreas || roads || catalogue || overview != nil || goals || layers || menuSheet != nil
+        land || session.planningAreas || roads || catalogue || overview != nil || layers || menuSheet != nil
     }
 
     var body: some View {
@@ -113,7 +107,7 @@ struct PlayView: View {
                 if let status = session.status, !session.loading {
                     HStack(spacing: 4) {
                         if let level = session.visibleLevel, let map = session.map {
-                            LevelButton(session: session, level: level) { goals = true }
+                            LevelButton(session: session, level: level) { overview = .goals }
                                 .id(ObjectIdentifier(map))
                         }
                         Spacer(minLength: 0)
@@ -193,20 +187,17 @@ struct PlayView: View {
             LandExpansion(session: session, missions: session.choices.first?.remaining != nil)
         }
         .sheet(item: $overview) { page in
-            TownOverview(session: session, trafficFirst: page != .town, roadReport: page == .roads)
-        }
-        .sheet(isPresented: $goals) {
-            TownOverview(session: session, goalsOnly: true)
+            TownOverview(session: session, page: page)
         }
         .sheet(item: Binding(
             get: { sheetOpen ? nil : session.visibleReward },
             set: { if $0 == nil { session.reward = nil } }
         ), onDismiss: {
-            afterLevelUp?()
-            afterLevelUp = nil
+            if let choice = levelUpChoice { open(choice) }
+            levelUpChoice = nil
         }) { window in
             LevelUpSheet(window: window) { choice in
-                afterLevelUp = choice.map { choice in { open(choice) } }
+                levelUpChoice = choice
                 session.reward = nil
             }
         }
@@ -265,7 +256,7 @@ struct PlayView: View {
         case .secondTown:
             if session.bar == .play { session.toggleMenu() }
             session.planningAreas = true
-        case .goals: goals = true
+        case .goals: overview = .goals
         case .place(let model): session.buildings(.place(model))
         case .tool(let tool): session.use(tool)
         }

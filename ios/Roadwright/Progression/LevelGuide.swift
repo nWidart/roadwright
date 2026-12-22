@@ -22,12 +22,6 @@ extension TownProgress {
 }
 
 extension GoalCard {
-    // The web game rewords the first button of the guide while the sketch shows.
-    var joined: String {
-        for case .preview(_, let joined, _) in guide { return joined }
-        return ""
-    }
-
     // The web game shows the crossing in place of the badge.
     var heading: String { crossing.isEmpty ? badge : crossing }
 
@@ -98,7 +92,7 @@ extension Session {
     @discardableResult
     func sketchStreet(_ joined: String, on survey: MapPaths, in viewport: CGSize) async -> Bool {
         let street = await suggestStreet()
-        guard !Task.isCancelled, !loading, survey === map, bar == .menu || bar == .play else { return false }
+        guard !Task.isCancelled, canGuide(on: survey) else { return false }
         guard let street else {
             goalHelp.set(.missing, on: survey)
             return false
@@ -120,6 +114,11 @@ extension Session {
         if folded { hideStreet() }
     }
 
+    // The town must be the one that the player looked at, with no tool open.
+    private func canGuide(on survey: MapPaths) -> Bool {
+        !loading && survey === map && (bar == .menu || bar == .play)
+    }
+
     // Do what a button on the goal card says. The town can change while the
     // sheet is open, so take the survey that the button was drawn from.
     @discardableResult
@@ -130,7 +129,9 @@ extension Session {
             guard guide(next, on: survey) else { return false }
             switch next {
             case .inspect: open(people: false, compactHeight: compactHeight)
-            case .resident: return await showResident(following: false, compactHeight: compactHeight)
+            case .resident:
+                guard await showResident() else { return false }
+                makeRoom(compactHeight)
             default: break
             }
         case .people(let x, let y):
@@ -138,9 +139,10 @@ extension Session {
             open(people: true, compactHeight: compactHeight)
         case .follow(let id):
             guard guide(.resident(id: id), on: survey) else { return false }
-            return await showResident(following: true, compactHeight: compactHeight)
+            guard await showResident() else { return false }
+            if !inspector.following { toggleFollowing() }
         case .runFast:
-            guard !loading, survey === map, bar == .menu || bar == .play else { return false }
+            guard canGuide(on: survey) else { return false }
             if bar == .menu { toggleMenu() }
             play(at: .fast)
         case .reviewTraffic:
@@ -158,17 +160,12 @@ extension Session {
         makeRoom(compactHeight)
     }
 
-    private func showResident(following: Bool, compactHeight: Bool) async -> Bool {
+    private func showResident() async -> Bool {
         let request = inspector.request
         await waitForInput()
         guard !Task.isCancelled, inspector.request == request, let status,
             let point = inspector.detail?.position(in: status, blend: 1) else { return false }
         focusInspection(point)
-        if following {
-            if !inspector.following { toggleFollowing() }
-        } else {
-            makeRoom(compactHeight)
-        }
         return true
     }
 
@@ -180,7 +177,7 @@ extension Session {
     }
 
     func showCongestion(on survey: MapPaths) -> Bool {
-        guard !loading, map === survey, bar == .play || bar == .menu else { return false }
+        guard canGuide(on: survey) else { return false }
         if bar == .menu { toggleMenu() }
         showLayer(.congestion)
         return true
@@ -188,7 +185,7 @@ extension Session {
 
     @discardableResult
     func guide(_ step: NextStep, on survey: MapPaths) -> Bool {
-        guard !loading, survey === map, bar == .menu || bar == .play else { return false }
+        guard canGuide(on: survey) else { return false }
         if case .place(let model) = step, !choices.contains(where: { $0.model == model && $0.available }) {
             return false
         }
@@ -204,24 +201,6 @@ extension Session {
         case .resident(let id): inspect(.entity(id: id))
         case .locate(let x, let y): focusInspection(CGPoint(x: CGFloat(x), y: CGFloat(y)))
         case .run, .wait: play(at: speed)
-        }
-        return true
-    }
-}
-
-extension Session {
-    // The junction can be gone by now. Ask for the queue again, then open its
-    // lanes, or the place where it was.
-    func review(_ queue: QueuePeak, on survey: MapPaths) async -> Bool {
-        let latest = await roadReport()?.queues.first { $0.kind == queue.kind }
-        guard !Task.isCancelled, let latest else { return false }
-        let panel = if let node = latest.node { await junctionPanel(node) } else { JunctionView?.none }
-        guard !Task.isCancelled, guide(.locate(x: latest.x, y: latest.y), on: survey) else { return false }
-        if let panel {
-            junctions()
-            junction = JunctionSelection(panel: panel, lanesFirst: true)
-        } else {
-            showLayer(.flow)
         }
         return true
     }
