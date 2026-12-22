@@ -1341,8 +1341,8 @@ read an hour. **Match demand** shares the buses out by each period's
 busiest hour, from nearby shifts until the line has recorded trips. The
 line keeps its peak fleet, and the daily cost follows the scheduled hours.
 
-Tap a line on the map to open its page. Where lines share a road, the one
-closest to your finger opens. **Lines** opens the manager. Tap **Name**, **Fleet**, **On board** or
+Tap a line on the map to open its page. Where lines share a road, tap again
+for the next one. **Lines** opens the manager. Tap **Name**, **Fleet**, **On board** or
 **Waiting** to sort the lines, and again to turn the order round. A line's
 page shows what each bus does, today's cost and result, and who waits at
 each stop. **Show on map** fits the whole route between the bars, and

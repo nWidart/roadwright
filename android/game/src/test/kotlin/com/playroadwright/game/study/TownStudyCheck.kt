@@ -144,9 +144,8 @@ class TownStudyCheck {
         assertNull(field.shown)
     }
 
-    // The field of a factory goes with the factory.
-    // Also with no layer open. The field goes with the finger, and a
-    // building that went up is not counted twice.
+    // The field shows with no layer open too. It goes with the finger, and
+    // a building that went up is not counted twice.
     @Test
     fun `a building that is placed shows its noise and air`() = checking {
         val town = town("level-25", steps = 20)

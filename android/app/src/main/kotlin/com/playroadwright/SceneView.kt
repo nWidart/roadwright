@@ -135,7 +135,7 @@ class SceneView(context: Context, private val session: Session, private val part
                 layer?.invoke(this, level, zoom)
             }
             show(0)
-            // The clock stands still while a tool is open.
+            // The clock stands still while the magnifier shows.
             traffic.draw(this, shapes, streets, status, scale, 1f, this@SceneView.density, over) { level ->
                 art.deck(this, shapes, level, zoom, pixels)
                 show(level)
