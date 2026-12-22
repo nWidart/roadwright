@@ -150,7 +150,7 @@ private fun PlayScreen(model: PlayModel) {
         Box(Modifier.fillMaxSize().underAreaPlanner(session).underSheet(sheets)) {
             TownSurface(
                 session, partners, inspection, covers::contains, Modifier.fillMaxSize(), layers = model.progress.layers,
-                streets = model.streets)
+                streets = model.streets, study = model.study)
         }
         Box(Modifier.fillMaxSize().safeDrawingPadding().underAreaPlanner(session).underSheet(sheets)) {
             // In a short window the open menu takes the room of the level,
@@ -193,7 +193,7 @@ private fun PlayScreen(model: PlayModel) {
                         Modifier.align(Alignment.Start).padding(start = 10.dp, top = 6.dp).covering(covers))
                 }
                 // The key of the map layer, under the balance.
-                MapLayerKey(model.progress.layers, inspection, covers)
+                MapLayerKey(model.progress.layers, inspection, covers, model.study)
             }
             if (session.showsRoadHeights && sheets.shown == null) {
                 RoadHeightBar(

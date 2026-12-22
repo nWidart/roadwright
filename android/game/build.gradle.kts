@@ -73,6 +73,10 @@ tasks.test {
     // So must newly baked art.
     inputs.dir(assets.resolve("MapArt"))
         .withPropertyName("lots").withPathSensitivity(PathSensitivity.NAME_ONLY)
+    // The grown towns of the web game's playtests.
+    val playtests = rootDir.resolve("../app/src/towns/playtests")
+    systemProperty("roadwright.playtests", playtests.path)
+    inputs.dir(playtests).withPropertyName("playtests").withPathSensitivity(PathSensitivity.NAME_ONLY)
 }
 
 // scripts/interop.sh takes towns through the app with InteropCheck. It

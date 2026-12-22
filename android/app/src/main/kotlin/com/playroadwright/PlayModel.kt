@@ -21,6 +21,7 @@ import com.playroadwright.game.feedback.TownNews
 import com.playroadwright.game.inspection.Inspection
 import com.playroadwright.game.progression.Progress
 import com.playroadwright.game.scenery.StreetScene
+import com.playroadwright.game.study.MapStudy
 import com.playroadwright.game.towns.TownError
 import com.playroadwright.game.towns.TownStore
 import com.playroadwright.game.towns.readTownFile
@@ -63,6 +64,8 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
     val pictures = TownPictures(app, session, lots, scope)
     // Parked cars and the people at bus stops.
     val streets = StreetScene(session) { lots.plots }
+    // The noise and the air, and what else the map tells beside a layer.
+    val study = MapStudy(session, progress.layers)
     val partners = Partners()
     // Sound and touch for what the player does. See Feedback.
     val feedback = GameFeedback(PhoneSpeaker(app), PhoneDefaults(app))
@@ -73,6 +76,7 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
 
     init {
         session.cue = feedback::play
+        inspection.picked = progress.layers::picked
         TownNews(session, feedback)
         // An app opened again at once can find the last town still saving.
         // Read it once it is saved, or this session would write it back

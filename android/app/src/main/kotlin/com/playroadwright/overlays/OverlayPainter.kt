@@ -7,18 +7,19 @@ import android.graphics.Rect
 import android.graphics.RectF
 import androidx.core.graphics.withRotation
 import androidx.core.graphics.withTranslation
-import com.playroadwright.game.inspection.point
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.overlays.DemandSurvey
-import com.playroadwright.game.overlays.MapLayer
 import com.playroadwright.game.overlays.OverlayGeometry
 import com.playroadwright.game.overlays.TrafficOverlay
+import com.playroadwright.map.INK
 import com.playroadwright.map.paint
 import com.playroadwright.map.path
 import kotlin.math.PI
 import kotlin.math.hypot
 import kotlin.math.log2
-import uniffi.roadwright_native.FreightMap
+import uniffi.roadwright_native.FreightLayer
+import uniffi.roadwright_native.FreightLink
+import uniffi.roadwright_native.FreightState
 
 // Paints a reading of a map layer in metres, on a canvas that looks at
 // the map. Ported from the drawing of the iOS TrafficOverlay and
@@ -66,6 +67,7 @@ class OverlayPainter {
         when {
             survey != null -> drawDemand(canvas, overlay, survey, zoom)
             freight != null -> drawFreight(canvas, overlay, freight, zoom)
+            overlay.showsField -> {}
             overlay.geometry.lines.isEmpty() -> drawPlots(canvas, overlay, zoom)
             else -> drawRoads(canvas, overlay, zoom)
         }
@@ -168,7 +170,7 @@ class OverlayPainter {
         val markers = if (selected != null) {
             val route = survey.corridors[selected]
             arc(
-                canvas, overlay.layer, route.home, route.work, paint(bands[route.key.band].rgb),
+                canvas, route.home, route.work, paint(bands[route.key.band].rgb),
                 minOf(10f, 1.5f + 1.4f * log2(route.count + 1f)) / zoom, zoom)
             route.members.values
         } else {
@@ -195,20 +197,37 @@ class OverlayPainter {
         }
     }
 
-    private fun drawFreight(canvas: Canvas, overlay: TrafficOverlay, freight: FreightMap, zoom: Float) {
-        val bands = overlay.layer.scale.bands
-        val links = freight.links
-        fun link(i: Int, width: Float) = arc(
-            canvas, overlay.layer, links.point(i * 5), links.point(i * 5 + 2), paint(bands[overlay.groups[i]].rgb), width,
-            zoom)
+    private fun drawFreight(canvas: Canvas, overlay: TrafficOverlay, freight: FreightLayer, zoom: Float) {
         for (i in overlay.groups.indices) {
-            if (overlay.visible(i) && i != overlay.selected) link(i, maxOf(1.3f, 2.8f / zoom))
+            if (overlay.visible(i) && i != overlay.selected) drawLink(canvas, freight.links[i], freight.states[overlay.groups[i]], zoom, 1f)
         }
-        overlay.selected?.let { link(it, maxOf(2.6f, 6 / zoom)) }
+        overlay.selected?.let { drawLink(canvas, freight.links[it], freight.states[overlay.groups[it]], zoom, 2f) }
+    }
+
+    // A dot marks the buyer, and an arrow half way shows how the goods go.
+    private fun drawLink(canvas: Canvas, link: FreightLink, state: FreightState, zoom: Float, wide: Float) {
+        val dx = link.toX - link.fromX
+        val dy = link.toY - link.fromY
+        val length = hypot(dx, dy)
+        if (length <= 0) return
+        val colour = state.colour.toInt()
+        val edge = paint(INK, 0.55f * state.alpha)
+        path.rewind()
+        path.moveTo(link.fromX, link.fromY)
+        path.quadTo(link.controlX, link.controlY, link.toX, link.toY)
+        line(edge, wide * maxOf(2.2f, 4.5f / zoom))
+        canvas.drawPath(path, stroke)
+        line(paint(colour, 0.92f * state.alpha), wide * maxOf(1.3f, 2.8f / zoom))
+        canvas.drawPath(path, stroke)
+        val r = maxOf(3f, 5 / zoom)
+        fill.color = paint(colour, state.alpha)
+        canvas.drawCircle(link.toX, link.toY, r, fill)
+        line(edge, maxOf(0.6f, 1.2f / zoom))
+        arrow(canvas, link.middleX, link.middleY, dx * r * 1.6f / length, dy * r * 1.6f / length)
     }
 
     // A bent line from `a` to `b` with an arrow in its middle.
-    private fun arc(canvas: Canvas, layer: MapLayer, a: Point, b: Point, colour: Int, width: Float, zoom: Float) {
+    private fun arc(canvas: Canvas, a: Point, b: Point, colour: Int, width: Float, zoom: Float) {
         val dx = (b.x - a.x).toFloat()
         val dy = (b.y - a.y).toFloat()
         val length = hypot(dx, dy)
@@ -228,20 +247,22 @@ class OverlayPainter {
         line(colour, width)
         canvas.drawPath(path, stroke)
         fill.color = colour
-        if (layer == MapLayer.LOGISTICS) canvas.drawCircle(bx, by, maxOf(3f, 5 / zoom), fill)
         if (length * zoom <= 36) return
         val x = (ax + 2 * cx + bx) / 4
         val y = (ay + 2 * cy + by) / 4
         val scale = (5 / zoom + width / 3) / length
-        val u = dx * scale
-        val v = dy * scale
+        line(OUTLINE, 1.5f / zoom)
+        arrow(canvas, x, y, dx * scale, dy * scale)
+    }
+
+    // Its point is at `u`, `v` from the middle.
+    private fun arrow(canvas: Canvas, x: Float, y: Float, u: Float, v: Float) {
         path.rewind()
         path.moveTo(x + u, y + v)
         path.lineTo(x - u - v, y - v + u)
         path.lineTo(x - u + v, y - v - u)
         path.close()
         canvas.drawPath(path, fill)
-        line(OUTLINE, 1.5f / zoom)
         canvas.drawPath(path, stroke)
     }
 

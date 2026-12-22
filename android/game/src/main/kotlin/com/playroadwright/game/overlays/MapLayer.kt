@@ -1,5 +1,6 @@
 package com.playroadwright.game.overlays
 
+import uniffi.roadwright_native.FieldMode
 import uniffi.roadwright_native.ReadingLayer
 
 // The colours and ranges of a map layer's key. The web map uses the same
@@ -13,6 +14,9 @@ class TrafficScale(val bands: List<Band>) {
     fun group(value: Float): Int = bands.indexOfLast { value >= it.lower }
 
     companion object {
+        // The smallest value above none, as Swift's Double.ulpOfOne.
+        private val LEAST = Math.ulp(1.0).toFloat()
+
         private val colours = listOf(0x8fe07a, 0xdcea5c, 0xffd43b, 0xff9530, 0xee4a3c, 0xa3215a)
 
         private fun ranges(vararg lower: Float): TrafficScale {
@@ -39,15 +43,17 @@ class TrafficScale(val bands: List<Band>) {
         val usage = of(
             Triple(0f, 0xadb5bd, "Empty"), Triple(1f, 0x4dabf7, "1–2"), Triple(3f, 0x845ef7, "3–5"),
             Triple(6f, 0xf06595, "6+"))
+        // The states of `FreightLayer`, in the same order. A value of 0 or
+        // less says why nothing flows on a link.
         val logistics = of(
-            Triple(-1f, 0xb4babb, "Buyers full"), Triple(0f, 0xee4a3c, "Poor"), Triple(0.3f, 0xffd43b, "Delayed"),
+            Triple(-3f, 0xbd254a, "No route"), Triple(-2.5f, 0x868e96, "Buyer full"), Triple(-1.5f, 0xb4babb, "Could supply"),
+            Triple(-0.5f, 0x4dabf7, "On the way"), Triple(LEAST, 0xee4a3c, "Poor"), Triple(0.3f, 0xffd43b, "Delayed"),
             Triple(0.7f, 0x51cf66, "Flowing"))
         val demand = of(Triple(0f, 0xff665e, "No link"), Triple(1f, 0xffc64a, "1 change"), Triple(2f, 0x24d4b0, "Direct"))
         val live = of(Triple(0f, 0x4bddb1, "Walking"), Triple(1f, 0xff924d, "Driving"), Triple(2f, 0x9676ff, "On bus"))
         val access = of(Triple(-1f, 0xb4babb, "Unknown"), Triple(0f, 0x51cf66, "Has route"), Triple(1f, 0xee4a3c, "Blocked"))
-        // The smallest penalty above none, as Swift's Double.ulpOfOne.
         val penalty = of(
-            Triple(-1f, 0xb4babb, "N/A"), Triple(0f, 0x51cf66, "None"), Triple(Math.ulp(1.0).toFloat(), 0xffd43b, "<10%"),
+            Triple(-1f, 0xb4babb, "N/A"), Triple(0f, 0x51cf66, "None"), Triple(LEAST, 0xffd43b, "<10%"),
             Triple(0.1f, 0xee4a3c, "≥10%"))
         val mood = of(Triple(0f, 0xee4a3c, "Bored"), Triple(0.4f, 0xffd43b, "All right"), Triple(0.7f, 0x8fe07a, "Happy"))
     }
@@ -66,6 +72,23 @@ enum class MapLayer(val title: String, val measure: String, val unit: String) {
     NOISE("Noise", "Penalty", "plot"),
     AIR("Air pollution", "Penalty", "plot"),
     MOOD("Happiness", "Resident mood", "home");
+
+    // The field that this layer lays over the ground, or null.
+    val field: FieldMode? get() = if (this == NOISE) FieldMode.NOISE else if (this == AIR) FieldMode.AIR else null
+
+    // What a finger held still on the map reads while this layer shows.
+    val reading: ReadingLayer
+        get() = when (this) {
+            CONGESTION -> ReadingLayer.CONGESTION
+            FLOW -> ReadingLayer.TRAFFIC
+            USAGE -> ReadingLayer.USAGE
+            LOGISTICS -> ReadingLayer.LOGISTICS
+            DEMAND, LIVE -> ReadingLayer.DEMAND
+            ACCESS -> ReadingLayer.ACCESS
+            NOISE -> ReadingLayer.NOISE
+            AIR -> ReadingLayer.AIR
+            MOOD -> ReadingLayer.MOOD
+        }
 
     val isDemand: Boolean get() = this == DEMAND || this == LIVE
 

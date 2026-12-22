@@ -31,6 +31,7 @@ import com.playroadwright.game.map.world
 import com.playroadwright.game.map.zoomed
 import com.playroadwright.game.overlays.MapLayers
 import com.playroadwright.game.scenery.StreetScene
+import com.playroadwright.game.study.MapStudy
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.inspection.InspectionMarks
 import com.playroadwright.land.LandSiteMarks
@@ -66,13 +67,14 @@ fun TownSurface(
     modifier: Modifier = Modifier,
     layers: MapLayers? = null,
     streets: StreetScene? = null,
+    study: MapStudy? = null,
 ) {
     val lots = LocalLots.current
     // The tag comes first, so that what `modifier` hides from a screen
     // reader cannot hide the tag, and a check can find the map's place in
     // what TalkBack reads.
     AndroidView(
-        factory = { MapView(it, session, partners, inspection, lots, covered, layers, streets) },
+        factory = { MapView(it, session, partners, inspection, lots, covered, layers, streets, study) },
         modifier = Modifier.testTag(MAP_TAG).then(modifier),
         update = { it.refresh() })
 }
@@ -93,6 +95,8 @@ class MapView(
     private val layers: MapLayers? = null,
     // The parked cars and the queues at bus stops.
     private val streets: StreetScene? = null,
+    // What the map tells beside the open layer.
+    private val study: MapStudy? = null,
 ) : FrameLayout(context) {
     private val density = resources.displayMetrics.density
     private val overview = OverviewView(context, lots)
@@ -150,8 +154,9 @@ class MapView(
         }
         overlay.below = ::drawGround
         traffic.below = ::drawLevel
+        traffic.over = ::drawOver
         traffic.above = { canvas, status, zoom, blend ->
-            overlay.drawSelected(canvas, zoom.toFloat())
+            overlay.drawTop(canvas, zoom.toFloat())
             sketch.draw(canvas)
             site.draw(canvas, zoom)
             marks.draw(canvas, status, zoom, blend)
@@ -163,8 +168,9 @@ class MapView(
             traffic.invalidate()
         }
         scene.layer = overlay::drawLevel
+        scene.over = ::drawOver
         scene.selected = { canvas, zoom ->
-            overlay.drawSelected(canvas, zoom)
+            overlay.drawTop(canvas, zoom)
             sketch.draw(canvas)
             site.draw(canvas, zoom.toDouble())
         }
@@ -194,6 +200,11 @@ class MapView(
         overview.drawDeck(canvas, level)
         drawLanes(canvas, level, zoom)
         overlay.drawLevel(canvas, level, zoom)
+    }
+
+    // What the map layer lays over the vehicles of a level.
+    private fun drawOver(canvas: Canvas, level: Int, zoom: Float) {
+        if (level == 0) overlay.drawOver(canvas, zoom)
     }
 
     // New roads that the pictures do not have yet show, for the checks.
@@ -251,8 +262,10 @@ class MapView(
             scope?.launch(Dispatchers.Default) { map.lay() }
         }
         layers?.updateOverlayZoom(camera.zoom)
-        if (overlay.update(layers?.overlay, camera)) traffic.invalidate()
-        streets?.view(camera.sees(width / density.toDouble(), height / density.toDouble()), camera.zoom)
+        val sees = camera.sees(width / density.toDouble(), height / density.toDouble())
+        study?.field?.look(sees)
+        if (overlay.update(layers?.overlay, camera, study?.field?.shown)) traffic.invalidate()
+        streets?.view(sees, camera.zoom)
         traffic.show(shapes, streets?.look)
         val tool = session.tool
         val lanesWanted = tool != null && tool.showsDirections

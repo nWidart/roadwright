@@ -127,6 +127,9 @@ class Inspection(internal val session: Session) : Session.Watcher {
     // The order of the people on the card of the last building.
     private var order by mutableStateOf(PeopleOrder())
 
+    // Runs in the queue once Rust knows the new pick, or that there is none.
+    var picked: suspend () -> Unit = {}
+
     init {
         session.watch(this)
     }
@@ -155,6 +158,7 @@ class Inspection(internal val session: Session) : Session.Watcher {
             if (inspector.request != id) return@enqueue
             val detail = session.ask { game -> game.inspect(request)?.let(::InspectionDetail) }
             receive(detail, id)
+            picked()
             if (inspector.request != id) return@enqueue
             detail?.frame?.writer?.let { letters = letters.copy(lastWriter = it) }
             session.cue(Cue.LOOK)
@@ -175,7 +179,10 @@ class Inspection(internal val session: Session) : Session.Watcher {
         closeThanks()
         if (inspector.request == null) return
         inspector = Inspector()
-        session.enqueue { session.ask { it.inspect(InspectionRequest.Clear) } }
+        session.enqueue {
+            session.ask { it.inspect(InspectionRequest.Clear) }
+            picked()
+        }
     }
 
     private fun closeThanks() {

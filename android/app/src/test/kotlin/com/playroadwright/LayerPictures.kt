@@ -8,6 +8,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.robolectric.annotation.Config
+import uniffi.roadwright_native.InspectionRequest
 
 // The layer picker, every map layer with its key, a filter with Find
 // next, and the town statistics.
@@ -64,6 +65,20 @@ class LayerPictures : Pictures() {
         show(MapLayer.LOGISTICS)
     }
 
+    // The links of one building say what they carry.
+    @Test fun ownFreight() = picture("layers-freight-of-one") {
+        open(playtest("level-25"))
+        step(200)
+        show(MapLayer.LOGISTICS)
+        val shop = session.map!!.lots.first { lot ->
+            model.inspection.inspect(InspectionRequest.Building(lot.plot.x, lot.plot.y))
+            settle()
+            layers.overlay!!.captions.count { it != null } > 1
+        }.plot
+        session.camera = Camera(shop.x.toDouble(), shop.y.toDouble() + 60, 0.8)
+        settle()
+    }
+
     @Test fun access() = picture("layers-access") {
         millbrook()
         show(MapLayer.ACCESS)
@@ -71,6 +86,22 @@ class LayerPictures : Pictures() {
 
     @Test fun noise() = picture("layers-noise") {
         millbrook()
+        show(MapLayer.NOISE)
+    }
+
+    // The plots of one band, in place of the field.
+    @Test fun noisyPlots() = picture("layers-noise-plots") {
+        millbrook()
+        show(MapLayer.NOISE)
+        click("≥10%")
+    }
+
+    // The noise of a factory in a made-up town.
+    @Test fun noiseNear() = picture("layers-noise-near") {
+        open(playtest("level-25"))
+        step(1000)
+        val loud = session.map!!.lots.first { it.plot.model == 12u }.plot
+        session.camera = Camera(loud.x.toDouble(), loud.y.toDouble(), 1.4)
         show(MapLayer.NOISE)
     }
 
