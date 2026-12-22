@@ -200,7 +200,9 @@ class GoalPictures : Pictures() {
     @Test fun queue() = picture("goal-road-report-lanes") {
         roads()
         click(words { it.startsWith("Last rush · ") }!!)
-        Picture.run("the lanes to open") { model.sheets.shown == null }
+        // The lanes show in a sheet of their own.
+        Picture.run("the lanes to open") { words { it.startsWith("Last rush · ") } == null }
+        settle()
         assertTrue(session.tool is JunctionTool)
     }
 
