@@ -158,7 +158,7 @@ private fun ManagerPage(tool: BusTool, session: Session, transit: Transit) {
                         BasicText(stop.name, style = heading)
                         BasicText(stop.status, style = caption)
                     }
-                    for (id in stop.lines.take(4)) transit.line(id)?.let { LineBadge(it) }
+                    for (id in stop.lines.take(4)) transit.line(id)?.let { LineBadge(it, alone = true) }
                     if (stop.lines.size > 4) BasicText("+${stop.lines.size - 4}", style = caption)
                 }
             }
@@ -232,13 +232,13 @@ private fun LineList(tool: BusTool, session: Session, transit: Transit) {
 
 private val COLUMN = 64.dp
 
-// The number of a line on its colour. The name beside it says which line it
-// is, so a screen reader skips it.
+// The number of a line on its colour. A screen reader skips it where words
+// beside it name the line, and says the name of the line where it is `alone`.
 @Composable
-internal fun LineBadge(line: BusLine) = BarText {
+internal fun LineBadge(line: BusLine, alone: Boolean = false) = BarText {
     BasicText(
         "${line.id}",
-        Modifier.clearAndSetSemantics {}.defaultMinSize(minWidth = 26.dp)
+        Modifier.clearAndSetSemantics { if (alone) contentDescription = line.name }.defaultMinSize(minWidth = 26.dp)
             .background(Color(line.paintColour), RoundedCornerShape(7.dp)).padding(horizontal = 6.dp, vertical = 3.dp),
         style = caption.copy(color = Color.White, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center))
 }
@@ -296,9 +296,10 @@ internal fun BusAction(
 // Words that act, at the top of the sheet.
 @Composable
 internal fun BusLink(title: String, action: () -> Unit) {
-    BasicText(
-        title,
-        Modifier.defaultMinSize(minHeight = 44.dp).clickable(role = Role.Button, onClick = action)
-            .padding(horizontal = 4.dp, vertical = 12.dp),
-        style = heading)
+    Box(
+        Modifier.defaultMinSize(48.dp, 48.dp).clickable(role = Role.Button, onClick = action).padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(title, style = heading)
+    }
 }

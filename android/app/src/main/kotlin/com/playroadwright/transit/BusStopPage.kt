@@ -25,6 +25,7 @@ import com.playroadwright.game.transit.Transit.Page
 import com.playroadwright.game.transit.Transit.Request
 import com.playroadwright.game.transit.buses
 import com.playroadwright.heading
+import com.playroadwright.playback.pauseOrPlay
 import com.playroadwright.progression.ReportHeader
 import com.playroadwright.progression.ReportRow
 import com.playroadwright.progression.reportBody
@@ -57,7 +58,7 @@ internal fun BusStopPage(tool: BusTool, session: Session, transit: Transit, stop
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        transit.line(visit.line)?.let { LineBadge(it) }
+                        transit.line(visit.line)?.let { LineBadge(it, alone = true) }
                         ReportRow(queue.to, "${queue.waiting}", Modifier.weight(1f))
                     }
                 }
@@ -118,6 +119,6 @@ private fun Arrivals(transit: Transit, board: BusStopBoard) {
 private fun ArrivalsHeader(session: Session) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) { ReportHeader("Next arrivals · ${session.status?.clock.orEmpty()}") }
-        BusLink(if (session.playing) "Pause" else "Play") { session.playing = !session.playing }
+        BusLink(if (session.playing) "Pause" else "Play") { session.pauseOrPlay() }
     }
 }

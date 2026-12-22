@@ -1,5 +1,11 @@
 package com.playroadwright
 
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsConfiguration
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.Stroke
 import com.playroadwright.game.towns.Camera
@@ -10,6 +16,7 @@ import com.playroadwright.game.transit.Transit.Request
 import com.playroadwright.game.transit.buses
 import java.util.UUID
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -89,6 +96,9 @@ class TransitPictures : Pictures() {
         tool.schedule(tool.transit.draft!!.copy(periods = listOf(listOf(6, 2), listOf(16, 1), listOf(20, 0))))
         settle()
         reach("Each period runs until the next starts. Set 0 buses for no service.")
+        // The clock starts at six, in the first period.
+        val periods = rows("Daytime").filter { it.texts.firstOrNull() in listOf("Daytime", "Evening", "Night") }
+        assertEquals(listOf("Runs now", null, null), periods.map { it.getOrNull(SemanticsProperties.StateDescription) })
     }
 
     // The same periods set by the gap. More buses than the route has use for
@@ -221,6 +231,66 @@ class TransitPictures : Pictures() {
         reach("Show on map")
         waitFor(queue.to)
         assertThrows(IllegalStateException::class.java) { find("To ${queue.to}") }
+        // The number on the colour of a line says little, so TalkBack hears
+        // its name, in the same breath as where the people go.
+        val line = tool.transit.board!!.arrivals.first { queue in it.queue }.line
+        val row = rows("Show on map").single { it.texts == listOf(queue.to, "${queue.waiting}") }
+        assertEquals(listOf(tool.transit.line(line)!!.name), row.getOrNull(SemanticsProperties.ContentDescription))
+    }
+
+    // The clock on the page of a stop does what the main one does.
+    @Test fun stopClock() = app {
+        run()
+        show(Page.Stop(tool.transit.stops[0].id))
+        val size = generateSequence(find("Play").second) { it.parent }.first { SemanticsActions.OnClick in it.config }.size
+        assertTrue(minOf(size.width, size.height) >= 48 * activity.resources.displayMetrics.density.toInt())
+        click("Play")
+        assertTrue(session.playing)
+        // The town plays by the clock of the test, which stands still.
+        session.playing = false
+        step(1)
+        assertFalse(session.saved)
+        session.playing = true
+        click("Pause")
+        settle()
+        assertTrue(!session.playing && session.saved)
+    }
+
+    // However the player leaves the review, the route stays open on the map,
+    // under a bar that says so and offers to throw it away.
+    @Test fun leaveSchedule() = app {
+        run()
+        val ways = listOf<() -> Unit>(
+            { click("Back") },
+            { activity.onBackPressedDispatcher.onBackPressed() },
+            { tap(200f, 60f) },
+            { model.sheets.close() })
+        for (leave in ways) {
+            show(Page.Line(1u))
+            tool.startLine(tool.transit.lines[0])
+            tool.review()
+            settle()
+            waitFor("Review route")
+            leave()
+            settle()
+            assertTrue(tool.transit.page == null && tool.transit.draft?.id == 1u && session.drawing)
+            find("Review")
+            find("Cancel")
+            tool.discard()
+            settle()
+            assertTrue(tool.transit.draft == null && !session.drawing)
+        }
+    }
+
+    // A paused line gets its buses when it runs again, in the words of the
+    // web's schedule.
+    @Test fun pausedSchedule() = app {
+        network()
+        tool.startLine(tool.transit.line(3u))
+        tool.review()
+        settle()
+        waitFor("Fleet assigned on resume")
+        reach("Match demand appears once the day has periods.")
     }
 
     // The roads no longer join the stops, so there is no service to set.
@@ -246,6 +316,13 @@ class TransitPictures : Pictures() {
     }
 
     private val Picture.tool: BusTool get() = session.tool as BusTool
+
+    // What TalkBack stops on in the window that shows `label`.
+    private fun Picture.rows(label: String) =
+        (find(label).first as ViewRootForTest).semanticsOwner.getAllSemanticsNodes(mergingEnabled = true).map { it.config }
+
+    private val SemanticsConfiguration.texts: List<String>
+        get() = getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
 
     private fun Picture.show(page: Page) {
         session.buses(Request.Inspect(page))

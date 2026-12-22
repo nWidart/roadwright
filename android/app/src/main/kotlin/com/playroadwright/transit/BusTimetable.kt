@@ -69,7 +69,9 @@ internal fun BusTimetable(tool: BusTool, draft: BusDraft, plan: BusPlan, schedul
             }
         }
         if (schedule.noDemand.isNotEmpty()) BasicText(schedule.noDemand, style = reportBody)
-        if (draft.periods.isNotEmpty()) {
+        if (draft.periods.isEmpty()) {
+            BasicText("Match demand appears once the day has periods.", style = reportFootnote)
+        } else {
             BusAction("Match demand", enabled = schedule.noDemand.isEmpty()) {
                 tool.schedule(draft.matched(schedule.hours.map { it.demand.toInt() }, plan.seconds))
             }
