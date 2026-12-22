@@ -64,7 +64,7 @@ pub use progression::{
     TownProgress, TripWait,
 };
 pub use readings::{
-    LostTimeRing, MapLayer, MapReading, ReadingKind, ReadingTone, RoadNote, RoadNotes,
+    LostTimeRing, MapReading, ReadingKind, ReadingLayer, ReadingTone, RoadNote, RoadNotes,
 };
 pub use reports::{DayLink, DayNote, DayReport, QueuePeak, RoadRepair, RoadReport};
 pub use road_edits::{ChangedRoad, ProjectedTool, RoadEdit, RoadPin, RoadPlan};

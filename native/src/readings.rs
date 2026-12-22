@@ -9,7 +9,7 @@ use serde_json::Value;
 use sim_wasm::Sim;
 
 #[derive(Clone, Copy, PartialEq, uniffi::Enum)]
-pub enum MapLayer {
+pub enum ReadingLayer {
     None,
     Demand,
     Traffic,
@@ -22,7 +22,7 @@ pub enum MapLayer {
     Mood,
 }
 
-impl MapLayer {
+impl ReadingLayer {
     fn key(self) -> &'static str {
         match self {
             Self::None => "none",
@@ -387,7 +387,13 @@ impl Game {
     /// then again each second while it stays. `zoom` is the screen points in
     /// a metre. Buses are not here: ask it only when no bus is under the
     /// finger. It leaves the picked building or car alone.
-    pub fn map_reading(&self, x: f32, y: f32, zoom: f32, layer: MapLayer) -> Option<MapReading> {
+    pub fn map_reading(
+        &self,
+        x: f32,
+        y: f32,
+        zoom: f32,
+        layer: ReadingLayer,
+    ) -> Option<MapReading> {
         if !crate::valid_point(x, y, 1.) || !zoom.is_finite() || zoom <= 0. {
             return None;
         }
@@ -399,7 +405,7 @@ impl Game {
         let raw = sim.building_hover(x, y, layer.key());
         if !raw.is_empty() {
             let mut reading = parse(&raw)?;
-            if layer == MapLayer::Demand {
+            if layer == ReadingLayer::Demand {
                 demand(sim, x, y, &mut reading);
             }
             return Some(reading);

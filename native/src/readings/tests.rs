@@ -1,17 +1,17 @@
 use super::*;
 use crate::{BusEdit, classic_town};
 
-const LAYERS: [MapLayer; 10] = [
-    MapLayer::None,
-    MapLayer::Demand,
-    MapLayer::Traffic,
-    MapLayer::Congestion,
-    MapLayer::Usage,
-    MapLayer::Logistics,
-    MapLayer::Access,
-    MapLayer::Noise,
-    MapLayer::Air,
-    MapLayer::Mood,
+const LAYERS: [ReadingLayer; 10] = [
+    ReadingLayer::None,
+    ReadingLayer::Demand,
+    ReadingLayer::Traffic,
+    ReadingLayer::Congestion,
+    ReadingLayer::Usage,
+    ReadingLayer::Logistics,
+    ReadingLayer::Access,
+    ReadingLayer::Noise,
+    ReadingLayer::Air,
+    ReadingLayer::Mood,
 ];
 
 /// The first building of a town and a point on its first road.
@@ -33,7 +33,7 @@ fn every_layer_reads_a_building_and_a_road_as_the_web_does() {
         assert_eq!(building.line.len(), 8);
         let raw: Value = serde_json::from_str(&web.building_hover(x, y, layer.key())).unwrap();
         assert_eq!(building.title, raw["title"]);
-        if layer != MapLayer::Demand {
+        if layer != ReadingLayer::Demand {
             assert_eq!(building.detail, raw["detail"]);
             assert_eq!(building.status, raw["status"]);
         }
@@ -45,9 +45,9 @@ fn every_layer_reads_a_building_and_a_road_as_the_web_does() {
         );
         assert_eq!(road.line, floats(&raw["line"]));
     }
-    assert_eq!(game.map_reading(9000., 9000., 2., MapLayer::None), None);
-    assert_eq!(game.map_reading(x, y, 0., MapLayer::None), None);
-    assert_eq!(game.map_reading(f32::NAN, y, 2., MapLayer::None), None);
+    assert_eq!(game.map_reading(9000., 9000., 2., ReadingLayer::None), None);
+    assert_eq!(game.map_reading(x, y, 0., ReadingLayer::None), None);
+    assert_eq!(game.map_reading(f32::NAN, y, 2., ReadingLayer::None), None);
 }
 
 #[test]
@@ -66,7 +66,7 @@ fn the_demand_layer_counts_the_workers_of_the_building() {
     let at = 6 * home as usize;
     let buildings = web.buildings();
     let reading = game
-        .map_reading(buildings[at], buildings[at + 1], 2., MapLayer::Demand)
+        .map_reading(buildings[at], buildings[at + 1], 2., ReadingLayer::Demand)
         .unwrap();
     assert!(
         reading.detail.starts_with("Now · Walk "),
@@ -87,7 +87,7 @@ fn a_shelter_tells_the_next_bus_and_who_waits() {
     let (kerb, along) = (floats(&shelter[0]["kerb"]), floats(&shelter[0]["along"]));
     // A metre back from the kerb.
     let (x, y) = (kerb[0] + along[1], kerb[1] - along[0]);
-    let read = |zoom| game.map_reading(x, y, zoom, MapLayer::None).unwrap();
+    let read = |zoom| game.map_reading(x, y, zoom, ReadingLayer::None).unwrap();
     let empty = read(2.);
     assert_eq!(empty.kind, ReadingKind::Stop);
     assert_eq!(empty.detail, "Unassigned bus stop");
