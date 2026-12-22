@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Rect
 import android.view.MotionEvent
 import android.view.WindowInsets
+import android.view.accessibility.AccessibilityManager
 import android.widget.FrameLayout
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -33,7 +34,10 @@ import com.playroadwright.game.overlays.MapLayers
 import com.playroadwright.game.scenery.StreetScene
 import com.playroadwright.game.study.LinkNames
 import com.playroadwright.game.study.MapStudy
+import com.playroadwright.game.study.ReadingPlace
 import com.playroadwright.game.study.Spoken
+import com.playroadwright.game.study.busNear
+import com.playroadwright.game.study.spoken
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.inspection.InspectionMarks
 import com.playroadwright.land.LandSiteMarks
@@ -45,6 +49,7 @@ import com.playroadwright.map.OverviewView
 import com.playroadwright.overlays.OverlayView
 import com.playroadwright.progression.StreetSketchMarks
 import com.playroadwright.study.NoteBubblesView
+import com.playroadwright.study.ReadingView
 import com.playroadwright.study.RingArt
 import kotlin.math.hypot
 import kotlinx.coroutines.CoroutineScope
@@ -118,6 +123,11 @@ class MapView(
     // The worst junctions, and the labels on new roads above everything.
     private val rings = RingArt()
     private val notes = NoteBubblesView(context)
+    // What a finger that rests on the map reads, and where the map looked
+    // when it came down.
+    internal val reading = ReadingView(context)
+    private var heldCamera: Camera? = null
+    private var watch: Job? = null
     // The first street to copy, over the traffic, and in the scene while
     // the street tool is open.
     private val sketch = StreetSketchMarks(session.streetSketch)
@@ -125,6 +135,9 @@ class MapView(
     private val site = LandSiteMarks(session.land, minOf(resources.configuration.fontScale, BAR_FONT_SCALE))
     // Draws which way the lanes of highways go, and new roads.
     private val lanes = MapArtwork(lots)
+    // Whether a screen reader is on, which may change while the map shows.
+    private val listens = context.getSystemService(AccessibilityManager::class.java)
+    private val listening = AccessibilityManager.AccessibilityStateChangeListener { post { refresh() } }
     // Roads that were just built, until the pictures of the map have them.
     private var added: NewRoads? = null
     private var showsLanes = false
@@ -160,7 +173,7 @@ class MapView(
 
     init {
         // Traffic stands still under the tools while a tool is open.
-        for (layer in listOf(overview, overlay, names, traffic, scene, notes, pins)) {
+        for (layer in listOf(overview, overlay, names, traffic, scene, notes, pins, reading)) {
             addView(layer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
         overlay.below = ::drawGround
@@ -191,6 +204,12 @@ class MapView(
         ViewCompat.addAccessibilityAction(this, "Zoom in") { _, _ -> zoom(1 / ZOOM_STEP) }
         ViewCompat.addAccessibilityAction(this, "Zoom out") { _, _ -> zoom(ZOOM_STEP) }
         ViewCompat.addAccessibilityAction(this, "Fit town") { _, _ -> showsTown.also { if (it) session.fitTown() } }
+        // The same reading as under a finger that rests, for one who cannot
+        // see where to put it.
+        if (study != null) {
+            ViewCompat.addAccessibilityAction(this, "Read what is in the middle") { _, _ -> readMiddle() }
+            for ((name, x, y) in LOOKS) ViewCompat.addAccessibilityAction(this, name) { _, _ -> readMiddle(x, y) }
+        }
     }
 
     // What lies on the ground under the map layer: new roads and, for a
@@ -316,6 +335,45 @@ class MapView(
         }
     }
 
+    // What a still finger can ask about. Letters and buses have a tap.
+    private fun readable(): Pair<Point, Double>? {
+        val finger = study?.held?.finger ?: return null
+        val camera = viewCamera
+        if (session.tool != null || session.loading || inspection.letters.hit(finger, camera, center) != null) return null
+        val place = camera.world(finger, center)
+        return (place to camera.zoom).takeUnless { session.status?.busNear(place, camera.zoom) == true }
+    }
+
+    private fun showReading(camera: Camera) {
+        val held = study?.held ?: return
+        // A map that moves by itself takes the reading away.
+        if (held.finger != null && camera != heldCamera) held.stop()
+        val edge = safe.inset(8.0, 8.0)
+        reading.update(held.reading, held.finger, camera, ReadingPlace.room(safe, bars()), edge)
+    }
+
+    // Move the map by these shares of a third of the screen, then say what
+    // is in the middle.
+    private fun readMiddle(x: Int = 0, y: Int = 0): Boolean {
+        val held = study?.held ?: return false
+        if (!showsTown || session.tool != null) return false
+        if (x != 0 || y != 0) {
+            inspection.stopFollowing()
+            val from = viewCamera
+            session.camera = Camera(
+                from.x + x * width / density / 3 / from.zoom, from.y + y * height / density / 4 / from.zoom, from.zoom)
+            refresh()
+            session.saveCamera()
+        }
+        val camera = viewCamera
+        scope?.launch {
+            val words = held.ask(Point(camera.x, camera.y), camera.zoom)?.spoken ?: "Nothing here"
+            @Suppress("DEPRECATION") // The answer to what the player just asked for.
+            announceForAccessibility(words)
+        }
+        return true
+    }
+
     private var shownRings: List<LostTimeRing> = emptyList()
 
     // The rings go with the traffic. The labels keep off the bars.
@@ -326,12 +384,19 @@ class MapView(
             shownRings = marks.rings
             traffic.invalidate()
         }
+        showReading(camera)
         val said = marks.notes(camera.zoom)
         val lots = if (said.isEmpty()) emptyList() else session.map?.lots.orEmpty().filter { sees.intersects(it.bounds) }
-        notes.update(said, marks.most(camera.zoom), camera, bars()) { box -> lots.any { it.bounds.intersects(box) } }
-        val links = if (session.tool == null) LinkNames.spoken(layers?.overlay?.captions.orEmpty()) else emptyList()
-        val spoken = if (session.tool != null || session.loading) emptyList() else
-            Spoken.of(marks.rings, links, notes.said, camera, width / density.toDouble(), height / density.toDouble())
+        notes.update(said, marks.most(camera.zoom), camera, bars() + listOfNotNull(reading.place)) { box -> lots.any { it.bounds.intersects(box) } }
+        speak(camera)
+    }
+
+    // The list for a screen reader is only made while one is on.
+    private fun speak(camera: Camera) {
+        val study = study ?: return
+        val spoken = if (!listens.isEnabled || session.tool != null || session.loading) emptyList() else Spoken.of(
+            study.marks.rings, LinkNames.spoken(layers?.overlay?.captions.orEmpty()), notes.said, camera,
+            width / density.toDouble(), height / density.toDouble())
         if (spoken != study.spoken) study.spoken = spoken
     }
 
@@ -414,6 +479,7 @@ class MapView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        listens.addAccessibilityStateChangeListener(listening)
         // A build that was cut short when the view left has to start again.
         if (width > 0) refresh()
         if (!lots.ready) scope?.launch {
@@ -426,7 +492,9 @@ class MapView(
     override fun onDetachedFromWindow() {
         // A turn of the phone in the middle of a stroke builds nothing and
         // leaves no preview behind.
+        listens.removeAccessibilityStateChangeListener(listening)
         fingers.clear()
+        study?.held?.end()
         endStroke()
         scope?.cancel()
         scope = null
@@ -473,6 +541,7 @@ class MapView(
             }
             MotionEvent.ACTION_CANCEL -> {
                 fingers.clear()
+                study?.held?.end()
                 endStroke()
             }
         }
@@ -482,9 +551,16 @@ class MapView(
     // Once a second finger lands, neither finger can lay road until both
     // have lifted. This also covers a pinch with very little motion.
     private fun began(at: Point) {
+        study?.held?.end()
+        watch?.cancel()
         if (fingers.size == 1 && !session.drawing && !session.loading) {
             // A finger that stays put may be a tap and must not nudge the map.
             tap = IdleTap(at)
+            if (session.tool == null) study?.held?.let { held ->
+                heldCamera = viewCamera
+                held.down(at, fingers.size)
+                watch = scope?.launch { held.watch(ground = ::readable) }
+            }
             return
         }
         if (fingers.size != 1 || !session.drawing || session.loading) {
@@ -519,6 +595,7 @@ class MapView(
             fingers[event.getPointerId(0)] = p
             return
         }
+        study?.held?.moved(p)
         val previous = tap.origin ?: fingers[event.getPointerId(0)] ?: p
         if (tap.accepts(p)) return
         inspection.stopFollowing()
@@ -540,6 +617,8 @@ class MapView(
 
     // `x` and `y` are where the finger left, in pixels.
     private fun ended(at: Point, x: Float, y: Float) {
+        // A finger that got its reading is no tap.
+        if (study?.held?.end() == true) tap.cancel()
         if (fingers.isEmpty() && tap.accepts(at)) {
             tap.cancel()
             // With no tool open, a tap inspects what is under the finger. A
@@ -586,5 +665,9 @@ class MapView(
 
         // How far one Zoom out goes, as on iOS. Zoom in undoes it.
         const val ZOOM_STEP = 0.7
+
+        // How a screen reader looks around, and which way the map goes.
+        private val LOOKS = listOf(
+            Triple("Look left", -1, 0), Triple("Look right", 1, 0), Triple("Look up", 0, -1), Triple("Look down", 0, 1))
     }
 }
