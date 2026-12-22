@@ -1,8 +1,9 @@
 import Foundation
 
-private func busLine(_ id: Int, _ name: String, loads: [Int], waiting: Int, paused: Bool = false) throws -> BusLine {
+private func busLine(_ id: Int, _ name: String, loads: [Int], waiting: Int, paused: Bool = false,
+                     end: String = "[9,30]") throws -> BusLine {
     let buses = loads.map { #"{"load":\#($0),"pos":[0,0]}"# }.joined(separator: ",")
-    let json = #"{"id":\#(id),"name":"\#(name)","paused":\#(paused),"broken":false,"stops":[[0,0],[9,30]],"buses":[\#(buses)],"#
+    let json = #"{"id":\#(id),"name":"\#(name)","paused":\#(paused),"broken":false,"stops":[[0,0],\#(end)],"buses":[\#(buses)],"#
         + #""waiting":[0,\#(waiting)],"seats":12,"boarded":0,"completed":0,"missed":0,"periods":[],"interval":10}"#
     return try JSONDecoder().decode(BusLine.self, from: Data(json.utf8))
 }
@@ -25,6 +26,17 @@ func checkBusList() throws {
     var transit = Transit()
     transit.lines = lines
     precondition(transit.frame(lines[0]) == CGRect(x: 0, y: 0, width: 9, height: 30))
+    // A line on its own hides the stops of the others, but no free stop.
+    transit.lines = try [lines[0], busLine(4, "Far", loads: [], waiting: 0, end: "[50,50]")]
+    transit.stops = [(0, 0), (9, 30), (50, 50), (70, 70)].enumerated().map {
+        BusStop(id: UInt32($0), name: "", pos: CGPoint(x: $1.0, y: $1.1))
+    }
+    transit.focus = lines[0].id
+    precondition(!transit.alone && transit.visibleStops.count == 4)
+    transit.solo = true
+    precondition(transit.alone && transit.visibleStops.map(\.id) == [0, 1, 3])
+    transit.lines = [lines[0]]
+    precondition(!transit.alone)
     precondition(busClock(1439.6) == "00:00" && busClock(65) == "01:05")
 }
 
@@ -87,6 +99,16 @@ func checkTransit(input: String, output: String) throws {
     precondition(buses.board != nil && buses.stopNotes.count == 3)
     buses.details(.line(line.id), game)
     precondition(buses.notes[line.id]!.times.count == 3)
+    // While the clock runs, an open line plans its route once a second at most.
+    buses.notes.removeAll()
+    let now = ContinuousClock.now
+    buses.details(.line(line.id), game, live: true, at: now)
+    precondition(buses.notes.isEmpty)
+    buses.details(.line(line.id), game, live: true, at: now + .seconds(1))
+    precondition(buses.notes.count == 1)
+    buses.notes.removeAll()
+    buses.details(.line(line.id), game, live: true, at: now + .milliseconds(1900))
+    precondition(buses.notes.isEmpty)
     buses.details(.report(line.id), game)
     precondition(buses.report!.days.last!.figures.count == 6)
 

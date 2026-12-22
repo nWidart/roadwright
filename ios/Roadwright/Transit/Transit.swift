@@ -203,12 +203,23 @@ struct Transit {
     var focus: UInt32?
     // Hide the other lines while one is selected.
     var solo = false
+    // One line alone has no switch for this, so it never hides anything.
+    var alone: Bool { solo && focus != nil && draft == nil && lines.count > 1 }
     var problem: String?
     var busy = false
     private var turn = 0
+    private var planned = ContinuousClock.now
 
     func line(_ id: UInt32) -> BusLine? { lines.first { $0.id == id } }
     func stop(_ point: CGPoint) -> BusStop? { stops.first { $0.pos == point } }
+
+    // Stops that no line uses stay in sight beside a line on its own.
+    var visibleStops: [BusStop] {
+        guard alone else { return stops }
+        let hidden = lines.filter { $0.id != focus }.flatMap(\.stops)
+        let kept = focus.flatMap { line($0)?.stops } ?? []
+        return stops.filter { kept.contains($0.pos) || !hidden.contains($0.pos) }
+    }
 
     // Every point of a route, to show all of it on the map.
     func frame(_ line: BusLine) -> CGRect {
@@ -235,13 +246,16 @@ struct Transit {
     }
 
     // Describing a line plans its route, which takes milliseconds in a large
-    // town. While the clock runs, the list renews one line each time.
-    mutating func details(_ next: Page, _ game: Game, live: Bool = false) {
+    // town. While the clock runs, this happens once a second at most, and the
+    // list renews one line each time.
+    mutating func details(_ next: Page, _ game: Game, live: Bool = false, at now: ContinuousClock.Instant = .now) {
         page = next
+        let due = !live || planned.duration(to: now) >= .seconds(1)
+        if due { planned = now }
         switch next {
         case .line(let id):
             focus = id
-            notes[id] = game.busLineNotes(id: id)
+            if due { notes[id] = game.busLineNotes(id: id) }
             move = game.busMove(id: id)
             describeStops(game)
             if !live, let line = line(id) { plan = try? BusDraft(line).plan(game) }
@@ -253,6 +267,7 @@ struct Transit {
         case .manager:
             focus = nil
             describeStops(game)
+            guard due else { break }
             turn += 1
             for (i, line) in lines.enumerated() where !live || i == turn % lines.count {
                 notes[line.id] = game.busLineNotes(id: line.id)
@@ -271,6 +286,7 @@ struct Transit {
         report = live.report
         move = live.move
         turn = live.turn
+        planned = live.planned
     }
 
     // Price the draft and plan its route again after every change to it.

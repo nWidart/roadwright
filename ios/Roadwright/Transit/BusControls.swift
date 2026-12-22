@@ -54,7 +54,10 @@ struct BusControls: View {
             if let draft = session.transit.draft {
                 Text(draft.stops.count == 1 ? "1 stop" : "\(draft.stops.count) stops").font(.caption.bold())
                 Spacer(minLength: 0)
-                Button { session.transit.page = .service } label: {
+                Button {
+                    session.transit.problem = nil
+                    session.transit.page = .service
+                } label: {
                     Text("Review").padding(.horizontal, 8).frame(minHeight: 44).background(sun, in: Capsule())
                 }
             } else if session.transit.placing {

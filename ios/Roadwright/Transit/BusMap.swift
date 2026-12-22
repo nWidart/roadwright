@@ -18,7 +18,6 @@ extension Transit {
         let selected = draft?.id ?? focus
         let route = draft?.stops ?? selected.flatMap { line($0)?.stops } ?? []
         let accent = draft.map { paint(busColours[$0.colour]) } ?? selected.flatMap { line($0)?.color } ?? paint(busColours[0])
-        let alone = solo && focus != nil && draft == nil
 
         func trace(_ legs: [[BusPoint]], color: UIColor, width: CGFloat) {
             ctx.setStrokeColor(color.cgColor)
@@ -56,7 +55,7 @@ extension Transit {
             }
             ctx.restoreGState()
         }
-        for stop in stops where !alone && !route.contains(stop.pos) {
+        for stop in visibleStops where !route.contains(stop.pos) {
             circle(project(stop.pos, 0), 6, .white, paint(0x2b3350), 2.5)
         }
         for (index, stop) in route.enumerated() {
