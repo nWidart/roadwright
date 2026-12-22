@@ -209,7 +209,7 @@ class Picture(val activity: MainActivity) : AutoCloseable {
     // Tap the middle of what Compose shows with this text or description,
     // such as "Play" or "Playback speed".
     fun click(label: String) {
-        settle()
+        settle(playing = true)
         val (x, y) = middle(label)
         tap(x, y)
     }
@@ -291,7 +291,12 @@ class Picture(val activity: MainActivity) : AutoCloseable {
     // nothing left in the session's queue, no sheet that still keeps taps
     // off the map, and the map drawn from the current camera with every
     // picture painted.
-    fun settle() {
+    fun settle() = settle(playing = false)
+
+    // A town that plays asks for its next step before the last one is done
+    // when the machine is busy, so it may never rest. With `playing`, it is
+    // enough that it showed everything once.
+    private fun settle(playing: Boolean) {
         repeat(20) {
             // The camera and the queue reach the map in the next frame.
             frames(Duration.ofMillis(16))
@@ -300,7 +305,8 @@ class Picture(val activity: MainActivity) : AutoCloseable {
             // A sharper picture is asked for a moment after the camera
             // stops, and Compose lays out what came with the town.
             frames(Duration.ofMillis(200))
-            if (main.launch { session.waitForScreen() }.isCompleted && ready()) {
+            val plays = playing && session.playing
+            if (plays || main.launch { session.waitForScreen() }.isCompleted && ready()) {
                 session.error?.let { error("The town showed an error: $it") }
                 return
             }
@@ -358,9 +364,9 @@ class Picture(val activity: MainActivity) : AutoCloseable {
     // Send one finger's path, in pixels on the screen, to the window on top
     // where it starts, a frame apart.
     private fun gesture(path: List<Pair<Float, Float>>) {
-        settle()
+        settle(playing = true)
         touch(path)
-        settle()
+        settle(playing = true)
     }
 
     // The same with no wait before or after it.

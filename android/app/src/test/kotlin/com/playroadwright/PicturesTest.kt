@@ -1,13 +1,18 @@
 package com.playroadwright
 
+import com.playroadwright.game.Session
+import com.playroadwright.game.playback.Playback
 import com.playroadwright.game.towns.Camera
 import java.time.Duration
+import kotlinx.coroutines.delay
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
+import uniffi.roadwright_native.Status
 
 // The rules the pictures depend on. These take no pictures.
 class PicturesTest : Pictures() {
@@ -30,6 +35,17 @@ class PicturesTest : Pictures() {
         session.step(500)
         settle()
         assertEquals(start + 500u, session.status!!.tick)
+    }
+
+    // On a busy machine the next step is due before the last one is done.
+    @Test
+    fun `a tap reaches a slow town while it plays`() = app {
+        session.watch(object : Session.Watcher {
+            override suspend fun stepping(from: Status, to: Status) = delay(60)
+        })
+        session.play(Playback.Speed.FASTEST)
+        click("Pause")
+        assertFalse(session.playing)
     }
 
     // The shipped app keeps its town through a turn of the phone.
