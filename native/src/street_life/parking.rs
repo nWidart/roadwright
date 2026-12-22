@@ -102,32 +102,63 @@ impl Parking {
     pub fn vehicles(&self, life: StreetLife) -> ParkedVehicles {
         let mut lots = self.0.lock().unwrap();
         fill(&mut lots, &life);
-        let now = f64::from(life.time);
-        let next = now + f64::from(DT);
-        let (mut positions, mut motion) = (Vec::new(), Vec::new());
-        let mut show = |paint: u32, class: usize, pose: &dyn Fn(f64) -> [f64; 3]| {
-            let [x, y, heading] = pose(next).map(|v| v as f32);
-            positions.extend([x, y, heading, paint as f32, class as f32]);
-            let [x, y, heading] = pose(now).map(|v| v as f32);
-            motion.extend([x, y, heading, 0., 0.]);
-        };
-        for (_, lot) in lots.iter() {
-            for (slot, &bay) in lot.slots.iter().zip(&lot.bays) {
-                let Some(id) = *slot else { continue };
-                let from = lot.entering.iter().find(|car| car.paint == id);
-                show(id, 0, &|time| pull_in(bay, lot.heading, 0, time, from));
-            }
-            if let (Some(truck), Some(bay)) = (&lot.delivery, lot.loading) {
-                let at = [bay.x, bay.y].map(f64::from);
-                show(truck.paint, truck.class, &|time| {
-                    pull_in(at, bay.heading.into(), truck.class, time, Some(truck))
-                });
-            }
+        rows(&lots, life.time, |_| true)
+    }
+
+    /// As `vehicles`, without those that have just turned in: these stay
+    /// where they are until the next look.
+    pub fn standing(&self, life: StreetLife) -> ParkedVehicles {
+        let mut lots = self.0.lock().unwrap();
+        fill(&mut lots, &life);
+        rows(&lots, life.time, |arrival| arrival.is_none())
+    }
+
+    /// Those that `standing` left out, at a time in the town. They are few,
+    /// so it is quick enough for every frame.
+    pub fn arriving(&self, time: f32) -> ParkedVehicles {
+        rows(&self.0.lock().unwrap(), time, |arrival| arrival.is_some())
+    }
+}
+
+/// Each vehicle that `shows`, given its arrival if it has just turned in.
+fn rows(
+    lots: &[(u32, Lot)],
+    time: f32,
+    shows: impl Fn(Option<&Arrival>) -> bool,
+) -> ParkedVehicles {
+    let now = f64::from(time);
+    let next = now + f64::from(DT);
+    let (mut positions, mut motion) = (Vec::new(), Vec::new());
+    let mut show = |paint: u32, class, bay, heading, from: Option<&Arrival>| {
+        if !shows(from) {
+            return;
         }
-        ParkedVehicles {
-            positions: positions.into(),
-            motion: motion.into(),
+        let pose = |time| pull_in(bay, heading, class, time, from).map(|v| v as f32);
+        let [x, y, heading] = pose(next);
+        positions.extend([x, y, heading, paint as f32, class as f32]);
+        let [x, y, heading] = pose(now);
+        motion.extend([x, y, heading, 0., 0.]);
+    };
+    for (_, lot) in lots {
+        for (slot, &bay) in lot.slots.iter().zip(&lot.bays) {
+            let Some(id) = *slot else { continue };
+            let from = lot.entering.iter().find(|car| car.paint == id);
+            show(id, 0, bay, lot.heading, from);
         }
+        if let (Some(truck), Some(bay)) = (&lot.delivery, lot.loading) {
+            let at = [bay.x, bay.y].map(f64::from);
+            show(
+                truck.paint,
+                truck.class,
+                at,
+                bay.heading.into(),
+                Some(truck),
+            );
+        }
+    }
+    ParkedVehicles {
+        positions: positions.into(),
+        motion: motion.into(),
     }
 }
 
@@ -227,12 +258,19 @@ mod tests {
 
     /// Paint, class, x and y of each vehicle at a time.
     fn look(parking: &Parking, people: &[f32], arrivals: &[f32], time: f32) -> Vec<[f32; 4]> {
-        let shown = parking.vehicles(StreetLife {
+        places(parking.vehicles(life(people, arrivals, time)))
+    }
+
+    fn life(people: &[f32], arrivals: &[f32], time: f32) -> StreetLife {
+        StreetLife {
             parked: people.to_vec().into(),
             arrivals: arrivals.to_vec().into(),
             queues: Vec::new(),
             time,
-        });
+        }
+    }
+
+    fn places(shown: ParkedVehicles) -> Vec<[f32; 4]> {
         let motion = shown.motion.as_chunks::<5>().0.iter();
         (motion.zip(shown.positions.as_chunks::<5>().0))
             .map(|(before, now)| [now[3], now[4], before[0], before[1]])
@@ -279,6 +317,24 @@ mod tests {
             [2.]
         );
         assert_eq!(paints(look(&parking, &[5., 1.], &[], 6.)), [1.]);
+    }
+
+    #[test]
+    fn those_who_stand_and_those_who_arrive_are_everybody() {
+        let bays = [0., 4., 0., 8., 0., 12.];
+        let (one, two) = (parking(PI, &bays, true), parking(PI, &bays, true));
+        let people = [5., 1., 5., 2., 5., 3.];
+        let arrivals = [[5., 2., 0., 10., 0., 0., 3.], [5., 9., 2., 12., 0., 1., 3.]].concat();
+        let standing = places(one.standing(life(&people, &arrivals, 3.)));
+        assert_eq!(
+            standing.iter().map(|car| car[0]).collect::<Vec<_>>(),
+            [1., 3.]
+        );
+        for time in [3., 4., 20.] {
+            let mut all = [standing.clone(), places(one.arriving(time))].concat();
+            all.sort_by(|a, b| a[0].total_cmp(&b[0]));
+            assert_eq!(all, look(&two, &people, &arrivals, time));
+        }
     }
 
     #[test]
