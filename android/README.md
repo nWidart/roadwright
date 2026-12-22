@@ -43,10 +43,9 @@ libraries for arm64 phones and x86_64 emulators. Run it again after
 changing Rust, the building art or the sounds. The bindings, libraries and
 assets go under `target/mobile`. Keep them together and out of Git.
 
-The building art is one file, `lots.json`: the filled shapes of every
-building, for the app to draw. The `MapArt` folder holds the ground, trees,
-vehicles and every look of each building from the web's flat map. [Flat map
-art](../docs/native-handoff.md#flat-map-art) says how to draw them. The
+The `MapArt` folder holds the ground, trees, vehicles and every look of
+each building from the web's flat map.
+[Flat map art](../docs/native-handoff.md#flat-map-art) says how to draw them. The
 sounds are the ones the iOS app ships.
 Songs are compressed with `afconvert` on a Mac and with `ffmpeg` elsewhere,
 so install `ffmpeg` on Linux. The two do not sound quite the same. Set
@@ -285,8 +284,8 @@ ticks on, the evening town of the other benchmark. Then:
 
 - **Frames.** Five views, each paused, at Normal and at Fastest, for 240
   frames: the whole town, the busy road at 4×, the iOS zoom from one to
-  the other and back four times, and two steady pans, one at 0.3× where
-  the map shows a picture and one at 4× where it draws fresh. Each view
+  the other and back four times, and two steady pans, one at 0.3× and
+  one at 4×. Each view
   opens a fresh copy of the town. Android times every frame the app
   draws. The line gives the percentiles of those times, and how many
   frames were dropped: they took longer than the time Android gave them,
@@ -308,13 +307,18 @@ ticks on, the evening town of the other benchmark. Then:
   until the first frame where the map is as sharp as the screen needs is
   done, as Android times that frame. When Android lost that frame's time,
   a line says so and the time ends when the frame was drawn. Sharp means
-  fresh drawing, or a picture with no sharper one on its way. The map
-  view's own state says which, so the benchmark follows its rule. Each
+  a picture of the town as it is now, with a pixel for each one on
+  screen. The map view's own state says so, so the benchmark follows its rule. Each
   pinch starts as soon as the last zoom turned sharp, as on iOS. It also
   counts the frames that showed the new zoom before that, and how they
   looked: no map (blank), a picture while a sharper one was on its way
   (coarse), or an older map than the town's (stale). Frames drawn before
   the map had the new zoom are not counted.
+- **Redraw after an edit.** The runner builds a street with the road
+  tool, then takes it back and builds it again three times, at 4×, at 1×
+  and at 0.3×. Each time runs from the tap until a sharp picture of the
+  changed town shows, so it holds the edit itself, reading the new map
+  from Rust and painting it. Until then the map shows the last picture.
 - **Memory.** Samples after opening, after the frames, after zooming all
   the way in and out three times, and around a real trim, which asks for
   memory back as Android does when the phone runs low. The map must then
@@ -377,11 +381,15 @@ times rarely drop below 17 ms whatever the app does. Read the "Parts"
 line instead: the main thread and the render thread's commands are the
 work the app gives a phone.
 
-On 20 and 21 December 2026, on that emulator, Alderhaven at 22:00 gave
-a render-thread command time of about 0.7 ms a frame for the whole
-town, and zoom settles under 200 ms with no blank or stale frame.
-Memory came back to 100 MiB after a trim and a collection, and the Java
-memory in use did not keep growing over an hour. The evening step at Fastest
+On 22 December 2026, on that emulator, Alderhaven at 22:00 gave a
+render-thread command time of about 0.8 ms a frame with the map still,
+1.2 ms during a pan at 0.3× and 2 ms during one at 4×. Zoom settled in
+under 135 ms with no blank or stale frame. After an edit the map was sharp
+again in about 200 to 260 ms, and a new road shows before that. Memory came
+back to 133 MiB after a trim and a collection. The Mac was busy, with a load
+of 43 to 126, so the frame times themselves say little. On 20 and 21
+December the Java memory in use did not keep growing over an hour. The
+evening step at Fastest
 takes about 5 ms against its 12.5 ms budget, and a step with an
 autosave about 10 ms. The figures, the Mac's load for each and what is
 left are in
@@ -609,23 +617,61 @@ camera counts in dp, which are the points of iOS, so a saved view looks
 the same on both phones.
 
 - [OverviewView](app/src/main/kotlin/com/playroadwright/map/OverviewView.kt) draws what
-  stands still. Zoomed out, it shows a bitmap of the whole town, at most
-  2560 pixels on a side, and up to two sharper bitmaps of where the camera
-  has been. Each sharp one holds at most as many pixels as 2560 by 2560,
-  in any shape. All are painted off the main thread. Android drops the
-  sharp ones when it is short of memory or the app leaves the screen.
-  From zoom 0.65 on, the view draws the map fresh, with lane markings.
-- [TrafficView](app/src/main/kotlin/com/playroadwright/TrafficView.kt) draws vehicles and
-  signal lamps over it. While traffic moves it draws every frame and
+  stands still. It shows pictures: one of the whole town, at most 2560
+  pixels on a side, and up to two sharp ones of where the camera has
+  been. Each sharp one holds at most as many pixels as 2560 by 2560, in
+  any shape. Up to three threads of low priority paint each picture, off
+  the main thread. The pictures are clear where only grass shows. The
+  view draws the grass, the edge of the player's land and the signs
+  afresh, as they are cheap.
+  After an edit the last pictures stay until the new ones are ready. A new
+  road is painted over them at once.
+  Android drops the sharp ones when it is short of memory or the app
+  leaves the screen.
+- [TrafficView](app/src/main/kotlin/com/playroadwright/TrafficView.kt) draws vehicles,
+  parked cars, bus shelters and signal lamps over it. The raised roads are
+  in pictures of their own, one for each level. This view draws them
+  between the vehicles of the level below and those on top, so traffic
+  passes under a bridge. While traffic moves it draws every frame and
   blends each vehicle between two steps. It draws 60 frames a second at
   most when the phone saves power or runs hot.
 
-[LotArt](app/src/main/kotlin/com/playroadwright/buildings/LotArt.kt) paints each building
-model from `lots.json` into a bitmap and keeps it. The art shows the lot
-and one metre around it. The model loads it once. `PlayView` provides it
-as `LocalLots` to the map, the cards and the sheets, and a tool's
+### The map's art
+
+[LotArt](app/src/main/kotlin/com/playroadwright/buildings/LotArt.kt) reads the `MapArt`
+folder once and keeps what is made from it. `PlayView` provides it as
+`LocalLots` to the map, the cards and the sheets, and a tool's
 partner draws buildings with the map's `MapArtwork`, which `draw` hands
-it.
+it. The colours, widths and shapes all come from those files. Do not
+write them into Kotlin.
+
+What lies around the roads and buildings comes from Rust:
+[Scenery](game/src/main/kotlin/com/playroadwright/game/scenery/Scenery.kt) holds the
+fields, water, mountains, verges, bridges, trees and raised roads of one
+map. Each part is worked out the first time something asks for it, and
+kept until an edit changes what it was made from.
+[StreetScene](game/src/main/kotlin/com/playroadwright/game/scenery/StreetScene.kt) asks
+after each step for the parked cars and the people at bus stops on
+screen. [VehicleSheet](game/src/main/kotlin/com/playroadwright/game/VehicleSprites.kt)
+lays out one picture with every look of every vehicle, so a frame draws
+all the traffic of a level in one call.
+
+Some details show only from the zoom where they can be seen. Up to that
+zoom they would cost time and show nothing:
+
+| Detail | Shows from |
+| --- | --- |
+| Worn verges | 1 pixel for each metre |
+| Posts on bridges | 1.5 pixels for each metre |
+| A painted line | half a pixel wide |
+| Arrows on lanes | 0.8 pixels for each metre |
+| Shapes on a building | 1.2 pixels |
+| Glints on a tree | a crown of 6 pixels |
+| Parked cars and people at bus stops | zoom 0.3 |
+| Bus shelters, windows on vehicles and wear on asphalt | as `art.json` says |
+
+To paint road surfaces that are not on the map yet, as a preview does,
+call `MapArtwork.roads` with a colour from `MapArtwork.surface`.
 
 A [view model](app/src/main/kotlin/com/playroadwright/PlayModel.kt) holds the session, so
 turning the phone does not load the town again.
