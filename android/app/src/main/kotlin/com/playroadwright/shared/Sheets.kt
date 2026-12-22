@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -25,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.paneTitle
@@ -34,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import com.playroadwright.ink
 import com.playroadwright.largeFont
 import com.playroadwright.paper
+import kotlinx.coroutines.delay
 
 // The one sheet the shell shows at a time, over the map and the bars.
 // System Back closes it. The view model keeps it, so a turn of the phone
@@ -48,6 +51,8 @@ class Sheets(private val opened: () -> Unit = {}, private val left: () -> Unit =
     // What TalkBack calls the open sheet.
     var title by mutableStateOf(SHEET_TITLE)
         private set
+    // The sheet has just made way for the map.
+    internal var leaving by mutableStateOf(false)
 
     fun show(tall: Boolean = false, content: @Composable () -> Unit) = show(SHEET_TITLE, tall, content)
 
@@ -57,6 +62,7 @@ class Sheets(private val opened: () -> Unit = {}, private val left: () -> Unit =
         if (shown == null) opened()
         this.title = title
         this.tall = tall
+        leaving = false
         shown = content
     }
 
@@ -68,6 +74,7 @@ class Sheets(private val opened: () -> Unit = {}, private val left: () -> Unit =
     fun leave() {
         left()
         close()
+        leaving = true
     }
 }
 
@@ -80,6 +87,7 @@ class Sheets(private val opened: () -> Unit = {}, private val left: () -> Unit =
 // iOS opens its sheets large at the accessibility sizes.
 @Composable
 fun SheetHost(sheets: Sheets) {
+    if (sheets.leaving) Leaving(sheets)
     val content = sheets.shown ?: return
     val short = windowHeight() < 600.dp
     val large = largeFont()
@@ -109,6 +117,18 @@ fun SheetHost(sheets: Sheets) {
             content()
         }
     }
+}
+
+// The button that led to the map went away under the finger. Keep the second
+// of two quick taps from what the sheet covered, such as Undo.
+@Composable
+private fun Leaving(sheets: Sheets) {
+    val doubleTap = LocalViewConfiguration.current.doubleTapTimeoutMillis
+    LaunchedEffect(sheets) {
+        delay(doubleTap)
+        sheets.leaving = false
+    }
+    Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } })
 }
 
 // What TalkBack calls a sheet with no title of its own.

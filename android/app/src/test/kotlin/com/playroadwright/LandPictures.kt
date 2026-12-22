@@ -107,6 +107,26 @@ class LandPictures : Pictures() {
         assertTrue(session.canRedo)
     }
 
+    // The site of the new tile shows on the map, so the sheet goes away
+    // under the finger. A second quick tap must not press what it covered.
+    @Test fun exchangeTwice() = app {
+        val (undoX, undoY) = middle("Undo")
+        stranded()
+        scrollTo("Exchange an empty outer tile")
+        click("Exchange an empty outer tile")
+        scrollTo("Swap (-1, 1) for (-1, -1)")
+        val (x, y) = middle("Swap (-1, 1) for (-1, -1)")
+        tapAtOnce(x, y)
+        Picture.run("the site") { model.sheets.shown == null }
+        tapAtOnce(undoX, undoY)
+        settle()
+        assertTrue(session.canUndo)
+        assertNotNull(session.land.opened)
+        // The next tap works again.
+        click("Undo")
+        assertTrue(session.canRedo)
+    }
+
     @Test
     @Config(qualifiers = "+land")
     fun landscape() = picture("land-warning-landscape") {
