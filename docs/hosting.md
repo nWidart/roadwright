@@ -208,6 +208,10 @@ attempt on this repository can use the VM. Forks, other authors, and
 signals older than 90 seconds use GitHub-hosted Macs. Both Mac jobs use
 the same selection and can queue behind one another on the single runner.
 
+GitHub's Macs run the `xcode-27` image, so both kinds of Mac compile with
+Xcode 27. When the VM moves to a new major Xcode, move the image name in
+`ci.yml`, `release-ios.yml` and `scripts/mac-runner.sh` with it.
+
 If the Mac sleeps after selection, cancel the waiting run and rerun it.
 Even a retry of just the failed job uses GitHub. To disable local builds,
 stop the host service and let the signal expire. Keep PR creation limited

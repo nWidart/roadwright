@@ -194,7 +194,7 @@ jobs:
   ios:
     needs: changes
     if: needs.changes.outputs.ios == 'true'
-    runs-on: ${{ github.run_attempt == 1 && needs.changes.outputs.mac || 'macos-latest' }}
+    runs-on: ${{ github.run_attempt == 1 && needs.changes.outputs.mac || 'xcode-27' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -293,7 +293,7 @@ jobs:
   replay-mac:
     needs: [changes, app]
     if: needs.changes.outputs.rust == 'true'
-    runs-on: ${{ github.run_attempt == 1 && needs.changes.outputs.mac || 'macos-latest' }}
+    runs-on: ${{ github.run_attempt == 1 && needs.changes.outputs.mac || 'xcode-27' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
