@@ -408,7 +408,7 @@ final class OrbitView: MTKView {
         guard let finger, let map = session.map, renderedMap === map, let displayed else { return nil }
         let view = OrbitInspection(camera: displayed.camera, center: midpoint, map: map)
         guard session.letters.hit(finger, project: { view.roof($0.point) }) == nil else { return nil }
-        let zoom = displayed.camera.camera.zoom
+        let zoom = CGFloat(displayed.camera.camera.zoom)
         switch view.pick(finger, status: displayed.status, blend: displayed.blend) {
         case .vehicle(.bus): return nil
         case .building(let x, let y), .road(_, let x, let y): return (CGPoint(x: CGFloat(x), y: CGFloat(y)), zoom)
