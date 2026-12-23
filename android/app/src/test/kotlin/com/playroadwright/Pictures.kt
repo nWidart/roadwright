@@ -96,9 +96,6 @@ abstract class Pictures {
         }
     }
 
-    // A town file from the web game's playtests, such as "level-25".
-    fun playtest(name: String): ByteArray = File(property("roadwright.playtests"), "$name.json").readBytes()
-
     // Leave two towns with a picture each and show Towns over a third.
     fun Picture.savedTowns() {
         for (level in listOf("level-10", "level-5")) {
@@ -423,6 +420,9 @@ private fun Picture.scrollTo(what: String, shows: () -> Boolean) {
     }
     error("$what never came into sight")
 }
+
+// A town file from the web game's playtests, such as "level-25".
+internal fun playtest(name: String): ByteArray = File(property("roadwright.playtests"), "$name.json").readBytes()
 
 private fun property(name: String): String = checkNotNull(System.getProperty(name)) {
     "Run the pictures with scripts/android-shots.sh. Gradle sets $name."

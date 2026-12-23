@@ -7,7 +7,8 @@ import com.playroadwright.game.map.MIN_ZOOM
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.bounds
 import com.playroadwright.game.towns.Camera
-import uniffi.roadwright_native.FreightMap
+import uniffi.roadwright_native.FreightLayer
+import uniffi.roadwright_native.FreightLink
 import uniffi.roadwright_native.Game
 import uniffi.roadwright_native.TrafficLayer
 import uniffi.roadwright_native.parkRadius
@@ -77,8 +78,24 @@ class TrafficOverlay private constructor(
     // The match that Find next showed last.
     val selected: Int?,
     val survey: DemandSurvey?,
-    val freight: FreightMap?,
+    val freight: FreightLayer?,
+    // Noise and air show as a field over the ground. The plots only take
+    // their colour while one band is open, or in a town with the old rules.
+    val hasField: Boolean = false,
 ) {
+    // The field shows in place of the plots.
+    val showsField: Boolean get() = hasField && filter == null
+
+    // The layer lies on the lanes, under the vehicles.
+    val coversLanes: Boolean get() = layer == MapLayer.CONGESTION || layer == MapLayer.FLOW || layer == MapLayer.USAGE
+
+    // What the links of the picked building carry, by its link. Empty
+    // while the layer shows the whole town.
+    val captions: List<String?> by lazy {
+        val freight = freight?.takeIf { it.focused } ?: return@lazy emptyList()
+        freight.links.indices.map { i -> freight.links[i].caption.takeIf { it.isNotEmpty() && visible(i) } }
+    }
+
     fun visible(i: Int): Boolean = groups[i] >= 0 && (filter == null || groups[i] == filter)
 
     // Keep a selected commute's neighbourhood size fixed as the camera moves.
@@ -93,15 +110,16 @@ class TrafficOverlay private constructor(
         val start = (selected ?: -1) + 1
         val i = (start until groups.size).firstOrNull { groups[it] == filter } ?: groups.indexOf(filter)
         if (i < 0) return null
-        val next = TrafficOverlay(layer, geometry, groups, counts, filter, i, survey, freight)
+        val next = marked(i)
         val box = when {
             survey != null -> survey.corridors[i].members.values.fold(Bounds.EMPTY) { box, marker ->
                 box.union(Bounds.around(marker.at.x, marker.at.y, 0.0))!!
             }
             freight != null -> {
-                val from = freight.links.point(i * 5)
-                val to = freight.links.point(i * 5 + 2)
-                Bounds(minOf(from.x, to.x), minOf(from.y, to.y), maxOf(from.x, to.x), maxOf(from.y, to.y))
+                val link = freight.links[i]
+                Bounds(
+                    minOf(link.fromX, link.toX).toDouble(), minOf(link.fromY, link.toY).toDouble(),
+                    maxOf(link.fromX, link.toX).toDouble(), maxOf(link.fromY, link.toY).toDouble())
             }
             else -> {
                 val p = position(i)
@@ -111,6 +129,9 @@ class TrafficOverlay private constructor(
         val fit = minOf(width / maxOf(1.0, box.width), height / maxOf(1.0, box.height))
         return next to Camera(box.midX, box.midY, maxOf(MIN_ZOOM, minOf(3.0, fit * 0.75)))
     }
+
+    // With the mark of Find next on this match, or on none.
+    fun marked(match: Int?) = TrafficOverlay(layer, geometry, groups, counts, filter, match, survey, freight, hasField)
 
     // Where a road, a lane or a plot sits: the middle of its line, or the
     // plot's centre.
@@ -136,7 +157,7 @@ class TrafficOverlay private constructor(
             val geometry = same?.geometry ?: OverlayGeometry(game, layer, map)
             val scale = layer.scale
             var demand: DemandSurvey? = null
-            var supply: FreightMap? = null
+            var supply: FreightLayer? = null
             val groups: List<Int> = when (layer) {
                 MapLayer.CONGESTION -> game.trafficValues(TrafficLayer.CONGESTION).map(scale::group)
                 MapLayer.FLOW -> game.trafficValues(TrafficLayer.FLOW).map(scale::group)
@@ -148,9 +169,9 @@ class TrafficOverlay private constructor(
                     (field until values.size step 3).map { scale.group(values[it]) }
                 }
                 MapLayer.LOGISTICS -> {
-                    val data = game.freight()
+                    val data = game.freightLinks()
                     supply = data
-                    (4 until data.links.size step 5).map { scale.group(data.links[it]) }
+                    data.links.map { it.state.toInt() }
                 }
                 MapLayer.DEMAND, MapLayer.LIVE -> {
                     val workers = game.workerTrips()
@@ -176,11 +197,23 @@ class TrafficOverlay private constructor(
                 if (demand != null && old != null) {
                     val key = old.corridors[index].key
                     selected = demand.corridors.indexOfFirst { it.key == key }.takeIf { it >= 0 }
-                } else if (index in groups.indices && groups[index] == filter) {
+                } else if (supply != null) {
+                    // The links change with the town and with the building
+                    // on the card, so the number of a link says nothing.
+                    val link = same.freight!!.links[index]
+                    selected = supply.links.indices.firstOrNull { groups[it] == filter && supply.links[it].joins(link) }
+                } else if (index in groups.indices && groups[index] == filter && same.groups.size == groups.size) {
                     selected = index
                 }
             }
-            return TrafficOverlay(layer, geometry, groups, counts, filter, selected, demand, supply)
+            return TrafficOverlay(
+                layer, geometry, groups, counts, filter, selected, demand, supply,
+                hasField = layer.field != null && game.generatedPlay())
         }
     }
 }
+
+// The same line on the map, whatever it carries now.
+private fun FreightLink.joins(other: FreightLink): Boolean =
+    fromX == other.fromX && fromY == other.fromY && toX == other.toX && toY == other.toY &&
+        controlX == other.controlX && controlY == other.controlY

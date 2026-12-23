@@ -46,6 +46,10 @@ class TrafficView(context: Context, private val lots: LotArt, private val blend:
     // shows on them.
     var below: ((Canvas, Int, Float) -> Unit)? = null
 
+    // Draws what lies over the vehicles of a level and under the next one,
+    // such as the noise and the freight of a map layer.
+    var over: ((Canvas, Int, Float) -> Unit)? = null
+
     // Show the shelters and closed buildings of this map, and the parked
     // cars and queues of these streets.
     fun show(next: MapShapes?, look: StreetScene.Look?) {
@@ -126,7 +130,7 @@ class TrafficView(context: Context, private val lots: LotArt, private val blend:
         canvas.look(camera, width / density, height / density)
         val zoom = camera.zoom.toFloat()
         val blend = blend()
-        traffic.draw(canvas, shapes, streets, status, camera.zoom, blend, density) { level -> below?.invoke(canvas, level, zoom) }
+        traffic.draw(canvas, shapes, streets, status, camera.zoom, blend, density, over) { level -> below?.invoke(canvas, level, zoom) }
         status?.let { above?.invoke(canvas, it, camera.zoom, blend) }
     }
 }

@@ -1,5 +1,6 @@
 package com.playroadwright.junctions
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,11 +11,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -31,6 +34,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.playroadwright.caption
+import com.playroadwright.game.Session
+import com.playroadwright.game.junctions.JunctionTool
 import com.playroadwright.game.junctions.entries
 import com.playroadwright.game.junctions.label
 import com.playroadwright.game.junctions.serves
@@ -47,10 +52,19 @@ import uniffi.roadwright_native.JunctionView
 // what it lets through, change its green, tap a lane to change its
 // light, move or delete it, or go back to the automatic phases. Ported
 // from the iOS SignalControls. `edit` answers whether it sent the edit.
+// While they show, the lights are read as the town goes on.
 // The chosen phase follows only an edit that was sent, as one tapped
 // while the panel is busy is dropped.
 @Composable
-internal fun SignalControls(junction: JunctionView, edit: (JunctionEdit) -> Boolean) {
+internal fun SignalControls(session: Session, junction: JunctionView, tool: JunctionTool) {
+    val edit = tool::change
+    val activity = LocalActivity.current
+    DisposableEffect(junction.node, junction.lit) {
+        if (junction.lit) tool.watchLights()
+        // A turn of the phone makes the screen again with the lights open.
+        onDispose { if (activity?.isChangingConfigurations != true) tool.leaveLights() }
+    }
+    val lights = tool.lights
     var selected by rememberSaveable { mutableIntStateOf(0) }
     JunctionSwitch("Traffic lights", null, junction.lit, enabled = junction.canLight) { on ->
         if (edit(JunctionEdit.Lights(on))) selected = 0
@@ -80,19 +94,22 @@ internal fun SignalControls(junction: JunctionView, edit: (JunctionEdit) -> Bool
             BasicText("Add phase", style = heading)
         }
     }
+    lights?.let { SignalStatus(session, it) }
     if (junction.phases.isNotEmpty()) {
         val index = minOf(selected, junction.phases.size - 1)
         val phase = junction.phases[index]
         val number = index.toUInt()
-        JunctionGrid(66.dp, junction.phases.indices.toList()) { i ->
+        JunctionGrid(if (lights == null) 66.dp else 78.dp, junction.phases.indices.toList()) { i ->
             Column(
                 Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
-                    .junctionChoice(index == i, RoundedCornerShape(12.dp), Role.Tab) { selected = i },
+                    .junctionChoice(index == i, RoundedCornerShape(12.dp), Role.Tab) { selected = i }
+                    .padding(vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 ChoiceText("Phase ${i + 1}", caption.copy(fontWeight = FontWeight.Bold))
                 ChoiceText("${junction.phases[i].seconds} s", caption)
+                lights?.let { SecondsLeft(it, i) }
             }
         }
         JunctionDiagram(junction, null, phase, showsSigns = false, Modifier.fillMaxWidth().height(174.dp)) {
@@ -135,13 +152,7 @@ internal fun SignalControls(junction: JunctionView, edit: (JunctionEdit) -> Bool
                 BasicText(lane.label, style = caption.copy(fontWeight = FontWeight.Bold))
             }
         }
-        if (phase.movements.isNotEmpty()) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                BasicText("${phase.waiting} waiting · Peak ${phase.peak?.toString() ?: "—"}", style = caption)
-                BasicText(phase.usedPercent?.let { "$it% of green used" } ?: "No green measured yet", style = caption)
-                BasicText("Recent traffic · Up to 120 seconds", style = caption.copy(color = ink.copy(alpha = 0.65f)))
-            }
-        }
+        lights?.phases?.getOrNull(index)?.let { SignalFigures(it, lights.sample) }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Step(JunctionGlyphs.EARLIER, "Move phase earlier", index > 0) {
                 if (edit(JunctionEdit.Move(number, true))) selected = index - 1

@@ -7,20 +7,47 @@ import com.playroadwright.game.EditError
 import com.playroadwright.game.MapPaths
 import com.playroadwright.game.Session
 import com.playroadwright.game.feedback.Cue
+import com.playroadwright.game.map.Bounds
+import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.Stroke
+import com.playroadwright.game.map.revealing
+import com.playroadwright.game.map.screen
 import com.playroadwright.game.progression.Progress
 import com.playroadwright.game.roads.keepRoadOptions
 import com.playroadwright.game.tools.Hint
 import com.playroadwright.game.tools.Tool
+import com.playroadwright.game.towns.Camera
 import uniffi.roadwright_native.JunctionEdit
 import uniffi.roadwright_native.JunctionView
+import uniffi.roadwright_native.LightsNow
 import uniffi.roadwright_native.NextStep
 import uniffi.roadwright_native.QueueAdvice
+import uniffi.roadwright_native.Status
+
+// The highest the junction panel gets, in points.
+const val PANEL_HEIGHT = 640.0
+private const val ROOM_ABOVE = 150.0
+private const val ROOM_BESIDE = 100.0
+private const val EDGE = 40.0
+
+data class JunctionSight(val node: UInt, val sheet: Bounds)
+
+// Move just enough to show the junction `at` clear of its panel. A turn of
+// the phone can also leave it off the screen. The sheet of `sight` is in
+// points of the map view here.
+fun Camera.showing(sight: JunctionSight, at: Point, center: Point): Camera {
+    val clear = revealing(at, sight.sheet, center)
+    val (x, y) = clear.screen(at, center)
+    return clear.copy(
+        x = clear.x + (x - x.coerceIn(EDGE, 2 * center.x - EDGE)) / zoom,
+        y = clear.y + (y - y.coerceIn(EDGE, 2 * center.y - EDGE)) / zoom)
+}
 
 // The junction tool: the clock stops and a yellow ring marks every
 // junction. Tap a ring, or slide to it with the magnifier, to open the
-// junction panel. Ported from the junction parts of the iOS session and
-// its JunctionSelection.
+// junction panel. Behind the panel the town goes on if it ran before, so
+// its lights can be watched and measured. Ported from the junction parts
+// of the iOS session and its JunctionSelection.
 class JunctionTool(private val session: Session) : Tool {
     // The ring under the sliding finger.
     var hover by mutableStateOf<UInt?>(null)
@@ -28,6 +55,13 @@ class JunctionTool(private val session: Session) : Tool {
     // The junction the panel shows. Null while the player picks one.
     var panel by mutableStateOf<JunctionView?>(null)
         private set
+    // Where the sheet of that panel lies in the window, in points.
+    var sheet by mutableStateOf<Bounds?>(null)
+    // What the lights do now, while the player looks at them.
+    var lights by mutableStateOf<LightsNow?>(null)
+        private set
+    // The junction whose lights the player has open.
+    private var watched: UInt? = null
     // The panel opens on its lanes, for a queue that names one.
     var showsLanes = false
         private set
@@ -65,7 +99,69 @@ class JunctionTool(private val session: Session) : Tool {
         hover = null
         message = null
         showsLanes = lanes
+        if (view?.node != panel?.node) leaveLights()
+        put(view)
+    }
+
+    // The picked junction and the box to keep it clear of, in points of the
+    // window. The panel leaves room above it on a screen that stands up, and
+    // beside it on a wide one. Null when it leaves neither.
+    val sight: JunctionSight?
+        get() {
+            val node = panel?.node ?: return null
+            val sheet = sheet ?: return null
+            // The tabs differ in height. Make room for the highest at once, so
+            // the map moves once and not at each tab.
+            val top = minOf(sheet.minY, sheet.maxY - PANEL_HEIGHT)
+            return when {
+                top >= ROOM_ABOVE -> JunctionSight(node, sheet.copy(minY = top))
+                sheet.minY >= ROOM_ABOVE -> JunctionSight(node, sheet)
+                // No way out over the top, so the junction goes to the side.
+                sheet.minX > ROOM_BESIDE -> JunctionSight(node, sheet.copy(minY = -10_000.0))
+                else -> null
+            }
+        }
+
+    // The clock stops while the player picks a junction.
+    private fun put(view: JunctionView?) {
+        val changed = (panel == null) != (view == null)
         panel = view
+        if (changed) session.toolChanged()
+    }
+
+    override val stopsClock: Boolean get() = panel == null
+    override val replayStopsClock: Boolean get() = panel == null
+
+    // The player opened the lights of this junction. What was measured
+    // before the last change is forgotten, as on the web. A screen made
+    // again shows lights that are open already, and forgets nothing.
+    fun watchLights() {
+        val node = panel?.node ?: return
+        if (watched == node) return
+        watched = node
+        session.enqueue { readLights(node, opening = true) }
+    }
+
+    fun leaveLights() {
+        watched = null
+        lights = null
+    }
+
+    private suspend fun readLights(node: UInt, opening: Boolean = false) {
+        if (watched != node) return
+        val now = session.ask { if (opening) it.openLights(node) else it.lightsNow(node) }
+        if (watched == node) lights = now
+    }
+
+    // The queues and the lights change as the town goes on behind the
+    // panel. Twice a second of the town is often enough.
+    override suspend fun stepping(from: Status, to: Status) {
+        val node = panel?.node ?: return
+        if (busy || from.tick / 5u == to.tick / 5u) return
+        val now = session.ask { it.junction(node) } ?: return
+        if (panel?.node != node) return
+        put(now)
+        readLights(node)
     }
 
     // The panel closed. The tool stays open to choose another junction.
@@ -112,6 +208,7 @@ class JunctionTool(private val session: Session) : Tool {
                 }
                 session.cue(Cue.SIGN)
                 show(current.node, updated)
+                readLights(current.node)
             } finally {
                 busy = false
             }
@@ -140,11 +237,14 @@ class JunctionTool(private val session: Session) : Tool {
         }
     }
 
-    private suspend fun refresh(node: UInt) = show(node, session.ask { it.junction(node) })
+    private suspend fun refresh(node: UInt) {
+        show(node, session.ask { it.junction(node) })
+        readLights(node)
+    }
 
     private fun show(node: UInt, updated: JunctionView?) {
         if (panel?.node == node) {
-            panel = updated
+            put(updated)
             message = null
         }
     }

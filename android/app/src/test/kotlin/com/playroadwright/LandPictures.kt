@@ -1,6 +1,7 @@
 package com.playroadwright
 
 import com.playroadwright.game.land.LandTile
+import com.playroadwright.game.towns.Camera
 import com.playroadwright.land.showLand
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -143,6 +144,19 @@ class LandPictures : Pictures() {
         click("Copper mine")
         settle()
         assertNotNull(session.land.site)
+    }
+
+    // A small phone at the largest font, with the map close in.
+    @Test
+    @Config(qualifiers = "w640dp-h320dp-land-xhdpi", fontScale = 2f)
+    fun siteClose() = picture("land-site-close") {
+        land()
+        scout(-1, -1)
+        session.camera = Camera(0.0, 0.0, 8.0)
+        scrollTo("Copper mine")
+        click("Copper mine")
+        settle()
+        assertTrue(session.camera!!.zoom < 8.0)
     }
 
     @Test

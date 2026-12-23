@@ -2,6 +2,8 @@ package com.playroadwright
 
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -11,9 +13,12 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import com.playroadwright.areas.openAreas
+import com.playroadwright.game.letters.readMark
+import com.playroadwright.game.letters.LetterMark
 import com.playroadwright.game.Source
 import com.playroadwright.game.land.LandTile
 import com.playroadwright.game.roads.street
+import com.playroadwright.game.towns.Camera
 import com.playroadwright.land.showLand
 import com.playroadwright.layouts.layoutsTab
 import com.playroadwright.progression.OverviewTop
@@ -28,6 +33,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.Shadows.shadowOf
 import uniffi.roadwright_native.InspectionRequest
 
 // What TalkBack reads, checked on this machine: every button and toggle of
@@ -100,7 +106,12 @@ class TalkBackCheck : Pictures() {
         screen("needs of a home", { card(place) }, { model.inspection.dismiss() })
         screen("residents", { card(place, people = true) }, { model.inspection.dismiss() })
         val letter = model.inspection.letters.open.first { "noise" in it.said }
-        screen("noise letter", { card(InspectionRequest.Entity(letter.writer)); find("Show freight route") }, {})
+        screen("noise letter", {
+            // Only the pin of a letter leads to the route it is about.
+            model.inspection.readMark(LetterMark.Envelope(letter))
+            settle()
+            find("Show freight route")
+        }, {})
         screen("freight route", { click("Show freight route"); find("Show letter") }, { model.inspection.dismiss() })
         assertEquals("TalkBack would stop on these", "", problems.joinToString("\n"))
     }
@@ -138,6 +149,53 @@ class TalkBackCheck : Pictures() {
         assertNull(session.camera)
     }
 
+    private fun Picture.turnOn() =
+        shadowOf(map.context.getSystemService(AccessibilityManager::class.java)).apply { setEnabled(true) }
+
+    // What a finger that rests on the map reads, for one who cannot see
+    // where to put it. The map looks around and says what is there.
+    @Test
+    fun `the map reads what is in the middle`() = app {
+        val home = session.map!!.lots.first { it.plot.model == 0u }.plot
+        val map = map()
+        session.camera = Camera(home.x.toDouble(), home.y.toDouble(), 1.6)
+        settle()
+        val talkBack = turnOn()
+        fun said() = talkBack.sentAccessibilityEvents
+            .filter { it.eventType == AccessibilityEvent.TYPE_ANNOUNCEMENT }.map { it.text.joinToString() }
+        fun action(label: String) {
+            val before = said().size
+            val id = map.createAccessibilityNodeInfo().actionList.single { it.label == label }.id
+            assertTrue(map.performAccessibilityAction(id, null))
+            Picture.run("the answer to $label") { said().size > before }
+        }
+        action("Read what is in the middle")
+        assertTrue(said().last(), said().last().startsWith("Small residential"))
+        repeat(8) { action("Look left") }
+        assertEquals("Nothing here", said().last())
+        assertTrue(session.camera!!.x < home.x)
+        repeat(8) { action("Look right") }
+        assertEquals(home.x.toDouble(), session.camera!!.x, 1e-3)
+        assertEquals(said().first(), said().last())
+    }
+
+    // The map only draws its worst junctions. TalkBack finds each by its
+    // number and can bring it to the middle.
+    @Test
+    fun `the worst junctions are read and found`() = app {
+        open(playtest("level-18"))
+        step(250)
+        turnOn()
+        settle()
+        val ring = model.study.marks.rings.single()
+        val (_, node) = find("1. Worst junction, ${ring.label}")
+        assertTrue(node.config[SemanticsActions.OnClick].action!!())
+        settle()
+        assertEquals(ring.x.toDouble() to ring.y.toDouble(), session.camera!!.x to session.camera!!.y)
+        click("Buildings")
+        assertFalse("A sheet hides it", heard("1. Worst junction, ${ring.label}"))
+    }
+
     // While a town loads, the map has no town to zoom. The load starts at
     // once and ends only after this thread lets it, so the actions run in
     // between.
@@ -145,7 +203,11 @@ class TalkBackCheck : Pictures() {
     fun `the map does not zoom while a town loads`() = app {
         val map = map()
         val actions = map.createAccessibilityNodeInfo().actionList.filter { it.label != null }
-        assertEquals(listOf("Zoom in", "Zoom out", "Fit town"), actions.map { it.label })
+        assertEquals(
+            listOf(
+                "Zoom in", "Zoom out", "Fit town", "Read what is in the middle", "Look left", "Look right", "Look up",
+                "Look down"),
+            actions.map { it.label })
         session.load(Source.Resume)
         assertTrue(session.loading)
         for (action in actions) {

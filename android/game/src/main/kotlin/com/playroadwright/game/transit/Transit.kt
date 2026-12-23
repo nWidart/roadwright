@@ -294,7 +294,12 @@ class Transit {
     }
 
     sealed interface Request {
+        // Opens the tool, or starts the open one afresh.
+        val opens: Boolean get() = this == Open || this == Performance
+
         data object Open : Request
+        // How the first line did. Without a line the list says what to do.
+        data object Performance : Request
         data class Inspect(val page: Page) : Request
         class Tap(val stroke: Stroke) : Request
         data object Preview : Request
@@ -502,6 +507,10 @@ class Transit {
                 refresh(game)
                 details(Page.Manager, game)
             }
+            Request.Performance -> {
+                refresh(game)
+                details(lines.firstOrNull()?.let { Page.Performance(it.id) } ?: Page.Manager, game)
+            }
             is Request.Inspect -> inspect(request.page, game)
             is Request.Tap -> return tap(request.stroke, game)
             Request.Preview -> preview(draft?.named(game), game)
@@ -546,7 +555,9 @@ class Transit {
         return true
     }
 
-    // A tap picks a stop for its arrivals, or adds a stop to the draft.
+    // A tap picks a stop for its arrivals or a line, or adds a stop to the
+    // draft. One more tap at the same place gives the next line there. A
+    // line alone hides the others from taps too.
     private fun tap(stroke: Stroke, game: Game): Boolean {
         val p = stroke.point
         fun distance(stop: BusStop) = hypot(stop.pos.x - p.x, stop.pos.y - p.y) * stroke.zoom
@@ -557,7 +568,9 @@ class Transit {
             return false
         }
         if (!editing) {
-            focus = null
+            val line = if (alone) null else
+                game.busLineAt(p.x.toFloat(), p.y.toFloat(), stroke.reach, focus ?: 0u)
+            if (line == null) focus = null else inspect(Page.Line(line), game)
             return false
         }
         val point = nearby?.pos ?: run {

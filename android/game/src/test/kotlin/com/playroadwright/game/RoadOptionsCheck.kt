@@ -11,7 +11,6 @@ import com.playroadwright.game.roads.canElevate
 import com.playroadwright.game.roads.chooseRoadHeight
 import com.playroadwright.game.roads.fingerEnd
 import com.playroadwright.game.roads.options
-import com.playroadwright.game.roads.parallelGap
 import com.playroadwright.game.roads.roadMemory
 import com.playroadwright.game.roads.showsRoadHeights
 import com.playroadwright.game.roads.street
@@ -33,10 +32,6 @@ import uniffi.roadwright_native.stepStreetRadius
 class RoadOptionsCheck {
     @Test
     fun checkRoadOptions() = checking {
-        val road = listOf(2f, 30f, 8f, 0f, 0f, 100f, 0f)
-        assertEquals(42, parallelGap(listOf(100f, 42f, 0f, 42f), road))
-        assertNull(parallelGap(listOf(0f, 42f, 100f, 55f), road))
-        assertNull(parallelGap(listOf(110f, 42f, 200f, 42f), road))
         val zero = Point(0.0, 0.0)
         var options = RoadOptions()
         val tapEnd = Stroke(Point(80.0, 80.0), 2.0)
@@ -84,7 +79,7 @@ class RoadOptionsCheck {
         session.settle()
         val ramp = session.preview!!
         assertTrue(ramp.allowed && ramp.fromLevel == 0 && ramp.toLevel == 1, ramp.note)
-        assertTrue(ramp.summary.contains("Climb") && ramp.summary.contains("Level 1"))
+        assertTrue(ramp.summary.startsWith("Ground → level 1"))
         session.cancelTouch()
         session.settle()
         assertTrue(session.preview == null && session.start?.x == 470.0 && session.options.flipped)
@@ -146,7 +141,7 @@ class RoadOptionsCheck {
         session.touch(stroke, ended = false)
         session.settle()
         val curve = session.preview!!
-        assertTrue(curve.allowed && curve.summary.contains("Bend") && curve.cost > 120, curve.note)
+        assertTrue(curve.allowed && curve.summary.contains("Radius") && curve.cost > 120, curve.note)
         assertTrue(session.start == null && !session.canUndo)
         session.cancelTouch()
         session.settle()
@@ -159,7 +154,7 @@ class RoadOptionsCheck {
         session.touch(continuation, ended = false)
         session.settle()
         val turn = session.preview!!
-        assertTrue(turn.allowed && turn.summary.contains("Bend"), turn.note)
+        assertTrue(turn.allowed && turn.summary.contains("Radius"), turn.note)
         session.touch(continuation, ended = true)
         session.settle()
         assertTrue(session.start == turn.fingerEnd && session.canUndo)

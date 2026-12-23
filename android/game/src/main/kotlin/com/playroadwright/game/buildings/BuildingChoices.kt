@@ -6,11 +6,13 @@ import androidx.compose.runtime.setValue
 import com.playroadwright.game.Session
 import com.playroadwright.game.Source
 import com.playroadwright.game.map.Point
+import com.playroadwright.game.overlays.MapLayer
 import kotlin.coroutines.cancellation.CancellationException
 import uniffi.roadwright_native.BuildingChoice
 import uniffi.roadwright_native.BuildingSite
 import uniffi.roadwright_native.BuildingTarget
 import uniffi.roadwright_native.Game
+import uniffi.roadwright_native.PlacingReach
 import uniffi.roadwright_native.Status
 
 // What the building catalogue shows of each model. Ported from the iOS
@@ -32,6 +34,16 @@ val BuildingChoice.summary: String
 // that would spoil the site. `screen` turns metres into points.
 fun BuildingSite.sourceLines(finger: Point, screen: (Point) -> Point): List<List<Point>> =
     sources.filter { it.active }.map { listOf(finger, screen(Point(it.x.toDouble(), it.y.toDouble()))) }
+
+// How far the building could reach, for thin circles round its plot. An open
+// noise or air layer leaves out the other one.
+fun BuildingSite.limits(open: MapLayer?): List<PlacingReach> = placing?.reach.orEmpty().filter {
+    when (open) {
+        MapLayer.NOISE -> it.noise
+        MapLayer.AIR -> !it.noise
+        else -> true
+    }
+}
 
 // The building catalogue of the open town: every model, and how many
 // cards of each the deck has left. The session keeps one, which the

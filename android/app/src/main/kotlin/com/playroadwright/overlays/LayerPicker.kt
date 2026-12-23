@@ -8,11 +8,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -34,6 +41,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -49,18 +57,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.playroadwright.BarText
 import com.playroadwright.Covers
 import com.playroadwright.caption
 import com.playroadwright.covering
+import com.playroadwright.fontAboveNormal
 import com.playroadwright.game.accounts.wholeNumber
 import com.playroadwright.game.inspection.Inspection
 import com.playroadwright.game.overlays.MapLayer
 import com.playroadwright.game.overlays.MapLayers
 import com.playroadwright.game.overlays.TrafficOverlay
 import com.playroadwright.game.progression.Progress
+import com.playroadwright.game.study.MapStudy
+import com.playroadwright.game.transit.BusTool
 import com.playroadwright.heading
 import com.playroadwright.ink
 import com.playroadwright.map.paint
@@ -102,8 +114,10 @@ fun LayerButton(progress: Progress, sheets: Sheets) {
                 contentDescription = "Map layers"
                 stateDescription = active?.title ?: "Off"
             }
-            .padding(horizontal = 4.dp),
-        selected = active != null)
+            // The yellow keeps clear of the name in large text.
+            .padding(horizontal = 1.dp)
+            .background(if (active != null) sun else Color.Transparent, RoundedCornerShape(14.dp))
+            .padding(horizontal = 3.dp))
 }
 
 fun showLayerPicker(progress: Progress, sheets: Sheets) = sheets.show("Map layers") { LayerPicker(progress, sheets) }
@@ -145,22 +159,31 @@ private fun LayerPicker(progress: Progress, sheets: Sheets) {
     }
 }
 
-// The key under the balance, while a layer shows and no tool draws. It
-// also has the layer read again when the clock stops, so a paused map
-// shows the step it stopped on.
+// The key under the balance, while a layer shows and no tool draws. A bus
+// line is drawn over the demand, so the key stays for it. It also has the
+// layer read again when the clock stops, so a paused map shows the step it
+// stopped on.
 @Composable
-fun MapLayerKey(layers: MapLayers, inspection: Inspection, covers: Covers) {
+fun MapLayerKey(layers: MapLayers, inspection: Inspection, covers: Covers, study: MapStudy) {
     val session = layers.session
     LaunchedEffect(session.playing) { if (!session.playing) layers.clockStopped() }
     val overlay = layers.overlay ?: return
-    if (session.drawing) return
-    BarText { LayerKey(layers, inspection, overlay, Modifier.padding(start = 6.dp, top = 6.dp, end = 6.dp).covering(covers)) }
+    if (session.drawing && session.tool !is BusTool) return
+    BarText {
+        LayerKey(
+            layers, inspection, overlay, study.field.hint,
+            Modifier.padding(start = 6.dp, top = 6.dp, end = 6.dp).covering(covers))
+    }
 }
 
 // The key of the layer over the map: its title, how many fall in each band,
-// a filter for one band with Find next, All and ×, and a fold.
+// a filter for one band with Find next, All and ×, and a fold. Noise and
+// air show one field of colour until the player opens a band: `field` says
+// what its colours mean.
 @Composable
-private fun LayerKey(layers: MapLayers, inspection: Inspection, overlay: TrafficOverlay, modifier: Modifier) {
+private fun LayerKey(
+    layers: MapLayers, inspection: Inspection, overlay: TrafficOverlay, field: String, modifier: Modifier,
+) {
     val layer = overlay.layer
     // The fold lives with the layers, so it stays as it was while the key
     // is off the screen: while a tool draws, or the menu fills a short
@@ -190,7 +213,7 @@ private fun LayerKey(layers: MapLayers, inspection: Inspection, overlay: Traffic
                     .clickable(onClickLabel = if (collapsed) "Show legend" else "Hide legend", role = Role.Button) {
                         fold(!collapsed)
                     }
-                    .padding(start = 10.dp),
+                    .padding(start = 10.dp, top = 4.dp, bottom = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -234,51 +257,94 @@ private fun LayerKey(layers: MapLayers, inspection: Inspection, overlay: Traffic
             }
         }
         if (collapsed) return@Column
-        if (layer.isDemand) {
-            val choices = listOf(MapLayer.DEMAND, MapLayer.LIVE)
-            RoadSegments(choices.map { it.measure }, choices.indexOf(layer), "Bus demand") {
-                layers.showLayer(choices[it])
-            }
-            BasicText(
-                "● Home    ■ Work    ·    Larger marks mean more workers",
-                Modifier.fillMaxWidth().padding(top = 4.dp), style = small.copy(textAlign = TextAlign.Center),
-                maxLines = 1)
+        // A long key leaves room for the map on a phone on its side, and ends
+        // above the bar, which takes two rows in large text.
+        val bars = WindowInsets.safeDrawing.asPaddingValues()
+        val free = windowHeight() - bars.calculateTopPadding() - bars.calculateBottomPadding() -
+            if (fontAboveNormal()) 244.dp else 170.dp
+        Column(
+            Modifier.heightIn(max = minOf(maxOf(120f, tall * 0.4f).dp, maxOf(48.dp, free)))
+                .verticalScroll(rememberScrollState()),
+        ) {
+            Legend(layers, overlay, field)
         }
-        val total = maxOf(1, overlay.counts.sum())
-        Canvas(Modifier.padding(top = 3.dp).fillMaxWidth().height(4.dp).clip(CircleShape)) {
-            var x = 0f
-            for ((i, count) in overlay.counts.withIndex()) {
-                val width = size.width * count / total
-                drawRect(Color(paint(bands[i].rgb)), Offset(x, 0f), Size(width, size.height))
-                x += width
-            }
+    }
+}
+
+// The key under its title: what the colours mean, and a button for each band.
+@Composable
+private fun Legend(layers: MapLayers, overlay: TrafficOverlay, field: String) {
+    val layer = overlay.layer
+    val bands = layer.scale.bands
+    val small = caption.copy(fontSize = 11.sp)
+    val large = fontAboveNormal()
+
+    @Composable
+    fun Words(text: String, top: Dp = 0.dp) = BasicText(
+        text, Modifier.fillMaxWidth().padding(start = 6.dp, top = top, end = 6.dp),
+        style = small.copy(textAlign = TextAlign.Center))
+
+    if (layer.isDemand) {
+        val choices = listOf(MapLayer.DEMAND, MapLayer.LIVE)
+        RoadSegments(choices.map { it.measure }, choices.indexOf(layer), "Bus demand") { layers.showLayer(choices[it]) }
+        Words("● Home    ■ Work    ·    Larger marks mean more workers", top = 4.dp)
+    }
+    val hint = if (overlay.filter != null) "" else if (overlay.hasField) field else overlay.freight?.hint.orEmpty()
+    if (hint.isNotEmpty()) Words(hint)
+    // How the field gets darker, or how many are in each band.
+    val total = maxOf(1, overlay.counts.sum())
+    val thick = if (overlay.showsField) 7.dp else 4.dp
+    Canvas(Modifier.padding(top = 3.dp).fillMaxWidth().height(thick).clip(CircleShape)) {
+        if (overlay.showsField) {
+            val (pale, deep) = if (layer == MapLayer.AIR) AIR_FIELD else NOISE_FIELD
+            drawRect(Brush.horizontalGradient(0f to paper, 0.1f to Color(paint(pale)), 1f to Color(paint(deep))))
+            return@Canvas
         }
-        Row(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
-            for ((i, band) in bands.withIndex()) {
-                val active = overlay.filter == i
-                Column(
-                    Modifier.weight(1f).defaultMinSize(minHeight = 44.dp)
-                        .background(if (active) sun else Color.Transparent, RoundedCornerShape(9.dp))
-                        .semantics { selected = active }
-                        .clickable(onClickLabel = if (active) "Show all" else "Show only this group", role = Role.Button) {
-                            layers.filterLayer(i)
-                        }
-                        .padding(horizontal = 2.dp, vertical = 3.dp),
-                    verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Box(
-                        Modifier.fillMaxWidth().height(7.dp).background(Color(paint(band.rgb)), CircleShape)
-                            .border(0.6.dp, ink, CircleShape))
-                    BasicText(band.label, style = small, maxLines = 1)
-                    BasicText(
-                        wholeNumber(overlay.counts[i].toLong()), style = small.copy(fontWeight = FontWeight.Bold),
-                        maxLines = 1)
+        var x = 0f
+        for ((i, count) in overlay.counts.withIndex()) {
+            val width = size.width * count / total
+            drawRect(Color(paint(bands[i].rgb)), Offset(x, 0f), Size(width, size.height))
+            x += width
+        }
+    }
+    if (overlay.showsField) Words("Filter plots by penalty", top = 5.dp)
+    val columns = if (large) minOf(3, bands.size) else if (bands.size > 6) 4 else bands.size
+    Column(Modifier.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        for (row in bands.indices.chunked(columns)) {
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                for (i in row) {
+                    val active = overlay.filter == i
+                    Column(
+                        Modifier.weight(1f).fillMaxHeight().defaultMinSize(minHeight = 48.dp)
+                            .background(if (active) sun else Color.Transparent, RoundedCornerShape(9.dp))
+                            .semantics { selected = active }
+                            .clickable(onClickLabel = if (active) "Show all" else "Show only this group", role = Role.Button) {
+                                layers.filterLayer(i)
+                            }
+                            .padding(horizontal = 2.dp, vertical = 3.dp),
+                        verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(
+                            Modifier.fillMaxWidth().height(7.dp).background(Color(paint(bands[i].rgb)), CircleShape)
+                                .border(0.6.dp, ink, CircleShape))
+                        BasicText(
+                            bands[i].label, style = small.copy(textAlign = TextAlign.Center), maxLines = if (large) 2 else 1)
+                        BasicText(
+                            wholeNumber(overlay.counts[i].toLong()), style = small.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1)
+                    }
                 }
+                // The bands of a short last row line up with those above.
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
 }
+
+// The colours of the thinnest and the thickest smoke and noise on the map.
+private val AIR_FIELD = 0xff9014 to 0xff1e14
+private val NOISE_FIELD = 0x9049ef to 0x4a0dcd
 
 // What the key says under its title: the commute that Find next shows,
 // or what the layer measures and how many it counts.
@@ -289,9 +355,9 @@ private fun detail(overlay: TrafficOverlay): String {
         val count = survey.corridors[selected].count
         return "Corridor ${selected + 1}/${survey.corridors.size} · $count worker" + if (count == 1) "" else "s"
     }
+    overlay.freight?.let { return "${it.title} · ${it.total}" }
     val count = overlay.counts.sum()
-    val measure = if (overlay.freight?.grouped == true) "Districts · worst supply" else overlay.layer.measure
-    return "$measure · ${wholeNumber(count.toLong())} ${overlay.layer.unit}" + if (count == 1) "" else "s"
+    return "${overlay.layer.measure} · ${wholeNumber(count.toLong())} ${overlay.layer.unit}" + if (count == 1) "" else "s"
 }
 
 // A line of the layer key. It keeps to one line, shrinking to 70%, as on

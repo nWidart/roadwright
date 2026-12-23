@@ -38,14 +38,13 @@ fun Camera.Companion.viewing(
 
 // Move just enough to bring a point out from under a sheet.
 fun Camera.revealing(point: Point, sheet: Bounds, center: Point): Camera {
-    val screenX = center.x + (point.x - x) * zoom
-    val screenY = center.y + (point.y - y) * zoom
+    val at = screen(point, center)
     val margin = sheet.inset(-24.0, -24.0)
-    if (!margin.contains(Point(screenX, screenY))) return this
-    return if (margin.minX > 0 && screenX - margin.minX < screenY - margin.minY) {
-        copy(x = x + (screenX - margin.minX) / zoom)
+    if (!margin.contains(at)) return this
+    return if (margin.minX > 0 && at.x - margin.minX < at.y - margin.minY) {
+        copy(x = x + (at.x - margin.minX) / zoom)
     } else {
-        copy(y = y + (screenY - margin.minY) / zoom)
+        copy(y = y + (at.y - margin.minY) / zoom)
     }
 }
 
@@ -53,6 +52,10 @@ fun Camera.revealing(point: Point, sheet: Bounds, center: Point): Camera {
 // of the screen.
 fun Camera.world(point: Point, center: Point) =
     Point(x + (point.x - center.x) / zoom, y + (point.y - center.y) / zoom)
+
+// Where a place on the map is on the screen.
+fun Camera.screen(place: Point, center: Point) =
+    Point(center.x + (place.x - x) * zoom, center.y + (place.y - y) * zoom)
 
 // The part of the map on a view of this size in points.
 fun Camera.sees(width: Double, height: Double): Bounds {

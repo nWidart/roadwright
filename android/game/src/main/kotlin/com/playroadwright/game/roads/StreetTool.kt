@@ -220,11 +220,7 @@ class StreetTool(private val session: Session, choice: RoadChoice = roads[0], pa
     override val hint: Hint?
         get() {
             if (start != null && !options.continuing && preview == null && session.notice == null) return null
-            preview?.let { draft ->
-                val roads = if (options.assisted) session.map?.snapshot?.roads.orEmpty() else emptyList()
-                val text = draft.feedback(roads)
-                return if (draft.allowed) Hint("$text · ${price(draft.cost, draft.upkeep)}") else Hint(text, true)
-            }
+            preview?.let { return Hint(it.summary, refused = !it.allowed) }
             session.notice?.let { return Hint(it) }
             val level = target?.level ?: options.level
             return Hint((if (level > 0) RoadOptions.name(level) + " · " else "") + streetHint)

@@ -204,6 +204,34 @@ class LargeFontPictures : Pictures() {
         assertOnScreen("Map layers")
     }
 
+    // A layer on the map: its key, the balance, the clock and the bar read
+    // whole, on a phone upright, on its side and with the largest display.
+    @Test fun layer() = picture("map-layer-largest-font") { noise() }
+
+    @Test
+    @Config(qualifiers = "w300dp-h703dp-port-xxhdpi")
+    fun layerLargestDisplay() = picture("map-layer-largest-display-largest-font") { noise() }
+
+    @Test
+    @Config(qualifiers = "+land")
+    fun layerLandscape() = picture("map-layer-landscape-largest-font") { noise() }
+
+    @Test
+    @Config(qualifiers = "w640dp-h320dp-land-xhdpi")
+    fun layerSmallLandscape() = picture("map-layer-small-landscape-largest-font") { noise() }
+
+    private fun Picture.noise() {
+        millbrook()
+        model.progress.layers.showLayer(MapLayer.NOISE)
+        waitFor("Noise")
+        for (name in listOf("Noise", "Roads", "Buildings", "Junctions", "Transport")) {
+            assertWhole(name)
+            assertOnScreen(name)
+        }
+        // TalkBack reads these by names of their own.
+        for (name in listOf("Menu", "Map layers", "Turn off map layer")) assertOnScreen(name)
+    }
+
     // A town sheet's title on the same narrow phone: whole, and clear of
     // the way back at the start.
     @Test

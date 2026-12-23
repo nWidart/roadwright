@@ -85,12 +85,18 @@ data class Inspector(
     // the letter folded away.
     val routeOnly: Boolean = false,
 ) {
-    fun received(result: InspectionDetail?, id: UUID): Inspector = when {
-        request != id -> this
-        result == null -> Inspector()
+    // The freight behind a noise letter, x and y in turn, once the letter is
+    // read from its pin. A writer opened another way keeps the usual way to
+    // work.
+    val freight: List<Float>
+        get() = detail?.frame?.takeIf { it.noiseRoute.size >= 4 && it.writer != null && it.writer == letterWriter }?.noiseRoute.orEmpty()
+
+    fun received(result: InspectionDetail?, id: UUID): Inspector {
+        if (request != id) return this
+        if (result == null) return Inspector()
+        val next = copy(detail = result, expanded = expanded || detail == null && result.frame.road != null)
         // The letter comes back when its route is gone.
-        routeOnly && result.frame.noiseRoute.isEmpty() -> copy(detail = result).opened(true)
-        else -> copy(detail = result, expanded = expanded || detail == null && result.frame.road != null)
+        return if (routeOnly && next.freight.isEmpty()) next.opened(true) else next
     }
 
     // Unfold the details, or fold them away.
@@ -127,6 +133,9 @@ class Inspection(internal val session: Session) : Session.Watcher {
     // The order of the people on the card of the last building.
     private var order by mutableStateOf(PeopleOrder())
 
+    // Runs in the queue once Rust knows the new pick, or that there is none.
+    var picked: suspend () -> Unit = {}
+
     init {
         session.watch(this)
     }
@@ -155,6 +164,7 @@ class Inspection(internal val session: Session) : Session.Watcher {
             if (inspector.request != id) return@enqueue
             val detail = session.ask { game -> game.inspect(request)?.let(::InspectionDetail) }
             receive(detail, id)
+            picked()
             if (inspector.request != id) return@enqueue
             detail?.frame?.writer?.let { letters = letters.copy(lastWriter = it) }
             session.cue(Cue.LOOK)
@@ -175,7 +185,10 @@ class Inspection(internal val session: Session) : Session.Watcher {
         closeThanks()
         if (inspector.request == null) return
         inspector = Inspector()
-        session.enqueue { session.ask { it.inspect(InspectionRequest.Clear) } }
+        session.enqueue {
+            session.ask { it.inspect(InspectionRequest.Clear) }
+            picked()
+        }
     }
 
     private fun closeThanks() {
@@ -253,7 +266,7 @@ class Inspection(internal val session: Session) : Session.Watcher {
     // `sheet`, in points of the map view.
     fun revealing(camera: Camera, center: Point, sheet: Bounds): Camera {
         val detail = inspector.detail ?: return camera
-        if (inspector.routeOnly) return showing(detail.frame.noiseRoute, camera, center, sheet)
+        if (inspector.routeOnly) return showing(inspector.freight, camera, center, sheet)
         val status = session.status ?: return camera
         // A letter is about its pin, wherever its writer is now.
         val point = pickedLetter?.pin ?: detail.building?.point ?: detail.position(status, 1f)
@@ -267,7 +280,7 @@ class Inspection(internal val session: Session) : Session.Watcher {
 
     // Show the route behind a noise letter alone, or the letter again.
     fun toggleRoute() {
-        if (inspector.detail?.frame?.noiseRoute.isNullOrEmpty()) return
+        if (inspector.freight.isEmpty()) return
         routeView = null
         inspector = if (inspector.routeOnly) inspector.opened(true)
             else inspector.copy(routeOnly = true, expanded = false, following = false)

@@ -735,6 +735,22 @@ class Session(
     // Redo go on as before it.
     internal suspend fun change(change: (Game) -> Boolean) = write(change, null)
 
+    // One part of an edit that the player is still making, such as a row of
+    // buildings under a finger. It shows at once. The last part, with
+    // `ends`, makes the entry in Rust's Undo history and is saved. Answers
+    // false when the part changed nothing. Call it in the queue.
+    internal suspend fun extend(ends: Boolean = false, by: Tool? = tool, change: (Game) -> Boolean): Boolean {
+        if (ask(change) != true) return false
+        if (ends) {
+            commit(by = by) { true }
+        } else {
+            val (changed, frame) = worker.edit { true }
+            show(changed, frame)
+            saved = false
+        }
+        return true
+    }
+
     private suspend fun write(change: (Game) -> Boolean, edit: Edit?) {
         val before = status
         val (changed, frame) = worker.edit(change)
@@ -771,7 +787,7 @@ class Session(
 
     private fun replay(redo: Boolean, wanted: () -> Boolean = { true }) {
         if (!(if (redo) canRedo else canUndo)) return
-        playing = false
+        if (tool?.replayStopsClock != false) playing = false
         watchers.forEach { it.interrupted() }
         cancelTouch()
         val open = tool

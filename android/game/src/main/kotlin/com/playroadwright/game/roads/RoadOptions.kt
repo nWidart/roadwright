@@ -3,9 +3,7 @@ package com.playroadwright.game.roads
 import com.playroadwright.game.Session
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.Stroke
-import kotlin.math.abs
-import kotlin.math.hypot
-import kotlin.math.roundToInt
+import com.playroadwright.game.plans.words
 import uniffi.roadwright_native.RoadChoice
 import uniffi.roadwright_native.StreetOptions
 import uniffi.roadwright_native.StreetPreview
@@ -81,69 +79,5 @@ val StreetPreview.fingerEnd: Point
     get() = if (flipped) Point(line[0].toDouble(), line[1].toDouble())
     else Point(line[line.size - 2].toDouble(), line[line.size - 1].toDouble())
 
-val StreetPreview.summary: String get() = feedback(emptyList())
-
-fun StreetPreview.feedback(roads: List<Float>): String {
-    val levels = if (fromLevel == toLevel) {
-        if (toLevel == 0) "" else RoadOptions.name(toLevel)
-    } else {
-        val action = if (toLevel > fromLevel) "Climb" else "Descend"
-        "$action from ${RoadOptions.name(fromLevel)} to ${RoadOptions.name(toLevel)}"
-    }
-    val details = mutableListOf(levels)
-    if (allowed) {
-        val kinds = (2 until marks.size step 3).map { marks[it] }
-        if (note.contains("Radius")) details += "Bend"
-        if (5f in kinds) details += "Overpass"
-        // Only look for a parallel road when nothing above it applies.
-        val gap by lazy { if (paths.isEmpty()) parallelGap(line, roads) else null }
-        when {
-            3f in kinds || 2f in kinds -> details += "Junction"
-            snapped -> details += "Connected"
-            gap != null -> details += "Parallel · $gap m apart"
-            guides.isNotEmpty() -> details += "Aligned"
-        }
-    } else {
-        details += remedy
-    }
-    details += note
-    return details.filter { it.isNotEmpty() }.joinToString(" · ")
-}
-
-private val StreetPreview.remedy: String
-    get() = when {
-        note.startsWith("Too steep") -> "Extend the ramp or lower the height change"
-        note.startsWith("Too tight") -> "Make a wider bend"
-        note.startsWith("Too sharp") -> "Meet the road closer to 90°"
-        note.startsWith("Too short") -> "Move the end farther away"
-        else -> ""
-    }
-
-// Only suggest a spacing where straight sections overlap. Use the
-// current map so Undo and edits immediately change the suggestion.
-fun parallelGap(line: List<Float>, roads: List<Float>): Int? {
-    if (line.size != 4) return null
-    val dx = line[2] - line[0]
-    val dy = line[3] - line[1]
-    val length = hypot(dx, dy)
-    if (length <= 0) return null
-    var best: Float? = null
-    var i = 0
-    while (i < roads.size) {
-        val count = roads[i].toInt()
-        val at = i
-        i += 3 + count * 2
-        if (count != 2) continue
-        val ax = roads[at + 3] - line[0]
-        val ay = roads[at + 4] - line[1]
-        val bx = roads[at + 5] - line[0]
-        val by = roads[at + 6] - line[1]
-        val gap = abs(dx * ay - dy * ax) / length
-        if (gap < 1 || gap > 100 || gap >= (best ?: Float.POSITIVE_INFINITY)) continue
-        if (abs(dx * (by - ay) - dy * (bx - ax)) / length >= 0.1f) continue
-        val a = ax * dx + ay * dy
-        val b = bx * dx + by * dy
-        if (maxOf(a, b) > 0 && minOf(a, b) < length * length) best = gap
-    }
-    return best?.roundToInt()
-}
+// As the web says it, with the levels, the price and how to fix a refusal.
+val StreetPreview.summary: String get() = finished?.words ?: note

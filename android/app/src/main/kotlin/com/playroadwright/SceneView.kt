@@ -14,6 +14,7 @@ import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.Magnifier
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.world
+import com.playroadwright.game.overlays.MapLayer
 import com.playroadwright.game.scenery.StreetScene
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.map.MapArtwork
@@ -22,9 +23,9 @@ import com.playroadwright.map.look
 import uniffi.roadwright_native.Status
 
 // What the open tool's partner draws: previews and pins. Under the finger,
-// the magnifier. It sits on top of the traffic, which stands still while a
-// tool is open, so tools always show above the cars. The map view makes it in code, so it needs
-// none of the constructors that a layout file asks for.
+// the magnifier. It sits on top of the traffic, so tools always show above
+// the cars. The map view makes it in code, so it needs none of the
+// constructors that a layout file asks for.
 @SuppressLint("ViewConstructor")
 class SceneView(context: Context, private val session: Session, private val partners: Partners, private val lots: LotArt) : View(context) {
     private val density = resources.displayMetrics.density
@@ -58,8 +59,10 @@ class SceneView(context: Context, private val session: Session, private val part
         }
 
     // The map layer on one level, which the lens draws over the roads of
-    // that level, in metres at a zoom. Then what goes over all of them.
+    // that level, in metres at a zoom. Then what it lays over the vehicles
+    // of that level, and what goes over all of them.
     var layer: ((Canvas, Int, Float) -> Unit)? = null
+    var over: ((Canvas, Int, Float) -> Unit)? = null
     var selected: ((Canvas, Float) -> Unit)? = null
 
     // The view clear of the system bars and the cutout. The lens also
@@ -68,13 +71,13 @@ class SceneView(context: Context, private val session: Session, private val part
 
     // Read what the tool shows. The map view calls this where Compose
     // watches what it reads, so a change in the tool draws again.
-    fun update(shapes: MapShapes?, camera: Camera, status: Status?, streets: StreetScene.Look?) {
+    fun update(shapes: MapShapes?, camera: Camera, status: Status?, streets: StreetScene.Look?, open: MapLayer? = null) {
         this.shapes = shapes
         this.camera = camera
         this.status = status
         this.streets = streets
         partner = session.tool?.let(partners::of)
-        partner?.read()
+        partner?.read(open)
         invalidate()
     }
 
@@ -132,8 +135,8 @@ class SceneView(context: Context, private val session: Session, private val part
                 layer?.invoke(this, level, zoom)
             }
             show(0)
-            // The clock stands still while a tool is open.
-            traffic.draw(this, shapes, streets, status, scale, 1f, this@SceneView.density) { level ->
+            // The clock stands still while the magnifier shows.
+            traffic.draw(this, shapes, streets, status, scale, 1f, this@SceneView.density, over) { level ->
                 art.deck(this, shapes, level, zoom, pixels)
                 show(level)
             }

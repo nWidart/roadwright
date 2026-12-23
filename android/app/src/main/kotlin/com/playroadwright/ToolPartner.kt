@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
 import com.playroadwright.game.Session
 import com.playroadwright.game.map.Point
+import com.playroadwright.game.overlays.MapLayer
 import com.playroadwright.game.tools.Tool
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.map.MapArtwork
@@ -20,6 +21,10 @@ interface ToolPartner {
     // Read what the tool shows. The map calls this where Compose watches
     // what it reads, so a change in the tool draws the scene again.
     fun read() {}
+
+    // The same, for a tool that draws other things while a map layer is
+    // open.
+    fun read(layer: MapLayer?) = read()
 
     // Draw over the map and the traffic, in metres. The magnifier
     // calls this too, at its own zoom. `art` paints buildings and arrows

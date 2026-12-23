@@ -79,6 +79,10 @@ interface Tool {
     // Call `session.toolChanged()` when it changes.
     val stopsClock: Boolean get() = draws
 
+    // Whether Undo and Redo pause the town, as on the map. Behind the
+    // junction panel it goes on, or its lights would stand still.
+    val replayStopsClock: Boolean get() = true
+
     // Whether the map shows which way the lanes of highways go.
     val showsDirections: Boolean get() = true
 

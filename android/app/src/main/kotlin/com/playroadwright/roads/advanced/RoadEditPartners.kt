@@ -41,10 +41,12 @@ import com.playroadwright.game.roads.advanced.TrafficBrush
 import com.playroadwright.game.roads.advanced.TrafficTool
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.heading
+import com.playroadwright.layouts.PlannedLayout
 import com.playroadwright.map.MapArtwork
 import com.playroadwright.map.MapShapes
 import com.playroadwright.map.paint
 import com.playroadwright.map.path
+import com.playroadwright.plans.PlanLayer
 import com.playroadwright.roads.onScreen
 import com.playroadwright.roads.showRoads
 import com.playroadwright.shared.Glyph
@@ -54,7 +56,6 @@ import com.playroadwright.sun
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
-import uniffi.roadwright_native.LayoutPreview
 import uniffi.roadwright_native.RoadPin as RoadAnchor
 import uniffi.roadwright_native.RoadPlan
 
@@ -78,7 +79,10 @@ val roadEdits = ToolEntry(
 class RoadEditPartner(private val tool: RoadEditTool) : ToolPartner {
     private val drawing = RoadEditDrawing()
     private var plan: RoadPlan? = null
+    private val planned = PlanLayer()
+    // The roads of a plan that has no finished look.
     private var ghosts = emptyList<Pair<Path, FloatArray>>()
+    private var flat = false
     private var pin: RoadAnchor? = null
     private var grid = RoadGrid()
     private var stops = emptyList<Point>()
@@ -87,27 +91,34 @@ class RoadEditPartner(private val tool: RoadEditTool) : ToolPartner {
 
     override fun read() {
         val next = tool.plan
-        if (next !== plan) ghosts = next?.roads.orEmpty().map { it.line.toFloatArray().let { line -> line.path() to line } }
+        // What an edit takes away keeps the flat colour.
+        val removes = tool.mode.cutting || tool.mode == RoadEditMode.REMOVE_LANE
+        val finished = next?.finished?.takeUnless { removes }
+        planned.show(finished)
+        flat = finished == null
+        if (next !== plan) ghosts = next?.takeIf { flat }?.roads.orEmpty().map { it.line.toFloatArray().let { line -> line.path() to line } }
         plan = next
         pin = next?.anchor ?: tool.pin
         if (tool.grid != grid) stops = tool.grid.guide(tool.block)
         grid = tool.grid
-        val red = tool.refused || tool.mode.cutting || tool.mode == RoadEditMode.REMOVE_LANE
-        colour = if (red) RoadEditDrawing.RED else RoadEditDrawing.YELLOW
+        colour = if (tool.refused || removes) RoadEditDrawing.RED else RoadEditDrawing.YELLOW
     }
 
     override fun draw(canvas: Canvas, shapes: MapShapes, art: MapArtwork, zoom: Float) {
+        planned.draw(canvas, shapes, art, zoom)
         drawing.targets(canvas, shapes, art, tool.mode, zoom)
         val plan = plan
         if (tool.mode == RoadEditMode.GRID && plan == null) {
             grid(canvas, zoom)
             return
         }
-        plan?.roads?.forEachIndexed { i, road ->
-            val (path, line) = ghosts[i]
-            drawing.ghost(canvas, art, path, line, road.width, road.oneWay, colour, zoom)
+        if (plan != null && flat) {
+            for (i in ghosts.indices) {
+                val (path, line) = ghosts[i]
+                drawing.ghost(canvas, art, path, line, plan.roads[i].width, plan.roads[i].oneWay, colour, zoom)
+            }
+            drawing.buildingEffects(canvas, plan.buildings, zoom)
         }
-        plan?.let { drawing.buildingEffects(canvas, it.buildings, zoom) }
         pin?.let {
             drawing.kerb(canvas, it.x, it.y, it.outward, zoom)
             drawing.dot(canvas, it.x, it.y, colour, zoom)
@@ -157,97 +168,23 @@ class RoadEditPartner(private val tool: RoadEditTool) : ToolPartner {
 // where it meets others, then Build.
 class ParallelPartner(private val tool: ParallelTool) : ToolPartner {
     private val drawing = RoadEditDrawing()
-    private var preview: LayoutPreview? = null
-    private var roads = emptyList<Pair<Path, FloatArray>>()
-    private var lanes = emptyList<Pair<Path, FloatArray>>()
-    // Which roads cross another, by index.
-    private var blocked = BooleanArray(0)
+    private val planned = PlannedLayout()
 
-    override fun read() {
-        val next = tool.preview
-        if (next !== preview) {
-            roads = next?.roads.orEmpty().map { it.points.toFloatArray().let { line -> line.path() to line } }
-            lanes = next?.lanes.orEmpty().map { it.toFloatArray().let { line -> line.path() to line } }
-            blocked = BooleanArray(roads.size)
-            val conflicts = next?.conflicts.orEmpty()
-            for (i in 2 until conflicts.size step 3) {
-                val road = conflicts[i].toInt()
-                if (road in blocked.indices) blocked[road] = true
-            }
-        }
-        preview = next
-    }
+    override fun read() = planned.show(tool.preview)
 
-    // Ported from the iOS `LayoutMap`, for a layout with no ring.
     override fun draw(canvas: Canvas, shapes: MapShapes, art: MapArtwork, zoom: Float) {
         drawing.targets(canvas, shapes, art, tool.mode, zoom)
-        val draft = preview ?: return
-        val colour = if (draft.allowed) RoadEditDrawing.GREEN else RED
-        val surface = if (draft.conflicts.isEmpty()) colour else BLUE
-        // Ground roads first, each layer outlined before it is filled.
-        for (raised in BOTH) {
-            for (filled in BOTH) {
-                for (i in draft.roads.indices) {
-                    val road = draft.roads[i]
-                    if (road.raised != raised) continue
-                    val width = maxOf(road.width, 1.6f / zoom)
-                    val fill = if (blocked[i]) RED else surface
-                    drawing.stroke(
-                        canvas, roads[i].first, if (filled) fill else MapArtwork.OUTLINE,
-                        width + if (filled) 0f else 2 / zoom)
-                }
-            }
-            for (i in draft.roads.indices) {
-                val road = draft.roads[i]
-                if (road.raised == raised && road.oneWay) drawing.arrow(canvas, art, roads[i].second, zoom)
-            }
-        }
-        for (i in 0..draft.conflicts.size - 3 step 3) {
-            val x = draft.conflicts[i]
-            val y = draft.conflicts[i + 1]
-            val r = 7 / zoom
-            drawing.fill.color = RED
-            canvas.drawCircle(x, y, r, drawing.fill)
-            drawing.line.color = MapArtwork.OUTLINE
-            drawing.line.strokeWidth = 1.5f / zoom
-            canvas.drawCircle(x, y, r, drawing.line)
-            val cross = 3 / zoom
-            drawing.line.color = android.graphics.Color.WHITE
-            drawing.line.strokeWidth = 2 / zoom
-            canvas.drawLine(x - cross, y - cross, x + cross, y + cross, drawing.line)
-            canvas.drawLine(x - cross, y + cross, x + cross, y - cross, drawing.line)
-        }
-        for ((path, line) in lanes) {
-            drawing.stroke(canvas, path, MapArtwork.OUTLINE, maxOf(2f, 2 / zoom) + 1.5f / zoom)
-            drawing.stroke(canvas, path, RoadEditDrawing.YELLOW, maxOf(2f, 2 / zoom))
-            drawing.arrow(canvas, art, line, zoom)
-        }
-        val meets = draft.meets
-        for (i in 0..meets.size - 2 step 2) {
-            val r = 5 / zoom
-            drawing.fill.color = if (draft.allowed) RoadEditDrawing.YELLOW else android.graphics.Color.WHITE
-            canvas.drawCircle(meets[i], meets[i + 1], r, drawing.fill)
-            drawing.line.color = MapArtwork.OUTLINE
-            drawing.line.strokeWidth = 2 / zoom
-            canvas.drawCircle(meets[i], meets[i + 1], r, drawing.line)
-        }
+        planned.draw(canvas, shapes, art, zoom)
     }
 
     override fun lines(camera: Camera, center: Point, finger: Point): List<List<Point>> =
-        preview?.roads.orEmpty().map { it.points.onScreen(camera, center) }
+        planned.preview?.roads.orEmpty().map { it.points.onScreen(camera, center) }
 
     @Composable
     override fun RowScope.Actions(session: Session, sheets: Sheets) {
         RoadModeButton(tool, session, sheets)
         Spacer(Modifier.weight(1f))
         RoadEditButton("Build", tool.canBuild, onClick = tool::build)
-    }
-
-    private companion object {
-        val RED = paint(0xf24b44)
-        // False, then true, with no list made on each frame.
-        val BOTH = booleanArrayOf(false, true)
-        val BLUE = paint(0x9fc8df)
     }
 }
 

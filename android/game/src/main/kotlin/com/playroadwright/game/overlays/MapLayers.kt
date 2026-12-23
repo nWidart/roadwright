@@ -93,6 +93,15 @@ class MapLayers(val session: Session) : Session.Watcher {
         }
     }
 
+    // The freight layer shows only the links of the building on the card.
+    // Call it in the queue, after Rust has another pick or none. What Find
+    // next marked belongs to the pick before.
+    suspend fun picked() {
+        val current = overlay?.takeIf { it.layer == MapLayer.LOGISTICS } ?: return
+        val map = session.map ?: return
+        replace { reread(current.marked(null), map) }
+    }
+
     // Move the camera to the next match of the filter, on a screen `width`
     // by `height` points.
     fun findNext(width: Double, height: Double) {

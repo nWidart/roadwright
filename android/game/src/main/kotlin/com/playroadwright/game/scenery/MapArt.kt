@@ -27,6 +27,10 @@ class MapColours(
     @SerialName("INK") val ink: Int,
     @SerialName("PAPER") val paper: Int,
     @SerialName("CLOSED") val closed: Int,
+    @SerialName("BRIDGE") val bridge: Int,
+    @SerialName("PILLAR") val pillar: Int,
+    @SerialName("REFUSED") val refused: Int,
+    @SerialName("MEETS") val meets: Int,
 )
 
 @Serializable

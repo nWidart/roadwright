@@ -2,7 +2,9 @@ package com.playroadwright.transit
 
 import android.graphics.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -11,11 +13,13 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -32,9 +36,13 @@ import com.playroadwright.ToolPartner
 import com.playroadwright.caption
 import com.playroadwright.game.Session
 import com.playroadwright.game.feedback.Cue
+import com.playroadwright.game.overlays.MapLayer
+import com.playroadwright.game.overlays.MapLayers
 import com.playroadwright.game.transit.BusTool
 import com.playroadwright.game.transit.buses
 import com.playroadwright.heading
+import com.playroadwright.ink
+import com.playroadwright.junctions.JunctionGlyphs
 import com.playroadwright.map.MapArtwork
 import com.playroadwright.map.MapShapes
 import com.playroadwright.shared.Glyph
@@ -112,6 +120,8 @@ class BusPartner(private val tool: BusTool) : ToolPartner {
                     if (draft.stops.size == 1) "1 stop" else "${draft.stops.size} stops",
                     style = caption.copy(fontWeight = FontWeight.Bold))
                 Spacer(Modifier.weight(1f))
+                LocalMapLayers.current?.let { DemandSwitch(it) }
+                Spacer(Modifier.width(6.dp))
                 Capsule("Review", enabled, padding = 8, action = tool::review)
             }
             transit.placing -> {
@@ -181,6 +191,28 @@ private fun StopEdit(glyph: Glyph, label: String, enabled: Boolean, action: () -
         GlyphImage(glyph, size = 18.dp)
     }
 }
+
+// Where people want to go, under the route while it takes shape. It is the
+// demand layer of the map, so the switch follows the layer.
+@Composable
+private fun DemandSwitch(layers: MapLayers) {
+    val on = layers.shownLayer == MapLayer.DEMAND
+    Row(
+        Modifier.defaultMinSize(minHeight = 48.dp)
+            .toggleable(on, role = Role.Switch) { layers.showLayer(if (on) null else MapLayer.DEMAND) }
+            .padding(vertical = 4.dp)
+            .border(if (on) 2.dp else 1.dp, ink.copy(alpha = if (on) 0.9f else 0.3f), CircleShape)
+            .padding(horizontal = 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        GlyphImage(if (on) JunctionGlyphs.ALLOWED else JunctionGlyphs.OFF, size = 16.dp)
+        BasicText("Bus demand", style = heading.copy(fontSize = 14.sp))
+    }
+}
+
+// The map layers, for a tool that shows one while it draws.
+val LocalMapLayers = staticCompositionLocalOf<MapLayers?> { null }
 
 // A yellow capsule in the bar.
 @Composable

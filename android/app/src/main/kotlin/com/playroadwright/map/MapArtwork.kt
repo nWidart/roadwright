@@ -49,6 +49,7 @@ class MapArtwork(private val lots: LotArt) {
     private val matrix = Matrix()
     private val textures = HashMap<String, BitmapShader>()
     private val crowns by lazy(LazyThreadSafetyMode.NONE) { lots.map.trees.map { tree -> tree.coats.map { it.shapes.path() } } }
+    internal val art get() = lots.map
     private var edgeZoom = 0f
     private var edgeDash: DashPathEffect? = null
 
@@ -91,6 +92,11 @@ class MapArtwork(private val lots: LotArt) {
         lay(canvas, shapes.markings, visible, zoom, pixelsPerMetre)
         lay(canvas, shapes.arrows[0], visible, zoom, pixelsPerMetre)
         trees(canvas, shapes.trees, visible, pixelsPerMetre)
+    }
+
+    // The painted lines of a road that is only planned.
+    internal fun lines(canvas: Canvas, coats: List<MapCoat>, zoom: Float, pixelsPerMetre: Float) {
+        lay(canvas, coats, visible(canvas) ?: return, zoom, pixelsPerMetre)
     }
 
     // One level of raised roads, with its shadow on what is below.

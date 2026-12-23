@@ -17,6 +17,7 @@ import com.playroadwright.layouts.LayoutMap
 import com.playroadwright.map.MapArtwork
 import com.playroadwright.map.MapShapes
 import com.playroadwright.map.paint
+import com.playroadwright.plans.PlanLayer
 import com.playroadwright.shared.LabelledHistoryButtons
 import com.playroadwright.shared.Sheets
 import uniffi.roadwright_native.ClipboardPreview
@@ -42,6 +43,7 @@ class ClipboardPartner(private val tool: ClipboardTool) : ToolPartner {
     private var first: Point? = null
     private var pasting = false
     private var preview: ClipboardPreview? = null
+    private val planned = PlanLayer()
     // The roads of the preview, made once for each preview, and drawn as
     // the layouts draw theirs.
     private val map = LayoutMap()
@@ -54,7 +56,9 @@ class ClipboardPartner(private val tool: ClipboardTool) : ToolPartner {
         first = tool.first
         pasting = tool.pasting
         val draft = tool.preview
-        if (draft !== preview) roads = draft?.let { LayoutMap.Roads(it.roads) }
+        // A paste shows its roads as they will look.
+        planned.show(draft?.finished)
+        if (draft !== preview) roads = draft?.takeIf { it.finished == null }?.let { LayoutMap.Roads(it.roads) }
         preview = draft
     }
 
@@ -69,6 +73,7 @@ class ClipboardPartner(private val tool: ClipboardTool) : ToolPartner {
             stroke(canvas, box, MapArtwork.OUTLINE, 4 / zoom)
             stroke(canvas, box, Color.WHITE, 2 / zoom)
         }
+        planned.draw(canvas, shapes, art, zoom)
         preview?.let { draft ->
             roads?.let { map.ramps(canvas, it, zoom, paint(colour), art = art) }
             for (plot in draft.plots) art.building(canvas, plot, zoom, colour)

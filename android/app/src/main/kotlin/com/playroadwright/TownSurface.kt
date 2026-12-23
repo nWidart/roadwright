@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Rect
 import android.view.MotionEvent
 import android.view.WindowInsets
+import android.view.accessibility.AccessibilityManager
 import android.widget.FrameLayout
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -21,16 +22,25 @@ import com.playroadwright.game.MapPaths
 import com.playroadwright.game.Session
 import com.playroadwright.game.inspection.IdleTap
 import com.playroadwright.game.inspection.Inspection
+import com.playroadwright.game.junctions.JunctionSight
+import com.playroadwright.game.junctions.JunctionTool
+import com.playroadwright.game.junctions.showing
 import com.playroadwright.game.map.Bounds
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.Stroke
 import com.playroadwright.game.map.moved
-import com.playroadwright.game.map.viewing
 import com.playroadwright.game.map.sees
+import com.playroadwright.game.map.viewing
 import com.playroadwright.game.map.world
 import com.playroadwright.game.map.zoomed
 import com.playroadwright.game.overlays.MapLayers
 import com.playroadwright.game.scenery.StreetScene
+import com.playroadwright.game.study.LinkNames
+import com.playroadwright.game.study.MapStudy
+import com.playroadwright.game.study.ReadingPlace
+import com.playroadwright.game.study.Spoken
+import com.playroadwright.game.study.busNear
+import com.playroadwright.game.study.spoken
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.inspection.InspectionMarks
 import com.playroadwright.land.LandSiteMarks
@@ -41,6 +51,9 @@ import com.playroadwright.map.NewRoads
 import com.playroadwright.map.OverviewView
 import com.playroadwright.overlays.OverlayView
 import com.playroadwright.progression.StreetSketchMarks
+import com.playroadwright.study.NoteBubblesView
+import com.playroadwright.study.ReadingView
+import com.playroadwright.study.RingArt
 import kotlin.math.hypot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +62,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import uniffi.roadwright_native.LostTimeRing
 
 // The test tag of the map's place in the Compose screen.
 const val MAP_TAG = "Map"
@@ -66,13 +80,15 @@ fun TownSurface(
     modifier: Modifier = Modifier,
     layers: MapLayers? = null,
     streets: StreetScene? = null,
+    study: MapStudy? = null,
+    bars: () -> List<Bounds> = ::emptyList,
 ) {
     val lots = LocalLots.current
     // The tag comes first, so that what `modifier` hides from a screen
     // reader cannot hide the tag, and a check can find the map's place in
     // what TalkBack reads.
     AndroidView(
-        factory = { MapView(it, session, partners, inspection, lots, covered, layers, streets) },
+        factory = { MapView(it, session, partners, inspection, lots, covered, layers, streets, study, bars) },
         modifier = Modifier.testTag(MAP_TAG).then(modifier),
         update = { it.refresh() })
 }
@@ -93,6 +109,10 @@ class MapView(
     private val layers: MapLayers? = null,
     // The parked cars and the queues at bus stops.
     private val streets: StreetScene? = null,
+    // What the map tells beside the open layer.
+    private val study: MapStudy? = null,
+    // Where the bars are that float over the map, in points.
+    private val bars: () -> List<Bounds> = ::emptyList,
 ) : FrameLayout(context) {
     private val density = resources.displayMetrics.density
     private val overview = OverviewView(context, lots)
@@ -103,6 +123,14 @@ class MapView(
     private val marks = InspectionMarks(inspection)
     private val pins = LetterPinsView(context, inspection)
     private val overlay = OverlayView(context)
+    // The worst junctions, and the labels on new roads above everything.
+    private val rings = RingArt()
+    private val notes = NoteBubblesView(context)
+    // What a finger that rests on the map reads, and where the map looked
+    // when it came down.
+    internal val reading = ReadingView(context)
+    private var heldCamera: Camera? = null
+    private var watch: Job? = null
     // The first street to copy, over the traffic, and in the scene while
     // the street tool is open.
     private val sketch = StreetSketchMarks(session.streetSketch)
@@ -110,11 +138,17 @@ class MapView(
     private val site = LandSiteMarks(session.land, minOf(resources.configuration.fontScale, BAR_FONT_SCALE))
     // Draws which way the lanes of highways go, and new roads.
     private val lanes = MapArtwork(lots)
+    // Whether a screen reader is on, which may change while the map shows.
+    private val listens = context.getSystemService(AccessibilityManager::class.java)
+    private val listening = AccessibilityManager.AccessibilityStateChangeListener { post { refresh() } }
     // Roads that were just built, until the pictures of the map have them.
     private var added: NewRoads? = null
     private var showsLanes = false
     // The card the camera last made room for.
     private var shownSheet: Bounds? = null
+    private var shownCard: Bounds? = null
+    private var shownSight: JunctionSight? = null
+    private var shownRings: List<LostTimeRing> = emptyList()
     private var shownRoute = false
     // The town the map is named for, for a screen reader.
     private var namedFor: String? = null
@@ -144,14 +178,15 @@ class MapView(
     private var guarding = false
 
     init {
-        // Traffic stands still under the tools while a tool is open.
-        for (layer in listOf(overview, overlay, names, traffic, scene, pins)) {
+        // What an open tool draws goes over the traffic.
+        for (layer in listOf(overview, overlay, names, traffic, scene, notes, pins, reading)) {
             addView(layer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
         overlay.below = ::drawGround
         traffic.below = ::drawLevel
+        traffic.over = ::drawOver
         traffic.above = { canvas, status, zoom, blend ->
-            overlay.drawSelected(canvas, zoom.toFloat())
+            drawTop(canvas, zoom.toFloat())
             sketch.draw(canvas)
             site.draw(canvas, zoom)
             marks.draw(canvas, status, zoom, blend)
@@ -163,8 +198,9 @@ class MapView(
             traffic.invalidate()
         }
         scene.layer = overlay::drawLevel
+        scene.over = ::drawOver
         scene.selected = { canvas, zoom ->
-            overlay.drawSelected(canvas, zoom)
+            drawTop(canvas, zoom)
             sketch.draw(canvas)
             site.draw(canvas, zoom.toDouble())
         }
@@ -174,6 +210,12 @@ class MapView(
         ViewCompat.addAccessibilityAction(this, "Zoom in") { _, _ -> zoom(1 / ZOOM_STEP) }
         ViewCompat.addAccessibilityAction(this, "Zoom out") { _, _ -> zoom(ZOOM_STEP) }
         ViewCompat.addAccessibilityAction(this, "Fit town") { _, _ -> showsTown.also { if (it) session.fitTown() } }
+        // The same reading as under a finger that rests, for one who cannot
+        // see where to put it.
+        if (study != null) {
+            ViewCompat.addAccessibilityAction(this, "Read what is in the middle") { _, _ -> readMiddle() }
+            for ((name, x, y) in LOOKS) ViewCompat.addAccessibilityAction(this, name) { _, _ -> readMiddle(x, y) }
+        }
     }
 
     // What lies on the ground under the map layer: new roads and, for a
@@ -194,6 +236,18 @@ class MapView(
         overview.drawDeck(canvas, level)
         drawLanes(canvas, level, zoom)
         overlay.drawLevel(canvas, level, zoom)
+    }
+
+    // What the map layer lays over the vehicles on the ground.
+    private fun drawOver(canvas: Canvas, level: Int, zoom: Float) {
+        if (level == 0) overlay.drawOver(canvas, zoom)
+    }
+
+    // What goes over the signs: the worst junctions, as a sign would hide
+    // the number of a ring, then the top of the map layer.
+    private fun drawTop(canvas: Canvas, zoom: Float) {
+        study?.let { rings.draw(canvas, it.marks.rings, zoom) }
+        overlay.drawTop(canvas, zoom)
     }
 
     // New roads that the pictures do not have yet show, for the checks.
@@ -251,8 +305,11 @@ class MapView(
             scope?.launch(Dispatchers.Default) { map.lay() }
         }
         layers?.updateOverlayZoom(camera.zoom)
-        if (overlay.update(layers?.overlay, camera)) traffic.invalidate()
-        streets?.view(camera.sees(width / density.toDouble(), height / density.toDouble()), camera.zoom)
+        val sees = camera.sees(width / density.toDouble(), height / density.toDouble())
+        study?.field?.look(sees)
+        if (overlay.update(layers?.overlay, camera, study?.field?.shown)) traffic.invalidate()
+        showMarks(camera, sees)
+        streets?.view(sees, camera.zoom)
         traffic.show(shapes, streets?.look)
         val tool = session.tool
         val lanesWanted = tool != null && tool.showsDirections
@@ -266,7 +323,7 @@ class MapView(
         names.update(shapes?.paths?.takeUnless { session.drawing }, camera)
         traffic.update(status, camera, session.playing && (status?.vehicles ?: 0u) > 0u)
         scene.safeArea = safe
-        scene.update(shapes, camera, status, streets?.look)
+        scene.update(shapes, camera, status, streets?.look, layers?.shownLayer)
         // Ask both, so that neither misses its change.
         val sketched = sketch.changed() or site.changed()
         if (sketched) scene.invalidate()
@@ -275,6 +332,8 @@ class MapView(
         pins.isVisible = session.tool == null && !session.loading
         if (pins.isVisible) pins.update(camera, center)
         if (!session.loading) revealSelection(camera)
+        revealSite()
+        revealJunction()
         guardEdges(session.drawing)
         // Name it again only when the town changes, not at every step.
         val town = session.slots.firstOrNull()?.title?.takeIf { paths != null && !session.loading }
@@ -282,6 +341,69 @@ class MapView(
             namedFor = town
             contentDescription = if (town == null) "Map" else "Map of $town"
         }
+    }
+
+    // What a still finger can ask about. Letters and buses have a tap.
+    private fun readable(): Pair<Point, Double>? {
+        val finger = study?.held?.finger ?: return null
+        val camera = viewCamera
+        if (session.tool != null || session.loading || inspection.letters.hit(finger, camera, center) != null) return null
+        val place = camera.world(finger, center)
+        return (place to camera.zoom).takeUnless { session.status?.busNear(place, camera.zoom) == true }
+    }
+
+    private fun showReading(camera: Camera) {
+        val held = study?.held ?: return
+        // A map that moves by itself takes the reading away.
+        if (held.finger != null && camera != heldCamera) held.stop()
+        val edge = safe.inset(8.0, 8.0)
+        reading.update(held.reading, held.finger, camera, ReadingPlace.room(safe, bars()), edge)
+    }
+
+    // Move the map by these shares of a third of the screen, then say what
+    // is in the middle.
+    private fun readMiddle(x: Int = 0, y: Int = 0): Boolean {
+        val held = study?.held ?: return false
+        if (!showsTown || session.tool != null) return false
+        if (x != 0 || y != 0) {
+            inspection.stopFollowing()
+            val from = viewCamera
+            session.camera = Camera(
+                from.x + x * width / density / 3 / from.zoom, from.y + y * height / density / 4 / from.zoom, from.zoom)
+            refresh()
+            session.saveCamera()
+        }
+        val camera = viewCamera
+        scope?.launch {
+            val words = held.ask(Point(camera.x, camera.y), camera.zoom)?.spoken ?: "Nothing here"
+            @Suppress("DEPRECATION") // The answer to what the player just asked for.
+            announceForAccessibility(words)
+        }
+        return true
+    }
+
+    // The rings go with the traffic. The labels keep off the bars.
+    private fun showMarks(camera: Camera, sees: Bounds) {
+        val marks = study?.marks ?: return
+        marks.look()
+        if (marks.rings !== shownRings) {
+            shownRings = marks.rings
+            traffic.invalidate()
+        }
+        showReading(camera)
+        val said = marks.notes(camera.zoom)
+        val lots = if (said.isEmpty()) emptyList() else session.map?.lots.orEmpty().filter { sees.intersects(it.bounds) }
+        notes.update(said, marks.most(camera.zoom), camera, bars() + listOfNotNull(reading.place)) { box -> lots.any { it.bounds.intersects(box) } }
+        speak(camera)
+    }
+
+    // The list for a screen reader is only made while one is on.
+    private fun speak(camera: Camera) {
+        val study = study ?: return
+        val spoken = if (!listens.isEnabled || session.tool != null || session.loading) emptyList() else Spoken.of(
+            study.marks.rings, LinkNames.spoken(layers?.overlay?.captions.orEmpty()), notes.said, camera,
+            width / density.toDouble(), height / density.toDouble())
+        if (spoken != study.spoken) study.spoken = spoken
     }
 
     // Move the camera once when the card appears or grows, so it does not
@@ -293,8 +415,7 @@ class MapView(
         shownSheet = sheet
         shownRoute = routeOnly
         if (sheet == null) return
-        val origin = IntArray(2).also(::getLocationInWindow)
-        val next = inspection.revealing(camera, center, sheet.offset(-origin[0] / density.toDouble(), -origin[1] / density.toDouble()))
+        val next = inspection.revealing(camera, center, inView(sheet))
         if (next == camera) return
         val request = inspection.inspector.request
         post {
@@ -302,6 +423,34 @@ class MapView(
                 session.camera = next
             }
         }
+    }
+
+    // Bring the picked junction out from under its panel, once.
+    private fun revealJunction() {
+        val sight = (session.tool as? JunctionTool)?.sight
+        if (shownSight == sight) return
+        shownSight = sight
+        val site = session.map?.snapshot?.junctions?.firstOrNull { it.node == sight?.node } ?: return
+        post {
+            if (shownSight != sight || sight == null || fingers.isNotEmpty() || width == 0) return@post
+            val camera = viewCamera
+            val next = camera.showing(sight.copy(sheet = inView(sight.sheet)), Point(site.x.toDouble(), site.y.toDouble()), center)
+            if (next != camera) session.camera = next
+        }
+    }
+
+    // Keep the site that the land view shows clear of its card.
+    private fun revealSite() {
+        val card = session.land.card
+        if (shownCard == card) return
+        shownCard = card
+        if (card != null) post { if (shownCard == card && fingers.isEmpty()) session.land.fit(inView(card), center) }
+    }
+
+    // A box of the window in points, from the corner of this view.
+    private fun inView(box: Bounds): Bounds {
+        val origin = IntArray(2).also(::getLocationInWindow)
+        return box.offset(-origin[0] / density.toDouble(), -origin[1] / density.toDouble())
     }
 
     // A stroke that starts at the left or right edge would go back instead
@@ -363,6 +512,7 @@ class MapView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        listens.addAccessibilityStateChangeListener(listening)
         // A build that was cut short when the view left has to start again.
         if (width > 0) refresh()
         if (!lots.ready) scope?.launch {
@@ -375,7 +525,9 @@ class MapView(
     override fun onDetachedFromWindow() {
         // A turn of the phone in the middle of a stroke builds nothing and
         // leaves no preview behind.
+        listens.removeAccessibilityStateChangeListener(listening)
         fingers.clear()
+        study?.held?.end()
         endStroke()
         scope?.cancel()
         scope = null
@@ -422,6 +574,7 @@ class MapView(
             }
             MotionEvent.ACTION_CANCEL -> {
                 fingers.clear()
+                study?.held?.end()
                 endStroke()
             }
         }
@@ -431,9 +584,16 @@ class MapView(
     // Once a second finger lands, neither finger can lay road until both
     // have lifted. This also covers a pinch with very little motion.
     private fun began(at: Point) {
+        study?.held?.end()
+        watch?.cancel()
         if (fingers.size == 1 && !session.drawing && !session.loading) {
             // A finger that stays put may be a tap and must not nudge the map.
             tap = IdleTap(at)
+            if (session.tool == null) study?.held?.let { held ->
+                heldCamera = viewCamera
+                held.down(at, fingers.size)
+                watch = scope?.launch { held.watch(ground = ::readable) }
+            }
             return
         }
         if (fingers.size != 1 || !session.drawing || session.loading) {
@@ -468,6 +628,7 @@ class MapView(
             fingers[event.getPointerId(0)] = p
             return
         }
+        study?.held?.moved(p)
         val previous = tap.origin ?: fingers[event.getPointerId(0)] ?: p
         if (tap.accepts(p)) return
         inspection.stopFollowing()
@@ -489,6 +650,8 @@ class MapView(
 
     // `x` and `y` are where the finger left, in pixels.
     private fun ended(at: Point, x: Float, y: Float) {
+        // A finger that got its reading is no tap.
+        if (study?.held?.end() == true) tap.cancel()
         if (fingers.isEmpty() && tap.accepts(at)) {
             tap.cancel()
             // With no tool open, a tap inspects what is under the finger. A
@@ -535,5 +698,9 @@ class MapView(
 
         // How far one Zoom out goes, as on iOS. Zoom in undoes it.
         const val ZOOM_STEP = 0.7
+
+        // How a screen reader looks around, and which way the map goes.
+        private val LOOKS = listOf(
+            Triple("Look left", -1, 0), Triple("Look right", 1, 0), Triple("Look up", 0, -1), Triple("Look down", 0, 1))
     }
 }

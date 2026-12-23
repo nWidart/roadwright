@@ -67,6 +67,8 @@ import com.playroadwright.game.progression.Progress
 import com.playroadwright.game.statistics.HistoryPlot
 import com.playroadwright.game.statistics.ReadingWindow
 import com.playroadwright.game.statistics.townReadings
+import com.playroadwright.game.transit.Transit
+import com.playroadwright.game.transit.buses
 import com.playroadwright.heading
 import com.playroadwright.ink
 import com.playroadwright.map.paint
@@ -85,8 +87,8 @@ import uniffi.roadwright_native.TownReading
 
 // The row that opens the town statistics, in the layers sheet and the
 // town overview. `back` shows the sheet it came from again. Picking a
-// layer there shows it on the map and runs `leave`, which closes the
-// sheets, and the menu behind the overview.
+// layer or the buses there shows them on the map and runs `leave`, which
+// closes the sheets, and the menu behind the overview.
 @Composable
 fun StatisticsLink(progress: Progress, sheets: Sheets, back: () -> Unit, leave: () -> Unit) {
     Row(
@@ -168,19 +170,26 @@ private fun TownStatistics(progress: Progress, back: () -> Unit, leave: () -> Un
             BasicText("Trips include deliveries. Queues count vehicles below 1 m/s with a turn ahead.", style = caption)
             ReportHeader("View on map")
             Grid(122, listOf(MapLayer.FLOW, MapLayer.USAGE, MapLayer.MOOD, MapLayer.DEMAND)) { layer ->
-                BasicText(
-                    layer.title,
-                    Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp).background(sun, CircleShape)
-                        .clickable(role = Role.Button) {
-                            progress.layers.showLayer(layer)
-                            leave()
-                        }
-                        .padding(vertical = 12.dp),
-                    style = heading.copy(textAlign = TextAlign.Center), maxLines = 1)
+                Leave(layer.title) {
+                    progress.layers.showLayer(layer)
+                    leave()
+                }
+            }
+            Leave("Bus performance") {
+                leave()
+                progress.session.buses(Transit.Request.Performance)
             }
         }
     }
 }
+
+// A button that goes from the statistics to the map.
+@Composable
+private fun Leave(title: String, action: () -> Unit) = BasicText(
+    title,
+    Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).background(sun, CircleShape)
+        .clickable(role = Role.Button, onClick = action).padding(vertical = 14.dp),
+    style = heading.copy(textAlign = TextAlign.Center), maxLines = 1)
 
 // Items in as many columns of at least `minimum` dp as fit, as the iOS
 // adaptive grid.

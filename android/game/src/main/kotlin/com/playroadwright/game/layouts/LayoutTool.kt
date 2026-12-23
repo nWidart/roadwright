@@ -10,6 +10,7 @@ import com.playroadwright.game.feedback.Cue
 import com.playroadwright.game.junctions.JunctionTool
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.Stroke
+import com.playroadwright.game.plans.words
 import com.playroadwright.game.roads.advanced.ParallelTool
 import com.playroadwright.game.roads.advanced.ROAD_TOOLS_TAB
 import com.playroadwright.game.tools.Hint
@@ -173,6 +174,7 @@ class LayoutTool(private val session: Session, val choice: LayoutChoice) : Tool 
     override val hint: Hint
         get() {
             val draft = preview ?: return Hint(choice.hint)
+            draft.finished?.takeUnless { choice.interchange }?.let { return Hint(it.words, refused = !draft.allowed) }
             val note = if (choice.interchange) interchangeHint(draft) else draft.note
             return if (draft.allowed) Hint("$note · ${price(draft.cost, draft.upkeep)}")
             else Hint(note, refused = true)

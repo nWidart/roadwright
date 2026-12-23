@@ -11,8 +11,10 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.ParcelFileDescriptor
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import android.view.FrameMetrics
+import android.view.MotionEvent
 import android.view.ViewTreeObserver
 import android.view.Window
 import android.view.WindowManager
@@ -23,6 +25,7 @@ import com.playroadwright.benchmark.FrameSpan
 import com.playroadwright.benchmark.FrameTime
 import com.playroadwright.benchmark.MapCameras
 import com.playroadwright.benchmark.MapLook
+import com.playroadwright.benchmark.Samples
 import com.playroadwright.benchmark.alwaysGrew
 import com.playroadwright.benchmark.checkMapMeasurements
 import com.playroadwright.benchmark.doneAt
@@ -34,10 +37,22 @@ import com.playroadwright.game.Session
 import com.playroadwright.game.Source
 import com.playroadwright.game.areas.AreaPlanner
 import com.playroadwright.game.areas.planAreas
+import com.playroadwright.game.buildings.BuildingTool
+import com.playroadwright.game.buildings.buildings
 import com.playroadwright.game.land.tileRadius
+import com.playroadwright.game.layouts.LayoutTool
+import com.playroadwright.game.layouts.chooseLayout
+import com.playroadwright.game.layouts.interchange
 import com.playroadwright.game.map.Point
 import com.playroadwright.game.map.Stroke
 import com.playroadwright.game.playback.Playback
+import com.playroadwright.game.roads.StreetTool
+import com.playroadwright.game.roads.advanced.RoadEditMode
+import com.playroadwright.game.roads.advanced.RoadEditTool
+import com.playroadwright.game.roads.advanced.editRoads
+import com.playroadwright.game.roads.chooseRoadHeight
+import com.playroadwright.game.roads.clipboard.ClipboardTool
+import com.playroadwright.game.roads.clipboard.openClipboard
 import com.playroadwright.game.roads.street
 import com.playroadwright.game.towns.Camera
 import com.playroadwright.map.OverviewShowing
@@ -60,8 +75,8 @@ import org.json.JSONObject
 // once per frame along a fixed path. Start it with `adb shell am
 // instrument`, as android/README.md shows. `-e minutes N` sets how long
 // the town plays at the end to watch memory, 3 when left out. `-e only
-// edits,planner` runs only these parts of: frames, settle, edits, planner
-// and memory.
+// edits,planner` runs only these parts of: frames, settle, edits, previews,
+// planner and memory.
 class MapBenchmarkRunner : Instrumentation() {
     // Three samples at least, so the soak can tell memory that keeps growing.
     private var minutes = 3
@@ -207,6 +222,7 @@ private class MapBenchmark(
             }
             part("settle") { settling() }
             part("edits") { edits() }
+            part("previews") { previews() }
             part("planner") { planner() }
             part("memory") {
                 zoomAround()
@@ -466,6 +482,101 @@ private class MapBenchmark(
         }
     }
 
+    // Drag each road tool over open land, one move of the finger for each
+    // frame, with the magnifier open. A step is the time from the move to
+    // its preview. The frames show what drawing it costs.
+    private suspend fun previews() {
+        val results = JSONArray().also { json.put("previews", it) }
+        print("One step of a preview, paused")
+        val density = map.resources.displayMetrics.density
+        val roads = StreetTool.roads
+        suspend fun drag(label: String, zoom: Double, preview: () -> Any?, allowed: () -> Boolean, rest: Long = 0, prepare: suspend () -> Unit) {
+            session.stopDrawing()
+            session.camera = MapCameras.LAND.copy(zoom = zoom)
+            prepare()
+            session.waitForQueue()
+            waitForMap()
+            repeat(10) { awaitFrame() }
+            val down = SystemClock.uptimeMillis()
+            fun touch(action: Int, step: Int) {
+                // Across the middle of the map, clear of the bars.
+                val x = map.width / 2f - 110 * density + step * density * 1.6f
+                val y = map.height / 2f + 60 * density - step * density
+                val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
+                map.dispatchTouchEvent(event)
+                event.recycle()
+            }
+            touch(MotionEvent.ACTION_DOWN, 0)
+            delay(rest)
+            session.waitForQueue()
+            val steps = Samples()
+            var shown = 0
+            var open = 0
+            frames.record()
+            for (step in 1..PREVIEW_STEPS) {
+                awaitFrame()
+                val before = preview()
+                val start = System.nanoTime()
+                touch(MotionEvent.ACTION_MOVE, step)
+                session.waitForQueue()
+                if (preview() == null || preview() === before) continue
+                steps.values += (System.nanoTime() - start) / 1e6
+                shown += 1
+                if (allowed()) open += 1
+            }
+            val drawn = frames.stop().map { it.time }
+            touch(MotionEvent.ACTION_CANCEL, PREVIEW_STEPS)
+            session.waitForQueue()
+            if (shown == 0) throw BenchmarkError("No preview for $label")
+            print("$label at $zoom, $shown previews, $open allowed")
+            steps.report("Step", 1000.0 / 60, print)
+            drawn.report("Frame", print)
+            results.put(
+                JSONObject().put("tool", label).put("zoom", zoom).put("allowed", open).put("stepMs", JSONArray(steps.values))
+                    .put("frameMs", JSONArray(drawn.map { it.totalMs })).put("mainMs", JSONArray(drawn.map { it.parts?.value(0) ?: 0 })))
+        }
+        open()
+        val street = { session.tool as StreetTool }
+        for ((label, choice, paired) in listOf(
+            Triple("Street", roads[0], false),
+            Triple("Street to level 2", roads.first { it.backward > 0u && it.forward > 1u }, false),
+            Triple("Divided highway", roads.first { it.divided }, true),
+        )) {
+            drag(label, 2.0, { street().preview }, { street().preview?.allowed == true }) {
+                session.street(choice, paired)
+                if (label.endsWith("2")) session.chooseRoadHeight(2)
+                // Both ways of a highway start from a pin.
+                if (paired) session.touch(Stroke(Point(MapCameras.LAND.x - 40, MapCameras.LAND.y + 60), 2.0), ended = true)
+            }
+        }
+        val edit = { session.tool as RoadEditTool }
+        drag("Grid", 0.5, { edit().plan }, { edit().plan?.allowed == true }) {
+            session.editRoads(RoadEditMode.GRID)
+            for (x in listOf(-200.0, 200.0)) {
+                session.touch(Stroke(Point(MapCameras.LAND.x + x, MapCameras.LAND.y - 200), 0.5), ended = true)
+            }
+        }
+        val layout = { session.tool as LayoutTool }
+        for (choice in listOf(LayoutTool.choices.first { !it.interchange }, LayoutTool.choices.last { it.interchange })) {
+            drag(choice.name, 0.5, { layout().preview }, { layout().preview?.allowed == true }) { session.chooseLayout(choice) }
+        }
+        val clipboard = { session.tool as ClipboardTool }
+        drag("Paste", 0.5, { clipboard().preview }, { clipboard().preview?.allowed == true }) {
+            session.openClipboard()
+            val from = Stroke(Point(-2000.0, -900.0), 0.5)
+            session.touch(from.moved(Point(-1600.0, -400.0)), ended = true)
+            session.waitForQueue()
+            clipboard().let { it.takeArea(cut = false, id = it.preview!!.id) }
+        }
+        // A finger that rests first aims one building.
+        val building = { session.tool as BuildingTool }
+        val factory = session.deck.choices.first { it.name == "Copper factory" }
+        drag("Copper factory", 1.0, { building().site }, { building().site?.allowed == true }, rest = 700) {
+            session.buildings(BuildingTool.Mode.Place(factory.model))
+        }
+        session.stopDrawing()
+    }
+
     // Open Towns & districts and pan its map, near and far.
     private suspend fun planner() {
         val results = JSONArray().also { json.put("planner", it) }
@@ -616,6 +727,7 @@ private class MapBenchmark(
         // As many frames as each iOS phase.
         const val TRIAL_FRAMES = 240
         const val PINCH_FRAMES = 12
+        const val PREVIEW_STEPS = 120
         // Points the map moves each frame in a pan.
         const val PAN_POINTS = 4.0
         const val SETTLE_LIMIT_NANOS = 5_000_000_000L

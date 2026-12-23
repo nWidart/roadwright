@@ -7,11 +7,38 @@ import android.graphics.Path
 import android.graphics.RectF
 import com.playroadwright.game.RoadArrow
 import com.playroadwright.map.MapArtwork
+import com.playroadwright.map.MapShapes
 import com.playroadwright.map.paint
 import com.playroadwright.map.path
+import com.playroadwright.plans.PlanLayer
 import com.playroadwright.roads.highways.HighwayPainter
 import uniffi.roadwright_native.LayoutPreview
 import uniffi.roadwright_native.LayoutRoad
+
+// The preview of a layout or of a parallel road, as finished work, with a
+// cross where it cannot be built.
+internal class PlannedLayout {
+    private val planned = PlanLayer()
+    private val map = LayoutMap()
+    var preview: LayoutPreview? = null
+        private set
+    // The flat look, for a preview with no finished one.
+    private var shapes: LayoutMap.Shapes? = null
+
+    fun show(draft: LayoutPreview?) {
+        if (draft !== preview) shapes = draft?.takeIf { it.finished == null }?.let(LayoutMap::Shapes)
+        preview = draft
+        planned.show(draft?.finished)
+    }
+
+    fun draw(canvas: Canvas, map: MapShapes, art: MapArtwork, zoom: Float) {
+        val draft = preview ?: return
+        val flat = shapes
+        if (flat != null) return this.map.draw(canvas, art, draft, flat, zoom)
+        planned.draw(canvas, map, art, zoom)
+        this.map.conflicts(canvas, draft.conflicts, zoom, large = true)
+    }
+}
 
 // Draws a layout in metres: the ring of a roundabout, the roads of an
 // interchange or the stripes of new turn lanes, with dots where roads
@@ -109,15 +136,20 @@ internal class LayoutMap {
                 for (index in layer) roads.arrows[index]?.let { art.direction(canvas, it, zoom) }
             }
         }
+        conflicts(canvas, conflicts, zoom, large = art != null)
+    }
+
+    // Where a layout cannot be built.
+    fun conflicts(canvas: Canvas, conflicts: List<Float>, zoom: Float, large: Boolean) {
         for (i in 0 until conflicts.size - 2 step 3) {
             val x = conflicts[i]
             val y = conflicts[i + 1]
-            val radius = (if (art != null) 7 else 3) / zoom
+            val radius = (if (large) 7 else 3) / zoom
             fill.color = RED
             canvas.drawCircle(x, y, radius, fill)
             stroke(MapArtwork.OUTLINE, 1.5f / zoom)
             canvas.drawCircle(x, y, radius, line)
-            if (art != null) {
+            if (large) {
                 val r = 3 / zoom
                 cross.rewind()
                 cross.moveTo(x - r, y + r)
