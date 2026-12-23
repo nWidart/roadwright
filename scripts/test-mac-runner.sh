@@ -17,5 +17,5 @@ expect roadwright-mac GITHUB_EVENT_NAME=workflow_dispatch
 for override in MAC_IDLE_AT= MAC_IDLE_AT=busy MAC_IDLE_AT=$((now-100)) MAC_IDLE_AT=$((now+300)) \
   GITHUB_REPOSITORY=someone/roadwright GITHUB_ACTOR=someone GITHUB_RUN_ATTEMPT=2 \
   HEAD_REPO=someone/roadwright PR_AUTHOR=someone GITHUB_EVENT_NAME=pull_request_target; do
-  expect macos-latest "$override"
+  expect xcode-27 "$override"
 done

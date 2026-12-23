@@ -2,7 +2,7 @@
 # The Mac publishes the Unix time only while its runner is idle.
 # Retry on GitHub if the Mac went to sleep after we picked it.
 set -eu
-runner=macos-latest
+runner=xcode-27
 if [[ $GITHUB_REPOSITORY == nWidart/roadwright && $GITHUB_ACTOR == nWidart &&
       $GITHUB_RUN_ATTEMPT == 1 && ${MAC_IDLE_AT:-} =~ ^[1-9][0-9]{9}$ ]]; then
   age=$(( $(date +%s) - MAC_IDLE_AT ))

@@ -117,7 +117,7 @@ jobs:
 
   distribute:
     needs: upload
-    runs-on: ${{ inputs.own_mac && github.run_attempt == 1 && 'roadwright-mac' || 'macos-26' }}
+    runs-on: ${{ inputs.own_mac && github.run_attempt == 1 && 'roadwright-mac' || 'xcode-27' }}
     environment: ios-testflight
     timeout-minutes: 75
     permissions:
