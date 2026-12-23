@@ -7,9 +7,9 @@ Git history only. The preview build number is an estimate. Choose `auto`,
 to keep the marketing version.
 
 Run again with `dry_run` unchecked to publish. The workflow checks both
-unsigned builds on a GitHub-hosted Mac, gets the next iOS build number
-from App Store Connect (including uploads in progress), signs the
-production app and verifies the exported IPA. It uploads the IPA to
+unsigned builds on a Mac, gets the next iOS build number from App Store
+Connect (including uploads in progress), signs the production app and
+verifies the exported IPA. It uploads the IPA to
 [TestFlight](https://appstoreconnect.apple.com/apps/6849477390/testflight/ios)
 and waits for processing.
 
@@ -57,3 +57,8 @@ for networking, credentials and sign-in.
   retrying. Fix the issue through a PR. Use `build` for a replacement on
   the same released marketing version. Finish recovery before starting
   another iOS release.
+- When GitHub has no free Mac, it cancels the waiting job after about 15
+  minutes. Start a new run with `own_mac` checked. Both Mac jobs then run
+  on the owner's Mac, each in a [virtual machine](../../docs/hosting.md#mac-ci)
+  that is deleted afterwards, with the signing files in it. **Re-run failed
+  jobs** still uses GitHub's Mac.
