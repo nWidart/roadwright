@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Run only on a fresh GitHub-hosted Mac.
+# Run only on a Mac that is thrown away after the job: GitHub's, or the
+# owner's virtual machine.
 set -euo pipefail
 umask 077
 : "${IOS_TEAM_ID:?}" "${IOS_CERTIFICATE_PASSWORD:?}" "${IOS_CERTIFICATE_BASE64:?}" "${IOS_PROFILE_BASE64:?}"

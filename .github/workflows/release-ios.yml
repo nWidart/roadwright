@@ -12,6 +12,10 @@ on:
         description: Preview notes without signing or publishing
         type: boolean
         default: true
+      own_mac:
+        description: Build on the owner's Mac, when GitHub has none free
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,6 +27,8 @@ concurrency:
 env:
   ROADWRIGHT_AUDIO: '0'
 
+# The owner's Mac takes only the first attempt of a run, so a re-run goes to
+# GitHub's.
 jobs:
   notes:
     if: github.ref == 'refs/heads/main'
@@ -43,7 +49,7 @@ jobs:
   upload:
     needs: notes
     if: ${{ !inputs.dry_run }}
-    runs-on: xcode-27
+    runs-on: ${{ inputs.own_mac && github.run_attempt == 1 && 'roadwright-mac' || 'xcode-27' }}
     environment: ios-testflight
     timeout-minutes: 90
     steps:
@@ -111,7 +117,7 @@ jobs:
 
   distribute:
     needs: upload
-    runs-on: macos-26
+    runs-on: ${{ inputs.own_mac && github.run_attempt == 1 && 'roadwright-mac' || 'macos-26' }}
     environment: ios-testflight
     timeout-minutes: 75
     permissions:
