@@ -92,3 +92,7 @@ to `HEAD`), apply what it finds, commit, and run `scripts/check.sh` again.
 Do it after the last step is merged and before the final review, so the
 review sees the simpler code. Builders working on one step of a change do
 not run `/simplify`; the agent that opens the pull request does.
+
+`/simplify` is a Claude Code command. In another agent, such as Codex, do not
+search for it: use your own code simplification skill if you have one, or read
+the whole diff yourself for repeated, needless or overly complex code.
