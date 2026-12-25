@@ -46,7 +46,7 @@ test('Rush hour tour from the region to the street and mobile previews', site, a
   await expect(button('Region')).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('link', { name: 'Build in Sandbox' })).toHaveAttribute('href', game + '?sandbox');
   await expect(page.getByRole('group', { name: 'Map view' }).getByRole('button')).toHaveText(['Region', 'Junction', 'Street']);
-  await expect(page.locator('#mobile')).toContainText(/coming soon/i);
+  await expect(page.locator('#mobile')).toContainText(/beta open/i);
   for (const platform of ['ios', 'android']) {
     await expect(page.locator('#mobile a[href="./' + platform + '/"]')).toBeVisible();
   }
@@ -90,12 +90,16 @@ test('Rush hour tour from the region to the street and mobile previews', site, a
     await expect(page.locator('article:visible:not([data-platform="' + path + '"])')).toHaveCount(0);
     await expect(page.locator('article[hidden][data-platform="' + path + '"]')).toHaveCount(0);
   };
-  for (const platform of ['iOS', 'Android']) {
+  for (const [platform, name, beta] of [
+    ['iOS', 'Join the beta', 'https://testflight.apple.com/join/fzmTHhSr'],
+    ['Android', 'Join the testers', 'https://groups.google.com/g/roadwright-testers'],
+  ]) {
     const path = platform.toLowerCase();
     await page.getByRole('navigation').getByRole('link', { name: platform }).click();
     await expect(page).toHaveURL(home + path + '/');
     await expect(page.locator('h1')).toContainText(platform);
-    await expect(page.locator('main')).toContainText(/coming soon/i);
+    await expect(link(name)).toHaveAttribute('href', beta);
+    await expect(link('Play in browser')).toHaveAttribute('href', game);
     const screens = page.locator('main img');
     expect(await screens.count()).toBeGreaterThanOrEqual(2);
     for (const screen of await screens.all()) {

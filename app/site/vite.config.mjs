@@ -97,7 +97,7 @@ export default defineConfig({
     rolldownOptions: {
       input: [
         ...Object.values({ ...pages, ...secondary }).map(path => root + path + 'index.html'),
-        // Not in the menus: the privacy policy, the Android app and Google Play link here.
+        // Not in the menus: the privacy policy, the phone apps and Google Play link here.
         root + 'delete-account/index.html',
         ...articles.keys(),
       ],
