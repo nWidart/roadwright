@@ -200,10 +200,9 @@ main.platform { padding-top: calc(var(--header) + 4svh); min-height: calc(100svh
 
 .platform-links { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 1.4em; margin-top: 2em; }
 .platform-links a { font-size: clamp(15px, 1.4vw, 22px); }
-.steps { margin-block: 1.8em .8em; padding-left: 1.3em; max-width: 34em; color: #d3ddf2; font-size: clamp(15px, 1.2vw, 18px); line-height: 1.5; }
+.steps { margin-block: 1.8em .8em; padding-left: 1.3em; max-width: 34em; color: #d3ddf2; font-size: clamp(15px, 1.2vw, 18px); }
 .steps li + li { margin-top: .5em; }
 .steps li::marker { color: var(--sun); font-weight: 750; }
-.steps a { text-decoration: underline; text-underline-offset: 3px; }
 #mobile .platform-links a {
   display: flex;
   gap: .8em;
@@ -238,7 +237,7 @@ main.platform { padding-top: calc(var(--header) + 4svh); min-height: calc(100svh
 .policy h1 { margin-bottom: .45em; }
 .policy h2 { margin: 1.5em 0 .4em; color: var(--sun); font-size: 1.9rem; }
 .policy p { margin-bottom: .9em; }
-.policy a { text-decoration: underline; text-underline-offset: 3px; }
+.policy a, .steps a { text-decoration: underline; text-underline-offset: 3px; }
 .policy footer { margin: 2em 0 1em; justify-content: space-between; gap: 12px; flex-wrap: wrap; color: #cedbef; }
 
 @media (max-width: 760px) {
