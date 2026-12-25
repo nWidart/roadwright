@@ -14,6 +14,8 @@ Click the population at the top left to open **Town overview**. Look at **Jobs f
 
 Click **Jobs filled**. In this hamlet all nine plots turn red. Each is missing a route for at least one trip it needs. Pick **Blocked** to start looking for the broken connection.
 
+Then look at the small arrows on the street. They all point the same way. Traffic can’t turn round and come back, so people can’t make every trip they need. A second road back would close the loop.
+
 ![Jobs filled is highlighted and the trip access map shows nine blocked plots along one street.](../../images/web-090-jobs.webp)
 
 The other rows open their own maps, too. Try **Average trip** to see delay by lane. If there’s a queue to look at, it comes first in the overview. The little graphs show recent changes. Open **Statistics** for a closer look or **City finances** for the accounts.
