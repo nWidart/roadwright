@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.playroadwright.heading
+import com.playroadwright.towns.CHEVRON
 
 // The pages of the website that Google Play wants within reach in the app.
 const val PRIVACY_POLICY = "https://playroadwright.com/privacy/"
