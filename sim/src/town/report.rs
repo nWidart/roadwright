@@ -527,8 +527,11 @@ impl Town {
             .filter_map(|other| {
                 let (strength, reach) = other.model.spec().air_pollution;
                 let apart = other.pos.distance(building.pos);
-                (strength > 0.0 && apart > 0.1 && apart <= reach)
-                    .then(|| (other.model, other.pos, strength * (1.0 - apart / reach)))
+                (strength > 0.0 && apart > 0.1 && apart <= reach).then_some((
+                    other.model,
+                    other.pos,
+                    strength * (1.0 - apart / reach),
+                ))
             })
             .max_by(|a, b| a.2.total_cmp(&b.2))
             .map(|(model, at, _)| (model, at))

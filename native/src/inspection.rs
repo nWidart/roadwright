@@ -37,19 +37,15 @@ impl InspectedRoad {
     fn new(road: u32, segment: &sim::graph::Segment) -> Self {
         let lanes = segment.lanes();
         let speed = sim::catalogue::kmh(segment.speed_limit);
+        let custom = if lanes.backward == 0 {
+            "Custom one-way"
+        } else {
+            "Custom two-way"
+        };
         let name = sim::catalogue::ROADS
             .iter()
             .find(|ty| ty.speed == speed && ty.lanes == lanes.kind())
-            .map_or_else(
-                || {
-                    if lanes.backward == 0 {
-                        "Custom one-way"
-                    } else {
-                        "Custom two-way"
-                    }
-                },
-                |ty| ty.name,
-            );
+            .map_or(custom, |ty| ty.name);
         Self {
             road,
             name: name.into(),
