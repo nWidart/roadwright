@@ -164,17 +164,12 @@ fun CloudAccount(model: PlayModel, openCloud: (() -> Unit)? = null) {
                 if (!large) SignOut()
             }
             if (large) SignOut()
-            openCloud?.let {
-                Row(
-                    Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).clickable(role = Role.Button, onClick = it),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    GlyphImage(Glyph.CLOUD_DOWNLOAD, size = 18.dp)
-                    BasicText("Cloud saves", Modifier.padding(start = 6.dp).weight(1f), style = heading)
-                    GlyphImage(Glyph.CHEVRON, size = 14.dp)
-                }
-            }
+            openCloud?.let { AccountRow("Cloud saves", Glyph.CLOUD_DOWNLOAD, it) }
             Body("New towns back up automatically. Choose Upload in Towns for older saves.", faint = true)
+            // Google Play asks for a way to delete the account from the app.
+            // The player signed in through a browser, so one can open this.
+            val context = LocalContext.current
+            AccountRow("Delete account") { context.startActivity(customTab(DELETE_ACCOUNT)) }
         } else if (cloud.canSignIn) {
             GoogleButton(model)
             Body("Sign-in is optional. Towns save on this device. Sign in to back up new games or upload existing towns.")
@@ -194,6 +189,21 @@ fun CloudAccount(model: PlayModel, openCloud: (() -> Unit)? = null) {
                 cloud.signOut()
             }
         }
+    }
+}
+
+private const val DELETE_ACCOUNT = "https://playroadwright.com/delete-account/"
+
+// A row of the account card that opens another page.
+@Composable
+private fun AccountRow(title: String, glyph: Glyph? = null, open: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).clickable(role = Role.Button, onClick = open),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        glyph?.let { GlyphImage(it, Modifier.padding(end = 6.dp), size = 18.dp) }
+        BasicText(title, Modifier.weight(1f), style = heading)
+        GlyphImage(Glyph.CHEVRON, size = 14.dp)
     }
 }
 

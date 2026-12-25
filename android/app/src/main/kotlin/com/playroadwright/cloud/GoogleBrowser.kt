@@ -107,14 +107,14 @@ class GoogleBrowser(private val scheme: String = GoogleLogin.SCHEME) {
 
     private companion object {
         const val VERIFIER = "verifier"
-
-        // The Custom Tabs protocol without its library: a session extra,
-        // even an empty one, asks the browser for a tab over the app. A
-        // browser without Custom Tabs opens the page as usual.
-        fun customTab(url: String) = Intent(Intent.ACTION_VIEW, url.toUri())
-            .putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) })
     }
 }
+
+// The Custom Tabs protocol without its library: a session extra, even an
+// empty one, asks the browser for a tab over the app. A browser without
+// Custom Tabs opens the page as usual.
+fun customTab(url: String) = Intent(Intent.ACTION_VIEW, url.toUri())
+    .putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) })
 
 // What the cloud does as the app comes and goes, as on iOS: sync when the
 // app shows again and whenever a network comes back, keep the current

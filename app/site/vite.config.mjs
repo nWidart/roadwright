@@ -11,6 +11,8 @@ const posts = loadPosts(directory);
 const articles = new Map(posts.map(post => [root + 'development/' + post.slug + '/index.html', post]));
 const pages = { Home: '', Gallery: 'gallery/', iOS: 'ios/', Android: 'android/', Development: 'development/' };
 const secondary = { Saves: 'saves/', Privacy: 'privacy/', Terms: 'terms/' };
+// The privacy policy, the Android app and Google Play link here.
+const deletion = 'delete-account/';
 
 // Use the same policy text and cross-links as the game's offline pages.
 function policy(folder) {
@@ -96,7 +98,7 @@ export default defineConfig({
     emptyOutDir: true,
     rolldownOptions: {
       input: [
-        ...Object.values({ ...pages, ...secondary }).map(path => root + path + 'index.html'),
+        ...[...Object.values({ ...pages, ...secondary }), deletion].map(path => root + path + 'index.html'),
         ...articles.keys(),
       ],
     },

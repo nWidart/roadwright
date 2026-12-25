@@ -21,6 +21,8 @@ emulator reviews of demo towns.
 The site builds `/privacy/` and `/terms/` from the articles in
 `app/public/privacy/index.html` and `app/public/terms/index.html`. Edit the policies
 there so the game’s offline pages and existing store links stay in sync.
+`/delete-account/` is a page of its own. Google Play and the Android app link to
+it, so keep its address.
 
 ## Development posts
 

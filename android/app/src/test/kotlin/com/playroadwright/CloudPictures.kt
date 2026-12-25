@@ -1,5 +1,6 @@
 package com.playroadwright
 
+import android.content.Intent
 import com.playroadwright.cloud.TownPage
 import com.playroadwright.game.cloud.CloudRequest
 import com.playroadwright.game.cloud.CloudResponse
@@ -15,6 +16,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 // Google sign-in and cloud saves. The app's own cloud talks to a server
@@ -95,6 +97,17 @@ class CloudPictures : Pictures() {
         // The buttons end above the next section.
         scrollTo("This town")
         assertOnScreen("Sign out")
+    }
+
+    // Google Play requires a way to delete the account from the app.
+    @Test fun cloudDeleteAccount() = app {
+        signIn()
+        cloudSettingsSheet()
+        click("Delete account")
+        val page = shadowOf(activity).nextStartedActivity
+        assertEquals(Intent.ACTION_VIEW, page.action)
+        assertEquals("https://playroadwright.com/delete-account/", page.dataString)
+        assertNotNull(model.cloud.user)
     }
 
     @Test fun cloudSignOut() = picture("cloud-sign-out") {
