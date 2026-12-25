@@ -138,6 +138,36 @@ class SessionTest {
         assertFalse(session.playing || session.saved)
     }
 
+    // Opening a tool can add a watcher while the others still read for a
+    // new status. The action finishes, and the new one sees the next status.
+    @Test
+    fun `a watcher can join while a status is about to show`() = checking {
+        val session = session(store("Joining"))
+        session.load(Source.Import(river))
+        session.settle()
+        var shown = 0
+        var joined = false
+        session.watch(object : Session.Watcher {
+            override suspend fun showing(previous: Status?, status: Status, map: MapPaths?) {
+                if (joined) return
+                joined = true
+                session.watch(object : Session.Watcher {
+                    override fun shown(previous: Status?, status: Status) {
+                        shown += 1
+                    }
+                })
+            }
+        })
+        val start = session.status!!.tick
+        session.step(1)
+        session.waitForInput()
+        assertNull(session.error)
+        assertEquals(start + 1u, session.status!!.tick)
+        session.step(1)
+        session.waitForInput()
+        assertTrue(joined && shown > 0)
+    }
+
     // A watcher that fails while it reads for a new status cannot leave
     // the action half done, nor keep the next watcher from reading.
     @Test
