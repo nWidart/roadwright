@@ -117,7 +117,8 @@ class CloudPictures : Pictures() {
 
     @Test fun cloudSignOut() = picture("cloud-sign-out") {
         signIn()
-        cloudSettingsSheet()
+        showSettings(model)
+        scrollTo("Sign out")
         click("Sign out")
     }
 
@@ -143,7 +144,8 @@ class CloudPictures : Pictures() {
     @Test fun cloudSignedOut() = app {
         signIn()
         val before = session.slots
-        cloudSettingsSheet()
+        showSettings(model)
+        scrollTo("Sign out")
         click("Sign out")
         click("Sign out")
         assertNull(model.cloud.user)
