@@ -104,10 +104,15 @@ class CloudPictures : Pictures() {
         signIn()
         cloudSettingsSheet()
         click("Delete account")
-        val page = shadowOf(activity).nextStartedActivity
-        assertEquals(Intent.ACTION_VIEW, page.action)
-        assertEquals("https://playroadwright.com/delete-account/", page.dataString)
+        assertOpened("https://playroadwright.com/delete-account/")
         assertNotNull(model.cloud.user)
+    }
+
+    // Google Play requires the policy in the app, signed in or not.
+    @Test fun privacyPolicy() = app {
+        cloudSettingsSheet()
+        click("Privacy policy")
+        assertOpened("https://playroadwright.com/privacy/")
     }
 
     @Test fun cloudSignOut() = picture("cloud-sign-out") {
@@ -178,6 +183,12 @@ class CloudPictures : Pictures() {
         val x = screen.screenWidthDp / 2f
         repeat(4) { drag(x, screen.screenHeightDp * 0.8f, x, screen.screenHeightDp * 0.2f) }
         settle()
+    }
+
+    private fun Picture.assertOpened(url: String) {
+        val page = shadowOf(activity).nextStartedActivity
+        assertEquals(Intent.ACTION_VIEW, page.action)
+        assertEquals(url, page.dataString)
     }
 
     // What shows `label` is on screen, not scrolled out of sight.

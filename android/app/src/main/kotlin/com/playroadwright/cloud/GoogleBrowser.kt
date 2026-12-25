@@ -10,7 +10,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.ComponentActivity
-import androidx.core.net.toUri
 import androidx.core.os.bundleOf
 import androidx.core.util.Consumer
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -23,6 +22,7 @@ import com.playroadwright.game.cloud.CloudResponse
 import com.playroadwright.game.cloud.CloudSaves
 import com.playroadwright.game.cloud.GoogleLogin
 import com.playroadwright.game.cloud.Supabase
+import com.playroadwright.shared.customTab
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 
@@ -109,12 +109,6 @@ class GoogleBrowser(private val scheme: String = GoogleLogin.SCHEME) {
         const val VERIFIER = "verifier"
     }
 }
-
-// The Custom Tabs protocol without its library: a session extra, even an
-// empty one, asks the browser for a tab over the app. A browser without
-// Custom Tabs opens the page as usual.
-fun customTab(url: String) = Intent(Intent.ACTION_VIEW, url.toUri())
-    .putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) })
 
 // What the cloud does as the app comes and goes, as on iOS: sync when the
 // app shows again and whenever a network comes back, keep the current
