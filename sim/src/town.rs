@@ -1402,7 +1402,7 @@ impl Town {
                 faster += u32::from(took < was);
             }
         }
-        (n > 0).then(|| (n, old / n as f32, new / n as f32, faster))
+        (n > 0).then_some((n, old / n as f32, new / n as f32, faster))
     }
 
     /// Update doors and routes even when the editor is paused.
@@ -1537,7 +1537,7 @@ impl Town {
             })
             .count() as f32;
         let drives = self.drives + stuck;
-        (drives > 0.0).then(|| (self.slowness + stuck * MOST_SLOWNESS) / drives)
+        (drives > 0.0).then_some((self.slowness + stuck * MOST_SLOWNESS) / drives)
     }
 
     /// How long the person who has looked longest for a gap to pull out
@@ -1581,7 +1581,7 @@ impl Town {
             commute: self.commute(world.tick()),
             happiness: self.happiness,
             growth: self.growth,
-            drive_time: (self.drives > 0.0).then(|| self.driven / self.drives),
+            drive_time: (self.drives > 0.0).then_some(self.driven / self.drives),
             most_people: self.most_people,
             moved_out: self.moved_out.len() as u32,
             changed_job: self.changed_job.len() as u32,

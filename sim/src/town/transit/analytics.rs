@@ -115,7 +115,7 @@ impl History {
                 "hourly": d.hourly.0, "shopping": d.shopping.0,
                 "day": date, "partial": partial, "from": partial.then(|| time(clock(self.since))),
                 "boarded": d.boarded, "completed": d.completed,
-                "avgWait": (d.boarded > 0).then(|| d.wait as f64 * DT as f64 / d.boarded as f64),
+                "avgWait": (d.boarded > 0).then_some(d.wait as f64 * DT as f64 / d.boarded as f64),
                 "cars": (!d.unknown).then_some(d.cars),
                 "connections": d.connections, "missedConnections": d.missed_connections,
                 "missed": d.missed, "departures": d.departures, "full": d.full,
