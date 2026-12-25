@@ -167,7 +167,9 @@ class Session(
         fun closed() {}
     }
 
-    private val watchers = mutableListOf<Watcher>()
+    // Each new watcher makes a new list. A tool adds its memory when it first
+    // opens, which can be while `show` waits for a watcher to read.
+    private var watchers = emptyList<Watcher>()
 
     fun watch(watcher: Watcher) {
         watchers += watcher
