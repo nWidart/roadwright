@@ -10,13 +10,19 @@ summary: Try building the first street in 3D, follow a worker through a junction
 
 In our last iPhone post we showed a preview of Alderhaven in 3D. Since build 4 you can play from that angle. Twist two fingers to turn the map, then slide them up or down to look along the road. You can draw the next bend from here, too.
 
+![Flats, offices and shops line a curving street in Millwater, seen from above at an angle. A yellow vehicle drives past the parked cars.](../../images/ios-050-street.webp)
+
 Tap **2D** to look straight down. Try it when you’re lining up a crossing. On the redrawn overhead map you can pick out the pillars and shadow under a bridge and the cars parked by the houses. Tap **3D** to look down the new street.
+
+![The same street from straight above in 2D, with parked cars beside each building.](../../images/ios-050-overhead.webp)
 
 ## Give someone a reason to drive
 
 Build 5 changed the opening goal in regular numbered and random towns. You can draw a very long street, put a house at one end and a workplace at the other and still be waiting for that first drive across two blocks.
 
 Try **Preview a street** near the start of a new town. The guide suggests a stretch near farmland and shows the price. Add a junction and put the homes and jobs on different stretches of road. Choose **Follow worker** before the shift starts. The drive counts when the worker goes through a junction and arrives at work.
+
+![A dashed line joins two circles across the edge of a field. The first street would cost $350 for 350 metres.](../../images/ios-050-first-street.webp)
 
 The new rules apply when you reopen a numbered town, too. The hamlet, scenarios and towns with all tools unlocked from the start keep their old rules.
 
@@ -29,6 +35,8 @@ If you drew a straight street in two pieces, the join used to get in the way of 
 ## Look beyond the edge of town
 
 Before spending a tile token, open **Town overview**, then **Map tiles**. Tap a neighbouring tile to see what would fit there. You can do this even if you have no tokens left. Tap a possible site to find it on the map.
+
+![Tile (1, -2) next to Millwater has water and a mountain. There’s room for a fishing harbour, a copper mine and an iron mine. Each needs a street.](../../images/ios-050-scout.webp)
 
 You can swap an empty outer tile for another one. If the town offers a land advance to reach a site, the next tile rewards go towards paying it back.
 
@@ -44,9 +52,15 @@ A shorter queue might mean that drivers are waiting somewhere else. The report c
 
 Back in **Town overview**, tap **Average trip** to see delay by lane. You’ll find the longer graphs in **Statistics**. We’ve moved **Free build** to **Settings**.
 
+![Town overview in Millwater shows 61% happiness, 132 cars on the road and all 822 jobs filled. Yesterday 820 of 822 workers arrived on time.](../../images/ios-050-overview.webp)
+
 ## Is the delivery on its way?
 
 If the shelves are empty, open **Logistics**. **Could supply** means a delivery is possible. Look for **On the way** to find a load in transit. A supplier short of workers takes longer to make a load.
+
+![The Logistics map in Millwater shows 202 freight links. Twelve blue links have a load on the way, 39 green ones are flowing and 151 grey ones could supply.](../../images/ios-050-links.webp)
+
+In Millwater, 151 of the 202 links are only possible deliveries. Twelve have a load on the road. Tap a shop to see just its own links.
 
 ## A letter about the traffic
 
