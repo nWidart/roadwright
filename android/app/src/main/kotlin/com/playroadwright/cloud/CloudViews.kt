@@ -59,10 +59,13 @@ import com.playroadwright.ink
 import com.playroadwright.largeFont
 import com.playroadwright.paper
 import com.playroadwright.settings.SettingsSection
+import com.playroadwright.shared.DELETE_ACCOUNT
 import com.playroadwright.shared.Divider
 import com.playroadwright.shared.Glyph
 import com.playroadwright.shared.GlyphImage
+import com.playroadwright.shared.PageRow
 import com.playroadwright.shared.catalogueCard
+import com.playroadwright.shared.customTab
 import com.playroadwright.towns.Body
 import com.playroadwright.towns.CHEVRON
 import com.playroadwright.towns.CapsuleAction
@@ -164,17 +167,12 @@ fun CloudAccount(model: PlayModel, openCloud: (() -> Unit)? = null) {
                 if (!large) SignOut()
             }
             if (large) SignOut()
-            openCloud?.let {
-                Row(
-                    Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).clickable(role = Role.Button, onClick = it),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    GlyphImage(Glyph.CLOUD_DOWNLOAD, size = 18.dp)
-                    BasicText("Cloud saves", Modifier.padding(start = 6.dp).weight(1f), style = heading)
-                    GlyphImage(Glyph.CHEVRON, size = 14.dp)
-                }
-            }
+            openCloud?.let { PageRow("Cloud saves", Glyph.CLOUD_DOWNLOAD, it) }
             Body("New towns back up automatically. Choose Upload in Towns for older saves.", faint = true)
+            // Google Play asks for a way to delete the account from the app.
+            // The player signed in through a browser, so one can open this.
+            val context = LocalContext.current
+            PageRow("Delete account") { context.startActivity(customTab(DELETE_ACCOUNT)) }
         } else if (cloud.canSignIn) {
             GoogleButton(model)
             Body("Sign-in is optional. Towns save on this device. Sign in to back up new games or upload existing towns.")

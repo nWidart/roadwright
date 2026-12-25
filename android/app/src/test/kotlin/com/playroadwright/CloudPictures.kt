@@ -1,5 +1,6 @@
 package com.playroadwright
 
+import android.content.Intent
 import com.playroadwright.cloud.TownPage
 import com.playroadwright.game.cloud.CloudRequest
 import com.playroadwright.game.cloud.CloudResponse
@@ -15,6 +16,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 // Google sign-in and cloud saves. The app's own cloud talks to a server
@@ -97,9 +99,26 @@ class CloudPictures : Pictures() {
         assertOnScreen("Sign out")
     }
 
-    @Test fun cloudSignOut() = picture("cloud-sign-out") {
+    // Google Play requires a way to delete the account from the app.
+    @Test fun cloudDeleteAccount() = app {
         signIn()
         cloudSettingsSheet()
+        click("Delete account")
+        assertOpened("https://playroadwright.com/delete-account/")
+        assertNotNull(model.cloud.user)
+    }
+
+    // Google Play requires the policy in the app, signed in or not.
+    @Test fun privacyPolicy() = app {
+        cloudSettingsSheet()
+        click("Privacy policy")
+        assertOpened("https://playroadwright.com/privacy/")
+    }
+
+    @Test fun cloudSignOut() = picture("cloud-sign-out") {
+        signIn()
+        showSettings(model)
+        scrollTo("Sign out")
         click("Sign out")
     }
 
@@ -125,7 +144,8 @@ class CloudPictures : Pictures() {
     @Test fun cloudSignedOut() = app {
         signIn()
         val before = session.slots
-        cloudSettingsSheet()
+        showSettings(model)
+        scrollTo("Sign out")
         click("Sign out")
         click("Sign out")
         assertNull(model.cloud.user)
@@ -165,6 +185,12 @@ class CloudPictures : Pictures() {
         val x = screen.screenWidthDp / 2f
         repeat(4) { drag(x, screen.screenHeightDp * 0.8f, x, screen.screenHeightDp * 0.2f) }
         settle()
+    }
+
+    private fun Picture.assertOpened(url: String) {
+        val page = shadowOf(activity).nextStartedActivity
+        assertEquals(Intent.ACTION_VIEW, page.action)
+        assertEquals(url, page.dataString)
     }
 
     // What shows `label` is on screen, not scrolled out of sight.

@@ -146,7 +146,7 @@ test('phone layouts, reduced motion and keyboard controls', site, async ({ page 
   await page.getByRole('button', { name: 'Street', exact: true }).press('Enter');
   await expect(page.locator('.scene')).toHaveAttribute('data-view', 'Street');
   expect(await pixels() === still).toBe(false);
-  for (const path of ['', 'gallery/', 'ios/', 'android/', 'development/', 'privacy/', 'terms/', 'saves/']) {
+  for (const path of ['', 'gallery/', 'ios/', 'android/', 'development/', 'privacy/', 'terms/', 'saves/', 'delete-account/']) {
     await page.goto(home + path);
     await expect(page.locator('a[href*="scenario"], a[href*="challenges"]')).toHaveCount(0);
     await expect(page.locator('body')).not.toContainText(/six commuters|challenge/i);
@@ -177,6 +177,15 @@ test('site policies match the offline game and link to each other', site, async 
     await page.locator('main').getByRole('link', { name: new RegExp(other, 'i') }).last().click();
     await expect(page).toHaveURL(home + other.toLowerCase() + '/');
   }
+});
+
+test('the privacy policy leads to account deletion', site, async ({ page }) => {
+  await page.goto(home + 'privacy/');
+  const link = page.getByRole('link', { name: 'how to delete your account' });
+  await expect(link).toHaveAttribute('href', 'https://playroadwright.com/delete-account/');
+  await page.goto(home + 'delete-account/');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Delete your account.');
+  await expect(page.locator('a[href^="mailto:"]')).toBeVisible();
 });
 
 test('players can still open a town on the original origin', site, async ({ page }) => {
