@@ -27,6 +27,12 @@ struct GameSettings: View {
                             FreeBuildSetting(session: session)
                         }
                     }
+                    VStack(alignment: .leading, spacing: 10) {
+                        heading("Privacy")
+                        PageLink(title: "Privacy policy", page: WebPage.privacyPolicy)
+                            .padding(.horizontal, 16).padding(.vertical, 4)
+                            .catalogueCard(false)
+                    }
                 }
                 .font(.subheadline.weight(.medium))
                 .frame(maxWidth: 560)
