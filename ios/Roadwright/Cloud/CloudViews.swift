@@ -60,6 +60,7 @@ struct CloudAccount: View {
                 }
                 Text("New towns back up automatically. Choose Upload in Towns for older saves.")
                     .foregroundStyle(ink.opacity(0.75))
+                PageLink(title: "Delete account", page: WebPage.deleteAccount)
             } else if cloud.canSignIn {
                 GoogleButton(cloud: cloud, session: session)
                 Text("Sign-in is optional. Towns save on this device. Sign in to back up new games or upload existing towns.")
