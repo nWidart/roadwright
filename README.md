@@ -72,7 +72,7 @@ Open `/admin.html` while `bun run dev` is running to tune `tuning/*.json`.
 - `app/site` — The public website at [playroadwright.com](https://playroadwright.com/), with a gallery, mobile previews, development updates and policies.
 - `app/browser` — Playwright specs and game fixtures.
 - `app/test` — Unit tests, including the simulation’s WebAssembly bindings.
-- `tools` — Browser check launcher and frame-time benchmark.
+- `tools` — Browser check launcher, frame-time benchmark and the [launch film](tools/launch-film/README.md).
 
 ### Marketing website
 
